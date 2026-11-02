@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using Microsoft.Win32;
@@ -43,12 +44,21 @@ public partial class App : Application
 
         // Totals follow the index; IndexChanged arrives on the refreshing thread.
         var libraryStatus = new LibraryStatusViewModel(LibraryTotals.From(library.Current));
-        library.IndexChanged += (_, _) =>
-            Dispatcher.BeginInvoke(() => libraryStatus.Totals = LibraryTotals.From(library.Current));
+        var librarySection = new LibrarySectionViewModel(
+            _settings.Ui.List(LibrarySectionViewModel.SectionKey),
+            () => settingsSection.Validation.Vam?.AddonPackages,
+            Clipboard.SetText,
+            ShowInExplorer);
+        librarySection.Load(library.Current);
+        library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            libraryStatus.Totals = LibraryTotals.From(library.Current);
+            librarySection.Load(library.Current);
+        });
         _vamIndicator = new VamIndicator(new VamProcessDetector(), libraryStatus);
 
         var shell = new ShellViewModel(
-            [new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             StatusFor(loaded.Status),
             _scan,
@@ -89,6 +99,19 @@ public partial class App : Application
 
     private static ScanLocations LocationsFrom(FolderValidation folders) =>
         new(folders.Vam?.AddonPackages, folders.ArchiveRoot, folders.InboxFolder);
+
+    /// <summary>Opens Explorer with the file selected. Opening a window, not a file action.</summary>
+    private static void ShowInExplorer(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Nothing to do if Explorer can't be started.
+        }
+    }
 
     private static string? PickFolder(string? current)
     {
