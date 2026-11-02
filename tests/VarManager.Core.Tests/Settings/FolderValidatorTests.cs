@@ -1,0 +1,127 @@
+using VarManager.Core.Settings;
+using VarManager.Fixtures;
+
+namespace VarManager.Core.Tests.Settings;
+
+public class FolderValidatorTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly string _vam;
+    private readonly string _archive;
+    private readonly string _inbox;
+
+    public FolderValidatorTests()
+    {
+        _vam = Directory.CreateDirectory(_temp.Combine("VaM")).FullName;
+        Directory.CreateDirectory(Path.Combine(_vam, "AddonPackages"));
+        _archive = Directory.CreateDirectory(_temp.Combine("VAM backup")).FullName;
+        _inbox = Directory.CreateDirectory(_temp.Combine("Downloads")).FullName;
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    [Fact]
+    public void Valid_layout_passes_and_derives_the_VaM_folders()
+    {
+        var result = Validate(_vam, _archive, _inbox);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(Path.Combine(_vam, "AddonPackages"), result.Vam!.AddonPackages);
+        Assert.Equal(Path.Combine(_vam, "Saves"), result.Vam.Saves);
+        Assert.Equal(Path.Combine(_vam, "Custom"), result.Vam.Custom);
+    }
+
+    [Fact]
+    public void Empty_settings_report_every_folder()
+    {
+        var result = FolderValidator.Validate(new FolderSettings());
+
+        Assert.False(result.IsValid);
+        Assert.Equal("Choose your VaM folder.", result.ProblemFor(FolderField.VamRoot));
+        Assert.Equal("Choose your archive folder.", result.ProblemFor(FolderField.ArchiveRoot));
+        Assert.Equal("Choose your inbox folder.", result.ProblemFor(FolderField.InboxFolder));
+    }
+
+    [Fact]
+    public void Missing_folders_are_reported()
+    {
+        var result = Validate(_temp.Combine("nope"), _temp.Combine("gone"), _inbox);
+
+        Assert.Equal("This folder doesn't exist.", result.ProblemFor(FolderField.VamRoot));
+        Assert.Equal("This folder doesn't exist.", result.ProblemFor(FolderField.ArchiveRoot));
+        Assert.Null(result.ProblemFor(FolderField.InboxFolder));
+    }
+
+    [Fact]
+    public void A_folder_without_AddonPackages_is_not_a_VaM_folder()
+    {
+        var result = Validate(_inbox, _archive, _temp.Combine("VaM"));
+
+        Assert.Contains("no AddonPackages", result.ProblemFor(FolderField.VamRoot));
+        Assert.Null(result.Vam);
+    }
+
+    [Fact]
+    public void Archive_inside_AddonPackages_is_rejected()
+    {
+        var inside = Directory.CreateDirectory(Path.Combine(_vam, "AddonPackages", "backup")).FullName;
+
+        var result = Validate(_vam, inside, _inbox);
+
+        Assert.Contains("inside AddonPackages", result.ProblemFor(FolderField.ArchiveRoot));
+    }
+
+    [Fact]
+    public void Inbox_inside_AddonPackages_is_rejected_case_insensitively()
+    {
+        var inside = Directory.CreateDirectory(Path.Combine(_vam, "AddonPackages", "new")).FullName;
+
+        var result = Validate(_vam, _archive, inside.ToUpperInvariant());
+
+        Assert.Contains("inside AddonPackages", result.ProblemFor(FolderField.InboxFolder));
+    }
+
+    [Fact]
+    public void Archive_that_contains_AddonPackages_is_rejected()
+    {
+        var result = Validate(_vam, _vam, _inbox);
+
+        Assert.Equal("The archive can't contain AddonPackages.", result.ProblemFor(FolderField.ArchiveRoot));
+    }
+
+    [Fact]
+    public void Inbox_and_archive_must_not_overlap()
+    {
+        var insideArchive = Directory.CreateDirectory(Path.Combine(_archive, "_incoming")).FullName;
+
+        Assert.Contains("separate folders", Validate(_vam, _archive, insideArchive).ProblemFor(FolderField.InboxFolder));
+        Assert.Contains("separate folders", Validate(_vam, _archive, _archive).ProblemFor(FolderField.InboxFolder));
+    }
+
+    [Fact]
+    public void Paths_are_normalized()
+    {
+        var result = Validate($"  \"{_vam}{Path.DirectorySeparatorChar}\"  ", _archive, _inbox);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(_vam, result.Vam!.Root);
+    }
+
+    [Fact]
+    public void A_sibling_with_a_shared_prefix_is_not_inside()
+    {
+        Assert.False(FolderValidator.IsSameOrInside(@"C:\VaM\AddonPackages2", @"C:\VaM\AddonPackages"));
+        Assert.True(FolderValidator.IsSameOrInside(@"C:\VaM\AddonPackages\x", @"c:\vam\addonpackages\"));
+    }
+
+    [Fact]
+    public void Malformed_path_is_reported_not_thrown()
+    {
+        var result = Validate(_vam, "C:\\bad\0path", _inbox);
+
+        Assert.Equal("This isn't a valid folder path.", result.ProblemFor(FolderField.ArchiveRoot));
+    }
+
+    private static FolderValidation Validate(string vam, string archive, string inbox) =>
+        FolderValidator.Validate(new FolderSettings { VamRoot = vam, ArchiveRoot = archive, InboxFolder = inbox });
+}

@@ -14,7 +14,8 @@ public sealed class SettingsStore
 
     public string FilePath { get; }
 
-    public DataFileLoadResult<AppSettings> Load() => DataFile.Load(FilePath, () => new AppSettings());
+    public DataFileLoadResult<AppSettings> Load() =>
+        DataFile.Load(FilePath, () => new AppSettings(), AppSettings.CurrentSchemaVersion, AppSettings.Migrations);
 
     public void Save(AppSettings settings) => DataFile.Save(FilePath, settings);
 }

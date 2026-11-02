@@ -70,8 +70,8 @@ public class DataFileTests : IDisposable
         Assert.Equal(DataFileLoadStatus.LoadedFromBackup, result.Status);
         Assert.Equal("good", result.Value.Name);
         Assert.NotNull(result.Error);
-        Assert.NotNull(result.PreservedCorruptFile);
-        Assert.Equal("{ this is not json", File.ReadAllText(result.PreservedCorruptFile!));
+        Assert.NotNull(result.PreservedFile);
+        Assert.Equal("{ this is not json", File.ReadAllText(result.PreservedFile!));
         Assert.False(File.Exists(_path));
     }
 
@@ -85,7 +85,7 @@ public class DataFileTests : IDisposable
 
         Assert.Equal(DataFileLoadStatus.Unreadable, result.Status);
         Assert.Equal("default", result.Value.Name);
-        Assert.NotNull(result.PreservedCorruptFile);
+        Assert.NotNull(result.PreservedFile);
         Assert.True(File.Exists(_path + DataFile.BackupSuffix));
     }
 
@@ -121,7 +121,7 @@ public class DataFileTests : IDisposable
 
         DataFile.Save(_path, loaded.Value);
 
-        Assert.Equal("broken", File.ReadAllText(loaded.PreservedCorruptFile!));
+        Assert.Equal("broken", File.ReadAllText(loaded.PreservedFile!));
         Assert.Equal("good", DataFile.Load(_path, () => new Sample()).Value.Name);
     }
 

@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace VarManager.Core.Data;
 
@@ -8,10 +10,19 @@ public interface IVersionedData
     int SchemaVersion { get; set; }
 }
 
+/// <summary>Upgrades a file's JSON from <see cref="FromVersion"/> to the next version, in place.</summary>
+public sealed record DataFileMigration(int FromVersion, Action<JsonObject> Apply);
+
 public enum DataFileLoadStatus
 {
     /// <summary>The file was read normally.</summary>
     Loaded,
+
+    /// <summary>The file was from an older schema and was migrated in memory.</summary>
+    Migrated,
+
+    /// <summary>The file was written by a newer version of the app; a copy was kept before using it.</summary>
+    LoadedNewerVersion,
 
     /// <summary>The file was unreadable; the previous version (.bak) was used.</summary>
     LoadedFromBackup,
@@ -23,21 +34,40 @@ public enum DataFileLoadStatus
     Unreadable,
 }
 
-public sealed record DataFileLoadResult<T>(T Value, DataFileLoadStatus Status, string? Error, string? PreservedCorruptFile);
+public sealed record DataFileLoadResult<T>(
+    T Value,
+    DataFileLoadStatus Status,
+    string? Error,
+    string? PreservedFile,
+    int? FileSchemaVersion = null);
 
 /// <summary>
 /// Load and save rules shared by every file in VarManagerData (CLAUDE.md, "Data storage"):
 /// save to a temp file and atomically replace, keeping the previous version as .bak;
-/// a corrupt file never crashes the app, falls back to .bak, and is kept aside, never deleted.
+/// older schemas are migrated in code; a corrupt file never crashes the app, falls back
+/// to .bak, and is kept aside, never deleted.
 /// </summary>
 public static class DataFile
 {
     public const string BackupSuffix = ".bak";
     public const string TempSuffix = ".tmp";
 
-    public static DataFileLoadResult<T> Load<T>(string path, Func<T> createDefault)
+    private static readonly JsonNodeOptions NodeOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private static readonly JsonDocumentOptions DocumentOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
+    };
+
+    public static DataFileLoadResult<T> Load<T>(
+        string path,
+        Func<T> createDefault,
+        int currentVersion = 1,
+        IEnumerable<DataFileMigration>? migrations = null)
         where T : class, IVersionedData
     {
+        var steps = (migrations ?? []).ToDictionary(m => m.FromVersion);
         var backupPath = path + BackupSuffix;
 
         if (!File.Exists(path) && !File.Exists(backupPath))
@@ -48,8 +78,8 @@ public static class DataFile
 
         if (File.Exists(path))
         {
-            if (TryRead<T>(path, out var value, out error))
-                return new DataFileLoadResult<T>(value, DataFileLoadStatus.Loaded, null, null);
+            if (TryRead<T>(path, currentVersion, steps, out var read, out error))
+                return read with { PreservedFile = read.Status == DataFileLoadStatus.LoadedNewerVersion ? PreserveNewer(path, read.FileSchemaVersion) : null };
 
             // Move the unreadable file aside so the next save can't overwrite the evidence.
             preserved = PreserveCorrupt(path);
@@ -57,8 +87,8 @@ public static class DataFile
 
         if (File.Exists(backupPath))
         {
-            if (TryRead<T>(backupPath, out var backup, out var backupError))
-                return new DataFileLoadResult<T>(backup, DataFileLoadStatus.LoadedFromBackup, error, preserved);
+            if (TryRead<T>(backupPath, currentVersion, steps, out var backup, out var backupError))
+                return backup with { Status = DataFileLoadStatus.LoadedFromBackup, Error = error, PreservedFile = preserved };
 
             error = error is null ? backupError : $"{error}; backup: {backupError}";
         }
@@ -86,40 +116,104 @@ public static class DataFile
             File.Move(tempPath, path);
     }
 
-    private static bool TryRead<T>(string path, out T value, out string? error)
-        where T : class
+    private static bool TryRead<T>(
+        string path,
+        int currentVersion,
+        IReadOnlyDictionary<int, DataFileMigration> migrations,
+        out DataFileLoadResult<T> result,
+        out string? error)
+        where T : class, IVersionedData
     {
+        result = null!;
         try
         {
-            using var stream = File.OpenRead(path);
-            var result = JsonSerializer.Deserialize<T>(stream, JsonDefaults.DataFile);
-            if (result is null)
+            JsonNode? node;
+            using (var stream = File.OpenRead(path))
+                node = JsonNode.Parse(stream, NodeOptions, DocumentOptions);
+
+            if (node is not JsonObject root)
             {
-                value = null!;
+                error = $"{Path.GetFileName(path)} does not contain a JSON object";
+                return false;
+            }
+
+            var fileVersion = ReadVersion(root);
+            var status = DataFileLoadStatus.Loaded;
+            if (fileVersion < currentVersion)
+            {
+                for (var v = fileVersion; v < currentVersion; v++)
+                {
+                    if (!migrations.TryGetValue(v, out var step))
+                    {
+                        error = $"{Path.GetFileName(path)}: no migration from schema version {v}";
+                        return false;
+                    }
+                    step.Apply(root);
+                }
+                status = DataFileLoadStatus.Migrated;
+            }
+            else if (fileVersion > currentVersion)
+            {
+                status = DataFileLoadStatus.LoadedNewerVersion;
+            }
+
+            root["schemaVersion"] = currentVersion;
+            var value = root.Deserialize<T>(JsonDefaults.DataFile);
+            if (value is null)
+            {
                 error = $"{Path.GetFileName(path)} is empty or null";
                 return false;
             }
-            value = result;
+
+            result = new DataFileLoadResult<T>(value, status, null, null, fileVersion);
             error = null;
             return true;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or FormatException)
         {
-            value = null!;
             error = $"{Path.GetFileName(path)}: {ex.Message}";
             return false;
         }
     }
 
-    private static string? PreserveCorrupt(string path)
+    /// <summary>A missing schemaVersion means the first schema. Accepts numbers written as strings.</summary>
+    private static int ReadVersion(JsonObject root)
     {
-        var target = $"{path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}";
-        for (var i = 1; File.Exists(target); i++)
-            target = $"{path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}-{i}";
+        var node = root["schemaVersion"];
+        if (node is null)
+            return 1;
+        if (node is JsonValue value && value.TryGetValue<int>(out var number))
+            return number;
+        if (node is JsonValue text && text.TryGetValue<string>(out var s) && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            return parsed;
+        throw new FormatException($"schemaVersion is not a number: {node.ToJsonString()}");
+    }
+
+    private static string? PreserveCorrupt(string path) =>
+        MoveOrCopyAside(path, $"{path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}", move: true);
+
+    /// <summary>
+    /// A file from a newer app version may hold fields this version drops on save; keep a copy.
+    /// </summary>
+    private static string? PreserveNewer(string path, int? version) =>
+        MoveOrCopyAside(path, $"{path}.schema-v{version}", move: false);
+
+    private static string? MoveOrCopyAside(string path, string target, bool move)
+    {
+        var candidate = target;
+        for (var i = 1; File.Exists(candidate); i++)
+        {
+            if (!move)
+                return candidate; // already kept on an earlier start
+            candidate = $"{target}-{i}";
+        }
         try
         {
-            File.Move(path, target);
-            return target;
+            if (move)
+                File.Move(path, candidate);
+            else
+                File.Copy(path, candidate);
+            return candidate;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

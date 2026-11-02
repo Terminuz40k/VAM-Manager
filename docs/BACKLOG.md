@@ -35,7 +35,7 @@ Main window per docs/UI.md: sidebar navigation, content area, collapsible detail
 
 Acceptance criteria:
 - [x] Sidebar shows only sections that exist so far (Log, Settings)
-- [ ] Switching Windows between light and dark mode restyles the app
+- [x] Switching Windows between light and dark mode restyles the app
 - [x] No third-party UI libraries
 
 #### D0-2 Settings
@@ -43,10 +43,10 @@ Acceptance criteria:
 Settings for VaM root folder, archive root and inbox folder, stored in `VarManagerData\settings.json` next to the exe. AddonPackages, Saves and Custom are derived from the VaM root. Includes the shared data-file helper: schemaVersion, atomic save with .bak, fallback on corrupt files.
 
 Acceptance criteria:
-- [ ] Settings screen with folder pickers
-- [ ] Data-file helper: corrupt file falls back to .bak; unit tests for save, load and migration
-- [ ] Invalid or missing folders show a clear error and block scanning
-- [ ] Settings survive restart
+- [x] Settings screen with folder pickers
+- [x] Data-file helper: corrupt file falls back to .bak; unit tests for save, load and migration
+- [x] Invalid or missing folders show a clear error and block scanning
+- [x] Settings survive restart
 
 #### D0-3 File operations service with safety rules
 
