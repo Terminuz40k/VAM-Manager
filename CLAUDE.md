@@ -1,0 +1,130 @@
+# Var Manager
+
+A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `.var` packages, plus an archive of every downloaded package sorted by creator.
+
+- **Desktop app** (current phase): a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
+- **VaM plugin** (later phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
+
+Full spec: `docs/SPEC.md`. Work plan: `docs/BACKLOG.md`.
+
+## Project links
+
+| What | Where |
+| --- | --- |
+| GitHub repo | `VAM-Manager` |
+| Jira | project **VAM-Manager**, key **VM** (Kanban, team-managed), at https://jeppe-skelmose.atlassian.net |
+| Confluence | space **VAM-Manager**, key `VAMManager` |
+
+Jira issue summaries start with the backlog ID, for example `D2-3 Incremental refresh`. That's how backlog items map to Jira keys (`VM-n`). `docs/BACKLOG.md` is the source of truth for scope and acceptance criteria; Jira tracks status.
+
+## Current phase
+
+Build the desktop app, buckets **D0 → D13 in order**. Don't write plugin code yet (the P buckets). Keep the logic that the plugin will later need in `src/VarManager.Core/Shared`, and keep that folder plugin-compatible (see "Shared code constraints").
+
+Work on one backlog item at a time. Each item has an ID (for example `D2-3`) and acceptance criteria. An item is done when its acceptance criteria pass and its tests are green.
+
+## Tech stack: standalone, no runtime dependencies
+
+The app must be standalone with minimal dependencies. That rules out any database (no SQLite, no SQL of any kind) and any runtime NuGet packages.
+
+- .NET 10 (LTS), C#, WPF. Only what ships with .NET:
+  - System.IO.Compression for reading and writing `.var` files (they are zip files)
+  - System.Text.Json for all JSON, with lenient options (see below)
+  - MVVM through a few small base classes of our own (an `ObservableObject` and a `RelayCommand`), no toolkit
+  - The thumbnail grid uses WPF's built-in `VirtualizingStackPanel` over rows of tiles, no third-party panel
+- **Test-only:** xUnit. It is a development dependency and is never shipped.
+- **Distribution:** one self-contained single-file exe (`dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true`). No installer, and no .NET install needed on the machine.
+- **Runtime NuGet packages: none.** Adding one requires the user's explicit approval. Propose it in the PR description with the reason, and never add one silently.
+
+## Data storage: plain files
+
+All app data lives in a `VarManagerData\` folder next to the exe, so the app is portable. Everything is loaded into memory at start; 10,000 package records fit easily.
+
+| File | Contents |
+| --- | --- |
+| `settings.json` | folder paths and preferences |
+| `index.json` | one record per physical .var file: location, name, size, mtime, hash, parsed meta.json summary, dependencies, contents summary |
+| `user.json` | tags, favorites, ratings, collections, look overrides, strip and de-bloat logs, keyed by `Creator.Package` |
+| `actions.jsonl` | append-only action log, one JSON object per line |
+| `assethashes.json` | cache of per-asset hashes for de-bloat, keyed by package path + size + mtime |
+| `thumbs\` | thumbnail cache |
+
+Rules for every data file:
+
+- Each file carries a `schemaVersion`. On load, older versions are migrated in code.
+- Save by writing a temp file, then atomically replacing the old one. Keep the previous version as `.bak`.
+- A corrupt or unreadable file must never crash the app. Fall back to `.bak`, or rebuild the index by rescanning; `user.json` is never silently discarded.
+- `index.json` can always be rebuilt from the disk. `user.json` and `actions.jsonl` can't, so treat them as precious.
+
+## Solution layout
+
+```
+src/VarManager.App/            WPF app (views, view models)
+src/VarManager.Core/           scanning, index and data files, file operations, domain services
+src/VarManager.Core/Shared/    plugin-compatible pure logic (naming, versions, references, look heuristic)
+tests/VarManager.Core.Tests/
+tests/Fixtures/                generators that build synthetic .var files for tests
+```
+
+Never commit real third-party `.var` files, real user paths or screenshots of content. Tests build synthetic packages with the fixture generator.
+
+## VaM domain essentials
+
+- **Package filename:** `Creator.PackageName.Version.var`, where Version is an integer. The package id is `Creator.PackageName`; with the version it's the full name. Treat creator and package names case-insensitively when matching. Preserve the original case on disk.
+- **A .var is a zip.** The root holds `meta.json` plus VaM's folder structure, for example:
+  - `Saves/scene/*.json` (+ `.jpg` thumbnail)
+  - `Custom/Atom/Person/Appearance/**/*.vap` (+ `.jpg`)
+  - `Custom/Hair/**`, `Custom/Clothing/**` (items made of `.vam` metadata, `.vab` geometry, `.vaj` default settings)
+  - `Custom/Atom/Person/Morphs/**` (`.vmi` + `.vmb`)
+  - `Custom/Atom/Person/Textures/**`
+- **meta.json dependencies** map package references to nested objects that carry their own dependencies (transitive). The reference forms are:
+  - `Creator.Package.12`: exactly version 12
+  - `Creator.Package.latest`: newest installed version
+  - `Creator.Package.min12`: version 12 or newer
+- **References inside scene and preset JSON:**
+  - `SELF:/path`: a file inside the same package
+  - `Creator.Package.Version:/path` (or `.latest:`): a file in another package
+  - a plain path: built-in VaM content or loose files
+- **VaM's JSON** (SimpleJSON) stores most values as strings, for example `"0.65"`. Real-world `meta.json` files can contain a BOM, trailing commas or comments. Parse leniently. A broken package must never abort a scan: mark it `unreadable`, log why and continue.
+- VaM scans **AddonPackages recursively**, so subfolders are allowed. The same full name in two places is a duplicate, and VaM lists those in its startup error report.
+- VaM marks a package red in its Package Manager, and lists it in the startup error report, when a dependency in `meta.json` is missing.
+- Scenes contain atoms. A Person atom has `"type" : "Person"`, and its appearance lives in its storables. Breast and glute physics are separate storables (`BreastControl`, `GluteControl`, plus the soft-body physics storables).
+
+## Hard rules (safety)
+
+1. **The archive is append-only.** Never modify or delete files in the archive. Keep every version of every package.
+2. **Never delete a file from AddonPackages** unless an archive copy with an identical SHA-256 exists, or the user confirmed that specific deletion.
+3. Any deletion that isn't backed by an archive copy goes to the **Recycle Bin**.
+4. Every destructive or bulk action shows a **review list**, requires **confirmation**, supports **dry-run**, and writes an **action log** entry: action, source, destination, hash, timestamp.
+5. **VaM must not be running** during file operations on AddonPackages. Detect `VaM.exe`, warn, and only proceed if the user overrides.
+6. **No background file watching.** Scans run when the app starts and when the user presses Refresh, nothing else.
+7. **Repacking a .var:** write to a temp file, verify that the zip opens and `meta.json` parses, then atomically replace the original. Before the first modification of a package, make sure the archive holds its original.
+8. Paths come from settings. Never hardcode user paths.
+
+## Shared code constraints
+
+`src/VarManager.Core/Shared` will later be compiled by VaM's in-game plugin compiler (Unity Mono, older C#, sandboxed API). Code in that folder must follow these rules:
+
+- No `System.IO`, no `System.Text.Json`, no async.
+- Pure functions over strings, streams or simple DTOs passed in by the caller.
+- Conservative language features: classes, generics, LINQ, basic string interpolation. No records, `init`, file-scoped namespaces, nullable annotations, switch expressions or newer pattern matching. The plugin phase will confirm the exact limit; until then, err old.
+- Exclude the folder from `<Nullable>enable</Nullable>`.
+
+## Performance targets
+
+- Incremental Refresh of 10,000 packages with no changes: under 10 seconds. Skip unchanged files by path + size + mtime.
+- The first full scan may take minutes. It must show progress and be cancellable.
+- SHA-256 hashes are computed lazily, when a feature needs them, and cached by path + size + mtime.
+- The UI never blocks: scanning and file operations run off the UI thread.
+
+## Working agreement
+
+- Work in order: the next item is the first unfinished one in `docs/BACKLOG.md`, unless the user names another.
+- One backlog item per branch/PR, and only one item in progress at a time.
+- Put the Jira key first so Jira links the branch, commits and PR to the issue. Branch: `VM-<n>-<item-id>-<short-slug>`, for example `VM-14-D2-3-incremental-scan`. Commit messages and the PR title start with `VM-<n>`. If you don't know the key for an item, ask the user rather than guessing.
+- Jira board flow: To Do → In Progress → In Review (PR open) → Waiting on me → Done. "Waiting on me" means the user has to act: a **verify in VaM** item, or a question you stopped on. If you have Jira access, move the issue as you go; otherwise tell the user which status it should be in.
+- When an item is done, tick its acceptance criteria in `docs/BACKLOG.md` in the same PR.
+- Core logic needs unit tests built on fixture packages. UI items need a short manual test note in the PR.
+- Every PR description lists which acceptance criteria are met and anything deferred.
+- If an item turns out bigger than about a day of work, split it and update `docs/BACKLOG.md` in the same PR.
+- Anything marked **verify in VaM** needs the user to test in VaM. Stop and ask instead of guessing.

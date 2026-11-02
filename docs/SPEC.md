@@ -1,0 +1,172 @@
+# Var Manager: Goal & MVP spec
+
+Source of truth for scope. Work order is in `BACKLOG.md`; rules and conventions are in `CLAUDE.md`.
+
+## Goal
+
+Var Manager keeps a library of 2,000–10,000 `.var` files, plus a creator-sorted archive of every download, under control. It has two parts with separate jobs:
+
+- **Desktop app:** everything about packages as files. Index, archive, an inbox for new downloads, enabling and disabling packages, cleanup, tags, dependency fixes, de-bloat.
+- **VaM plugin:** everything about characters. Browsing looks, applying them, and generating appearance and physics presets.
+
+It solves five problems:
+
+1. **Finding looks.** A look browser with thumbnails, both in the desktop app and in VaM.
+2. **Missing presets.** Many look `.var`s ship only a scene. The plugin extracts the Person atoms as appearance presets, plus breast and glute physics presets where those were changed.
+3. **Dependency mess.** For each look: see what's missing, fetch it from the archive or the Hub, or strip unwanted dependencies.
+4. **Bloat and load times.** Unused, old and duplicate packages move out of AddonPackages, and bundled copies of other creators' assets get de-bloated.
+5. **Archive and new downloads.** See what's archived versus installed. New `.var`s in an inbox folder get imported, archived, or deleted if they're duplicates.
+
+## Architecture
+
+The two parts split by domain, not importance. The desktop app handles packages as files; the plugin handles characters inside VaM. They exchange data through `<VaM>/Saves/PluginData/VarManager/`, which the plugin is allowed to write to:
+
+- desktop → plugin: package index, tags, look overrides
+- plugin → desktop: action queue (strip, de-bloat, restore from archive, tag changes)
+
+Only the desktop app changes `.var` files. The plugin reads packages and writes presets. The `.var` parsing, version rules, reference parsing and look heuristic live in one set of source files (`VarManager.Core/Shared`) that will compile into both.
+
+Locations:
+
+| Location | Example | Who writes |
+| --- | --- | --- |
+| AddonPackages | `<VaM>/AddonPackages/**` | desktop app; VaM's own Hub downloader |
+| Archive | `D:\VAM backup\<Creator>\` | desktop app, append-only |
+| Inbox | a chosen folder | the user's downloads |
+| Presets | `<VaM>/Custom/Atom/Person/...` | plugin |
+| Shared folder | `<VaM>/Saves/PluginData/VarManager/` | both |
+
+## Desktop app
+
+A C#/.NET Windows app with full file access, shipped as one standalone exe. It has no database and no runtime dependencies; its data is plain JSON files in a folder next to the exe. It owns the package index that both parts use. Operations on AddonPackages run with VaM closed, or are followed by a package rescan in VaM.
+
+### 1. Library index
+
+- Indexes three locations: AddonPackages (recursive), the archive and the inbox.
+- Records per package: creator, name, version, size, hash, location(s), contents (scenes, Person atoms, presets, assets) and dependencies.
+- Look detection: a package counts as a look if it has appearance presets, or scenes with Person atoms and little else. Manual overrides ("look" / "not a look") win on every rescan.
+- Incremental: only new or changed files are parsed again. Scans run when the app opens and when you press Refresh, never in the background.
+- Exports the index, tags and overrides to the shared folder for the plugin.
+
+### 2. Library browser, tags and collections
+
+- Browse all packages or only looks, with thumbnails and search by creator and name. Filters: location, missing dependencies, no preset, disabled, unused.
+- Favorites, ratings, tags and custom collections are stored in the app's own data files, keyed by `Creator.Package` so they survive version updates.
+
+### 3. Archive tracking
+
+- Layout: one folder per creator, `D:\VAM backup\<Creator>\`. The creator comes from the filename and is matched case-insensitively.
+- Status per package: installed only, archived only, both, or both but different (hash mismatch).
+- Keeps every version of every package; old versions only ever leave AddonPackages, never the archive.
+- Packages that are installed but not archived can be archived in one click.
+- The archive copy is the untouched original. Strip and de-bloat use it as their backup, and restore copies it back.
+
+### 4. Inbox
+
+- Checks a chosen folder for new `.var` files when the app opens and when you press Refresh.
+- Classifies each file:
+  - **duplicate:** same filename and same hash already archived or installed
+  - **conflict:** same filename, different hash (a re-upload)
+  - **older version:** a newer version of the package is already present
+  - **new**
+- Suggests an action per file: Import (copy to AddonPackages and to the archive), Archive only, or Delete (for duplicates). Nothing runs without your confirmation, one file at a time or in bulk.
+- New imports show their missing dependencies right away.
+
+### 5. Enable/disable packages
+
+- Disabling removes a package from AddonPackages; the archive copy stays. Enabling copies it back.
+- Works per package, per creator, per tag or per collection.
+- Warns when the package being disabled is a dependency of an enabled package or of your own scenes.
+
+### 6. Unused packages, old versions and duplicates
+
+- **Unused:** packages that aren't looks and that no enabled package, or scene or preset of your own in `Saves` and `Custom`, depends on.
+- **Old versions:** lower versions of a package where nothing pins that exact version. `.latest` and `.minN` references resolve to the newest version.
+- **Duplicates:** the same `Creator.Package.Version` present more than once in AddonPackages, for example in two subfolders.
+- Action for all three: disable or remove the extras in bulk, after reviewing the list.
+
+### 7. Strip dependencies
+
+- From the plugin's queue or directly: tick dependencies in a package's `meta.json`, remove them and repack. A log records the package, the removed dependencies and the date.
+- Content references stay in place. VaM may log errors when it tries to load them, but the package drops out of VaM's startup error report and is no longer highlighted red in the Package Manager.
+- A new version of the package arrives with the original `meta.json`, so the strip is redone from the log.
+
+### 8. De-bloat looks
+
+Look `.var`s often bundle copies of other creators' hair, clothing, morphs and textures, referenced as `SELF:/…`. Deleting those copies breaks the look; repointing them to an identical copy in the original package doesn't. Hair color and sim settings are stored in the scene or preset JSON, not in the hair files, so they survive the repoint.
+
+- Hashes every asset file in the look `.var` (`.vam`, `.vab`, `.vaj`, `.vmi`/`.vmb`, textures) and finds byte-identical files in other installed packages. Matching by hash, not by path, catches renamed or moved copies.
+- Classifies each asset:
+  - **matched:** an identical copy exists, so it can be repointed safely
+  - **modified:** a partial match with different bytes, so it stays
+  - **unmatched:** no source package is installed, so it stays and is flagged as a fetch candidate
+- Only an item whose files all match is repointed. If `.vab` and `.vam` match but `.vaj` differs, the item counts as modified.
+- For each matched item: replace every occurrence of the old path with `<Creator>.<Package>.<version>:/<path>` (a global replace, because paths also appear in storable IDs and morph UIDs), add the source package to the dependencies, delete the bundled copies and repack.
+- The creator's own morphs never match, so they always stay.
+- Reports the space saved per look and in total.
+
+### 9. Library report
+
+- Count and size of AddonPackages and of the archive, looks versus everything else, and the largest packages.
+- Missing dependencies across the library, sorted by how many packages need each one. Those the archive holds can be restored in one click.
+
+## VaM plugin (later phase)
+
+The character workspace inside VaM. It reads the desktop app's index and never modifies a `.var`.
+
+### 1. Look browser
+
+- A thumbnail grid of looks from the index, using the preset `.jpg`, or the scene `.jpg` when there is no preset.
+- Each tile shows: creator · package · version; preset badge (shipped / generated / none); dependency badge (OK / N missing); breast and glute physics badges (default / N changed).
+- Search by creator and name. Filters: tags, favorites, collections, no preset, missing dependencies, modified physics. Packages added since the last index show as a count, with a notice to press Refresh in Var Manager.
+- You can favorite or tag a look from inside VaM. The change goes to the desktop app through the shared folder.
+
+### 2. Actions per look
+
+Apply to the selected Person atom · add as a new Person atom · open the original scene · generate presets.
+
+### 3. Preset generation
+
+- Per look: a picker lists the Person atoms in the package's scene(s), and you tick which ones to extract.
+- Bulk: one pass over every look with no preset. It extracts every Person atom, then shows a review list where you delete the presets you don't want.
+- Output: `.vap` + `.jpg` under `Custom/Atom/Person/Appearance/<Creator>/<Package>/`, named `<Scene>_<AtomName>`.
+- Method: transform the scene JSON directly. `SELF:/…` references are rewritten to `<Creator>.<Package>.<version>:/…`.
+- Looks that already have a preset are skipped, unless you force it.
+
+### 4. Breast and glute physics
+
+- VaM keeps breast physics and glute physics as their own preset types, separate from appearance.
+- Reads `BreastControl`, `GluteControl` and the soft-body physics storables. Defaults come from a live Person atom in VaM.
+- Scenes normally leave out parameters at their default value; presets write all values. Both paths compare each value against its default.
+- Diff view per look: parameter · default · the look's value.
+- When physics are modified, preset generation also writes Breast Physics and Glute Physics presets next to the `.vap`.
+
+### 5. Dependency status per look
+
+- Lists dependencies, installed or missing.
+- "Fetch missing" takes what it can from the archive, through the desktop app's queue, and hands the rest to VaM's Hub downloader.
+- "Strip" and "De-bloat" queue the look for the desktop app.
+
+## Out of scope for MVP
+
+- Managing hair, clothing, morphs and skin textures as separate assets.
+- Lazy or on-demand package loading in the style of var_browser. That needs BepInEx.
+- Browsing the Hub for new looks.
+
+## Constraints
+
+- **Plugin sandbox:** VaM's restricted file API, older C#. Shared code follows the rules in `CLAUDE.md`.
+- **Files in use:** desktop operations on AddonPackages require VaM to be closed, or a package rescan in VaM afterwards.
+- **Edits don't carry over:** a new package version arrives without your strip or de-bloat. The log makes redoing it a one-click job.
+
+## Verify during build (needs the user in VaM)
+
+- [ ] Whether the Package Manager has a per-package option to ignore missing-dependency errors that also removes the package from the startup error report. If it doesn't, stripping `meta.json` is the only route. (Before D11.)
+- [ ] Whether a sandboxed plugin can open VaM's Hub downloader with a given list of packages. Fallback: the plugin shows the list. (Plugin phase.)
+- [ ] The preset JSON transform against presets VaM saves itself, on 10–20 looks, including physics. (Plugin phase.)
+- [ ] De-bloated looks load identically in VaM, on 5 real looks. (D12.)
+
+## Prior art
+
+- [VarLens](https://pypi.org/project/varlens-tui/): an open-source terminal tool with an orphan finder, a missing-package report and an SQLite scan cache.
+- [VAM Dependency Bridge](https://github.com/hasback-code/vambridge): copies missing `.var` files from a master archive into AddonPackages.
