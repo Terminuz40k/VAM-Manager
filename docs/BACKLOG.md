@@ -34,9 +34,9 @@ Acceptance criteria:
 Main window per docs/UI.md: sidebar navigation, content area, collapsible detail pane, status bar placeholder. Built-in Fluent theme following Windows light/dark. Own MVVM base classes (ObservableObject, RelayCommand) and simple section navigation. Window size, position and last section remembered.
 
 Acceptance criteria:
-- [ ] Sidebar shows only sections that exist so far (Log, Settings)
+- [x] Sidebar shows only sections that exist so far (Log, Settings)
 - [ ] Switching Windows between light and dark mode restyles the app
-- [ ] No third-party UI libraries
+- [x] No third-party UI libraries
 
 #### D0-2 Settings
 

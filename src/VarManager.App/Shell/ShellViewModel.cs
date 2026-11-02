@@ -1,0 +1,123 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Input;
+using VarManager.App.Mvvm;
+using VarManager.Core.Settings;
+
+namespace VarManager.App.Shell;
+
+/// <summary>
+/// The main window: sidebar navigation, the selected section's content, the collapsible
+/// detail pane and the status bar (docs/UI.md, "Window layout").
+/// </summary>
+public sealed class ShellViewModel : ObservableObject
+{
+    public const double MinDetailPaneWidth = 240;
+    public const double MaxDetailPaneWidth = 640;
+
+    private readonly UiState _ui;
+    private SectionViewModel _selectedSection;
+    private bool _isDetailPaneOpen;
+    private double _detailPaneWidth;
+    private string _statusText;
+
+    public ShellViewModel(IEnumerable<SectionViewModel> sections, UiState ui, string statusText)
+    {
+        _ui = ui;
+        var all = sections.ToList();
+        if (all.Count == 0)
+            throw new ArgumentException("The shell needs at least one section.", nameof(sections));
+
+        TopSections = new ReadOnlyObservableCollection<SectionViewModel>(new(all.Where(s => !s.IsPinnedToBottom).ToList()));
+        BottomSections = new ReadOnlyObservableCollection<SectionViewModel>(new(all.Where(s => s.IsPinnedToBottom).ToList()));
+
+        _selectedSection = all.FirstOrDefault(s => s.Key == ui.LastSection)
+            ?? TopSections.FirstOrDefault()
+            ?? all[0];
+        _selectedSection.IsSelected = true;
+        foreach (var section in all)
+            section.PropertyChanged += OnSectionPropertyChanged;
+
+        _isDetailPaneOpen = !ui.DetailPaneCollapsed;
+        _detailPaneWidth = ClampWidth(ui.DetailPaneWidth);
+        _statusText = statusText;
+
+        ToggleDetailPaneCommand = new RelayCommand(() => IsDetailPaneOpen = !IsDetailPaneOpen);
+    }
+
+    public ReadOnlyObservableCollection<SectionViewModel> TopSections { get; }
+
+    public ReadOnlyObservableCollection<SectionViewModel> BottomSections { get; }
+
+    public ICommand ToggleDetailPaneCommand { get; }
+
+    public SectionViewModel SelectedSection
+    {
+        get => _selectedSection;
+        set
+        {
+            var previous = _selectedSection;
+            if (!SetProperty(ref _selectedSection, value))
+                return;
+
+            previous.IsSelected = false;
+            value.IsSelected = true;
+            _ui.LastSection = value.Key;
+        }
+    }
+
+    public bool IsDetailPaneOpen
+    {
+        get => _isDetailPaneOpen;
+        set
+        {
+            if (!SetProperty(ref _isDetailPaneOpen, value))
+                return;
+
+            _ui.DetailPaneCollapsed = !value;
+            OnPropertyChanged(nameof(DetailPaneColumnWidth));
+        }
+    }
+
+    public double DetailPaneWidth
+    {
+        get => _detailPaneWidth;
+        private set
+        {
+            if (SetProperty(ref _detailPaneWidth, value))
+                _ui.DetailPaneWidth = value;
+        }
+    }
+
+    /// <summary>
+    /// Bound two-way to the detail pane's column, so dragging the splitter updates the width
+    /// and collapsing the pane shrinks the column to zero without losing the remembered width.
+    /// </summary>
+    public GridLength DetailPaneColumnWidth
+    {
+        get => IsDetailPaneOpen ? new GridLength(DetailPaneWidth) : new GridLength(0);
+        set
+        {
+            if (IsDetailPaneOpen && value.IsAbsolute && value.Value > 0)
+                DetailPaneWidth = ClampWidth(value.Value);
+            OnPropertyChanged();
+        }
+    }
+
+    public string StatusText
+    {
+        get => _statusText;
+        set => SetProperty(ref _statusText, value);
+    }
+
+    private void OnSectionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // The sidebar's radio buttons set IsSelected directly; follow them.
+        if (e.PropertyName == nameof(SectionViewModel.IsSelected) && sender is SectionViewModel { IsSelected: true } section)
+            SelectedSection = section;
+    }
+
+    private static double ClampWidth(double width) =>
+        double.IsFinite(width) ? Math.Clamp(width, MinDetailPaneWidth, MaxDetailPaneWidth) : UiState.DefaultDetailPaneWidth;
+}
