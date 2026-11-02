@@ -6,6 +6,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fixtures/VarManager.Fixtures.csproj" />
+    <Project Path="tests/VarManager.App.Tests/VarManager.App.Tests.csproj" />
     <Project Path="tests/VarManager.Core.Tests/VarManager.Core.Tests.csproj" />
   </Folder>
 </Solution>
