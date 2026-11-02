@@ -109,8 +109,8 @@ Acceptance criteria:
 Open the zip, list entries, read meta.json tolerating BOM, trailing commas, comments and string-typed numbers. Flatten nested dependencies.
 
 Acceptance criteria:
-- [ ] Broken zip or meta.json marks the package `unreadable` with a reason; the scan continues
-- [ ] Direct and transitive dependencies are both available
+- [x] Broken zip or meta.json marks the package `unreadable` with a reason; the scan continues
+- [x] Direct and transitive dependencies are both available
 
 #### D1-4 Content summary
 
