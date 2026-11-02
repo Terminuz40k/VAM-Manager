@@ -6,6 +6,7 @@ using VarManager.App.Sections;
 using VarManager.App.Shell;
 using VarManager.Core;
 using VarManager.Core.Data;
+using VarManager.Core.Logging;
 using VarManager.Core.Settings;
 
 namespace VarManager.App;
@@ -24,6 +25,7 @@ public partial class App : Application
         var loaded = _settingsStore.Load();
         _settings = loaded.Value;
 
+        var actionLog = new ActionLog(dataDirectory);
         var settingsSection = new SettingsSectionViewModel(_settings, _settingsStore.Save, PickFolder, dataDirectory);
 
         // Until the folders are set up there is nothing to scan, so open on Settings.
@@ -31,7 +33,7 @@ public partial class App : Application
             _settings.Ui.LastSection = SettingsSectionViewModel.SectionKey;
 
         var shell = new ShellViewModel(
-            [new LogSectionViewModel(), settingsSection],
+            [new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             StatusFor(loaded.Status, settingsSection.CanScan));
 

@@ -11,7 +11,7 @@
     <Window.Resources>
         <!-- One view per section type. Placeholders until the section's bucket is built. -->
         <DataTemplate DataType="{x:Type sections:LogSectionViewModel}">
-            <TextBlock Style="{StaticResource SecondaryText}" Text="Nothing has been logged yet. File actions will be listed here once they run." />
+            <sections:LogView />
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:SettingsSectionViewModel}">
             <sections:SettingsView />

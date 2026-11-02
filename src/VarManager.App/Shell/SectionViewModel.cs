@@ -47,4 +47,9 @@ public abstract class SectionViewModel : ObservableObject
     }
 
     public bool HasBadge => Badge > 0;
+
+    /// <summary>Called each time the section is shown, including at startup. Sections refresh here.</summary>
+    public virtual void OnActivated()
+    {
+    }
 }

@@ -63,8 +63,8 @@ Acceptance criteria:
 Append-only action log in `actions.jsonl`, one JSON object per line: action, source, destination, SHA-256, timestamp, result. A simple log view in the app.
 
 Acceptance criteria:
-- [ ] Every IFileOps call writes one entry, including dry-runs (marked as such)
-- [ ] Log view lists entries newest first and filters by action
+- [x] Every IFileOps call writes one entry, including dry-runs (marked as such)
+- [x] Log view lists entries newest first and filters by action
 
 #### D0-7 Pending changes queue (core)
 

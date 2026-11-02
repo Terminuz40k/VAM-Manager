@@ -44,6 +44,7 @@ public sealed class ShellViewModel : ObservableObject
         _statusText = statusText;
 
         ToggleDetailPaneCommand = new RelayCommand(() => IsDetailPaneOpen = !IsDetailPaneOpen);
+        _selectedSection.OnActivated();
     }
 
     public ReadOnlyObservableCollection<SectionViewModel> TopSections { get; }
@@ -64,6 +65,7 @@ public sealed class ShellViewModel : ObservableObject
             previous.IsSelected = false;
             value.IsSelected = true;
             _ui.LastSection = value.Key;
+            value.OnActivated();
         }
     }
 

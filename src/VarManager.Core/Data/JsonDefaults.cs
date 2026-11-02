@@ -9,9 +9,12 @@ namespace VarManager.Core.Data;
 /// </summary>
 public static class JsonDefaults
 {
-    public static JsonSerializerOptions DataFile { get; } = Create();
+    public static JsonSerializerOptions DataFile { get; } = Create(indented: true);
 
-    private static JsonSerializerOptions Create()
+    /// <summary>Same rules, one object per line (actions.jsonl).</summary>
+    public static JsonSerializerOptions JsonLines { get; } = Create(indented: false);
+
+    private static JsonSerializerOptions Create(bool indented)
     {
         var options = new JsonSerializerOptions
         {
@@ -20,7 +23,8 @@ public static class JsonDefaults
             ReadCommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true,
             NumberHandling = JsonNumberHandling.AllowReadingFromString,
-            WriteIndented = true,
+            DefaultIgnoreCondition = indented ? JsonIgnoreCondition.Never : JsonIgnoreCondition.WhenWritingNull,
+            WriteIndented = indented,
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         options.MakeReadOnly(populateMissingResolver: true);
