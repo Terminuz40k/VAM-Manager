@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Plugin-compatible code. VaM's in-game compiler (Unity Mono) will compile these files later,
+    so this project is held to an old target and language version on purpose. See CLAUDE.md,
+    "Shared code constraints". Do not raise these settings or add package references.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>VarManager.Core.Shared</RootNamespace>
+  </PropertyGroup>
+
+</Project>

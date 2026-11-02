@@ -23,11 +23,11 @@ Repo, settings and the safety primitives every later bucket uses.
 Create the solution layout from CLAUDE.md (App, Core, Core/Shared, Tests, Fixtures). Add .editorconfig, nullable enabled except Shared, a GitHub Actions workflow on windows-latest, and self-contained single-file publish.
 
 Acceptance criteria:
-- [ ] `dotnet build` and `dotnet test` pass locally and in CI
-- [ ] CI publishes one self-contained VarManager.exe as a build artifact
-- [ ] The app and Core projects reference no NuGet packages; only the test project references xUnit
-- [ ] Empty WPF window starts
-- [ ] Core/Shared builds with nullable disabled
+- [x] `dotnet build` and `dotnet test` pass locally and in CI
+- [x] CI publishes one self-contained VarManager.exe as a build artifact
+- [x] The app and Core projects reference no NuGet packages; only the test project references xUnit
+- [x] Empty WPF window starts
+- [x] Core/Shared builds with nullable disabled
 
 #### D0-6 App shell and theme
 

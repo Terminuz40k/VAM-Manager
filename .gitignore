@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+publish/
+artifacts/
+TestResults/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# App data written next to the exe during local runs
+VarManagerData/
+
+# Never commit real packages (CLAUDE.md); tests build synthetic ones
+*.var
