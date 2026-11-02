@@ -38,6 +38,34 @@ public class ContentSummaryTests : IDisposable
     }
 
     [Fact]
+    public void Legacy_look_presets_under_Saves_Person_appearance_count_as_presets()
+    {
+        // Seen in real packages: the look ships only as a legacy preset next to its scene.
+        var path = new VarBuilder("Dnaddr", "Yuki", 1)
+            .AddFile("Saves/Person/appearance/Yuki.json", """{ "atoms": [] }""")
+            .AddFile("Saves/Person/appearance/Yuki.jpg", VarBuilder.TinyJpeg)
+            .AddFile("Saves/Person/pose/Stand.json", "{}")
+            .Build(_temp.Path);
+
+        Assert.Equal(1, VarReader.Read(path).Content!.AppearancePresets);
+    }
+
+    [Fact]
+    public void Morphs_in_dsf_format_count_and_a_morph_in_both_formats_counts_once()
+    {
+        // Seen in real packages: some ship DAZ .dsf morphs, some ship .dsf next to .vmi/.vmb.
+        const string folder = "Custom/Atom/Person/Morphs/female/Creator/";
+        var path = new VarBuilder("A", "B", 1)
+            .AddFile(folder + "Both.vmi", "{}").AddFile(folder + "Both.vmb", [1]).AddFile(folder + "Both.dsf", "{}")
+            .AddFile(folder + "VmiOnly.vmi", "{}").AddFile(folder + "VmiOnly.vmb", [1])
+            .AddFile(folder + "DsfOnly.dsf", "{}")
+            .AddFile("Custom/Scripts/Creator/Plugin/Morph.dsf", "{}")
+            .Build(_temp.Path);
+
+        Assert.Equal(3, VarReader.Read(path).Content!.Morphs);
+    }
+
+    [Fact]
     public void Total_size_is_the_sum_of_uncompressed_entries()
     {
         var path = new VarBuilder("A", "B", 1).AddTexture("t", 5000).AddFile("readme.txt", "hello").Build(_temp.Path);
