@@ -11,25 +11,17 @@ Status: planning done; nothing built yet. Next item: **D0-1 Solution skeleton an
 
 ## One-time setup
 
-1. **Repo.** Commit these files to the root of `VAM-Manager` (`CLAUDE.md`, `README.md`, `jira-import.csv`, `docs/`).
-2. **Jira (project VM).** In Jira, go to Settings → System → External system import → CSV, and pick project **VM**. Map the columns:
-   - Issue Id → Issue Id
-   - Parent Id → Parent
-   - Issue Type → Issue Type
-   - Summary → Summary
-   - Description → Description
-   - every Labels column → Labels
-
-   That imports 15 epics and 57 stories, with each story under its epic. Afterwards, delete `jira-import.csv` from the repo or leave it as a record.
+1. ✅ **Repo.** These files are committed to the root of `VAM-Manager`.
+2. ✅ **Jira (project VM).** The 15 epics and 57 stories from `jira-import.csv` are created, each story under its epic. Jira keys match the CSV Issue Id (`VM-1` is D0, `VM-2` is D0-1, and so on). The CSV stays as a record.
 3. **Board.** Add the columns To Do, In Progress, In Review, Waiting on me and Done. Set a WIP limit of 1 on In Progress. Turn on the Kanban backlog so only the next items show on the board.
 4. **GitHub ↔ Jira.** Install the "GitHub for Jira" app and connect the repo. Branches, commits and PRs that start with `VM-<n>` then show up on the issue.
-5. **Confluence (space VAMManager).** Paste `docs/SPEC.md` as the spec page and link it from the space home. Keep the repo copy as the source of truth.
+5. ✅ **Confluence (space VAMManager).** `docs/SPEC.md` is the page "Var Manager: Goal & MVP spec", linked from the space home. Keep the repo copy as the source of truth.
 
 ## Starting Claude Code
 
 Open the repo in VS Code and give Claude Code this first prompt:
 
-> Read CLAUDE.md, docs/SPEC.md and docs/BACKLOG.md. Then start item D0-1. Its Jira key is VM-__ (look it up in Jira by summary if you have access). Follow the working agreement, and stop when D0-1's acceptance criteria pass and the PR is ready.
+> Read CLAUDE.md, docs/SPEC.md and docs/BACKLOG.md. Then start item D0-1. Its Jira key is VM-2. Follow the working agreement, and stop when D0-1's acceptance criteria pass and the PR is ready.
 
 Each item after that:
 
