@@ -1,0 +1,75 @@
+using System.Xml.Linq;
+
+namespace VarManager.Core.Tests;
+
+/// <summary>
+/// Guards the dependency and language rules from CLAUDE.md: no runtime NuGet packages,
+/// and a plugin-compatible Shared project.
+/// </summary>
+public class SolutionStructureTests
+{
+    private static readonly string RepoRoot = FindRepoRoot();
+
+    [Theory]
+    [InlineData("src/VarManager.App/VarManager.App.csproj")]
+    [InlineData("src/VarManager.Core/VarManager.Core.csproj")]
+    [InlineData("src/VarManager.Core/Shared/VarManager.Core.Shared.csproj")]
+    public void Shipped_projects_reference_no_NuGet_packages(string projectPath)
+    {
+        var project = LoadProject(projectPath);
+
+        var packages = project.Descendants("PackageReference")
+            .Select(e => (string?)e.Attribute("Include"))
+            .ToList();
+
+        Assert.Empty(packages);
+    }
+
+    [Fact]
+    public void Shared_build_props_add_no_NuGet_packages()
+    {
+        var props = XDocument.Load(Path.Combine(RepoRoot, "Directory.Build.props"));
+
+        Assert.Empty(props.Descendants("PackageReference"));
+    }
+
+    [Fact]
+    public void Shared_project_has_nullable_disabled()
+    {
+        var project = LoadProject("src/VarManager.Core/Shared/VarManager.Core.Shared.csproj");
+
+        Assert.Equal("disable", Property(project, "Nullable"));
+    }
+
+    [Fact]
+    public void Shared_project_uses_conservative_language_and_target()
+    {
+        var project = LoadProject("src/VarManager.Core/Shared/VarManager.Core.Shared.csproj");
+
+        Assert.Equal("7.3", Property(project, "LangVersion"));
+        Assert.Equal("netstandard2.0", Property(project, "TargetFramework"));
+        Assert.Equal("disable", Property(project, "ImplicitUsings"));
+    }
+
+    [Fact]
+    public void Core_project_does_not_compile_Shared_sources_itself()
+    {
+        var project = LoadProject("src/VarManager.Core/VarManager.Core.csproj");
+
+        Assert.Contains("Shared/**", Property(project, "DefaultItemExcludes"));
+    }
+
+    private static XDocument LoadProject(string relativePath) =>
+        XDocument.Load(Path.Combine(RepoRoot, relativePath));
+
+    private static string? Property(XDocument project, string name) =>
+        project.Descendants(name).Select(e => e.Value.Trim()).FirstOrDefault();
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "VarManager.slnx")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root (VarManager.slnx) not found.");
+    }
+}
