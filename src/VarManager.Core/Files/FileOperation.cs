@@ -1,0 +1,47 @@
+namespace VarManager.Core.Files;
+
+public enum FileOpKind
+{
+    Copy,
+    Move,
+    /// <summary>Permanent delete, only allowed when an identical archive copy is verified.</summary>
+    Delete,
+    /// <summary>Delete to the Recycle Bin.</summary>
+    Recycle,
+    /// <summary>Atomic replace of a file's contents (repack).</summary>
+    Replace,
+}
+
+public enum FileOpOutcome
+{
+    /// <summary>The operation ran and was verified.</summary>
+    Done,
+    /// <summary>Dry-run: every check passed; nothing was changed.</summary>
+    WouldRun,
+    /// <summary>A safety rule stopped it (archive is append-only, VaM is running, ...).</summary>
+    Blocked,
+    /// <summary>It was attempted, or would be, and failed; nothing was changed.</summary>
+    Failed,
+}
+
+/// <summary>Per-call switches. The pending queue passes these through on Dry-run and Apply.</summary>
+public sealed record FileOpOptions(bool DryRun = false, bool AllowWhileVamRunning = false)
+{
+    public static FileOpOptions Default { get; } = new();
+
+    public static FileOpOptions DryRunOnly { get; } = new(DryRun: true);
+}
+
+/// <summary>What happened to one file operation: enough for the action log and the review lists.</summary>
+public sealed record FileOpResult(
+    FileOpKind Kind,
+    string Source,
+    string? Destination,
+    FileOpOutcome Outcome,
+    string? Sha256 = null,
+    long? Size = null,
+    string? Message = null,
+    bool DryRun = false)
+{
+    public bool Succeeded => Outcome is FileOpOutcome.Done or FileOpOutcome.WouldRun;
+}

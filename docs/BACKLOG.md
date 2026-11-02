@@ -53,10 +53,10 @@ Acceptance criteria:
 One IFileOps service that every file change goes through: copy with hash verify, move, delete to Recycle Bin, atomic replace, dry-run mode, VaM.exe running check.
 
 Acceptance criteria:
-- [ ] Dry-run performs no file changes and returns the planned operations
-- [ ] Atomic replace leaves the original intact if the write fails
-- [ ] Running VaM.exe is detected and blocks AddonPackages operations unless overridden
-- [ ] Unit tests against temp folders
+- [x] Dry-run performs no file changes and returns the planned operations
+- [x] Atomic replace leaves the original intact if the write fails
+- [x] Running VaM.exe is detected and blocks AddonPackages operations unless overridden
+- [x] Unit tests against temp folders
 
 #### D0-4 Action log
 

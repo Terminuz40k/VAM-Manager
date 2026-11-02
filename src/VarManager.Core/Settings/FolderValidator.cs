@@ -1,3 +1,5 @@
+using VarManager.Core.Files;
+
 namespace VarManager.Core.Settings;
 
 public enum FolderField
@@ -105,12 +107,7 @@ public static class FolderValidator
     }
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or somewhere below it (case-insensitive).</summary>
-    public static bool IsSameOrInside(string path, string folder)
-    {
-        var p = Path.TrimEndingDirectorySeparator(path) + Path.DirectorySeparatorChar;
-        var f = Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar;
-        return p.StartsWith(f, StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsSameOrInside(string path, string folder) => PathRules.IsSameOrInside(path, folder);
 
     private static string? CheckExisting(string? raw, FolderField field, string missingMessage, List<FolderProblem> problems)
     {
