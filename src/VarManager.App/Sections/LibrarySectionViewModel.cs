@@ -3,6 +3,7 @@ using System.Windows.Input;
 using VarManager.App.Mvvm;
 using VarManager.App.Selection;
 using VarManager.App.Shell;
+using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
 using VarManager.Core.Settings;
 
@@ -28,16 +29,23 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     private readonly ListViewState _state;
     private readonly Func<string?> _addonPackagesRoot;
+    private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private List<PackageRowViewModel> _all = [];
     private IReadOnlyList<PackageRowViewModel> _rows = [];
     private Func<PackageRowViewModel, bool>? _filter;
     private string _summary = "No packages yet";
 
-    public LibrarySectionViewModel(ListViewState state, Func<string?> addonPackagesRoot, Action<string>? copyText = null, Action<string>? showInExplorer = null)
+    public LibrarySectionViewModel(
+        ListViewState state,
+        Func<string?> addonPackagesRoot,
+        Action<string>? copyText = null,
+        Action<string>? showInExplorer = null,
+        Func<IndexRecord, ThumbnailViewModel>? thumbnails = null)
         : base(SectionKey, "Library", "")
     {
         _state = state;
         _addonPackagesRoot = addonPackagesRoot;
+        _thumbnails = thumbnails;
         if (SortKey(_state.SortColumn) is null)
             _state.SortColumn = CreatorColumn;
 
@@ -92,7 +100,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var graph = new DependencyGraph(index);
         var root = _addonPackagesRoot();
         _all = index.In(PackageLocation.AddonPackages)
-            .Select(r => new PackageRowViewModel(r, FolderOf(r.Path, root), graph.MissingDependencies(r).Count))
+            .Select(r => new PackageRowViewModel(r, FolderOf(r.Path, root), graph.MissingDependencies(r).Count, _thumbnails))
             .ToList();
         Apply();
         if (selectedPaths.Count > 0)

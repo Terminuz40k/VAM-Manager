@@ -1,5 +1,6 @@
 using VarManager.App.Mvvm;
 using VarManager.App.Selection;
+using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
 
 namespace VarManager.App.Sections;
@@ -7,11 +8,14 @@ namespace VarManager.App.Sections;
 /// <summary>One package file in the Library list.</summary>
 public sealed class PackageRowViewModel : ObservableObject, ISelectable
 {
+    private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
+    private ThumbnailViewModel? _thumbnail;
     private bool _isSelected;
 
-    public PackageRowViewModel(IndexRecord record, string folder, int missingDependencies)
+    public PackageRowViewModel(IndexRecord record, string folder, int missingDependencies, Func<IndexRecord, ThumbnailViewModel>? thumbnails = null)
     {
         Record = record;
+        _thumbnails = thumbnails;
         Folder = folder;
         MissingDependencies = missingDependencies;
         Creator = record.Creator ?? "";
@@ -53,6 +57,9 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     /// <summary>The unreadable reason or the full name, for the tooltip.</summary>
     public string ToolTip => Record.Unreadable ? Record.Reason ?? "Unreadable" : Record.FullName ?? Record.Path;
+
+    /// <summary>Created when a view first asks for it; null without a thumbnail source.</summary>
+    public ThumbnailViewModel? Thumbnail => _thumbnail ??= _thumbnails?.Invoke(Record);
 
     public bool IsSelected
     {

@@ -24,6 +24,31 @@ public static class Formatting
         return value.ToString(format, CultureInfo.CurrentCulture) + " " + Units[unit];
     }
 
+    /// <summary>
+    /// Initials for a placeholder: the first letters of the first two words of the creator name,
+    /// where CamelCase and separators split words ("AcidBubbles" → "AB", "vamX_team" → "VX", "Driftwood" → "D").
+    /// </summary>
+    public static string Initials(string? creator)
+    {
+        if (string.IsNullOrWhiteSpace(creator))
+            return "?";
+        var initials = new System.Text.StringBuilder(2);
+        char previous = ' ';
+        foreach (var c in creator)
+        {
+            var startsWord = char.IsLetterOrDigit(c)
+                && (!char.IsLetterOrDigit(previous) || (char.IsUpper(c) && char.IsLower(previous)));
+            if (startsWord)
+            {
+                initials.Append(char.ToUpperInvariant(c));
+                if (initials.Length == 2)
+                    break;
+            }
+            previous = c;
+        }
+        return initials.Length == 0 ? "?" : initials.ToString();
+    }
+
     /// <summary>First and last few characters of a SHA-256, e.g. "9f2c…e1a4".</summary>
     public static string ShortHash(string? sha256) =>
         string.IsNullOrEmpty(sha256) || sha256.Length <= 12 ? sha256 ?? "" : $"{sha256[..4]}…{sha256[^4..]}";
