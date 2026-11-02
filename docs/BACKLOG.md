@@ -146,8 +146,8 @@ Acceptance criteria:
 Walk the three locations (AddonPackages recursively), record each .var with its location type, parse with D1.
 
 Acceptance criteria:
-- [ ] Fixture library of 10,000 packages indexes completely
-- [ ] Files that are not .var are ignored
+- [x] Fixture library of 10,000 packages indexes completely
+- [x] Files that are not .var are ignored
 
 #### D2-3 Incremental refresh
 
