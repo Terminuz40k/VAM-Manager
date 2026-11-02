@@ -43,6 +43,7 @@ public sealed class VarBuilder
     private MetaStyle _metaStyle = MetaStyle.Valid;
     private bool _brokenZip;
     private string? _description;
+    private string? _rawMeta;
 
     public VarBuilder(string creator, string package, int version)
     {
@@ -71,6 +72,13 @@ public sealed class VarBuilder
     public VarBuilder WithDescription(string description)
     {
         _description = description;
+        return this;
+    }
+
+    /// <summary>Writes this text as meta.json instead of the generated one (for odd real-world shapes).</summary>
+    public VarBuilder WithRawMeta(string json)
+    {
+        _rawMeta = json;
         return this;
     }
 
@@ -183,7 +191,7 @@ public sealed class VarBuilder
         return memory.ToArray();
     }
 
-    public string MetaJson() => FormatMeta(MetaObject(), _metaStyle);
+    public string MetaJson() => _rawMeta ?? FormatMeta(MetaObject(), _metaStyle);
 
     private void WriteTo(Stream output)
     {
