@@ -117,8 +117,8 @@ Acceptance criteria:
 From the entries and scene JSON: count scenes, Person atoms per scene, appearance presets, assets by type (hair, clothing, morphs, textures), and total size.
 
 Acceptance criteria:
-- [ ] Person atoms are detected by atom type in scene JSON
-- [ ] Large scenes parse without loading the whole package into memory
+- [x] Person atoms are detected by atom type in scene JSON
+- [x] Large scenes parse without loading the whole package into memory
 
 #### D1-5 Hashing with cache
 
