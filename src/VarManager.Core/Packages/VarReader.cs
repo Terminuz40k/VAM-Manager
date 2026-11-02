@@ -43,7 +43,8 @@ public sealed record VarReadResult(
     VarStatus Status,
     string? Reason,
     VarMeta? Meta,
-    IReadOnlyList<VarEntry> Entries)
+    IReadOnlyList<VarEntry> Entries,
+    ContentSummary? Content = null)
 {
     public bool IsReadable => Status == VarStatus.Ok;
 }
@@ -73,6 +74,7 @@ public static class VarReader
             return Unreadable(path, null, $"File name: {nameError}", []);
 
         IReadOnlyList<VarEntry> entries = [];
+        ContentSummary? content = null;
         try
         {
             using var zip = ZipFile.OpenRead(path);
@@ -80,28 +82,29 @@ public static class VarReader
                 .Where(e => !e.FullName.EndsWith('/'))
                 .Select(e => new VarEntry(e.FullName.Replace('\\', '/'), e.Length))
                 .ToList();
+            content = ContentSummarizer.Summarize(zip);
 
             var metaEntry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, MetaEntryName, StringComparison.OrdinalIgnoreCase));
             if (metaEntry is null)
-                return Unreadable(path, name, "The package has no meta.json.", entries);
+                return Unreadable(path, name, "The package has no meta.json.", entries, content);
 
             string text;
             using (var reader = new StreamReader(metaEntry.Open(), Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
                 text = reader.ReadToEnd();
 
-            return new VarReadResult(path, name, VarStatus.Ok, null, ParseMeta(text), entries);
+            return new VarReadResult(path, name, VarStatus.Ok, null, ParseMeta(text), entries, content);
         }
         catch (JsonException ex)
         {
-            return Unreadable(path, name, $"meta.json isn't valid JSON: {ex.Message}", entries);
+            return Unreadable(path, name, $"meta.json isn't valid JSON: {ex.Message}", entries, content);
         }
         catch (InvalidDataException ex)
         {
-            return Unreadable(path, name, $"The zip is damaged: {ex.Message}", entries);
+            return Unreadable(path, name, $"The zip is damaged: {ex.Message}", entries, content);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException)
         {
-            return Unreadable(path, name, $"The file couldn't be read: {ex.Message}", entries);
+            return Unreadable(path, name, $"The file couldn't be read: {ex.Message}", entries, content);
         }
     }
 
@@ -162,8 +165,8 @@ public static class VarReader
         };
     }
 
-    private static VarReadResult Unreadable(string path, PackageName? name, string reason, IReadOnlyList<VarEntry> entries) =>
-        new(path, name, VarStatus.Unreadable, reason, null, entries);
+    private static VarReadResult Unreadable(string path, PackageName? name, string reason, IReadOnlyList<VarEntry> entries, ContentSummary? content = null) =>
+        new(path, name, VarStatus.Unreadable, reason, null, entries, content);
 
     /// <summary>Property lookup that ignores case, as hand-edited meta.json files vary.</summary>
     private static bool TryGet(JsonElement obj, string name, out JsonElement value)
