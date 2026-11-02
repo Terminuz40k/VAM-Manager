@@ -52,6 +52,23 @@ public class SolutionStructureTests
     }
 
     [Fact]
+    public void Shared_sources_avoid_APIs_the_VaM_plugin_sandbox_lacks()
+    {
+        string[] forbidden = ["System.IO", "System.Text.Json", "async ", "await ", "System.Threading.Tasks", "File.", "Directory."];
+        var sources = Directory.GetFiles(Path.Combine(RepoRoot, "src", "VarManager.Core", "Shared"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
+
+        var hits = sources
+            .SelectMany(f => File.ReadLines(f).Select((line, i) => (File: Path.GetFileName(f), Line: i + 1, Text: line)))
+            .Where(l => !l.Text.TrimStart().StartsWith("//") && !l.Text.TrimStart().StartsWith("///"))
+            .Where(l => forbidden.Any(l.Text.Contains))
+            .Select(l => $"{l.File}:{l.Line}: {l.Text.Trim()}")
+            .ToList();
+
+        Assert.Empty(hits);
+    }
+
+    [Fact]
     public void Core_project_does_not_compile_Shared_sources_itself()
     {
         var project = LoadProject("src/VarManager.Core/VarManager.Core.csproj");

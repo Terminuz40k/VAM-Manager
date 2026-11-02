@@ -82,7 +82,7 @@ Test helper that builds synthetic .var zips: meta.json (valid, BOM, trailing com
 
 Acceptance criteria:
 - [x] Generates a 10,000-package fixture library in under a minute
-- [ ] Used by the tests in D1
+- [x] Used by the tests in D1
 
 ### D1: Reading .var files
 
@@ -93,8 +93,8 @@ Turn a .var file into structured data, tolerating real-world mess.
 Parse `Creator.Package.Version.var` into creator, package, version. Case-insensitive identity, original case preserved.
 
 Acceptance criteria:
-- [ ] Valid names parse; invalid names are reported, not thrown
-- [ ] Plugin-compatible: no System.IO, conservative C#
+- [x] Valid names parse; invalid names are reported, not thrown
+- [x] Plugin-compatible: no System.IO, conservative C#
 
 #### D1-2 Dependency reference parsing and resolution (Shared)
 
