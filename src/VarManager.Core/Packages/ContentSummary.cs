@@ -11,7 +11,10 @@ public sealed record ContentSummary
 {
     public IReadOnlyList<SceneInfo> Scenes { get; init; } = [];
 
-    /// <summary>Appearance presets (.vap under Custom/Atom/Person/Appearance).</summary>
+    /// <summary>
+    /// Appearance presets: .vap under Custom/Atom/Person/Appearance, plus legacy look presets
+    /// (.json under Saves/Person/appearance), which VaM still loads.
+    /// </summary>
     public int AppearancePresets { get; init; }
 
     /// <summary>Hair items (one .vam each under Custom/Hair).</summary>
@@ -20,7 +23,10 @@ public sealed record ContentSummary
     /// <summary>Clothing items (one .vam each under Custom/Clothing).</summary>
     public int Clothing { get; init; }
 
-    /// <summary>Morphs (one .vmi each under Custom/Atom/Person/Morphs).</summary>
+    /// <summary>
+    /// Morphs under Custom/Atom/Person/Morphs, in VaM's .vmi format or DAZ's .dsf. A morph shipped
+    /// in both formats (same path, different extension) counts once.
+    /// </summary>
     public int Morphs { get; init; }
 
     /// <summary>Image files under Custom/Atom/Person/Textures.</summary>
@@ -42,7 +48,8 @@ public static class ContentSummarizer
     public static ContentSummary Summarize(ZipArchive zip)
     {
         var scenes = new List<SceneInfo>();
-        int presets = 0, hair = 0, clothing = 0, morphs = 0, textures = 0;
+        var morphs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int presets = 0, hair = 0, clothing = 0, textures = 0;
         long total = 0;
 
         foreach (var entry in zip.Entries)
@@ -54,14 +61,15 @@ public static class ContentSummarizer
 
             if (IsUnder(path, "Saves/scene/") && Has(path, ".json"))
                 scenes.Add(new SceneInfo(path, CountPersons(entry)));
-            else if (IsUnder(path, "Custom/Atom/Person/Appearance/") && Has(path, ".vap"))
+            else if ((IsUnder(path, "Custom/Atom/Person/Appearance/") && Has(path, ".vap"))
+                     || (IsUnder(path, "Saves/Person/appearance/") && Has(path, ".json")))
                 presets++;
             else if (IsUnder(path, "Custom/Hair/") && Has(path, ".vam"))
                 hair++;
             else if (IsUnder(path, "Custom/Clothing/") && Has(path, ".vam"))
                 clothing++;
-            else if (IsUnder(path, "Custom/Atom/Person/Morphs/") && Has(path, ".vmi"))
-                morphs++;
+            else if (IsUnder(path, "Custom/Atom/Person/Morphs/") && (Has(path, ".vmi") || Has(path, ".dsf")))
+                morphs.Add(path[..path.LastIndexOf('.')]);
             else if (IsUnder(path, "Custom/Atom/Person/Textures/") && ImageExtensions.Any(x => Has(path, x)))
                 textures++;
         }
@@ -72,7 +80,7 @@ public static class ContentSummarizer
             AppearancePresets = presets,
             Hair = hair,
             Clothing = clothing,
-            Morphs = morphs,
+            Morphs = morphs.Count,
             Textures = textures,
             TotalSize = total,
         };
