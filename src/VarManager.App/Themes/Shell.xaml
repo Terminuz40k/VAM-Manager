@@ -10,6 +10,17 @@
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <app:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
 
+    <!--
+        The red for missing dependencies and the VaM indicator, and the amber for warnings, defined
+        once (docs/UI.md). They point at the Fluent theme's critical and caution colors.
+    -->
+    <Style x:Key="DangerText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+    </Style>
+    <Style x:Key="WarningText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+    </Style>
+
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <Style x:Key="IconText" TargetType="TextBlock">
