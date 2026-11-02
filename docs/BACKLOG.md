@@ -137,9 +137,9 @@ A fast, incremental file-based index of all three locations.
 `index.json`: one record per physical .var file with location, name, size, mtime, hash, meta.json summary, dependencies and contents summary. Loaded fully into memory at start, with in-memory lookups by full name and by package id. Saved through the data-file helper.
 
 Acceptance criteria:
-- [ ] 10,000-record index loads in under 2 seconds (target)
-- [ ] A missing or corrupt index triggers a full rescan instead of an error
-- [ ] The format is documented in docs/storage.md
+- [x] 10,000-record index loads in under 2 seconds (target)
+- [x] A missing or corrupt index triggers a full rescan instead of an error
+- [x] The format is documented in docs/storage.md
 
 #### D2-2 Scanner for AddonPackages, archive and inbox
 

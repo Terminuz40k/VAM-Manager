@@ -1,0 +1,139 @@
+using System.Text.Json.Serialization;
+using VarManager.Core.Data;
+using VarManager.Core.Packages;
+using VarManager.Core.Shared;
+
+namespace VarManager.Core.Index;
+
+/// <summary>Which of the three scanned folders a file is in.</summary>
+public enum PackageLocation
+{
+    AddonPackages,
+    Archive,
+    Inbox,
+}
+
+/// <summary>Scene path and Person atom count; null when the scene's JSON couldn't be read.</summary>
+public sealed record IndexScene(string Path, int? Persons);
+
+/// <summary>The content summary as stored in index.json.</summary>
+public sealed record IndexContent
+{
+    public IReadOnlyList<IndexScene> Scenes { get; init; } = [];
+
+    public int AppearancePresets { get; init; }
+
+    public int Hair { get; init; }
+
+    public int Clothing { get; init; }
+
+    public int Morphs { get; init; }
+
+    public int Textures { get; init; }
+
+    public long TotalSize { get; init; }
+
+    [JsonIgnore]
+    public int PersonAtoms => Scenes.Sum(s => s.Persons ?? 0);
+
+    public static IndexContent From(ContentSummary c) => new()
+    {
+        Scenes = c.Scenes.Select(s => new IndexScene(s.Path, s.PersonAtoms)).ToList(),
+        AppearancePresets = c.AppearancePresets,
+        Hair = c.Hair,
+        Clothing = c.Clothing,
+        Morphs = c.Morphs,
+        Textures = c.Textures,
+        TotalSize = c.TotalSize,
+    };
+}
+
+/// <summary>
+/// One physical .var file. The same package in two places (installed and archived, or a
+/// duplicate in two subfolders) is two records. Keyed by <see cref="Path"/>.
+/// </summary>
+public sealed record IndexRecord
+{
+    /// <summary>Full path on disk.</summary>
+    public required string Path { get; init; }
+
+    public required PackageLocation Location { get; init; }
+
+    /// <summary>Creator.Package.Version as spelled in the file name; null if the name didn't parse.</summary>
+    public string? FullName { get; init; }
+
+    public string? Creator { get; init; }
+
+    public string? Package { get; init; }
+
+    public int? Version { get; init; }
+
+    public long Size { get; init; }
+
+    public DateTime ModifiedUtc { get; init; }
+
+    /// <summary>SHA-256, filled in lazily when a feature needs it.</summary>
+    public string? Sha256 { get; init; }
+
+    public bool Unreadable { get; init; }
+
+    /// <summary>Why the package is unreadable.</summary>
+    public string? Reason { get; init; }
+
+    public string? Description { get; init; }
+
+    public string? LicenseType { get; init; }
+
+    public string? ProgramVersion { get; init; }
+
+    public bool HadReferenceIssues { get; init; }
+
+    public IReadOnlyList<string> Dependencies { get; init; } = [];
+
+    public IReadOnlyList<string> AllDependencies { get; init; } = [];
+
+    public IndexContent? Content { get; init; }
+
+    /// <summary>Creator.Package, the key for user data (tags, ratings) across versions.</summary>
+    [JsonIgnore]
+    public string? PackageId => Creator is null || Package is null ? null : $"{Creator}.{Package}";
+
+    [JsonIgnore]
+    public PackageName? Name =>
+        FullName is not null && PackageName.TryParseFullName(FullName, out var name, out _) ? name : null;
+
+    /// <summary>Builds a record from what the reader found in the file.</summary>
+    public static IndexRecord From(VarReadResult read, PackageLocation location, long size, DateTime modifiedUtc, string? sha256 = null) => new()
+    {
+        Path = System.IO.Path.GetFullPath(read.Path),
+        Location = location,
+        FullName = read.Name?.FullName,
+        Creator = read.Name?.Creator,
+        Package = read.Name?.Package,
+        Version = read.Name?.Version,
+        Size = size,
+        ModifiedUtc = modifiedUtc,
+        Sha256 = sha256,
+        Unreadable = !read.IsReadable,
+        Reason = read.Reason,
+        Description = read.Meta?.Description,
+        LicenseType = read.Meta?.LicenseType,
+        ProgramVersion = read.Meta?.ProgramVersion,
+        HadReferenceIssues = read.Meta?.HadReferenceIssues ?? false,
+        Dependencies = read.Meta?.DirectDependencies ?? [],
+        AllDependencies = read.Meta?.AllDependencies ?? [],
+        Content = read.Content is null ? null : IndexContent.From(read.Content),
+    };
+}
+
+/// <summary>Contents of index.json.</summary>
+public sealed class IndexFile : IVersionedData
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
+    public DateTimeOffset? ScannedAt { get; set; }
+
+    public List<IndexRecord> Records { get; set; } = [];
+}

@@ -96,7 +96,8 @@ public static class DataFile
         return new DataFileLoadResult<T>(createDefault(), DataFileLoadStatus.Unreadable, error, preserved);
     }
 
-    public static void Save<T>(string path, T value)
+    /// <param name="compact">One line, nulls left out: for large machine-written files like index.json.</param>
+    public static void Save<T>(string path, T value, bool compact = false)
         where T : class, IVersionedData
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -104,9 +105,9 @@ public static class DataFile
             Directory.CreateDirectory(directory);
 
         var tempPath = path + TempSuffix;
-        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
         {
-            JsonSerializer.Serialize(stream, value, JsonDefaults.DataFile);
+            JsonSerializer.Serialize(stream, value, compact ? JsonDefaults.JsonLines : JsonDefaults.DataFile);
             stream.Flush(flushToDisk: true);
         }
 
