@@ -8,6 +8,7 @@ using VarManager.Fixtures;
 namespace VarManager.Core.Tests.Fixtures;
 
 /// <summary>Checks the fixture generator itself, so later tests can rely on what it builds.</summary>
+[Collection(PerformanceCollection.Name)]
 public class FixtureGeneratorTests : IDisposable
 {
     private static readonly JsonDocumentOptions Lenient = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
