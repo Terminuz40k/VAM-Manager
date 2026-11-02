@@ -6,6 +6,7 @@ using VarManager.Fixtures;
 
 namespace VarManager.Core.Tests.Index;
 
+[Collection(PerformanceCollection.Name)]
 public class PackageIndexTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
