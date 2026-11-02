@@ -154,8 +154,8 @@ Acceptance criteria:
 Skip unchanged files by path + size + mtime; remove files that vanished; re-parse changed ones.
 
 Acceptance criteria:
-- [ ] Refresh with no changes on 10,000 packages: under 10 seconds (target)
-- [ ] Added, changed and deleted files are all reflected
+- [x] Refresh with no changes on 10,000 packages: under 10 seconds (target)
+- [x] Added, changed and deleted files are all reflected
 
 #### D2-4 Scan on start and Refresh button
 

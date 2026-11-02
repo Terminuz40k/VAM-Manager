@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Enumeration;
 using VarManager.Core.Packages;
 using VarManager.Core.Shared;
 
@@ -10,9 +11,12 @@ public sealed record ScanLocations(string? AddonPackages, string? ArchiveRoot, s
 
 public sealed record ScanProgress(int Done, int Total, string? Current);
 
+/// <summary>A .var found on disk, with the size and mtime the directory listing gave.</summary>
+public sealed record FoundFile(string Path, PackageLocation Location, long Size, DateTime ModifiedUtc);
+
 /// <summary>
-/// Outcome of a scan. When cancelled, <see cref="Index"/> is null and the caller keeps the index
-/// it had, so a cancelled scan never leaves a half-built index behind.
+/// Outcome of a scan or refresh. When cancelled, <see cref="Index"/> is null and the caller keeps
+/// the index it had, so a cancelled scan never leaves a half-built index behind.
 /// </summary>
 public sealed record ScanResult(
     PackageIndex? Index,
@@ -20,12 +24,17 @@ public sealed record ScanResult(
     int Parsed,
     int Unreadable,
     TimeSpan Elapsed,
-    bool Cancelled);
+    bool Cancelled,
+    int Added = 0,
+    int Changed = 0,
+    int Removed = 0,
+    int Unchanged = 0);
 
 /// <summary>
-/// Walks AddonPackages and the archive recursively and the inbox's top level, and reads every
-/// .var with <see cref="VarReader"/>. Runs off the UI thread; reports progress; can be cancelled.
-/// No file is changed and nothing is hashed here (hashes are lazy).
+/// Walks AddonPackages and the archive recursively and the inbox's top level, and reads .var files
+/// with <see cref="VarReader"/>. A refresh skips files whose path, size and mtime are unchanged,
+/// re-reads changed ones and drops vanished ones. Runs off the UI thread, reports progress, can be
+/// cancelled. No file is changed and nothing is hashed here (hashes are lazy).
 /// </summary>
 public sealed class LibraryScanner
 {
@@ -39,37 +48,59 @@ public sealed class LibraryScanner
         _read = read ?? VarReader.Read;
     }
 
-    /// <summary>Finds every .var file and the location it belongs to.</summary>
-    public static IReadOnlyList<(string Path, PackageLocation Location)> FindFiles(ScanLocations locations)
+    /// <summary>Finds every .var file, its location, size and mtime, in one pass over each folder.</summary>
+    public static IReadOnlyList<FoundFile> FindFiles(ScanLocations locations)
     {
-        var found = new List<(string, PackageLocation)>();
+        var found = new List<FoundFile>();
         Add(found, locations.AddonPackages, PackageLocation.AddonPackages, recurse: true);
         Add(found, locations.ArchiveRoot, PackageLocation.Archive, recurse: true);
         Add(found, locations.Inbox, PackageLocation.Inbox, recurse: false);
         return found;
     }
 
-    /// <summary>Reads every .var into a new index. Every file is parsed; D2-3 adds skipping unchanged ones.</summary>
-    public ScanResult FullScan(ScanLocations locations, IProgress<ScanProgress>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary>Reads every .var into a new index (first start, or when index.json was lost).</summary>
+    public ScanResult FullScan(ScanLocations locations, IProgress<ScanProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        Refresh(new PackageIndex(), locations, progress, cancellationToken);
+
+    /// <summary>
+    /// Builds an updated index from <paramref name="current"/>: unchanged files (same path, size and
+    /// mtime) keep their record, including any hash; new and changed files are read; files that are
+    /// gone are dropped. <paramref name="current"/> itself is not modified.
+    /// </summary>
+    public ScanResult Refresh(PackageIndex current, ScanLocations locations, IProgress<ScanProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var watch = Stopwatch.StartNew();
         var files = FindFiles(locations);
         var records = new ConcurrentBag<IndexRecord>();
-        var done = 0;
+        var toRead = new List<(FoundFile File, bool IsNew)>();
+        var unchanged = 0;
+
+        foreach (var file in files)
+        {
+            var existing = current.ByPath(file.Path);
+            if (existing is not null && existing.Size == file.Size && existing.ModifiedUtc == file.ModifiedUtc)
+            {
+                records.Add(existing.Location == file.Location ? existing : existing with { Location = file.Location });
+                unchanged++;
+            }
+            else
+            {
+                toRead.Add((file, existing is null));
+            }
+        }
+
+        var done = unchanged;
         var lastReport = Stopwatch.StartNew();
-        progress?.Report(new ScanProgress(0, files.Count, null));
+        progress?.Report(new ScanProgress(done, files.Count, null));
 
         try
         {
             Parallel.ForEach(
-                files,
+                toRead,
                 new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) },
-                file =>
+                item =>
                 {
-                    var record = ReadOne(file.Path, file.Location);
-                    if (record is not null)
-                        records.Add(record);
-
+                    records.Add(IndexRecord.From(_read(item.File.Path), item.File.Location, item.File.Size, item.File.ModifiedUtc));
                     var n = Interlocked.Increment(ref done);
                     if (progress is not null && (n == files.Count || lastReport.ElapsedMilliseconds >= 100))
                     {
@@ -77,7 +108,7 @@ public sealed class LibraryScanner
                         {
                             if (n == files.Count || lastReport.ElapsedMilliseconds >= 100)
                             {
-                                progress.Report(new ScanProgress(n, files.Count, Path.GetFileName(file.Path)));
+                                progress.Report(new ScanProgress(n, files.Count, Path.GetFileName(item.File.Path)));
                                 lastReport.Restart();
                             }
                         }
@@ -86,23 +117,28 @@ public sealed class LibraryScanner
         }
         catch (OperationCanceledException)
         {
-            return new ScanResult(null, files.Count, done, 0, watch.Elapsed, Cancelled: true);
+            return new ScanResult(null, files.Count, done - unchanged, 0, watch.Elapsed, Cancelled: true);
         }
 
+        if (toRead.Count == 0)
+            progress?.Report(new ScanProgress(files.Count, files.Count, null));
+
         var index = new PackageIndex(records, DateTimeOffset.Now);
-        return new ScanResult(index, files.Count, files.Count, index.Records.Count(r => r.Unreadable), watch.Elapsed, Cancelled: false);
+        var seen = new HashSet<string>(files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
+        return new ScanResult(
+            index,
+            files.Count,
+            toRead.Count,
+            index.Records.Count(r => r.Unreadable),
+            watch.Elapsed,
+            Cancelled: false,
+            Added: toRead.Count(t => t.IsNew),
+            Changed: toRead.Count(t => !t.IsNew),
+            Removed: current.Records.Count(r => !seen.Contains(r.Path)),
+            Unchanged: unchanged);
     }
 
-    /// <summary>Reads one file into a record. Null if the file vanished between listing and reading.</summary>
-    public IndexRecord? ReadOne(string path, PackageLocation location)
-    {
-        var info = new FileInfo(path);
-        if (!info.Exists)
-            return null;
-        return IndexRecord.From(_read(path), location, info.Length, info.LastWriteTimeUtc);
-    }
-
-    private static void Add(List<(string, PackageLocation)> found, string? root, PackageLocation location, bool recurse)
+    private static void Add(List<FoundFile> found, string? root, PackageLocation location, bool recurse)
     {
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
             return;
@@ -111,16 +147,20 @@ public sealed class LibraryScanner
         {
             RecurseSubdirectories = recurse,
             IgnoreInaccessible = true,
-            MatchType = MatchType.Simple,
-            MatchCasing = MatchCasing.CaseInsensitive,
             MaxRecursionDepth = MaxDepth,
             AttributesToSkip = FileAttributes.System,
         };
-        foreach (var path in Directory.EnumerateFiles(root, "*" + PackageName.Extension, options))
+
+        // FileSystemEnumerable hands over size and mtime from the directory listing itself,
+        // so an unchanged library needs no extra call per file.
+        var enumerable = new FileSystemEnumerable<FoundFile>(
+            Path.GetFullPath(root),
+            (ref FileSystemEntry e) => new FoundFile(e.ToFullPath(), location, e.Length, e.LastWriteTimeUtc.UtcDateTime),
+            options)
         {
-            // The pattern is a hint; check the extension exactly (no .var.vmpart, no .vars).
-            if (path.EndsWith(PackageName.Extension, StringComparison.OrdinalIgnoreCase))
-                found.Add((Path.GetFullPath(path), location));
-        }
+            ShouldIncludePredicate = (ref FileSystemEntry e) =>
+                !e.IsDirectory && e.FileName.EndsWith(PackageName.Extension, StringComparison.OrdinalIgnoreCase),
+        };
+        found.AddRange(enumerable);
     }
 }
