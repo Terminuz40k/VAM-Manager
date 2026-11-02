@@ -1,0 +1,337 @@
+using VarManager.Core.Data;
+using VarManager.Core.Files;
+
+namespace VarManager.Core.Pending;
+
+/// <summary>Where things live, for the space summary and the VaM check.</summary>
+public sealed record QueueLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox);
+
+/// <summary>
+/// The pending changes queue (CLAUDE.md hard rule 4, docs/UI.md). Features stage entries; nothing
+/// touches the disk until Apply. Every change to the queue is saved to pending.json at once.
+/// </summary>
+public sealed class PendingQueue
+{
+    public const string FileName = "pending.json";
+    public const string ChangedSinceStaging = "Changed since staging: the file was modified, moved or removed. Stage it again.";
+    public const string ConflictPrefix = "Conflicts with";
+
+    private readonly string _path;
+    private readonly IFileOps _fileOps;
+    private readonly IVamProcessDetector _vam;
+    private readonly Func<QueueLocations> _locations;
+    private readonly Func<DateTimeOffset> _clock;
+    private readonly List<PendingEntry> _entries;
+    private Dictionary<Guid, string> _conflicts = [];
+
+    public PendingQueue(
+        string dataDirectory,
+        IFileOps fileOps,
+        IVamProcessDetector vam,
+        Func<QueueLocations> locations,
+        Func<DateTimeOffset>? clock = null)
+    {
+        _path = Path.Combine(dataDirectory, FileName);
+        _fileOps = fileOps;
+        _vam = vam;
+        _locations = locations;
+        _clock = clock ?? (() => DateTimeOffset.Now);
+
+        var loaded = DataFile.Load(_path, () => new PendingFile(), PendingFile.CurrentSchemaVersion);
+        LoadStatus = loaded.Status;
+        _entries = loaded.Value.Entries;
+        RecomputeConflicts();
+    }
+
+    /// <summary>Raised after every change to the queue.</summary>
+    public event EventHandler? Changed;
+
+    public DataFileLoadStatus LoadStatus { get; }
+
+    public IReadOnlyList<PendingEntry> Entries => _entries;
+
+    public int Count => _entries.Count;
+
+    /// <summary>Why the entry conflicts with another one, or null.</summary>
+    public string? ConflictFor(Guid entryId) => _conflicts.GetValueOrDefault(entryId);
+
+    /// <summary>
+    /// Adds an entry. Each step's source is snapshotted (size + modified time) so Apply can tell
+    /// whether it changed. Conflicts with entries already queued are flagged, not rejected.
+    /// </summary>
+    public PendingEntry Stage(string action, string title, IEnumerable<PendingStep> steps, IEnumerable<string>? warnings = null)
+    {
+        var snapshotted = steps.Select(Snapshot).ToList();
+        if (snapshotted.Count == 0)
+            throw new ArgumentException("An entry needs at least one step.", nameof(steps));
+
+        var entry = new PendingEntry
+        {
+            Action = action,
+            Title = title,
+            StagedAt = _clock(),
+            Steps = snapshotted,
+            Warnings = warnings?.ToList() ?? [],
+        };
+        _entries.Add(entry);
+        SaveAndNotify();
+        return entry;
+    }
+
+    public bool Remove(Guid entryId)
+    {
+        var removed = _entries.RemoveAll(e => e.Id == entryId) > 0;
+        if (removed)
+            SaveAndNotify();
+        return removed;
+    }
+
+    public void RemoveAction(string action)
+    {
+        if (_entries.RemoveAll(e => e.Action == action) > 0)
+            SaveAndNotify();
+    }
+
+    public void Clear()
+    {
+        if (_entries.Count == 0)
+            return;
+        _entries.Clear();
+        SaveAndNotify();
+    }
+
+    /// <summary>Runs every entry as a dry-run: the same checks as Apply, no changes on disk.</summary>
+    public QueueRunReport DryRun() => Run(dryRun: true, allowWhileVamRunning: true, progress: null, CancellationToken.None);
+
+    /// <summary>
+    /// Applies the queue in order. Blocked as a whole while VaM is running and any entry touches
+    /// AddonPackages, unless <paramref name="allowWhileVamRunning"/>. Applied entries leave the
+    /// queue; skipped and failed ones stay, so they can be reviewed or removed.
+    /// </summary>
+    public QueueRunReport Apply(bool allowWhileVamRunning, IProgress<QueueProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        Run(dryRun: false, allowWhileVamRunning, progress, cancellationToken);
+
+    private QueueRunReport Run(bool dryRun, bool allowWhileVamRunning, IProgress<QueueProgress>? progress, CancellationToken cancellationToken)
+    {
+        var entries = _entries.ToList();
+        var locations = _locations();
+
+        if (!dryRun && !allowWhileVamRunning && TouchesAddonPackages(entries, locations) && _vam.IsVamRunning())
+        {
+            var blocked = entries.Select(e => new EntryRunResult(e, EntryRunStatus.Blocked, "VaM is running. Close VaM before applying, or override.", [])).ToList();
+            return new QueueRunReport(dryRun, blocked, new SpaceChange(0, 0, 0, 0), BlockedByVam: true);
+        }
+
+        var options = new FileOpOptions(DryRun: dryRun, AllowWhileVamRunning: allowWhileVamRunning || dryRun);
+        var results = new List<EntryRunResult>();
+        var cancelled = false;
+
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            progress?.Report(new QueueProgress(i, entries.Count, entry.Title));
+
+            // Cancel takes effect between entries, never halfway through one.
+            if (cancellationToken.IsCancellationRequested)
+            {
+                cancelled = true;
+                results.AddRange(entries.Skip(i).Select(e => new EntryRunResult(e, EntryRunStatus.NotStarted, "Apply was cancelled.", [])));
+                break;
+            }
+
+            results.Add(RunEntry(entry, options));
+        }
+        progress?.Report(new QueueProgress(results.Count(r => r.Status != EntryRunStatus.NotStarted), entries.Count, ""));
+
+        if (!dryRun)
+        {
+            var done = results.Where(r => r.Status == EntryRunStatus.Done).Select(r => r.Entry.Id).ToHashSet();
+            if (_entries.RemoveAll(e => done.Contains(e.Id)) > 0)
+                SaveAndNotify();
+        }
+
+        return new QueueRunReport(dryRun, results, SpaceFor(results, locations), Cancelled: cancelled);
+    }
+
+    private EntryRunResult RunEntry(PendingEntry entry, FileOpOptions options)
+    {
+        if (ConflictFor(entry.Id) is { } conflict)
+            return new EntryRunResult(entry, EntryRunStatus.Skipped, conflict, []);
+        if (entry.Steps.Any(HasChanged))
+            return new EntryRunResult(entry, EntryRunStatus.Skipped, ChangedSinceStaging, []);
+
+        var stepResults = new List<FileOpResult>();
+        // In a dry-run nothing is created, so later steps that depend on an earlier step's output
+        // (copy to the archive, then delete backed by that copy) are checked against these instead.
+        var wouldCreate = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var step in entry.Steps)
+        {
+            var r = options.DryRun ? DryRunStep(step, options, wouldCreate) : Execute(step, options);
+            stepResults.Add(r);
+            if (r.Outcome == FileOpOutcome.Blocked)
+                return new EntryRunResult(entry, EntryRunStatus.Blocked, r.Message, stepResults);
+            if (r.Outcome == FileOpOutcome.Failed)
+                return new EntryRunResult(entry, EntryRunStatus.Failed, r.Message, stepResults);
+            if (step.Destination is not null)
+                wouldCreate[step.Destination] = r.Size;
+        }
+        return new EntryRunResult(entry, options.DryRun ? EntryRunStatus.WouldRun : EntryRunStatus.Done, null, stepResults);
+    }
+
+    private FileOpResult DryRunStep(PendingStep step, FileOpOptions options, Dictionary<string, long?> wouldCreate)
+    {
+        // Source produced by an earlier step of this entry: nothing to check on disk yet.
+        if (wouldCreate.TryGetValue(step.Source, out var size))
+        {
+            var kind = step.Kind switch
+            {
+                PendingStepKind.Copy => FileOpKind.Copy,
+                PendingStepKind.Move => FileOpKind.Move,
+                PendingStepKind.Delete => FileOpKind.Delete,
+                _ => FileOpKind.Recycle,
+            };
+            return new FileOpResult(kind, step.Source, step.Destination ?? step.ArchiveCopy, FileOpOutcome.WouldRun, Size: size, DryRun: true);
+        }
+
+        // Delete backed by an archive copy that an earlier step would make: check the delete itself
+        // (exists, not in the archive, VaM) and trust the copy step, which verifies its hash on Apply.
+        if (step.Kind == PendingStepKind.Delete && wouldCreate.ContainsKey(step.ArchiveCopy!))
+        {
+            var r = _fileOps.Delete(step.Source, null, options);
+            return r with { Kind = FileOpKind.Delete, Destination = step.ArchiveCopy };
+        }
+
+        return Execute(step, options);
+    }
+
+    private FileOpResult Execute(PendingStep step, FileOpOptions options) => step.Kind switch
+    {
+        PendingStepKind.Copy => _fileOps.Copy(step.Source, step.Destination!, options),
+        PendingStepKind.Move => _fileOps.Move(step.Source, step.Destination!, options),
+        PendingStepKind.Delete => _fileOps.Delete(step.Source, step.ArchiveCopy!, options),
+        PendingStepKind.Recycle => _fileOps.Delete(step.Source, null, options),
+        _ => throw new NotSupportedException($"Unknown step kind {step.Kind}."),
+    };
+
+    private static PendingStep Snapshot(PendingStep step)
+    {
+        var source = Path.GetFullPath(step.Source);
+        var info = new FileInfo(source);
+        return step with
+        {
+            Source = source,
+            Destination = step.Destination is null ? null : Path.GetFullPath(step.Destination),
+            ArchiveCopy = step.ArchiveCopy is null ? null : Path.GetFullPath(step.ArchiveCopy),
+            SourceSize = info.Exists ? info.Length : null,
+            SourceModifiedUtc = info.Exists ? info.LastWriteTimeUtc : null,
+        };
+    }
+
+    private static bool HasChanged(PendingStep step)
+    {
+        var info = new FileInfo(step.Source);
+        if (step.SourceSize is null)
+            return true; // the source didn't exist when it was staged
+        return !info.Exists || info.Length != step.SourceSize || info.LastWriteTimeUtc != step.SourceModifiedUtc;
+    }
+
+    /// <summary>
+    /// Two entries conflict when one takes away a file the other reads, writes or also takes away,
+    /// or when both write the same destination. Both get flagged.
+    /// </summary>
+    private void RecomputeConflicts()
+    {
+        var conflicts = new Dictionary<Guid, string>();
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            for (var j = i + 1; j < _entries.Count; j++)
+            {
+                var a = _entries[i];
+                var b = _entries[j];
+                if (Overlap(a, b) is { } path)
+                {
+                    conflicts.TryAdd(a.Id, $"{ConflictPrefix} \"{b.Title}\" ({b.Action}) over {Path.GetFileName(path)}. Remove one of them.");
+                    conflicts.TryAdd(b.Id, $"{ConflictPrefix} \"{a.Title}\" ({a.Action}) over {Path.GetFileName(path)}. Remove one of them.");
+                }
+            }
+        }
+        _conflicts = conflicts;
+    }
+
+    private static string? Overlap(PendingEntry a, PendingEntry b)
+    {
+        var aTouches = Touched(a);
+        var bTouches = Touched(b);
+
+        var hit = a.Steps.Where(s => s.RemovesSource).Select(s => s.Source).FirstOrDefault(bTouches.Contains)
+            ?? b.Steps.Where(s => s.RemovesSource).Select(s => s.Source).FirstOrDefault(aTouches.Contains);
+        if (hit is not null)
+            return hit;
+
+        var aWrites = a.Steps.Select(s => s.Destination).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return b.Steps.Select(s => s.Destination).OfType<string>().FirstOrDefault(aWrites.Contains);
+    }
+
+    private static HashSet<string> Touched(PendingEntry entry)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var step in entry.Steps)
+        {
+            set.Add(step.Source);
+            if (step.Destination is not null)
+                set.Add(step.Destination);
+            if (step.ArchiveCopy is not null)
+                set.Add(step.ArchiveCopy);
+        }
+        return set;
+    }
+
+    private static bool TouchesAddonPackages(IEnumerable<PendingEntry> entries, QueueLocations locations) =>
+        !string.IsNullOrEmpty(locations.AddonPackages)
+        && entries.SelectMany(e => e.Steps)
+            .SelectMany(s => new[] { s.Source, s.Destination })
+            .OfType<string>()
+            .Any(p => PathRules.IsSameOrInside(p, locations.AddonPackages));
+
+    private static SpaceChange SpaceFor(IEnumerable<EntryRunResult> results, QueueLocations locations)
+    {
+        long addon = 0, archive = 0, inbox = 0, other = 0;
+        void Add(string path, long bytes)
+        {
+            if (Inside(path, locations.AddonPackages)) addon += bytes;
+            else if (Inside(path, locations.ArchiveRoot)) archive += bytes;
+            else if (Inside(path, locations.Inbox)) inbox += bytes;
+            else other += bytes;
+        }
+
+        foreach (var step in results.SelectMany(r => r.Steps).Where(s => s.Succeeded))
+        {
+            var size = step.Size ?? 0;
+            switch (step.Kind)
+            {
+                case FileOpKind.Copy:
+                    Add(step.Destination!, size);
+                    break;
+                case FileOpKind.Move:
+                    Add(step.Source, -size);
+                    Add(step.Destination!, size);
+                    break;
+                case FileOpKind.Delete:
+                case FileOpKind.Recycle:
+                    Add(step.Source, -size);
+                    break;
+            }
+        }
+        return new SpaceChange(addon, archive, inbox, other);
+    }
+
+    private static bool Inside(string path, string? folder) =>
+        !string.IsNullOrEmpty(folder) && PathRules.IsSameOrInside(path, folder);
+
+    private void SaveAndNotify()
+    {
+        RecomputeConflicts();
+        DataFile.Save(_path, new PendingFile { Entries = _entries });
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+}

@@ -1,0 +1,422 @@
+using VarManager.Core.Data;
+using VarManager.Core.Files;
+using VarManager.Core.Logging;
+using VarManager.Core.Pending;
+using VarManager.Fixtures;
+
+namespace VarManager.Core.Tests.Pending;
+
+public class PendingQueueTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly string _data;
+    private readonly string _addon;
+    private readonly string _archive;
+    private readonly string _inbox;
+    private readonly FakeVam _vam = new();
+    private readonly FakeRecycleBin _bin = new();
+    private readonly ActionLog _log;
+
+    public PendingQueueTests()
+    {
+        _data = _temp.Combine("VarManagerData");
+        _addon = Directory.CreateDirectory(_temp.Combine("VaM", "AddonPackages")).FullName;
+        _archive = Directory.CreateDirectory(_temp.Combine("Archive")).FullName;
+        _inbox = Directory.CreateDirectory(_temp.Combine("Inbox")).FullName;
+        _log = new ActionLog(_data);
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    // ---- stage & persistence ----
+
+    [Fact]
+    public void Staging_records_the_entry_and_a_snapshot_of_each_source()
+    {
+        var file = Write(_addon, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+
+        var entry = queue.Stage("Archive", "Kestrel.Hana.3", [PendingStep.Copy(file, ArchivePath("Kestrel", "Kestrel.Hana.3.var"))]);
+
+        var step = Assert.Single(entry.Steps);
+        Assert.Equal(4, step.SourceSize);
+        Assert.Equal(File.GetLastWriteTimeUtc(file), step.SourceModifiedUtc);
+        Assert.Equal(1, queue.Count);
+        Assert.True(File.Exists(Path.Combine(_data, PendingQueue.FileName)));
+    }
+
+    [Fact]
+    public void Nothing_touches_the_disk_while_staging()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var queue = Queue();
+
+        queue.Stage("Disable", "a", [PendingStep.Recycle(file)]);
+
+        Assert.True(File.Exists(file));
+        Assert.Empty(_bin.Sent);
+        Assert.Empty(_log.ReadAll().Entries);
+    }
+
+    [Fact]
+    public void The_queue_survives_a_restart()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var first = Queue();
+        var staged = first.Stage("Archive", "a", [PendingStep.Copy(file, ArchivePath("a.var"))], ["a warning"]);
+
+        var second = Queue();
+
+        var entry = Assert.Single(second.Entries);
+        Assert.Equal(staged.Id, entry.Id);
+        Assert.Equal("Archive", entry.Action);
+        Assert.Equal(["a warning"], entry.Warnings);
+        Assert.Equal(staged.Steps[0].SourceModifiedUtc, entry.Steps[0].SourceModifiedUtc);
+        Assert.Equal(DataFileLoadStatus.Loaded, second.LoadStatus);
+    }
+
+    [Fact]
+    public void Remove_RemoveAction_and_Clear_are_saved()
+    {
+        var a = Write(_addon, "a.var", "a");
+        var b = Write(_addon, "b.var", "b");
+        var c = Write(_addon, "c.var", "c");
+        var queue = Queue();
+        var ea = queue.Stage("Archive", "a", [PendingStep.Copy(a, ArchivePath("a.var"))]);
+        queue.Stage("Disable", "b", [PendingStep.Recycle(b)]);
+        queue.Stage("Disable", "c", [PendingStep.Recycle(c)]);
+        var changes = 0;
+        queue.Changed += (_, _) => changes++;
+
+        queue.Remove(ea.Id);
+        Assert.Equal(["b", "c"], Queue().Entries.Select(e => e.Title));
+
+        queue.RemoveAction("Disable");
+        Assert.Empty(Queue().Entries);
+        Assert.Equal(2, changes);
+    }
+
+    // ---- dry-run ----
+
+    [Fact]
+    public void Dry_run_changes_nothing_and_summarizes_the_queue()
+    {
+        var hana = Write(_inbox, "Kestrel.Hana.3.var", new string('h', 100));
+        var noor = Write(_addon, "Velvetbox.Noor.2.var", new string('n', 40));
+        var noorArchived = Write(Path.Combine(_archive, "Velvetbox"), "Velvetbox.Noor.2.var", new string('n', 40));
+        var lights = Write(_addon, "Velvetbox.Studio_Lights.11.var", new string('l', 30));
+        var queue = Queue();
+        queue.Stage("Import from inbox", "Kestrel.Hana.3",
+        [
+            PendingStep.Copy(hana, ArchivePath("Kestrel", "Kestrel.Hana.3.var")),
+            PendingStep.Copy(hana, Path.Combine(_addon, "Kestrel.Hana.3.var")),
+            PendingStep.Recycle(hana),
+        ]);
+        queue.Stage("Disable", "Velvetbox.Noor.2", [PendingStep.Delete(noor, noorArchived)]);
+        queue.Stage("Disable", "Velvetbox.Studio_Lights.11",
+        [
+            PendingStep.Copy(lights, ArchivePath("Velvetbox", "Velvetbox.Studio_Lights.11.var")),
+            PendingStep.Delete(lights, ArchivePath("Velvetbox", "Velvetbox.Studio_Lights.11.var")),
+        ]);
+        var before = Snapshot();
+
+        var report = queue.DryRun();
+
+        Assert.True(report.DryRun);
+        Assert.All(report.Entries, e => Assert.Equal(EntryRunStatus.WouldRun, e.Status));
+        Assert.Equal(before, Snapshot());
+        Assert.Equal(3, queue.Count);
+        Assert.Equal(3, report.Copies);
+        Assert.Equal(2, report.DeletionsBackedByArchive);
+        Assert.Equal(1, report.ToRecycleBin);
+        Assert.Equal(100 - 40 - 30, report.Space.AddonPackages);
+        Assert.Equal(100 + 30, report.Space.Archive);
+        Assert.Equal(-100, report.Space.Inbox);
+    }
+
+    [Fact]
+    public void Dry_runs_are_written_to_the_action_log_as_dry_runs()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var queue = Queue();
+        queue.Stage("Archive", "a", [PendingStep.Copy(file, ArchivePath("a.var"))]);
+
+        queue.DryRun();
+
+        var e = Assert.Single(_log.ReadAll().Entries);
+        Assert.True(e.DryRun);
+    }
+
+    // ---- apply ----
+
+    [Fact]
+    public void Apply_runs_the_entries_logs_them_and_removes_them_from_the_queue()
+    {
+        var hana = Write(_inbox, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+        queue.Stage("Import from inbox", "Kestrel.Hana.3",
+        [
+            PendingStep.Copy(hana, ArchivePath("Kestrel", "Kestrel.Hana.3.var")),
+            PendingStep.Copy(hana, Path.Combine(_addon, "Kestrel.Hana.3.var")),
+            PendingStep.Recycle(hana),
+        ]);
+        var progress = new List<QueueProgress>();
+
+        var report = queue.Apply(allowWhileVamRunning: false, new SyncProgress(progress));
+
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(report.Entries).Status);
+        Assert.True(File.Exists(ArchivePath("Kestrel", "Kestrel.Hana.3.var")));
+        Assert.True(File.Exists(Path.Combine(_addon, "Kestrel.Hana.3.var")));
+        Assert.Equal([hana], _bin.Sent);
+        Assert.Equal(0, queue.Count);
+        Assert.Empty(Queue().Entries);
+        Assert.Equal(3, _log.ReadAll().Entries.Count);
+        Assert.Equal(1, progress[^1].Done);
+    }
+
+    [Fact]
+    public void A_file_that_changed_since_staging_is_skipped_and_kept_in_the_queue()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var other = Write(_addon, "b.var", "b");
+        var queue = Queue();
+        queue.Stage("Disable", "a", [PendingStep.Recycle(file)]);
+        queue.Stage("Disable", "b", [PendingStep.Recycle(other)]);
+        File.WriteAllText(file, "a, but re-uploaded");
+
+        var report = queue.Apply(allowWhileVamRunning: false);
+
+        var skipped = report.Entries.Single(e => e.Entry.Title == "a");
+        Assert.Equal(EntryRunStatus.Skipped, skipped.Status);
+        Assert.Equal(PendingQueue.ChangedSinceStaging, skipped.Reason);
+        Assert.Equal(1, report.ChangedSinceStaging);
+        Assert.True(File.Exists(file));
+        Assert.Equal(EntryRunStatus.Done, report.Entries.Single(e => e.Entry.Title == "b").Status);
+        Assert.Equal(["a"], queue.Entries.Select(e => e.Title));
+    }
+
+    [Fact]
+    public void A_file_whose_mtime_changed_is_skipped()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var queue = Queue();
+        queue.Stage("Disable", "a", [PendingStep.Recycle(file)]);
+        File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(5));
+
+        Assert.Equal(EntryRunStatus.Skipped, Assert.Single(queue.Apply(false).Entries).Status);
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
+    public void A_vanished_file_is_skipped_and_reported()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var queue = Queue();
+        queue.Stage("Archive", "a", [PendingStep.Copy(file, ArchivePath("a.var"))]);
+        File.Delete(file);
+
+        var result = Assert.Single(queue.Apply(false).Entries);
+
+        Assert.Equal(EntryRunStatus.Skipped, result.Status);
+        Assert.False(File.Exists(ArchivePath("a.var")));
+    }
+
+    [Fact]
+    public void A_failed_step_stops_its_entry_and_keeps_it_queued()
+    {
+        var file = Write(_addon, "a.var", "a");
+        Write(_archive, "a.var", "different file already archived");
+        var queue = Queue();
+        queue.Stage("Disable", "a",
+        [
+            PendingStep.Copy(file, ArchivePath("a.var")),
+            PendingStep.Delete(file, ArchivePath("a.var")),
+        ]);
+
+        var result = Assert.Single(queue.Apply(false).Entries);
+
+        Assert.Equal(EntryRunStatus.Failed, result.Status);
+        Assert.Single(result.Steps);
+        Assert.True(File.Exists(file));
+        Assert.Equal(1, queue.Count);
+    }
+
+    // ---- VaM running ----
+
+    [Fact]
+    public void Apply_is_blocked_while_VaM_runs()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var queue = Queue();
+        queue.Stage("Disable", "a", [PendingStep.Recycle(file)]);
+        _vam.Running = true;
+
+        var report = queue.Apply(allowWhileVamRunning: false);
+
+        Assert.True(report.BlockedByVam);
+        Assert.All(report.Entries, e => Assert.Equal(EntryRunStatus.Blocked, e.Status));
+        Assert.True(File.Exists(file));
+        Assert.Empty(_log.ReadAll().Entries);
+        Assert.Equal(1, queue.Count);
+    }
+
+    [Fact]
+    public void Apply_runs_while_VaM_runs_when_overridden()
+    {
+        var file = Write(_addon, "a.var", "a");
+        var queue = Queue();
+        queue.Stage("Disable", "a", [PendingStep.Recycle(file)]);
+        _vam.Running = true;
+
+        var report = queue.Apply(allowWhileVamRunning: true);
+
+        Assert.False(report.BlockedByVam);
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(report.Entries).Status);
+    }
+
+    [Fact]
+    public void A_running_VaM_does_not_block_a_queue_that_stays_out_of_AddonPackages()
+    {
+        var file = Write(_inbox, "a.var", "a");
+        var queue = Queue();
+        queue.Stage("Archive only", "a", [PendingStep.Copy(file, ArchivePath("a.var"))]);
+        _vam.Running = true;
+
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(queue.Apply(false).Entries).Status);
+    }
+
+    // ---- conflicts ----
+
+    [Fact]
+    public void Removing_a_file_another_entry_restores_is_flagged_on_both()
+    {
+        var installed = Write(_addon, "a.var", "a");
+        var archived = Write(_archive, "a.var", "a");
+        var queue = Queue();
+
+        var disable = queue.Stage("Disable", "a", [PendingStep.Delete(installed, archived)]);
+        var restore = queue.Stage("Restore", "a (again)", [PendingStep.Copy(archived, installed)]);
+
+        Assert.StartsWith(PendingQueue.ConflictPrefix, queue.ConflictFor(disable.Id));
+        Assert.StartsWith(PendingQueue.ConflictPrefix, queue.ConflictFor(restore.Id));
+    }
+
+    [Fact]
+    public void Two_entries_writing_the_same_destination_conflict()
+    {
+        var a = Write(_inbox, "a.var", "a");
+        var b = Write(_addon, "a.var", "a");
+        var queue = Queue();
+
+        var first = queue.Stage("Archive only", "inbox copy", [PendingStep.Copy(a, ArchivePath("a.var"))]);
+        queue.Stage("Archive", "installed copy", [PendingStep.Copy(b, ArchivePath("a.var"))]);
+
+        Assert.NotNull(queue.ConflictFor(first.Id));
+    }
+
+    [Fact]
+    public void Conflicting_entries_are_skipped_on_apply_and_clear_once_one_is_removed()
+    {
+        var installed = Write(_addon, "a.var", "a");
+        var archived = Write(_archive, "a.var", "a");
+        var queue = Queue();
+        var disable = queue.Stage("Disable", "a", [PendingStep.Delete(installed, archived)]);
+        var recycle = queue.Stage("Remove duplicate", "a", [PendingStep.Recycle(installed)]);
+
+        var report = queue.Apply(false);
+
+        Assert.All(report.Entries, e => Assert.Equal(EntryRunStatus.Skipped, e.Status));
+        Assert.Equal(2, report.Conflicts);
+        Assert.True(File.Exists(installed));
+
+        queue.Remove(recycle.Id);
+
+        Assert.Null(queue.ConflictFor(disable.Id));
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(queue.Apply(false).Entries).Status);
+    }
+
+    [Fact]
+    public void Unrelated_entries_do_not_conflict()
+    {
+        var a = Write(_addon, "a.var", "a");
+        var b = Write(_addon, "b.var", "b");
+        var queue = Queue();
+
+        var ea = queue.Stage("Disable", "a", [PendingStep.Recycle(a)]);
+        var eb = queue.Stage("Disable", "b", [PendingStep.Recycle(b)]);
+
+        Assert.Null(queue.ConflictFor(ea.Id));
+        Assert.Null(queue.ConflictFor(eb.Id));
+    }
+
+    // ---- cancel ----
+
+    [Fact]
+    public void Cancelling_stops_before_the_next_entry()
+    {
+        var a = Write(_addon, "a.var", "a");
+        var b = Write(_addon, "b.var", "b");
+        var queue = Queue();
+        queue.Stage("Disable", "a", [PendingStep.Recycle(a)]);
+        queue.Stage("Disable", "b", [PendingStep.Recycle(b)]);
+        using var cts = new CancellationTokenSource();
+        var progress = new SyncProgress([], p => { if (p.Done == 1) cts.Cancel(); });
+
+        var report = queue.Apply(false, progress, cts.Token);
+
+        Assert.True(report.Cancelled);
+        Assert.Equal([EntryRunStatus.Done, EntryRunStatus.NotStarted], report.Entries.Select(e => e.Status));
+        Assert.True(File.Exists(b));
+        Assert.Equal(["b"], queue.Entries.Select(e => e.Title));
+    }
+
+    // ---- helpers ----
+
+    private PendingQueue Queue() =>
+        new(_data,
+            new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, _archive), _vam, _bin), _log),
+            _vam,
+            () => new QueueLocations(_addon, _archive, _inbox));
+
+    private string ArchivePath(params string[] parts) => Path.Combine([_archive, .. parts]);
+
+    private static string Write(string folder, string name, string content)
+    {
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, name);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    private Dictionary<string, string> Snapshot() =>
+        new[] { _addon, _archive, _inbox }
+            .SelectMany(d => Directory.GetFiles(d, "*", SearchOption.AllDirectories))
+            .ToDictionary(f => f, File.ReadAllText);
+
+    private sealed class SyncProgress(List<QueueProgress> sink, Action<QueueProgress>? onReport = null) : IProgress<QueueProgress>
+    {
+        public void Report(QueueProgress value)
+        {
+            sink.Add(value);
+            onReport?.Invoke(value);
+        }
+    }
+
+    private sealed class FakeVam : IVamProcessDetector
+    {
+        public bool Running { get; set; }
+
+        public bool IsVamRunning() => Running;
+    }
+
+    private sealed class FakeRecycleBin : IRecycleBin
+    {
+        public List<string> Sent { get; } = [];
+
+        public void Send(string path)
+        {
+            Sent.Add(path);
+            File.Delete(path);
+        }
+    }
+}

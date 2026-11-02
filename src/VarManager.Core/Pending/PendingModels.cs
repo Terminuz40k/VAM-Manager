@@ -1,0 +1,125 @@
+using VarManager.Core.Data;
+using VarManager.Core.Files;
+
+namespace VarManager.Core.Pending;
+
+public enum PendingStepKind
+{
+    /// <summary>Verified copy; never overwrites.</summary>
+    Copy,
+    /// <summary>Move; never overwrites.</summary>
+    Move,
+    /// <summary>Permanent delete, backed by an identical copy in the archive (<see cref="PendingStep.ArchiveCopy"/>).</summary>
+    Delete,
+    /// <summary>Delete to the Recycle Bin.</summary>
+    Recycle,
+}
+
+/// <summary>
+/// One file operation inside an entry. The size and modified time of the source are recorded at
+/// staging; Apply skips the entry if they no longer match (docs/UI.md, "Pending changes queue").
+/// </summary>
+public sealed record PendingStep
+{
+    public required PendingStepKind Kind { get; init; }
+
+    public required string Source { get; init; }
+
+    public string? Destination { get; init; }
+
+    public string? ArchiveCopy { get; init; }
+
+    public long? SourceSize { get; init; }
+
+    public DateTime? SourceModifiedUtc { get; init; }
+
+    public static PendingStep Copy(string source, string destination) => new() { Kind = PendingStepKind.Copy, Source = source, Destination = destination };
+
+    public static PendingStep Move(string source, string destination) => new() { Kind = PendingStepKind.Move, Source = source, Destination = destination };
+
+    public static PendingStep Delete(string path, string archiveCopy) => new() { Kind = PendingStepKind.Delete, Source = path, ArchiveCopy = archiveCopy };
+
+    public static PendingStep Recycle(string path) => new() { Kind = PendingStepKind.Recycle, Source = path };
+
+    /// <summary>True when the step takes the source away (it is gone from its place afterwards).</summary>
+    public bool RemovesSource => Kind is PendingStepKind.Move or PendingStepKind.Delete or PendingStepKind.Recycle;
+}
+
+/// <summary>
+/// One user-facing change, for example "Archive Kestrel.Hana.3": a group name for the Pending
+/// screen, a title, the steps in the order they run, and warnings from the feature that staged it.
+/// </summary>
+public sealed record PendingEntry
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+
+    /// <summary>Group shown on the Pending screen: "Archive", "Disable", "Import from inbox", ...</summary>
+    public required string Action { get; init; }
+
+    public required string Title { get; init; }
+
+    public DateTimeOffset StagedAt { get; init; }
+
+    public required IReadOnlyList<PendingStep> Steps { get; init; }
+
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Total size of the files the entry works on, as recorded at staging.</summary>
+    public long Size => Steps.Sum(s => s.SourceSize ?? 0);
+}
+
+/// <summary>Contents of pending.json.</summary>
+public sealed class PendingFile : IVersionedData
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
+    public List<PendingEntry> Entries { get; set; } = [];
+}
+
+public enum EntryRunStatus
+{
+    /// <summary>Applied; removed from the queue.</summary>
+    Done,
+    /// <summary>Dry-run: would apply as staged.</summary>
+    WouldRun,
+    /// <summary>Not run: changed since staging, or in conflict with another entry.</summary>
+    Skipped,
+    /// <summary>A safety rule stopped it.</summary>
+    Blocked,
+    /// <summary>A step failed. Steps before it ran (they are copies or verified moves); the entry stays queued.</summary>
+    Failed,
+    /// <summary>Apply was cancelled before this entry started.</summary>
+    NotStarted,
+}
+
+public sealed record EntryRunResult(PendingEntry Entry, EntryRunStatus Status, string? Reason, IReadOnlyList<FileOpResult> Steps);
+
+/// <summary>Bytes gained (+) or freed (−) per location by running the queue.</summary>
+public sealed record SpaceChange(long AddonPackages, long Archive, long Inbox, long Other);
+
+public sealed record QueueRunReport(
+    bool DryRun,
+    IReadOnlyList<EntryRunResult> Entries,
+    SpaceChange Space,
+    bool BlockedByVam = false,
+    bool Cancelled = false)
+{
+    public int Copies => Count(FileOpKind.Copy) + Count(FileOpKind.Move);
+
+    public int DeletionsBackedByArchive => Count(FileOpKind.Delete);
+
+    public int ToRecycleBin => Count(FileOpKind.Recycle);
+
+    public int ChangedSinceStaging => Entries.Count(e => e.Status == EntryRunStatus.Skipped && e.Reason == PendingQueue.ChangedSinceStaging);
+
+    public int Conflicts => Entries.Count(e => e.Status == EntryRunStatus.Skipped && e.Reason?.StartsWith(PendingQueue.ConflictPrefix, StringComparison.Ordinal) == true);
+
+    public int Warnings => Entries.Sum(e => e.Entry.Warnings.Count);
+
+    private int Count(FileOpKind kind) =>
+        Entries.SelectMany(e => e.Steps).Count(s => s.Kind == kind && s.Succeeded);
+}
+
+public sealed record QueueProgress(int Done, int Total, string Current);
