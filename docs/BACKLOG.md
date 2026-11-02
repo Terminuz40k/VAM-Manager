@@ -162,8 +162,8 @@ Acceptance criteria:
 Run a refresh on app start and on the status bar's Refresh button (and F5). Progress and Cancel in the status bar, last scan time when idle. The UI stays responsive. No background watching.
 
 Acceptance criteria:
-- [ ] Progress shows files done / total
-- [ ] Cancel stops within a second and leaves the index consistent
+- [x] Progress shows files done / total
+- [x] Cancel stops within a second and leaves the index consistent
 
 #### D2-5 Dependency graph queries
 

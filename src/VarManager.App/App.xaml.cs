@@ -1,11 +1,11 @@
-﻿using System.ComponentModel;
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 using VarManager.App.Sections;
 using VarManager.App.Shell;
 using VarManager.Core;
 using VarManager.Core.Data;
+using VarManager.Core.Index;
 using VarManager.Core.Logging;
 using VarManager.Core.Settings;
 
@@ -15,6 +15,7 @@ public partial class App : Application
 {
     private SettingsStore? _settingsStore;
     private AppSettings? _settings;
+    private ScanStatusViewModel? _scan;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -26,29 +27,41 @@ public partial class App : Application
         _settings = loaded.Value;
 
         var actionLog = new ActionLog(dataDirectory);
+        var library = new LibraryService(new IndexStore(dataDirectory));
         var settingsSection = new SettingsSectionViewModel(_settings, _settingsStore.Save, PickFolder, dataDirectory);
 
         // Until the folders are set up there is nothing to scan, so open on Settings.
         if (!settingsSection.CanScan)
             _settings.Ui.LastSection = SettingsSectionViewModel.SectionKey;
 
+        _scan = new ScanStatusViewModel(
+            (progress, ct) => library.RefreshAsync(LocationsFrom(settingsSection.Validation), progress, ct),
+            () => settingsSection.CanScan,
+            library.Current.ScannedAt);
+
         var shell = new ShellViewModel(
             [new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
-            StatusFor(loaded.Status, settingsSection.CanScan));
+            StatusFor(loaded.Status),
+            _scan);
 
         settingsSection.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(SettingsSectionViewModel.CanScan))
-                shell.StatusText = StatusFor(DataFileLoadStatus.Loaded, settingsSection.CanScan);
+                _scan.OnFoldersChanged();
         };
 
         MainWindow = new MainWindow(shell, _settings.Ui);
         MainWindow.Show();
+
+        // Scan on start (docs/UI.md): once the window is up, so it never blocks showing it.
+        if (settingsSection.CanScan)
+            Dispatcher.BeginInvoke(() => _ = _scan.RefreshAsync(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _scan?.Cancel();
         if (_settingsStore is not null && _settings is not null)
         {
             try
@@ -63,6 +76,9 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    private static ScanLocations LocationsFrom(FolderValidation folders) =>
+        new(folders.Vam?.AddonPackages, folders.ArchiveRoot, folders.InboxFolder);
+
     private static string? PickFolder(string? current)
     {
         var dialog = new OpenFolderDialog { Title = "Choose a folder" };
@@ -71,12 +87,12 @@ public partial class App : Application
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
     }
 
-    private static string StatusFor(DataFileLoadStatus status, bool canScan) => status switch
+    /// <summary>Problems loading settings.json; scan and folder messages live in the scan status.</summary>
+    private static string StatusFor(DataFileLoadStatus status) => status switch
     {
         DataFileLoadStatus.LoadedFromBackup => "settings.json was unreadable, so the previous version was used. The unreadable file was kept.",
         DataFileLoadStatus.Unreadable => "settings.json was unreadable, so defaults are used. The unreadable file was kept.",
         DataFileLoadStatus.LoadedNewerVersion => "settings.json was written by a newer version of Var Manager. A copy was kept.",
-        _ when !canScan => "Choose your folders in Settings before the first scan.",
-        _ => "Not scanned yet",
+        _ => "",
     };
 }

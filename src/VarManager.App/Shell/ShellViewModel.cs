@@ -22,9 +22,10 @@ public sealed class ShellViewModel : ObservableObject
     private double _detailPaneWidth;
     private string _statusText;
 
-    public ShellViewModel(IEnumerable<SectionViewModel> sections, UiState ui, string statusText)
+    public ShellViewModel(IEnumerable<SectionViewModel> sections, UiState ui, string statusText, ScanStatusViewModel? scan = null)
     {
         _ui = ui;
+        Scan = scan;
         var all = sections.ToList();
         if (all.Count == 0)
             throw new ArgumentException("The shell needs at least one section.", nameof(sections));
@@ -52,6 +53,9 @@ public sealed class ShellViewModel : ObservableObject
     public ReadOnlyObservableCollection<SectionViewModel> BottomSections { get; }
 
     public ICommand ToggleDetailPaneCommand { get; }
+
+    /// <summary>Scan status and Refresh in the status bar; null in tests that don't need it.</summary>
+    public ScanStatusViewModel? Scan { get; }
 
     public SectionViewModel SelectedSection
     {
