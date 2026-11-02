@@ -5,7 +5,7 @@ A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `
 - **Desktop app** (current phase): a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
 - **VaM plugin** (later phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
 
-Full spec: `docs/SPEC.md`. Work plan: `docs/BACKLOG.md`.
+Full spec: `docs/SPEC.md`. Desktop UI: `docs/UI.md`. Work plan: `docs/BACKLOG.md`.
 
 ## Project links
 
@@ -32,6 +32,7 @@ The app must be standalone with minimal dependencies. That rules out any databas
   - System.Text.Json for all JSON, with lenient options (see below)
   - MVVM through a few small base classes of our own (an `ObservableObject` and a `RelayCommand`), no toolkit
   - The thumbnail grid uses WPF's built-in `VirtualizingStackPanel` over rows of tiles, no third-party panel
+  - The look is WPF's built-in Fluent theme following Windows light/dark (`ThemeMode="System"`). No third-party theme or control libraries
 - **Test-only:** xUnit. It is a development dependency and is never shipped.
 - **Distribution:** one self-contained single-file exe (`dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true`). No installer, and no .NET install needed on the machine.
 - **Runtime NuGet packages: none.** Adding one requires the user's explicit approval. Propose it in the PR description with the reason, and never add one silently.
@@ -46,6 +47,7 @@ All app data lives in a `VarManagerData\` folder next to the exe, so the app is 
 | `index.json` | one record per physical .var file: location, name, size, mtime, hash, parsed meta.json summary, dependencies, contents summary |
 | `user.json` | tags, favorites, ratings, collections, look overrides, strip and de-bloat logs, keyed by `Creator.Package` |
 | `actions.jsonl` | append-only action log, one JSON object per line |
+| `pending.json` | the pending changes queue, so staged actions survive a restart |
 | `assethashes.json` | cache of per-asset hashes for de-bloat, keyed by package path + size + mtime |
 | `thumbs\` | thumbnail cache |
 
@@ -92,10 +94,10 @@ Never commit real third-party `.var` files, real user paths or screenshots of co
 
 ## Hard rules (safety)
 
-1. **The archive is append-only.** Never modify or delete files in the archive. Keep every version of every package.
+1. **The archive is append-only.** Never modify or delete files in the archive. Keep every version of every package. A re-upload (same filename, different SHA-256) never overwrites: it goes to `<archive>\<Creator>\_reuploads\<yyyy-MM-dd>\<original filename>`, dated by the file's modified date. Identical files are never stored twice.
 2. **Never delete a file from AddonPackages** unless an archive copy with an identical SHA-256 exists, or the user confirmed that specific deletion.
 3. Any deletion that isn't backed by an archive copy goes to the **Recycle Bin**.
-4. Every destructive or bulk action shows a **review list**, requires **confirmation**, supports **dry-run**, and writes an **action log** entry: action, source, destination, hash, timestamp.
+4. Every file action goes through the **pending changes queue** (`docs/UI.md`): features stage entries, the user reviews them, can dry-run, and applies them. Nothing touches the disk before Apply. Every applied entry writes an **action log** entry: action, source, destination, hash, timestamp. Only Var Manager's own data (tags, favorites, ratings, overrides) changes immediately.
 5. **VaM must not be running** during file operations on AddonPackages. Detect `VaM.exe`, warn, and only proceed if the user overrides.
 6. **No background file watching.** Scans run when the app starts and when the user presses Refresh, nothing else.
 7. **Repacking a .var:** write to a temp file, verify that the zip opens and `meta.json` parses, then atomically replace the original. Before the first modification of a package, make sure the archive holds its original.

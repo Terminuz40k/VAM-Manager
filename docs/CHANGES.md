@@ -1,0 +1,48 @@
+# Changes since the first handover
+
+The first handover had CLAUDE.md, README.md, docs/SPEC.md, docs/BACKLOG.md and jira-import.csv. This update adds the desktop UI design and the rules that came out of it. Read this file once, then follow the docs as usual.
+
+## New files
+
+- `docs/UI.md`: window layout, library grid and list, selection, the pending changes queue, inbox bulk actions, theme, remembered UI state.
+- `docs/ui/*.png`: six mockup screenshots, linked from UI.md.
+- `docs/CHANGES.md`: this file.
+
+## Rule changes (CLAUDE.md)
+
+- **Hard rule 4:** every file action goes through the pending changes queue. Features stage entries; nothing touches the disk until the user presses Apply. Only Var Manager's own data (tags, favorites, ratings, overrides) changes immediately.
+- **Hard rule 1:** re-uploads (same filename, different SHA-256) are archived under `<archive>\<Creator>\_reuploads\<yyyy-MM-dd>\`, never overwriting. Identical files are never stored twice.
+- **Data files:** new `pending.json` holds the queue so it survives a restart.
+- **Tech stack:** WPF's built-in Fluent theme following Windows light/dark (`ThemeMode="System"`); no third-party theme or control libraries.
+
+## Backlog changes (docs/BACKLOG.md)
+
+Items now follow list order, not number order: new items keep their own numbers.
+
+| Item | Change |
+| --- | --- |
+| D0-6 App shell and theme | **New**, right after D0-1 |
+| D0-7 Pending changes queue (core) | **New**, after D0-4 |
+| D2-4 Scan on start and Refresh | Progress and Refresh now live in the status bar |
+| D2-6 Status bar | **New** |
+| D3-1 Library list mode | Renamed; checkbox selection built as a reusable component |
+| D3-5 Thumbnail extraction and cache | **New** (moved forward from D6-2) |
+| D3-6 Grid mode, view toggle and tile size | **New** (replaces D6-3) |
+| D3-3 Detail pane | Renamed; multi-selection summary |
+| D3-7 Pending changes screen | **New** |
+| D4-2, D4-3, D8-1, D8-2, D8-3, D9-5, D11-2, D12-4 | Actions are staged in the pending queue instead of running directly |
+| D4-1 Archive status | Re-uploads count as archived copies, not duplicates |
+| D5-1 Classify inbox files | New "re-upload" and "newer version" classes |
+| D5-2 Inbox review screen | Action dropdown per file; one action for a multi-selection |
+| D5-3 Execute inbox actions | "Keep both" for re-uploads |
+| D6-2 Looks section and badges | Replaces "Thumbnail extraction and cache" |
+| D6-3 Grid view | **Removed** (now D3-6) |
+| D7-1 Favorites and ratings | Shown on tiles; keyboard shortcuts; applied immediately |
+
+## Work already done
+
+If D0-1 is finished, nothing in it needs redoing. D0-6 builds out its empty window into the app shell.
+
+## Jira (project VM)
+
+If the original CSV was imported, update Jira to match: create D0-6, D0-7, D2-6, D3-5, D3-6 and D3-7 under their epics; delete D6-3; retitle D3-1, D3-3 and D6-2; and refresh the descriptions of the other changed items from docs/BACKLOG.md. If it wasn't imported yet, import the new jira-import.csv instead.

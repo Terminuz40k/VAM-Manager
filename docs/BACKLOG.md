@@ -1,13 +1,13 @@
 # Var Manager backlog (Jira project VM)
 
-Desktop app first. Work the buckets in order; items inside a bucket are in build order too. Each item is meant to be about a day of work or less: split it if it grows. Items marked **verify in VaM** need the user to test in VaM; stop and ask.
+Desktop app first. Work the buckets in order; items inside a bucket are listed in build order. Items added later keep their own number, so follow the list order, not the numbers. UI details are in docs/UI.md. Each item is meant to be about a day of work or less: split it if it grows. Items marked **verify in VaM** need the user to test in VaM; stop and ask.
 
 ## Milestones
 
 | Milestone | Buckets | Outcome |
 | --- | --- | --- |
-| **M1** Usable library tool | D0, D1, D2, D3, D4, D5 | Index, browse, archive and inbox. After M1 the app already replaces manual file shuffling. |
-| **M2** Curation and cleanup | D6, D7, D8, D9, D10 | Looks, thumbnails, tags, enable/disable, unused/old/duplicate cleanup, report. |
+| **M1** Usable library tool | D0, D1, D2, D3, D4, D5 | Index, grid and list browser, pending changes queue, archive and inbox. After M1 the app already replaces manual file shuffling. |
+| **M2** Curation and cleanup | D6, D7, D8, D9, D10 | Looks section, tags, enable/disable, unused/old/duplicate cleanup, report. |
 | **M3** Package editing | D11, D12 | Strip dependencies and de-bloat. Highest risk: these modify .var files. |
 | **M4** Plugin bridge | D13 | Desktop side of the shared folder, so the plugin phase can start. |
 | **M5** VaM plugin | P | Character workspace in VaM. Not detailed yet; break down when M4 is done. |
@@ -28,6 +28,15 @@ Acceptance criteria:
 - [ ] The app and Core projects reference no NuGet packages; only the test project references xUnit
 - [ ] Empty WPF window starts
 - [ ] Core/Shared builds with nullable disabled
+
+#### D0-6 App shell and theme
+
+Main window per docs/UI.md: sidebar navigation, content area, collapsible detail pane, status bar placeholder. Built-in Fluent theme following Windows light/dark. Own MVVM base classes (ObservableObject, RelayCommand) and simple section navigation. Window size, position and last section remembered.
+
+Acceptance criteria:
+- [ ] Sidebar shows only sections that exist so far (Log, Settings)
+- [ ] Switching Windows between light and dark mode restyles the app
+- [ ] No third-party UI libraries
 
 #### D0-2 Settings
 
@@ -56,6 +65,16 @@ Append-only action log in `actions.jsonl`, one JSON object per line: action, sou
 Acceptance criteria:
 - [ ] Every IFileOps call writes one entry, including dry-runs (marked as such)
 - [ ] Log view lists entries newest first and filters by action
+
+#### D0-7 Pending changes queue (core)
+
+The queue every file action goes through (docs/UI.md): entries staged by features, saved to `pending.json`, dry-run of the whole queue, and Apply that re-checks each entry against the disk before running it through IFileOps. Conflicting entries are flagged at staging.
+
+Acceptance criteria:
+- [ ] The queue survives a restart
+- [ ] An entry whose file changed or vanished since staging is skipped and reported, never applied
+- [ ] Apply is blocked while VaM.exe runs unless explicitly overridden
+- [ ] Unit tests for stage, dry-run, apply, skip and conflict
 
 #### D0-5 Fixture generator
 
@@ -140,7 +159,7 @@ Acceptance criteria:
 
 #### D2-4 Scan on start and Refresh button
 
-Run a refresh on app start and on a Refresh button. Show progress, allow cancel, keep the UI responsive. No background watching.
+Run a refresh on app start and on the status bar's Refresh button (and F5). Progress and Cancel in the status bar, last scan time when idle. The UI stays responsive. No background watching.
 
 Acceptance criteria:
 - [ ] Progress shows files done / total
@@ -153,31 +172,66 @@ Queries for missing dependencies per package, used-by, and transitive dependenci
 Acceptance criteria:
 - [ ] Unit tests on a fixture graph with chains, cycles and missing nodes
 
-### D3: Library browser v1
+#### D2-6 Status bar
 
-A working list UI over the index.
+Library totals (count and size of AddonPackages and of the archive), selection count and size, and a red VaM-running indicator from a process check every few seconds.
 
-#### D3-1 Package list
+Acceptance criteria:
+- [ ] Totals match the index after every refresh
+- [ ] The VaM indicator appears within 5 seconds of VaM starting and disappears after it closes
 
-Virtualized list: creator, package, version, size, location(s), dependency status.
+### D3: Library browser
+
+The Library section: grid and list over the index, the detail pane and the Pending screen.
+
+#### D3-1 Library list mode
+
+Virtualized, sortable table: checkbox column, creator, package, version, size, location(s), dependency status. Selection per docs/UI.md: checkboxes (header = select all matching), click, Ctrl, Shift, Ctrl+A, Esc; "N selected" and Clear selection in the toolbar; context menu. Column widths and sort order remembered. Build the selection model as a reusable component; every later list uses it.
 
 Acceptance criteria:
 - [ ] Scrolls smoothly with 10,000 rows
 - [ ] Sortable by every column
+- [ ] Clicking a checkbox keeps the rest of the selection; clicking a row selects only that row
+- [ ] Header checkbox selects only what matches the current search and filters
+
+#### D3-5 Thumbnail extraction and cache
+
+Extract the preset .jpg, or the scene .jpg when there is none, into `thumbs\`, keyed by package and entry. Placeholder with the creator's initials when there is no image.
+
+Acceptance criteria:
+- [ ] Thumbnails are extracted lazily as tiles come into view, off the UI thread
+- [ ] The cache is invalidated when the package changes
+
+#### D3-6 Grid mode, view toggle and tile size
+
+Virtualized thumbnail grid (WPF built-in virtualization, no third-party panel). Tiles show the thumbnail, creator and name, status badges, favorite and rating slots, and a selection checkbox (shown on hover, on selected tiles, and on all tiles once two or more are selected). Grid/list toggle, grid by default, remembered per section. Tile size slider, remembered.
+
+Acceptance criteria:
+- [ ] Smooth scrolling through 10,000 tiles at the smallest size
+- [ ] Selection is kept when switching between grid and list
 
 #### D3-2 Search and filters
 
-Search by creator and package name. Filters: location, missing dependencies, unreadable.
+Search as you type on creator and package name (Ctrl+F). Filter dropdown: location, missing dependencies, unreadable. Active filters as removable chips.
 
 Acceptance criteria:
 - [ ] Search updates as you type without freezing
 
-#### D3-3 Package detail panel
+#### D3-3 Detail pane
 
-Metadata, dependencies with installed/missing status, used-by, contents summary.
+Right-hand pane per docs/UI.md: metadata, dependencies with installed/missing status, used-by, contents summary, action buttons. With several packages selected: count, total size and the shared actions.
 
 Acceptance criteria:
 - [ ] Clicking a dependency or a used-by entry navigates to it
+- [ ] Pane width and collapsed state are remembered
+
+#### D3-7 Pending changes screen
+
+Sidebar entry `Pending (n)` and its screen over the D0-7 queue: entries grouped by action with warnings, remove and clear, Dry-run, Apply with progress and Cancel, and a result per entry.
+
+Acceptance criteria:
+- [ ] Badge count matches the queue
+- [ ] Apply results are shown per entry and written to the action log
 
 #### D3-4 Missing dependency report
 
@@ -192,14 +246,15 @@ Track and maintain the creator-sorted archive.
 
 #### D4-1 Archive status
 
-Per package: installed only, archived only, both, both but different (hash mismatch). Shown as a column and a filter.
+Per package: installed only, archived only, both, both but different (hash mismatch). Files under `_reuploads` are indexed as archived re-uploads of their package, not as duplicates. Shown as a column and a filter.
 
 Acceptance criteria:
 - [ ] Hash comparison runs only for packages present in both places
+- [ ] "Both but different" is resolved when the installed file matches the main archive copy or any re-upload
 
 #### D4-2 Archive packages
 
-Copy installed packages to `<archive>/<Creator>/`, matching an existing creator folder case-insensitively or creating it. Verify the hash after copying. Single and bulk.
+Stage installed packages for archiving in the pending queue; on Apply, copy them to `<archive>/<Creator>/`, matching an existing creator folder case-insensitively or creating it, and verify the hash after copying. Single and bulk.
 
 Acceptance criteria:
 - [ ] Never overwrites an existing archive file
@@ -207,7 +262,7 @@ Acceptance criteria:
 
 #### D4-3 Restore from archive
 
-Copy a package from the archive into AddonPackages. Used by the missing dependency report's restore action.
+Stage a copy from the archive into AddonPackages in the pending queue. Used by the missing dependency report's restore action.
 
 Acceptance criteria:
 - [ ] Restore from the missing dependency report fills the gap and updates the index
@@ -218,31 +273,34 @@ Process new downloads with confirmation.
 
 #### D5-1 Classify inbox files
 
-Each file: duplicate (same name + hash already present), conflict (same name, different hash), older version, or new.
+Each file: duplicate (same name + hash already present anywhere, including `_reuploads`), re-upload (same name, different hash), older version, newer version, or new.
 
 Acceptance criteria:
 - [ ] Unit tests for every class
+- [ ] A file identical to an archived re-upload counts as a duplicate
 
 #### D5-2 Inbox review screen
 
-List with class and suggested action per file (Import, Archive only, Delete). Change the action, select many, confirm.
+Inbox section with badge count: list with class and an action dropdown per file, preset to the suggested action. With several files selected, the detail pane sets one action for all of them (Keep both only when all are re-uploads). Add selected or all to the pending queue; Skip stays in the inbox.
 
 Acceptance criteria:
-- [ ] Nothing runs until confirmed
+- [ ] Nothing runs until applied from the Pending screen
+- [ ] Setting an action for a multi-selection updates every selected row
 
 #### D5-3 Execute inbox actions
 
-Import = archive + copy to AddonPackages; Archive only; Delete = Recycle Bin. Log everything. Show missing dependencies of newly imported packages.
+Queue entry types for the inbox: Import = archive + copy to AddonPackages; Archive only; Delete = Recycle Bin; Keep both (re-upload) = archive to `<Creator>\_reuploads\<yyyy-MM-dd>\`, optionally also replacing the installed file. Applied through the pending queue and logged. After Apply, show missing dependencies of newly imported packages.
 
 Acceptance criteria:
 - [ ] Inbox file is removed only after the archive copy verifies
+- [ ] A re-upload never overwrites an archive file; the re-upload detail pane compares size, date and hash
 - [ ] Each action appears in the action log
 
 ## M2: Curation and cleanup
 
-### D6: Looks and thumbnails
+### D6: Looks
 
-Know which packages are looks and show them visually.
+Know which packages are looks and give them their own section.
 
 #### D6-1 Look heuristic and overrides (Shared)
 
@@ -252,20 +310,12 @@ Acceptance criteria:
 - [ ] The rule is documented in code comments and tested on fixtures
 - [ ] Overrides survive a full rescan
 
-#### D6-2 Thumbnail extraction and cache
+#### D6-2 Looks section and badges
 
-Extract the preset .jpg, or the scene .jpg when there is none, into a thumbnail cache folder keyed by package and entry.
-
-Acceptance criteria:
-- [ ] Thumbnails are extracted lazily as tiles come into view
-- [ ] The cache is invalidated when the package changes
-
-#### D6-3 Grid view
-
-Virtualized thumbnail grid with a looks-only toggle and a preset badge (shipped / none).
+Sidebar section Looks: the library view filtered to looks, with a preset badge (shipped / none). Context menu: mark as look / not a look (override).
 
 Acceptance criteria:
-- [ ] Smooth scrolling through 3,000+ look tiles
+- [ ] Override takes effect immediately and survives a rescan
 
 ### D7: Tags and collections
 
@@ -273,7 +323,7 @@ Curate the library. Stored in `user.json`, keyed by Creator.Package so it surviv
 
 #### D7-1 Favorites and ratings
 
-Favorite toggle and a 1–5 rating per package.
+Favorite toggle and a 1–5 rating per package, shown on grid tiles, in list mode and in the detail pane. Shortcuts: Space toggles favorite, 1–5 set the rating, 0 clears it. Applied immediately, not through the pending queue.
 
 Acceptance criteria:
 - [ ] Kept when a new version of the package is indexed
@@ -300,7 +350,7 @@ Control what VaM loads, safely, using the archive.
 
 #### D8-1 Disable and enable
 
-Disable: make sure an identical archive copy exists (archive first if not), then delete from AddonPackages. Enable: copy back from the archive.
+Disable and Enable as pending-queue entries. Disable: make sure an identical archive copy exists (archive first if not), then delete from AddonPackages. Enable: copy back from the archive.
 
 Acceptance criteria:
 - [ ] Disable never deletes without a hash-verified archive copy
@@ -308,14 +358,14 @@ Acceptance criteria:
 
 #### D8-2 Bulk by creator, tag or collection
 
-Disable or enable groups, with a review list first.
+Stage disable or enable for whole groups.
 
 Acceptance criteria:
-- [ ] Review list shows count and total size
+- [ ] The Pending screen shows count and total size per group
 
 #### D8-3 Dependency warnings
 
-Warn when a package being disabled is needed by an enabled package. D9-1 adds your own scenes to this check.
+Warn, on the queue entry, when a package being disabled is needed by an enabled package. D9-1 adds your own scenes to this check.
 
 Acceptance criteria:
 - [ ] The warning names the dependent packages
@@ -352,9 +402,9 @@ The same Creator.Package.Version present more than once in AddonPackages.
 Acceptance criteria:
 - [ ] Shows every path of each duplicate
 
-#### D9-5 Review and act
+#### D9-5 Cleanup section and actions
 
-Bulk disable (unused, old) or remove extras (duplicates) after review.
+Cleanup section with the three lists; stage bulk disable (unused, old) or removal of extras (duplicates) in the pending queue.
 
 Acceptance criteria:
 - [ ] Goes through D8 and IFileOps rules; all actions logged
@@ -394,7 +444,7 @@ Acceptance criteria:
 
 #### D11-2 Strip UI
 
-Tick dependencies in a package's detail panel, preview the new meta.json, apply.
+Tick dependencies in the detail pane, preview the new meta.json, and stage the strip in the pending queue.
 
 Acceptance criteria:
 - [ ] After the strip, a rescan no longer reports those dependencies as missing
@@ -436,7 +486,7 @@ Acceptance criteria:
 
 #### D12-4 Apply and report
 
-Delete the bundled files, repack (D11-1), verify, log, and report space saved per look and in total. Restore from the archive.
+Stage the de-bloat in the pending queue; on Apply, delete the bundled files, repack (D11-1), verify, log, and report space saved per look and in total. Restore from the archive.
 
 Acceptance criteria:
 - [ ] Dry-run shows exactly what would change

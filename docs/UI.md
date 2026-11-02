@@ -1,0 +1,121 @@
+# Var Manager: desktop UI
+
+How the desktop app looks and behaves. Scope is in `SPEC.md`; build order is in `BACKLOG.md`.
+
+## Mockups
+
+Layout and behaviour reference. They show structure, not exact pixels: WPF's Fluent theme decides the final look. Package and creator names are made up, and thumbnails are placeholders.
+
+| Screen | Image |
+| --- | --- |
+| Library, grid, light (one selected) | [ui/01-library-grid-light.png](ui/01-library-grid-light.png) |
+| Library, grid, dark | [ui/02-library-grid-dark.png](ui/02-library-grid-dark.png) |
+| Library, list, three selected | [ui/03-library-list-multiselect.png](ui/03-library-list-multiselect.png) |
+| Pending changes, VaM running | [ui/04-pending-vam-running.png](ui/04-pending-vam-running.png) |
+| Inbox, re-upload selected | [ui/05-inbox-reupload.png](ui/05-inbox-reupload.png) |
+| Inbox, three selected, one action for all | [ui/06-inbox-multiselect.png](ui/06-inbox-multiselect.png) |
+
+Where a mockup and this text disagree, this text wins.
+
+## Window layout
+
+A sidebar on the left, the content in the middle, a detail pane on the right, and a status bar at the bottom.
+
+```
++-------------+-----------------------------------------+------------------+
+| Library     | [search............] [filters v] [▦|≡]  | Creator.Package  |
+| Looks       |  ── size ──●──────                      | v12 · 240 MB     |
+| Inbox (3)   | +------+ +------+ +------+ +------+     | [thumbnail]      |
+| Archive     | |      | |      | |      | |      |     | ★★★★☆  ♥         |
+| Cleanup     | |      | |      | |      | |      |     | Archive: both    |
+| Report      | |Sirap | |Acid  | |...   | |...   |     | Deps: 2 missing  |
+| Pending (5) | |Anna ●| |Look  | |      | |      |     | Used by: 0       |
+| Log         | |★★★★ ♥| |      | |      | |      |     | Tags: blonde     |
+|             | +------+ +------+ +------+ +------+     | Contents …       |
+| Settings    |                                         | [Archive][Disable]|
++-------------+-----------------------------------------+------------------+
+| Scanned 16:52  [Refresh] │ 6,214 pkgs · 412 GB │ archive 8,903 · 790 GB │
+| 3 selected · 1.2 GB      │ ● VaM is running — file actions blocked     │
++--------------------------------------------------------------------------+
+```
+
+### Sidebar sections
+
+| Section | Content | Arrives in |
+| --- | --- | --- |
+| Library | every package, grid or list | D3 |
+| Looks | the library filtered to look packages, with preset and physics badges | D6 |
+| Inbox (n) | new files in the inbox folder, classified, each with an action dropdown; re-uploads open a comparison in the detail pane (size, date, hash) with Keep both / switch / Skip; with several files selected the detail pane sets one action for all of them | D5 |
+| Archive | archive status and archive actions | D4 |
+| Cleanup | unused, old versions, duplicates | D9 |
+| Report | library totals, largest packages, missing dependencies | D10 |
+| Pending (n) | the pending changes queue | D3 |
+| Log | the action log | D0 |
+| Settings | folders and preferences, pinned to the bottom of the sidebar | D0 |
+
+The counts in brackets are badges; they are hidden when zero. Sections whose bucket isn't built yet don't appear.
+
+### Detail pane
+
+Shows the selected package: thumbnail, full name, version, size, location(s), favorite and rating, archive status, dependencies (each marked installed or missing, clickable), used-by (clickable), tags, collections, a contents summary, and action buttons. With several packages selected, it shows the count, the total size and the actions that apply to all of them. The pane can be collapsed; its width is remembered.
+
+### Status bar
+
+Left to right:
+
+- **Scan:** last scan time and a Refresh button. During a scan: progress (files done / total) and Cancel.
+- **Library totals:** package count and size of AddonPackages and of the archive.
+- **Selection:** count and total size of the selected packages, hidden when nothing is selected.
+- **VaM indicator:** shown in red while VaM.exe is running, with the text "file actions blocked". It is a process check every few seconds, not file watching.
+
+## Library view
+
+- **Grid and list modes,** switched with a toggle. The grid is the default. The chosen mode is remembered per section.
+- **Grid tiles** show the thumbnail, creator and package name (two lines, trimmed), status badges, favorite and rating.
+  - Badges, as small icons in a corner: missing dependencies (red), no preset (looks only), archive status (not archived / differs), disabled.
+  - Packages without a thumbnail show a placeholder with the creator's initials.
+- **Tile size:** a slider above the grid scales tiles continuously. The size is remembered.
+- **List mode:** a sortable table with creator, package, version, size, location, dependency status, archive status, favorite and rating. Column widths and sort order are remembered.
+- **Search** filters as you type, on creator and package name. **Filters** sit in a dropdown next to the search box. Active filters show as removable chips.
+- **Selection:** checkboxes plus the usual Windows keys. The same rules apply in every list and grid (Library, Looks, Inbox, Archive, Cleanup).
+  - List mode: a checkbox column on the left. The header checkbox selects everything that matches the current search and filters, and shows as partly checked when some are selected.
+  - Grid mode: a checkbox in the top-right corner of each tile. It appears on hover and on selected tiles, and on every tile once two or more are selected.
+  - Clicking a checkbox toggles that item and keeps the rest of the selection. Clicking elsewhere on a row or tile selects only that item. Ctrl+click, Shift+click and Ctrl+A work as in Explorer; Esc clears.
+  - While anything is selected, the toolbar shows "N selected" and a Clear selection button.
+  - Right-click opens a context menu with the actions that apply to the whole selection.
+- **Shortcuts:** Ctrl+F focuses search, F5 runs Refresh, Space toggles favorite, 1–5 set the rating, 0 clears it.
+
+## Inbox: actions for several files
+
+- Every row has its own action dropdown, preset to the suggested action.
+- With two or more files selected, the detail pane shows "N files selected", the total size, the current mix of actions, and **Set action for all N**: Import, Archive only, Delete or Skip. Picking one sets the dropdown of every selected row.
+- Keep both is offered there only when every selected file is a re-upload.
+- Two buttons send work to Pending: **Add N selected to Pending** in the detail pane, and **Add all to Pending** in the header. Files set to Skip stay in the inbox.
+
+## Pending changes queue
+
+Every file action goes through the queue. Nothing touches the disk until you press Apply.
+
+1. **Stage.** Action buttons and menus add entries to the queue instead of acting right away: "Archive", "Disable", "Delete duplicate" and so on. The Pending badge counts the entries. You can keep browsing and staging across sections.
+2. **Review.** The Pending screen lists the entries grouped by action: package, from → to, size. For each entry it shows warnings, for example "needed by 3 enabled packages" or "no archive copy, goes to the Recycle Bin". You can remove entries one by one or clear the queue.
+3. **Dry-run.** A button runs the whole queue as a dry-run and shows exactly which files would be copied, moved or deleted, and the total space freed or used.
+4. **Apply.** Blocked while VaM is running, unless you override with an explicit confirmation. It runs the entries in order with a progress bar and Cancel, and then shows a result per entry: done, skipped or failed with the reason. Everything is written to the action log.
+
+Rules:
+
+- The queue is saved in `VarManagerData\pending.json`, so it survives a restart.
+- On Apply, each entry is checked against the disk first. If the file changed or disappeared since staging, that entry is flagged and skipped, never applied blindly.
+- Entries that conflict are flagged at staging time, for example disabling a package that another entry restores.
+- Non-destructive actions that only change Var Manager's own data (tags, favorites, ratings, look overrides) apply right away and don't go through the queue.
+
+## Look and feel
+
+- WPF's built-in Fluent theme (`ThemeMode="System"`), following Windows light or dark mode. No third-party theme or control libraries.
+  - If the compiler flags `ThemeMode` as experimental (warning WPF0001), suppress that warning for the App project only.
+  - If the Fluent theme hurts virtualization or scrolling performance in the grid, report it in the PR instead of working around it silently.
+- Colors come from theme resources only, so both modes work. The red for missing dependencies and the VaM indicator, and the amber for warnings, are defined once as resources.
+- Long-running work (scan, Apply, de-bloat analysis) never blocks the window. It shows progress in the status bar or on the Pending screen.
+
+## Remembered UI state
+
+Stored in `settings.json`: window size, position and maximized state; the last section; view mode per section; tile size; list column widths and sort order; detail pane width and whether it's collapsed.

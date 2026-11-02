@@ -40,6 +40,8 @@ Locations:
 
 A C#/.NET Windows app with full file access, shipped as one standalone exe. It has no database and no runtime dependencies; its data is plain JSON files in a folder next to the exe. It owns the package index that both parts use. Operations on AddonPackages run with VaM closed, or are followed by a package rescan in VaM.
 
+The window layout, the grid and list views and the pending changes queue are described in `UI.md`. Every file action is staged in the pending changes queue and only runs when you press Apply.
+
 ### 1. Library index
 
 - Indexes three locations: AddonPackages (recursive), the archive and the inbox.
@@ -58,6 +60,7 @@ A C#/.NET Windows app with full file access, shipped as one standalone exe. It h
 - Layout: one folder per creator, `D:\VAM backup\<Creator>\`. The creator comes from the filename and is matched case-insensitively.
 - Status per package: installed only, archived only, both, or both but different (hash mismatch).
 - Keeps every version of every package; old versions only ever leave AddonPackages, never the archive.
+- **Re-uploads:** a file with the same name as an archived one but different contents (a silent re-upload by the creator) is kept too, under `<Creator>\_reuploads\<yyyy-MM-dd>\` with its original filename. The main creator folder keeps the first copy. Identical files (same hash) are never stored twice.
 - Packages that are installed but not archived can be archived in one click.
 - The archive copy is the untouched original. Strip and de-bloat use it as their backup, and restore copies it back.
 
@@ -66,10 +69,10 @@ A C#/.NET Windows app with full file access, shipped as one standalone exe. It h
 - Checks a chosen folder for new `.var` files when the app opens and when you press Refresh.
 - Classifies each file:
   - **duplicate:** same filename and same hash already archived or installed
-  - **conflict:** same filename, different hash (a re-upload)
+  - **re-upload:** same filename, different hash
   - **older version:** a newer version of the package is already present
   - **new**
-- Suggests an action per file: Import (copy to AddonPackages and to the archive), Archive only, or Delete (for duplicates). Nothing runs without your confirmation, one file at a time or in bulk.
+- Suggests an action per file: Import (copy to AddonPackages and to the archive), Archive only, or Delete (for duplicates). For a re-upload: Keep both and stay on the installed file (default), Keep both and switch to the re-upload, or Skip. "Keep both" archives the re-upload under `_reuploads`; switching also replaces the installed file, whose copy is already in the archive. Nothing runs without your confirmation, one file at a time or in bulk.
 - New imports show their missing dependencies right away.
 
 ### 5. Enable/disable packages
