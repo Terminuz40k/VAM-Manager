@@ -24,7 +24,11 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
             : missingDependencies == 0 ? "OK"
             : $"{missingDependencies:N0} missing";
         DependencyRank = record.Unreadable ? int.MaxValue : missingDependencies;
+        SearchText = $"{Creator}.{Package}";
     }
+
+    /// <summary>What search matches against: "Creator.Package".</summary>
+    public string SearchText { get; }
 
     public IndexRecord Record { get; }
 

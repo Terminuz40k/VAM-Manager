@@ -215,7 +215,7 @@ Acceptance criteria:
 Search as you type on creator and package name (Ctrl+F). Filter dropdown: location, missing dependencies, unreadable. Active filters as removable chips.
 
 Acceptance criteria:
-- [ ] Search updates as you type without freezing
+- [x] Search updates as you type without freezing
 
 #### D3-3 Detail pane
 

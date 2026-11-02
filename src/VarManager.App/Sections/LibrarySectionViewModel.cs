@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
@@ -10,9 +11,9 @@ using VarManager.Core.Settings;
 namespace VarManager.App.Sections;
 
 /// <summary>
-/// The Library section: every package file in AddonPackages as a sortable list with the shared
-/// selection model (docs/UI.md, "Library view"). Search and filters (D3-2) plug in through
-/// <see cref="SetFilter"/>.
+/// The Library section: every package file in AddonPackages as a sortable grid or list with the
+/// shared selection model (docs/UI.md, "Library view"), searchable on creator and package name
+/// and filterable by folder, missing dependencies and unreadable.
 /// </summary>
 public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 {
@@ -40,6 +41,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<string?> _addonPackagesRoot;
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private List<PackageRowViewModel> _all = [];
+    private List<PackageRowViewModel> _sorted = [];
+    private string _searchText = "";
+    private bool _missingOnly;
+    private bool _unreadableOnly;
+    private string? _folderFilter;
+    private IReadOnlyList<string> _folders = [];
     private IReadOnlyList<PackageRowViewModel> _rows = [];
     private Func<PackageRowViewModel, bool>? _filter;
     private string _summary = "No packages yet";
@@ -73,7 +80,73 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ShowInExplorerCommand = new RelayCommand(
             () => showInExplorer?.Invoke(Selection.SelectedItems[0].Path),
             () => Selection.Count == 1 && showInExplorer is not null);
+        ClearSearchCommand = new RelayCommand(() => SearchText = "");
+        ClearFiltersCommand = new RelayCommand(ClearFilters, () => ActiveFilterCount > 0);
     }
+
+    /// <summary>
+    /// Filters as you type: every word must appear in the creator or package name, so
+    /// "acid look" and "acid.look" both find AcidBubbles.Look.
+    /// </summary>
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (SetProperty(ref _searchText, value ?? ""))
+                ApplyFilter();
+        }
+    }
+
+    public ICommand ClearSearchCommand { get; }
+
+    /// <summary>Only packages with missing dependencies.</summary>
+    public bool MissingOnly
+    {
+        get => _missingOnly;
+        set
+        {
+            if (SetProperty(ref _missingOnly, value))
+                FiltersChanged();
+        }
+    }
+
+    /// <summary>Only packages that couldn't be read.</summary>
+    public bool UnreadableOnly
+    {
+        get => _unreadableOnly;
+        set
+        {
+            if (SetProperty(ref _unreadableOnly, value))
+                FiltersChanged();
+        }
+    }
+
+    /// <summary>Only packages in this AddonPackages subfolder ("(root)" for the top); null for any.</summary>
+    public string? FolderFilter
+    {
+        get => _folderFilter;
+        set
+        {
+            if (SetProperty(ref _folderFilter, string.IsNullOrEmpty(value) || value == AnyFolder ? null : value))
+                FiltersChanged();
+        }
+    }
+
+    public const string AnyFolder = "Any folder";
+
+    /// <summary>"Any folder" followed by the folders packages are in.</summary>
+    public IReadOnlyList<string> FolderChoices => _folders;
+
+    /// <summary>The active filters as removable chips (the search box is not a chip).</summary>
+    public ObservableCollection<FilterChip> Chips { get; } = [];
+
+    public int ActiveFilterCount => (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (_folderFilter is null ? 0 : 1);
+
+    /// <summary>"Filters" or "Filters · 2".</summary>
+    public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
+
+    public ICommand ClearFiltersCommand { get; }
 
     public event EventHandler? SelectionChanged;
 
@@ -181,16 +254,24 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         _all = index.In(PackageLocation.AddonPackages)
             .Select(r => new PackageRowViewModel(r, FolderOf(r.Path, root), graph.MissingDependencies(r).Count, _thumbnails))
             .ToList();
+        _folders = [AnyFolder, .. _all.Select(r => r.Folder).Distinct(Text).Order(Text)];
+        OnPropertyChanged(nameof(FolderChoices));
+        if (_folderFilter is not null && !_folders.Contains(_folderFilter, Text))
+        {
+            _folderFilter = null;
+            OnPropertyChanged(nameof(FolderFilter));
+            UpdateChips();
+        }
         Apply();
         if (selectedPaths.Count > 0)
             Selection.Select(Rows.Where(r => selectedPaths.Contains(r.Path)));
     }
 
-    /// <summary>Shows only the rows that match (search and filters, D3-2); null shows all.</summary>
+    /// <summary>An extra condition on top of search and filters, for callers that narrow the list; null for none.</summary>
     public void SetFilter(Func<PackageRowViewModel, bool>? filter)
     {
         _filter = filter;
-        Apply();
+        ApplyFilter();
     }
 
     /// <summary>
@@ -208,18 +289,71 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Apply();
     }
 
+    /// <summary>Sorts everything once; typing in the search box then only filters the sorted list.</summary>
     private void Apply()
     {
-        IEnumerable<PackageRowViewModel> rows = _filter is null ? _all : _all.Where(_filter);
         var key = SortKey(SortColumn)!;
-        var ordered = _state.SortDescending ? rows.OrderByDescending(r => r, key) : rows.OrderBy(r => r, key);
-        Rows = ordered.ThenBy(r => r, ByName).ToList();
+        var ordered = _state.SortDescending ? _all.OrderByDescending(r => r, key) : _all.OrderBy(r => r, key);
+        _sorted = ordered.ThenBy(r => r, ByName).ToList();
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        var terms = _searchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null;
+        Rows = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
         TileRows = TileRow.Chunk(Rows, _gridColumns);
         Selection.SetItems(Rows);
         Summary = TotalCount == 0 ? "No packages yet"
             : Rows.Count == TotalCount ? $"{TotalCount:N0} packages"
             : $"{Rows.Count:N0} of {TotalCount:N0} packages";
         OnPropertyChanged(nameof(TotalCount));
+    }
+
+    private bool Matches(PackageRowViewModel row, string[] terms)
+    {
+        if (_missingOnly && !row.HasMissingDependencies)
+            return false;
+        if (_unreadableOnly && !row.IsUnreadable)
+            return false;
+        if (_folderFilter is not null && !Text.Equals(row.Folder, _folderFilter))
+            return false;
+        foreach (var term in terms)
+        {
+            if (!row.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return _filter?.Invoke(row) ?? true;
+    }
+
+    private void FiltersChanged()
+    {
+        OnPropertyChanged(nameof(ActiveFilterCount));
+        OnPropertyChanged(nameof(FiltersButtonText));
+        UpdateChips();
+        ApplyFilter();
+    }
+
+    private void UpdateChips()
+    {
+        Chips.Clear();
+        if (_folderFilter is not null)
+            Chips.Add(new FilterChip($"Folder: {_folderFilter}", new RelayCommand(() => FolderFilter = null)));
+        if (_missingOnly)
+            Chips.Add(new FilterChip("Missing dependencies", new RelayCommand(() => MissingOnly = false)));
+        if (_unreadableOnly)
+            Chips.Add(new FilterChip("Unreadable", new RelayCommand(() => UnreadableOnly = false)));
+    }
+
+    private void ClearFilters()
+    {
+        _missingOnly = _unreadableOnly = false;
+        _folderFilter = null;
+        OnPropertyChanged(nameof(MissingOnly));
+        OnPropertyChanged(nameof(UnreadableOnly));
+        OnPropertyChanged(nameof(FolderFilter));
+        FiltersChanged();
     }
 
     private void UpdateGridColumns()

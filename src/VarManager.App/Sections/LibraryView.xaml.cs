@@ -19,6 +19,7 @@ public partial class LibraryView : UserControl
 
     private bool _settingCursor;
     private Style? _themeRowStyle;
+    private Window? _window;
 
     public LibraryView()
     {
@@ -32,6 +33,9 @@ public partial class LibraryView : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ApplySelectionStyles();
+        _window = Window.GetWindow(this);
+        if (_window is not null)
+            _window.PreviewKeyDown += OnWindowPreviewKeyDown;
         if (ViewModel is not { } vm)
             return;
 
@@ -70,6 +74,20 @@ public partial class LibraryView : UserControl
     {
         foreach (var column in Grid.Columns)
             ColumnWidth.RemoveValueChanged(column, OnColumnWidthChanged);
+        if (_window is not null)
+            _window.PreviewKeyDown -= OnWindowPreviewKeyDown;
+        _window = null;
+    }
+
+    /// <summary>Ctrl+F focuses search from anywhere in the window while the Library is shown.</summary>
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
     }
 
     private void OnColumnWidthChanged(object? sender, EventArgs e)
