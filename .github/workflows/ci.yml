@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore VarManager.slnx
+
+      - name: Build
+        run: dotnet build VarManager.slnx -c Release --no-restore
+
+      - name: Test
+        run: dotnet test VarManager.slnx -c Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      - name: Publish single-file exe
+        run: dotnet publish src/VarManager.App/VarManager.App.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+
+      - name: Check publish output
+        shell: pwsh
+        run: |
+          $exe = Get-Item publish/VarManager.exe
+          "VarManager.exe: {0:N1} MB" -f ($exe.Length / 1MB)
+          $extra = Get-ChildItem publish -File | Where-Object { $_.Extension -in '.dll', '.exe' -and $_.Name -ne 'VarManager.exe' }
+          if ($extra) { throw "Publish output is not a single exe: $($extra.Name -join ', ')" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VarManager-win-x64
+          path: publish/VarManager.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: TestResults
