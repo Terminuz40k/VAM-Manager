@@ -101,8 +101,8 @@ Acceptance criteria:
 Parse references `Creator.Package.12`, `.latest`, `.minN`. Resolve a reference against the set of available versions.
 
 Acceptance criteria:
-- [ ] Exact, latest and minN resolve correctly, including when nothing satisfies them
-- [ ] Table-driven unit tests
+- [x] Exact, latest and minN resolve correctly, including when nothing satisfies them
+- [x] Table-driven unit tests
 
 #### D1-3 Open a .var and read meta.json leniently
 
