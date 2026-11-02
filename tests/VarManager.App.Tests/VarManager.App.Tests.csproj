@@ -15,10 +15,13 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <!-- WPF projects leave System.IO out of the implicit usings. -->
+    <Using Include="System.IO" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\VarManager.App\VarManager.App.csproj" />
+    <ProjectReference Include="..\Fixtures\VarManager.Fixtures.csproj" />
   </ItemGroup>
 
 </Project>

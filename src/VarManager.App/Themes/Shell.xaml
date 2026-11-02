@@ -27,6 +27,19 @@
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
+    <!-- Text that takes no space while it has nothing to say. -->
+    <Style x:Key="CollapsedWhenEmpty" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Style.Triggers>
+            <Trigger Property="Text" Value="">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Text" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- A sidebar entry: icon, title and an optional count badge; the selected entry gets an accent bar. -->
     <Style x:Key="NavItem" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />

@@ -1,14 +1,94 @@
+using System.IO;
 using VarManager.App.Shell;
+using VarManager.Core.Settings;
 
 namespace VarManager.App.Sections;
 
-/// <summary>Folders and preferences. Placeholder until D0-2 adds the folder settings.</summary>
+/// <summary>
+/// Folders and preferences. Folder changes are validated and saved right away; scanning is
+/// only allowed while <see cref="Validation"/> is valid.
+/// </summary>
 public sealed class SettingsSectionViewModel : SectionViewModel
 {
     public const string SectionKey = "settings";
 
-    public SettingsSectionViewModel()
+    private readonly AppSettings _settings;
+    private readonly Action<AppSettings> _save;
+    private FolderValidation _validation;
+    private string? _saveError;
+
+    public SettingsSectionViewModel(AppSettings settings, Action<AppSettings> save, Func<string?, string?> pickFolder, string dataDirectory)
         : base(SectionKey, "Settings", "", pinnedToBottom: true)
     {
+        _settings = settings;
+        _save = save;
+        DataDirectory = dataDirectory;
+        var folders = settings.Folders;
+
+        Folders =
+        [
+            new(FolderField.VamRoot, "VaM folder",
+                "The folder VaM is installed in. AddonPackages, Saves and Custom are read from here.",
+                () => folders.VamRoot, v => folders.VamRoot = v, pickFolder, OnFoldersChanged),
+            new(FolderField.ArchiveRoot, "Archive folder",
+                "Where every package is kept, one subfolder per creator. Var Manager only ever adds to it.",
+                () => folders.ArchiveRoot, v => folders.ArchiveRoot = v, pickFolder, OnFoldersChanged),
+            new(FolderField.InboxFolder, "Inbox folder",
+                "Where new downloads land. Var Manager checks it on start and on Refresh.",
+                () => folders.InboxFolder, v => folders.InboxFolder = v, pickFolder, OnFoldersChanged),
+        ];
+
+        _validation = FolderValidator.Validate(folders);
+        ApplyValidation();
+    }
+
+    public IReadOnlyList<FolderSettingViewModel> Folders { get; }
+
+    /// <summary>Where settings.json and the other data files live.</summary>
+    public string DataDirectory { get; }
+
+    public FolderValidation Validation
+    {
+        get => _validation;
+        private set
+        {
+            if (SetProperty(ref _validation, value))
+                OnPropertyChanged(nameof(CanScan));
+        }
+    }
+
+    /// <summary>Scanning (D2) must check this first; it is false until all three folders are valid.</summary>
+    public bool CanScan => Validation.IsValid;
+
+    public string? SaveError
+    {
+        get => _saveError;
+        private set => SetProperty(ref _saveError, value);
+    }
+
+    private void OnFoldersChanged()
+    {
+        Validation = FolderValidator.Validate(_settings.Folders);
+        ApplyValidation();
+        try
+        {
+            _save(_settings);
+            SaveError = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SaveError = $"Settings couldn't be saved: {ex.Message}";
+        }
+    }
+
+    private void ApplyValidation()
+    {
+        foreach (var row in Folders)
+        {
+            row.Problem = Validation.ProblemFor(row.Field);
+            row.Note = row.Field == FolderField.VamRoot && row.Problem is null && Validation.Vam is { } vam
+                ? $"Found {vam.AddonPackages}"
+                : null;
+        }
     }
 }

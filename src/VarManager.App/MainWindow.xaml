@@ -14,7 +14,7 @@
             <TextBlock Style="{StaticResource SecondaryText}" Text="Nothing has been logged yet. File actions will be listed here once they run." />
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:SettingsSectionViewModel}">
-            <TextBlock Style="{StaticResource SecondaryText}" Text="Folder settings will appear here." />
+            <sections:SettingsView />
         </DataTemplate>
     </Window.Resources>
 
