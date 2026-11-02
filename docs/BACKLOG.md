@@ -170,7 +170,7 @@ Acceptance criteria:
 Queries for missing dependencies per package, used-by, and transitive dependencies, against enabled packages in AddonPackages.
 
 Acceptance criteria:
-- [ ] Unit tests on a fixture graph with chains, cycles and missing nodes
+- [x] Unit tests on a fixture graph with chains, cycles and missing nodes
 
 #### D2-6 Status bar
 
