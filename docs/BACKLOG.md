@@ -81,7 +81,7 @@ Acceptance criteria:
 Test helper that builds synthetic .var zips: meta.json (valid, BOM, trailing commas, broken), scenes with N Person atoms, appearance presets, hair/clothing/morph/texture files, SELF: and cross-package references.
 
 Acceptance criteria:
-- [ ] Generates a 10,000-package fixture library in under a minute
+- [x] Generates a 10,000-package fixture library in under a minute
 - [ ] Used by the tests in D1
 
 ### D1: Reading .var files
