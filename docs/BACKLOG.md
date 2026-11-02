@@ -71,10 +71,10 @@ Acceptance criteria:
 The queue every file action goes through (docs/UI.md): entries staged by features, saved to `pending.json`, dry-run of the whole queue, and Apply that re-checks each entry against the disk before running it through IFileOps. Conflicting entries are flagged at staging.
 
 Acceptance criteria:
-- [ ] The queue survives a restart
-- [ ] An entry whose file changed or vanished since staging is skipped and reported, never applied
-- [ ] Apply is blocked while VaM.exe runs unless explicitly overridden
-- [ ] Unit tests for stage, dry-run, apply, skip and conflict
+- [x] The queue survives a restart
+- [x] An entry whose file changed or vanished since staging is skipped and reported, never applied
+- [x] Apply is blocked while VaM.exe runs unless explicitly overridden
+- [x] Unit tests for stage, dry-run, apply, skip and conflict
 
 #### D0-5 Fixture generator
 
