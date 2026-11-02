@@ -8,7 +8,7 @@ namespace VarManager.App.Tests.Shell;
 public class ShellViewModelTests
 {
     private static ShellViewModel Create(UiState ui) =>
-        new([new LogSectionViewModel(), new SettingsSectionViewModel(new AppSettings(), _ => { }, _ => null, "data")], ui, "status");
+        new([new LogSectionViewModel(() => new([], 0)), new SettingsSectionViewModel(new AppSettings(), _ => { }, _ => null, "data")], ui, "status");
 
     [Fact]
     public void Settings_is_pinned_to_the_bottom_and_Log_is_on_top()

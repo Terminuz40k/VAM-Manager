@@ -40,6 +40,13 @@
         </Style.Triggers>
     </Style>
 
+    <!-- Text in a DataGrid cell: centred vertically, trimmed instead of wrapped. -->
+    <Style x:Key="GridCellText" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="4,0" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
     <!-- A sidebar entry: icon, title and an optional count badge; the selected entry gets an accent bar. -->
     <Style x:Key="NavItem" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
