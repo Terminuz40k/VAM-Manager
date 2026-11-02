@@ -125,8 +125,8 @@ Acceptance criteria:
 SHA-256 of whole files, computed lazily and cached by path + size + mtime.
 
 Acceptance criteria:
-- [ ] A second request for an unchanged file does not re-hash
-- [ ] Changing the file invalidates the cache
+- [x] A second request for an unchanged file does not re-hash
+- [x] Changing the file invalidates the cache
 
 ### D2: Index
 
