@@ -155,15 +155,65 @@ public partial class LibraryView : UserControl
         }
     }
 
+    /// <summary>A click on a tile, not its checkbox: same rules as a row click in the list.</summary>
+    private void OnTilePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (FindAncestor<ToggleButton>(source) is not null || FindAncestor<ScrollBar>(source) is not null || ViewModel is not { } vm)
+            return;
+        TileGrid.Focus(); // for Ctrl+A and Esc
+        if (TileItem(source) is not { } item)
+            return;
+        var modifiers = Keyboard.Modifiers;
+        vm.Selection.Click(item, modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));
+        e.Handled = true;
+    }
+
+    private void OnTilePreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (TileItem(e.OriginalSource as DependencyObject) is { } item && ViewModel is { } vm)
+            vm.Selection.EnsureSelected(item);
+    }
+
+    /// <summary>A row of tiles scrolled out: thumbnails that haven't arrived yet stop loading.</summary>
+    private void OnTileRowCleanUp(object sender, CleanUpVirtualizedItemEventArgs e)
+    {
+        if (e.Value is TileRow row)
+        {
+            foreach (var tile in row.Items)
+                tile.Thumbnail?.Cancel();
+        }
+    }
+
+    /// <summary>The grid's width (minus the scrollbar) decides how many tiles fit in a row.</summary>
+    private void OnTileGridSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ViewModel is { } vm && e.WidthChanged)
+            vm.GridWidth = Math.Max(0, e.NewSize.Width - SystemParameters.VerticalScrollBarWidth);
+    }
+
+    private static PackageRowViewModel? TileItem(DependencyObject? source)
+    {
+        for (var element = source; element is not null; element = ParentOf(element))
+        {
+            if (element is FrameworkElement { Tag: "tile", DataContext: PackageRowViewModel item })
+                return item;
+        }
+        return null;
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject element) =>
+        element is Visual or System.Windows.Media.Media3D.Visual3D
+            ? VisualTreeHelper.GetParent(element)
+            : LogicalTreeHelper.GetParent(element);
+
     private static PackageRowViewModel? RowItem(DependencyObject? source) =>
         FindAncestor<DataGridRow>(source)?.Item as PackageRowViewModel;
 
     private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
     {
         while (element is not null and not T)
-            element = element is Visual or System.Windows.Media.Media3D.Visual3D
-                ? VisualTreeHelper.GetParent(element)
-                : LogicalTreeHelper.GetParent(element);
+            element = ParentOf(element);
         return element as T;
     }
 }

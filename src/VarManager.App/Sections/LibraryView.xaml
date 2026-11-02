@@ -33,29 +33,202 @@
                 </primitives:SelectiveScrollingGrid>
             </Border>
         </ControlTemplate>
+
+        <!-- One menu for list and grid; not shared, so each owner gets its own instance. -->
+        <ContextMenu x:Key="PackageMenu" x:Shared="False">
+            <MenuItem Header="Copy package names" Command="{Binding CopyNamesCommand}" />
+            <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
+            <Separator />
+            <MenuItem Header="Select all" InputGestureText="Ctrl+A" Command="{Binding Selection.SelectAllCommand}" />
+            <MenuItem Header="Clear selection" InputGestureText="Esc" Command="{Binding Selection.ClearCommand}" />
+        </ContextMenu>
+
+        <!-- Small pill for a tile's status badges. -->
+        <Style x:Key="BadgeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Style>
+
+        <!--
+            A grid tile (docs/UI.md "Grid tiles"): thumbnail or the creator's initials, status
+            badges top left, the selection checkbox top right, creator and name, and a slot for
+            favorite and rating. Reading Thumbnail.Image is what starts loading the thumbnail.
+        -->
+        <DataTemplate x:Key="TileTemplate" DataType="{x:Type sections:PackageRowViewModel}">
+            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="6" BorderThickness="2"
+                    Width="{Binding DataContext.TileSize, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    ToolTip="{Binding ToolTip}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="{Binding DataContext.TileImageHeight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border CornerRadius="4,4,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
+                        <Grid>
+                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="34" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top">
+                        <Border x:Name="MissingBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorCriticalBrush}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="{Binding DependencyText}" />
+                        </Border>
+                        <Border x:Name="UnreadableBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorCautionBrush}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="Unreadable"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
+                    </StackPanel>
+
+                    <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False"
+                              HorizontalAlignment="Right" VerticalAlignment="Top"
+                              IsChecked="{Binding IsSelected, Mode=OneWay}"
+                              Command="{Binding DataContext.Selection.ToggleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                              CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Package, StringFormat=Select {0}}">
+                        <CheckBox.Style>
+                            <!-- Hidden by default; the template triggers show it. -->
+                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </Style>
+                        </CheckBox.Style>
+                    </CheckBox>
+
+                    <StackPanel Grid.Row="1" Margin="10,6,10,8">
+                        <TextBlock Text="{Binding Creator}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding Package}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <!-- Favorite and rating slot (filled by the ratings item). -->
+                        <Border Height="16" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
+                    <Setter TargetName="Initials" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasMissingDependencies}" Value="True">
+                    <Setter TargetName="MissingBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
+                    <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                </Trigger>
+                <DataTrigger Binding="{Binding DataContext.ShowAllCheckboxes, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
     <DockPanel>
-        <!-- Toolbar: count, and "N selected" with Clear selection while anything is selected -->
+        <!--
+            Toolbar: count; tile size (grid only); "N selected" with Clear selection while
+            anything is selected; the grid/list toggle.
+        -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal"
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0"
+                        Visibility="{Binding IsGridMode, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock VerticalAlignment="Center" Text="Tile size" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Slider Width="140" Margin="10,0,0,0" VerticalAlignment="Center"
+                        Minimum="{x:Static sections:LibrarySectionViewModel.MinTileSize}"
+                        Maximum="{x:Static sections:LibrarySectionViewModel.MaxTileSize}"
+                        Value="{Binding TileSize, Mode=TwoWay}" SmallChange="10" LargeChange="40"
+                        AutomationProperties.Name="Tile size" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0"
                         Visibility="{Binding Selection.HasSelection, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Selection.CountText}"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Button Margin="12,0,0,0" Padding="10,4" Content="Clear selection" Command="{Binding Selection.ClearCommand}"
                         ToolTip="Clear the selection (Esc)" />
             </StackPanel>
+
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0">
+                <ToggleButton Padding="8,6" IsChecked="{Binding IsGridMode, Mode=TwoWay}" ToolTip="Grid" AutomationProperties.Name="Grid view">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xF0E2;" />
+                </ToggleButton>
+                <ToggleButton Margin="4,0,0,0" Padding="8,6" IsChecked="{Binding IsListMode, Mode=TwoWay}" ToolTip="List" AutomationProperties.Name="List view">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE8FD;" />
+                </ToggleButton>
+            </StackPanel>
         </Grid>
+
+        <Grid>
+        <!--
+            Grid mode: a VirtualizingStackPanel over rows of tiles (CLAUDE.md: built-in
+            virtualization only). The view model chunks the rows by the available width.
+        -->
+        <ItemsControl x:Name="TileGrid" ItemsSource="{Binding TileRows}" Focusable="True" FocusVisualStyle="{x:Null}"
+                      Visibility="{Binding IsGridMode, Converter={StaticResource BoolToVisibility}}"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
+                      VirtualizingStackPanel.CleanUpVirtualizedItem="OnTileRowCleanUp"
+                      ContextMenu="{StaticResource PackageMenu}"
+                      AutomationProperties.Name="Package tiles"
+                      SizeChanged="OnTileGridSizeChanged"
+                      PreviewMouseLeftButtonDown="OnTilePreviewMouseLeftButtonDown"
+                      PreviewMouseRightButtonDown="OnTilePreviewMouseRightButtonDown">
+            <ItemsControl.InputBindings>
+                <KeyBinding Key="A" Modifiers="Control" Command="{Binding Selection.SelectAllCommand}" />
+                <KeyBinding Key="Escape" Command="{Binding Selection.ClearCommand}" />
+            </ItemsControl.InputBindings>
+            <ItemsControl.Template>
+                <ControlTemplate TargetType="ItemsControl">
+                    <ScrollViewer CanContentScroll="True" Focusable="False" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <ItemsPresenter />
+                    </ScrollViewer>
+                </ControlTemplate>
+            </ItemsControl.Template>
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type sections:TileRow}">
+                    <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource TileTemplate}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
         <!--
             Selection is ours (SelectionModel), not the DataGrid's: mouse clicks are handled in
             code-behind, and the row highlight follows the row view model's IsSelected.
         -->
         <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+                  Visibility="{Binding IsListMode, Converter={StaticResource BoolToVisibility}}"
+                  ContextMenu="{StaticResource PackageMenu}"
                   HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single" SelectionUnit="FullRow"
                   CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False"
                   HorizontalScrollBarVisibility="Auto" MinRowHeight="34"
@@ -73,16 +246,6 @@
             </DataGrid.InputBindings>
 
             <!-- Row and cell styles: derived from the theme's in code-behind (see ApplySelectionStyles). -->
-
-            <DataGrid.ContextMenu>
-                <ContextMenu>
-                    <MenuItem Header="Copy package names" Command="{Binding CopyNamesCommand}" />
-                    <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
-                    <Separator />
-                    <MenuItem Header="Select all" InputGestureText="Ctrl+A" Command="{Binding Selection.SelectAllCommand}" />
-                    <MenuItem Header="Clear selection" InputGestureText="Esc" Command="{Binding Selection.ClearCommand}" />
-                </ContextMenu>
-            </DataGrid.ContextMenu>
 
             <DataGrid.Columns>
                 <!-- Header is non-empty so the header template is applied -->
@@ -156,5 +319,6 @@
                 </DataGridTemplateColumn>
             </DataGrid.Columns>
         </DataGrid>
+        </Grid>
     </DockPanel>
 </UserControl>
