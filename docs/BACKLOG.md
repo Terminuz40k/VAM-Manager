@@ -35,7 +35,7 @@ Main window per docs/UI.md: sidebar navigation, content area, collapsible detail
 
 Acceptance criteria:
 - [x] Sidebar shows only sections that exist so far (Log, Settings)
-- [ ] Switching Windows between light and dark mode restyles the app
+- [x] Switching Windows between light and dark mode restyles the app
 - [x] No third-party UI libraries
 
 #### D0-2 Settings
