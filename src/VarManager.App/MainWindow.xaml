@@ -8,6 +8,10 @@
         MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterScreen">
 
+    <Window.InputBindings>
+        <KeyBinding Key="F5" Command="{Binding Scan.RefreshCommand}" />
+    </Window.InputBindings>
+
     <Window.Resources>
         <!-- One view per section type. Placeholders until the section's bucket is built. -->
         <DataTemplate DataType="{x:Type sections:LogSectionViewModel}">
@@ -89,11 +93,47 @@
             </StackPanel>
         </Border>
 
-        <!-- Status bar: scan, totals, selection and the VaM indicator arrive in D2-4 and D2-6 -->
+        <!-- Status bar: scan and Refresh (D2-4); totals, selection and the VaM indicator arrive in D2-6 -->
         <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4"
                 BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <TextBlock Margin="12,5" Text="{Binding StatusText}" FontSize="12"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Grid Margin="12,3" TextElement.FontSize="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="{Binding Scan.Text}"
+                           ToolTip="{Binding Scan.LastResult}"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                <!-- Refresh when idle, Cancel while scanning -->
+                <Button Grid.Column="1" Margin="10,0,0,0" Padding="8,2" Command="{Binding Scan.RefreshCommand}"
+                        ToolTip="Scan the folders again (F5)" AutomationProperties.Name="Refresh"
+                        Visibility="{Binding Scan.IsScanning, Converter={StaticResource InverseBoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE72C;" />
+                        <TextBlock Margin="6,0,0,0" Text="Refresh" />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="1" Margin="10,0,0,0" Padding="8,2" Command="{Binding Scan.CancelCommand}"
+                        ToolTip="Stop the scan; the previous index is kept" AutomationProperties.Name="Cancel scan"
+                        Visibility="{Binding Scan.IsScanning, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                        <TextBlock Margin="6,0,0,0" Text="Cancel" />
+                    </StackPanel>
+                </Button>
+
+                <ProgressBar Grid.Column="2" Width="160" Height="4" Margin="12,0,0,0" VerticalAlignment="Center"
+                             Minimum="0" Maximum="1" Value="{Binding Scan.ProgressFraction, Mode=OneWay, TargetNullValue=0}"
+                             IsIndeterminate="{Binding Scan.IsProgressIndeterminate, Mode=OneWay}"
+                             Visibility="{Binding Scan.IsScanning, Converter={StaticResource BoolToVisibility}}" />
+
+                <TextBlock Grid.Column="3" Margin="16,0,0,0" VerticalAlignment="Center" Text="{Binding StatusText}"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Grid>
         </Border>
     </Grid>
 </Window>
