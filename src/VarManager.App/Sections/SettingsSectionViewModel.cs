@@ -31,10 +31,10 @@ public sealed class SettingsSectionViewModel : SectionViewModel
                 "The folder VaM is installed in. AddonPackages, Saves and Custom are read from here.",
                 () => folders.VamRoot, v => folders.VamRoot = v, pickFolder, OnFoldersChanged),
             new(FolderField.ArchiveRoot, "Archive folder",
-                "Where every package is kept, one subfolder per creator. Var Manager only ever adds to it.",
+                "Optional. Where every package is kept, one subfolder per creator. Var Manager only ever adds to it.",
                 () => folders.ArchiveRoot, v => folders.ArchiveRoot = v, pickFolder, OnFoldersChanged),
             new(FolderField.InboxFolder, "Inbox folder",
-                "Where new downloads land. Var Manager checks it on start and on Refresh.",
+                "Optional. Where new downloads land. Var Manager checks it on start and on Refresh.",
                 () => folders.InboxFolder, v => folders.InboxFolder = v, pickFolder, OnFoldersChanged),
         ];
 
@@ -57,7 +57,7 @@ public sealed class SettingsSectionViewModel : SectionViewModel
         }
     }
 
-    /// <summary>Scanning (D2) must check this first; it is false until all three folders are valid.</summary>
+    /// <summary>Scanning (D2) must check this first; it is false until the VaM folder, and any archive or inbox that is set, are valid.</summary>
     public bool CanScan => Validation.IsValid;
 
     public string? SaveError
