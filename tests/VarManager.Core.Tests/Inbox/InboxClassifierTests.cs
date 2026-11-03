@@ -62,6 +62,19 @@ public class InboxClassifierTests : IDisposable
     }
 
     [Fact]
+    public void A_duplicate_of_both_an_installed_and_an_archived_file_points_at_the_archive_copy()
+    {
+        var installed = new VarBuilder("Kestrel", "Hana", 3).Build(_addon);
+        var archived = CopyTo(installed, ArchiveFolder("Kestrel"));
+        var inbox = CopyTo(installed, _inbox);
+
+        var item = Classify(inbox);
+
+        Assert.Equal(InboxClass.Duplicate, item.Class);
+        Assert.Equal(archived, item.Identical!.Path);
+    }
+
+    [Fact]
     public void A_file_identical_to_an_archived_re_upload_counts_as_a_duplicate()
     {
         var builder = new VarBuilder("Kestrel", "Hana", 3);

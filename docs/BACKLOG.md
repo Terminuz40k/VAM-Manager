@@ -293,8 +293,8 @@ Acceptance criteria:
 Inbox section with badge count: list with class and an action dropdown per file, preset to the suggested action. With several files selected, the detail pane sets one action for all of them (Keep both only when all are re-uploads). Add selected or all to the pending queue; Skip stays in the inbox.
 
 Acceptance criteria:
-- [ ] Nothing runs until applied from the Pending screen
-- [ ] Setting an action for a multi-selection updates every selected row
+- [x] Nothing runs until applied from the Pending screen
+- [x] Setting an action for a multi-selection updates every selected row
 
 #### D5-3 Execute inbox actions
 

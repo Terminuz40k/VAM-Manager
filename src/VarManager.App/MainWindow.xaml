@@ -20,6 +20,9 @@
         <DataTemplate DataType="{x:Type sections:MissingSectionViewModel}">
             <sections:MissingView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:InboxSectionViewModel}">
+            <sections:InboxView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type sections:PendingSectionViewModel}">
             <sections:PendingView />
         </DataTemplate>
@@ -55,6 +58,31 @@
                     <ItemsControl ItemsSource="{Binding NeededBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
                 </StackPanel>
             </ScrollViewer>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
+            <StackPanel Margin="20">
+                <TextBlock Text="{Binding FileName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,2,0,0" Text="{Binding SizeText}" Style="{StaticResource SecondaryText}" />
+                <TextBlock Margin="0,18,0,4" Text="{Binding ClassText}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                <TextBlock Margin="0,18,0,6" Text="Action" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Actions}" DisplayMemberPath="Name"
+                          SelectedItem="{Binding Action}" AutomationProperties.Name="Action" />
+                <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                           Text="Add it to the queue from the toolbar; nothing runs until you apply it on the Pending screen." />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:InboxSelectionViewModel}">
+            <StackPanel Margin="20">
+                <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,2,0,0" Text="{Binding SizeText, StringFormat=Total size {0}}" Style="{StaticResource SecondaryText}" />
+                <TextBlock Margin="0,18,0,6" Text="Action for all of them" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Actions}" DisplayMemberPath="Name"
+                          SelectedItem="{Binding Action}" AutomationProperties.Name="Action for all selected" />
+                <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                           Text="Only actions every selected file allows are listed; Keep both only when all are re-uploads." />
+            </StackPanel>
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:SelectionDetailViewModel}">
             <StackPanel Margin="20">

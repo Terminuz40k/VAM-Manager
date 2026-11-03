@@ -64,8 +64,8 @@ public sealed record PendingEntry
 
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
-    /// <summary>Total size of the files the entry works on, as recorded at staging.</summary>
-    public long Size => Steps.Sum(s => s.SourceSize ?? 0);
+    /// <summary>Total size of the files the entry works on, as recorded at staging; each file counted once.</summary>
+    public long Size => Steps.DistinctBy(s => s.Source, StringComparer.OrdinalIgnoreCase).Sum(s => s.SourceSize ?? 0);
 }
 
 /// <summary>Contents of pending.json.</summary>

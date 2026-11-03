@@ -1,0 +1,90 @@
+<UserControl x:Class="VarManager.App.Sections.InboxView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:InboxSectionViewModel}">
+    <DockPanel>
+        <!-- What the last add staged, with a way to the Pending screen. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
+                        ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                </Button>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding Notice}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+        </Border>
+
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Padding="12,5" Content="Add selected to queue" Command="{Binding AddSelectedCommand}" />
+                <Button Margin="8,0,0,0" Padding="12,5" Content="Add all to queue" Command="{Binding AddAllCommand}"
+                        Style="{DynamicResource AccentButtonStyle}"
+                        ToolTip="Stage every file's action. Skip leaves a file in the inbox. Nothing runs until you apply it on the Pending screen." />
+            </StackPanel>
+        </Grid>
+
+        <Grid>
+            <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+                      HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Extended" SelectionUnit="FullRow"
+                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="38"
+                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Inbox files">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="*" MinWidth="200"
+                                        ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTemplateColumn Header="Class" SortMemberPath="Class" Width="130" MinWidth="100">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
+                                <TextBlock Text="{Binding ClassText}" ToolTip="{Binding Note}" Style="{StaticResource GridCellText}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Action" SortMemberPath="Action.Name" Width="150" MinWidth="130">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
+                                <ComboBox Margin="0,2" ItemsSource="{Binding Actions}" DisplayMemberPath="Name"
+                                          SelectedItem="{Binding Action, UpdateSourceTrigger=PropertyChanged}"
+                                          AutomationProperties.Name="{Binding FileName, StringFormat=Action for {0}}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Queued" SortMemberPath="IsQueued" Width="80" MinWidth="70">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
+                                <TextBlock Text="&#xE73E;" Style="{StaticResource IconText}" FontSize="12" Margin="8,0"
+                                           Visibility="{Binding IsQueued, Converter={StaticResource BoolToVisibility}}"
+                                           ToolTip="In the pending queue" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Record.Size" Width="90" MinWidth="70"
+                                        ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" MinWidth="200"
+                                        ElementStyle="{StaticResource GridCellText}" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380"
+                        Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="The inbox is empty" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
+                           Text="New .var files in your inbox folder show up here after a scan." />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

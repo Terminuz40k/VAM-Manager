@@ -90,7 +90,12 @@ public sealed class InboxClassifier
 
     private IndexRecord? FindIdentical(IndexRecord record, IReadOnlyList<IndexRecord> sameName)
     {
-        var sameSize = sameName.Where(r => r.Size == record.Size).ToList();
+        // Archive copies first (main before re-uploads): a duplicate of one can be deleted for good.
+        var sameSize = sameName
+            .Where(r => r.Size == record.Size)
+            .OrderBy(r => r.Location == PackageLocation.Archive ? 0 : 1)
+            .ThenBy(r => r.IsReupload)
+            .ToList();
         if (sameSize.Count == 0)
             return null;
         try
