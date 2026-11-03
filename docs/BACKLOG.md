@@ -178,8 +178,8 @@ Acceptance criteria:
 Library totals (count and size of AddonPackages and of the archive), selection count and size, and a red VaM-running indicator from a process check every few seconds.
 
 Acceptance criteria:
-- [ ] Totals match the index after every refresh
-- [ ] The VaM indicator appears within 5 seconds of VaM starting and disappears after it closes
+- [x] Totals match the index after every refresh
+- [x] The VaM indicator appears within 5 seconds of VaM starting and disappears after it closes
 
 ### D3: Library browser
 

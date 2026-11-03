@@ -1,10 +1,11 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 using VarManager.App.Sections;
 using VarManager.App.Shell;
 using VarManager.Core;
 using VarManager.Core.Data;
+using VarManager.Core.Files;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
 using VarManager.Core.Settings;
@@ -16,6 +17,7 @@ public partial class App : Application
     private SettingsStore? _settingsStore;
     private AppSettings? _settings;
     private ScanStatusViewModel? _scan;
+    private VamIndicator? _vamIndicator;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,11 +41,18 @@ public partial class App : Application
             () => settingsSection.CanScan,
             library.Current.ScannedAt);
 
+        // Totals follow the index; IndexChanged arrives on the refreshing thread.
+        var libraryStatus = new LibraryStatusViewModel(LibraryTotals.From(library.Current));
+        library.IndexChanged += (_, _) =>
+            Dispatcher.BeginInvoke(() => libraryStatus.Totals = LibraryTotals.From(library.Current));
+        _vamIndicator = new VamIndicator(new VamProcessDetector(), libraryStatus);
+
         var shell = new ShellViewModel(
             [new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             StatusFor(loaded.Status),
-            _scan);
+            _scan,
+            libraryStatus);
 
         settingsSection.PropertyChanged += (_, args) =>
         {
@@ -53,6 +62,7 @@ public partial class App : Application
 
         MainWindow = new MainWindow(shell, _settings.Ui);
         MainWindow.Show();
+        _vamIndicator.Start();
 
         // Scan on start (docs/UI.md): once the window is up, so it never blocks showing it.
         if (settingsSection.CanScan)
@@ -62,6 +72,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _scan?.Cancel();
+        _vamIndicator?.Dispose();
         if (_settingsStore is not null && _settings is not null)
         {
             try
