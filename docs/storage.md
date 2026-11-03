@@ -18,7 +18,7 @@ Everything Var Manager knows lives in plain files in `VarManagerData\` next to `
 | `pending.json` | the pending changes queue | no |
 | `user.json` | tags, favorites, ratings, collections, overrides, strip and de-bloat logs (D6+) | no |
 | `assethashes.json` | per-asset hash cache for de-bloat (D12) | yes |
-| `thumbs\` | thumbnail cache (D3-5) | yes |
+| `thumbs\` | thumbnail cache (D3-5): `<package key>-<entry key>.jpg`, or `.none` when the package has no image. The package key hashes path, size and modified time, so a changed package is extracted again; stale files are pruned after each refresh | yes |
 
 ## settings.json
 

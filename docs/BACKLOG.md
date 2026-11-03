@@ -200,8 +200,8 @@ Acceptance criteria:
 Extract the preset .jpg, or the scene .jpg when there is none, into `thumbs\`, keyed by package and entry. Placeholder with the creator's initials when there is no image.
 
 Acceptance criteria:
-- [ ] Thumbnails are extracted lazily as tiles come into view, off the UI thread
-- [ ] The cache is invalidated when the package changes
+- [x] Thumbnails are extracted lazily as tiles come into view, off the UI thread
+- [x] The cache is invalidated when the package changes
 
 #### D3-6 Grid mode, view toggle and tile size
 

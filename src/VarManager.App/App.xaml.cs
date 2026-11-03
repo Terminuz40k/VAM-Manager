@@ -4,17 +4,22 @@ using System.Windows;
 using Microsoft.Win32;
 using VarManager.App.Sections;
 using VarManager.App.Shell;
+using VarManager.App.Thumbnails;
 using VarManager.Core;
 using VarManager.Core.Data;
 using VarManager.Core.Files;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
 using VarManager.Core.Settings;
+using VarManager.Core.Thumbnails;
 
 namespace VarManager.App;
 
 public partial class App : Application
 {
+    /// <summary>Decoded width of thumbnails: enough for the largest tile and the detail pane.</summary>
+    private const int ThumbnailDecodeWidth = 384;
+
     private SettingsStore? _settingsStore;
     private AppSettings? _settings;
     private ScanStatusViewModel? _scan;
@@ -44,17 +49,25 @@ public partial class App : Application
 
         // Totals follow the index; IndexChanged arrives on the refreshing thread.
         var libraryStatus = new LibraryStatusViewModel(LibraryTotals.From(library.Current));
+        var thumbnails = new ThumbnailCache(Path.Combine(dataDirectory, "thumbs"));
+        var thumbnailLoader = new ThumbnailLoader(thumbnails);
         var librarySection = new LibrarySectionViewModel(
             _settings.Ui.List(LibrarySectionViewModel.SectionKey),
             () => settingsSection.Validation.Vam?.AddonPackages,
             Clipboard.SetText,
-            ShowInExplorer);
+            ShowInExplorer,
+            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)));
         librarySection.Load(library.Current);
-        library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() =>
+        library.IndexChanged += (_, _) =>
         {
-            libraryStatus.Totals = LibraryTotals.From(library.Current);
-            librarySection.Load(library.Current);
-        });
+            // On the refreshing thread: drop thumbnails of packages that changed or are gone.
+            thumbnails.Prune(library.Current.Records);
+            Dispatcher.BeginInvoke(() =>
+            {
+                libraryStatus.Totals = LibraryTotals.From(library.Current);
+                librarySection.Load(library.Current);
+            });
+        };
         _vamIndicator = new VamIndicator(new VamProcessDetector(), libraryStatus);
 
         var shell = new ShellViewModel(
