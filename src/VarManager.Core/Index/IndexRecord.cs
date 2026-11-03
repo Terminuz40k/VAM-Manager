@@ -94,6 +94,18 @@ public sealed record IndexRecord
 
     public IndexContent? Content { get; init; }
 
+    /// <summary>
+    /// An archived re-upload: a file under a <c>_reuploads</c> folder in the archive
+    /// (<c>&lt;Creator&gt;\_reuploads\&lt;yyyy-MM-dd&gt;\</c>). It is another copy of the package, not a duplicate.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsReupload =>
+        Location == PackageLocation.Archive
+        && System.IO.Path.GetDirectoryName(Path)?.Split(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar)
+            .Any(s => string.Equals(s, ReuploadsFolder, StringComparison.OrdinalIgnoreCase)) == true;
+
+    public const string ReuploadsFolder = "_reuploads";
+
     /// <summary>Creator.Package, the key for user data (tags, ratings) across versions.</summary>
     [JsonIgnore]
     public string? PackageId => Creator is null || Package is null ? null : $"{Creator}.{Package}";

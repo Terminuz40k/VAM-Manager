@@ -70,9 +70,10 @@ public sealed class ScanStatusViewModel : ObservableObject
         {
             if (IsScanning)
             {
-                return _progress is { Total: > 0 } p
-                    ? $"Scanning {p.Done.ToString("N0", CultureInfo.CurrentCulture)} / {p.Total.ToString("N0", CultureInfo.CurrentCulture)}"
-                    : "Looking for packages…";
+                if (_progress is not { Total: > 0 } p)
+                    return "Looking for packages…";
+                var verb = p.Phase == ScanPhase.CheckingArchive ? "Checking archive" : "Scanning";
+                return $"{verb} {p.Done.ToString("N0", CultureInfo.CurrentCulture)} / {p.Total.ToString("N0", CultureInfo.CurrentCulture)}";
             }
             if (_problem is not null)
                 return _problem;
@@ -127,7 +128,8 @@ public sealed class ScanStatusViewModel : ObservableObject
             {
                 _lastScan = outcome.Scan.Index?.ScannedAt ?? _now();
                 LastResult = Describe(outcome.Scan);
-                _problem = outcome.SaveError;
+                _problem = outcome.SaveError
+                    ?? (outcome.ArchiveCheckCancelled ? "Archive check cancelled; it continues on the next scan" : null);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)

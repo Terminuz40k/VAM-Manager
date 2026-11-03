@@ -9,7 +9,14 @@ namespace VarManager.Core.Index;
 /// <summary>The three folders to scan, from the validated settings. A null folder is skipped.</summary>
 public sealed record ScanLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox);
 
-public sealed record ScanProgress(int Done, int Total, string? Current);
+/// <summary>The two parts of a refresh: reading packages, then hashing to check the archive copies.</summary>
+public enum ScanPhase
+{
+    Scanning,
+    CheckingArchive,
+}
+
+public sealed record ScanProgress(int Done, int Total, string? Current, ScanPhase Phase = ScanPhase.Scanning);
 
 /// <summary>A .var found on disk, with the size and mtime the directory listing gave.</summary>
 public sealed record FoundFile(string Path, PackageLocation Location, long Size, DateTime ModifiedUtc);

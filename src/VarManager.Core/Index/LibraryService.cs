@@ -1,7 +1,12 @@
+using System.Collections.Concurrent;
+using VarManager.Core.Files;
+
 namespace VarManager.Core.Index;
 
 /// <summary>What a refresh did, as the status bar reports it.</summary>
-public sealed record RefreshOutcome(ScanResult Scan, string? SaveError)
+/// <param name="Hashed">Files hashed to check archive copies.</param>
+/// <param name="ArchiveCheckCancelled">Cancelled while hashing: the scan is kept, the rest is hashed next time.</param>
+public sealed record RefreshOutcome(ScanResult Scan, string? SaveError, int Hashed = 0, bool ArchiveCheckCancelled = false)
 {
     public bool Cancelled => Scan.Cancelled;
 }
@@ -13,14 +18,20 @@ public sealed record RefreshOutcome(ScanResult Scan, string? SaveError)
 /// </summary>
 public sealed class LibraryService
 {
+    /// <summary>Files hashed at the same time while checking the archive; hashing is disk-bound.</summary>
+    public const int HashParallelism = 2;
+
     private readonly IndexStore _store;
     private readonly LibraryScanner _scanner;
+    private readonly Func<string, string> _hash;
     private int _refreshing;
 
-    public LibraryService(IndexStore store, LibraryScanner? scanner = null)
+    /// <param name="hash">Computes a file's SHA-256; tests count calls through it.</param>
+    public LibraryService(IndexStore store, LibraryScanner? scanner = null, Func<string, string>? hash = null)
     {
         _store = store;
         _scanner = scanner ?? new LibraryScanner();
+        _hash = hash ?? FileHash.Sha256;
         var loaded = store.Load();
         Current = loaded.Index;
         NeedsFullRescan = loaded.NeedsFullRescan;
@@ -64,12 +75,71 @@ public sealed class LibraryService
         if (result.Cancelled || result.Index is null)
             return new RefreshOutcome(result, null);
 
-        Current = result.Index;
         NeedsFullRescan = false;
+        var saveError = Publish(result.Index);
+
+        // Then settle archive status (D4-1): hash installed packages that have a same-size archive
+        // copy, and those copies. The scan is already shown; hashes found so far are kept on cancel.
+        var needed = ArchiveStatusResolver.HashesNeeded(result.Index);
+        if (needed.Count == 0)
+            return new RefreshOutcome(result, saveError);
+
+        var hashes = HashAll(needed, progress, cancellationToken, out var cancelled);
+        if (hashes.Count > 0)
+        {
+            var updated = new PackageIndex(result.Index.Records, result.Index.ScannedAt);
+            foreach (var record in hashes)
+                updated.Upsert(record);
+            saveError = Publish(updated) ?? saveError;
+        }
+        return new RefreshOutcome(result, saveError, hashes.Count, cancelled);
+    }
+
+    /// <summary>Hashes the files, skipping any that changed since the scan or can't be read.</summary>
+    private List<IndexRecord> HashAll(IReadOnlyList<IndexRecord> records, IProgress<ScanProgress>? progress, CancellationToken cancellationToken, out bool cancelled)
+    {
+        var hashed = new ConcurrentBag<IndexRecord>();
+        var done = 0;
+        progress?.Report(new ScanProgress(0, records.Count, null, ScanPhase.CheckingArchive));
+        cancelled = false;
+        try
+        {
+            Parallel.ForEach(
+                records,
+                new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = HashParallelism },
+                record =>
+                {
+                    try
+                    {
+                        var hash = _hash(record.Path);
+                        // A file that changed while it was hashed keeps no hash; the next scan re-reads it.
+                        var info = new FileInfo(record.Path);
+                        if (info.Exists && info.Length == record.Size && info.LastWriteTimeUtc == record.ModifiedUtc)
+                            hashed.Add(record with { Sha256 = hash });
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // Locked or gone: its archive status stays unverified until a later scan.
+                    }
+                    var n = Interlocked.Increment(ref done);
+                    progress?.Report(new ScanProgress(n, records.Count, Path.GetFileName(record.Path), ScanPhase.CheckingArchive));
+                });
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+        return hashed.ToList();
+    }
+
+    /// <summary>Swaps in the index, saves it and tells listeners; returns the save error, if any.</summary>
+    private string? Publish(PackageIndex index)
+    {
+        Current = index;
         string? saveError = null;
         try
         {
-            _store.Save(result.Index);
+            _store.Save(index);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -77,6 +147,6 @@ public sealed class LibraryService
             saveError = $"index.json couldn't be saved: {ex.Message}";
         }
         IndexChanged?.Invoke(this, EventArgs.Empty);
-        return new RefreshOutcome(result, saveError);
+        return saveError;
     }
 }

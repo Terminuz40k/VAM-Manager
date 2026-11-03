@@ -20,9 +20,11 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         string folder,
         int missingDependencies,
         Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
-        IReadOnlyList<PackageLocation>? locations = null)
+        IReadOnlyList<PackageLocation>? locations = null,
+        ArchiveStatus? archive = null)
     {
         Record = record;
+        Archive = archive ?? new ArchiveStatus(record.Location == PackageLocation.Archive ? ArchiveState.ArchiveOnly : ArchiveState.NotArchived);
         _thumbnails = thumbnails;
         Folder = folder;
         Locations = locations ?? [record.Location];
@@ -73,6 +75,34 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         PackageLocation.AddonPackages => "AddonPackages",
         PackageLocation.Archive => "Archive",
         _ => "Inbox",
+    };
+
+    public ArchiveStatus Archive { get; }
+
+    public ArchiveState ArchiveState => Archive.State;
+
+    /// <summary>"Not archived", "Archived", "Differs", "Not checked" or "Archive only".</summary>
+    public string ArchiveText => ArchiveName(Archive.State);
+
+    /// <summary>Sort key: the ones that need attention first (differs, not archived), archive-only last.</summary>
+    public int ArchiveRank => Archive.State switch
+    {
+        ArchiveState.Differs => 0,
+        ArchiveState.NotArchived => 1,
+        ArchiveState.Unverified => 2,
+        ArchiveState.Archived => 3,
+        _ => 4,
+    };
+
+    public bool ArchiveDiffers => Archive.State == ArchiveState.Differs;
+
+    public static string ArchiveName(ArchiveState state) => state switch
+    {
+        ArchiveState.NotArchived => "Not archived",
+        ArchiveState.Archived => "Archived",
+        ArchiveState.Differs => "Differs",
+        ArchiveState.Unverified => "Not checked",
+        _ => "Archive only",
     };
 
     public int MissingDependencies { get; }
