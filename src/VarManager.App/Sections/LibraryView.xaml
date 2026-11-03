@@ -1,0 +1,160 @@
+<UserControl x:Class="VarManager.App.Sections.LibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:LibrarySectionViewModel}">
+    <UserControl.Resources>
+        <!--
+            The Fluent row template, except that the border paints the row's Background (Fluent's
+            hardcodes transparent and shows selection only through the DataGrid's own cell
+            selection). The selection highlight is set on Background from our IsSelected.
+        -->
+        <ControlTemplate x:Key="SelectableRowTemplate" TargetType="DataGridRow">
+            <Border BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"
+                    Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                <primitives:SelectiveScrollingGrid>
+                    <primitives:SelectiveScrollingGrid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </primitives:SelectiveScrollingGrid.ColumnDefinitions>
+                    <primitives:SelectiveScrollingGrid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </primitives:SelectiveScrollingGrid.RowDefinitions>
+                    <primitives:DataGridCellsPresenter Grid.Column="1" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                       SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                    <primitives:DataGridDetailsPresenter Grid.Column="1" Grid.Row="1" Visibility="{TemplateBinding DetailsVisibility}"
+                                                         primitives:SelectiveScrollingGrid.SelectiveScrollingOrientation="Both" />
+                    <!-- No DataGridRowHeader: the list never shows row headers, and it would shift the cells. -->
+                </primitives:SelectiveScrollingGrid>
+            </Border>
+        </ControlTemplate>
+    </UserControl.Resources>
+    <DockPanel>
+        <!-- Toolbar: count, and "N selected" with Clear selection while anything is selected -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                        Visibility="{Binding Selection.HasSelection, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Selection.CountText}"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <Button Margin="12,0,0,0" Padding="10,4" Content="Clear selection" Command="{Binding Selection.ClearCommand}"
+                        ToolTip="Clear the selection (Esc)" />
+            </StackPanel>
+        </Grid>
+
+        <!--
+            Selection is ours (SelectionModel), not the DataGrid's: mouse clicks are handled in
+            code-behind, and the row highlight follows the row view model's IsSelected.
+        -->
+        <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+                  HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single" SelectionUnit="FullRow"
+                  CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False"
+                  HorizontalScrollBarVisibility="Auto" MinRowHeight="34"
+                  EnableRowVirtualization="True" EnableColumnVirtualization="False"
+                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                  VirtualizingPanel.ScrollUnit="Pixel"
+                  AutomationProperties.Name="Packages"
+                  PreviewMouseLeftButtonDown="OnPreviewMouseLeftButtonDown"
+                  PreviewMouseRightButtonDown="OnPreviewMouseRightButtonDown"
+                  SelectionChanged="OnGridSelectionChanged"
+                  Sorting="OnSorting">
+            <DataGrid.InputBindings>
+                <KeyBinding Key="A" Modifiers="Control" Command="{Binding Selection.SelectAllCommand}" />
+                <KeyBinding Key="Escape" Command="{Binding Selection.ClearCommand}" />
+            </DataGrid.InputBindings>
+
+            <!-- Row and cell styles: derived from the theme's in code-behind (see ApplySelectionStyles). -->
+
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Copy package names" Command="{Binding CopyNamesCommand}" />
+                    <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
+                    <Separator />
+                    <MenuItem Header="Select all" InputGestureText="Ctrl+A" Command="{Binding Selection.SelectAllCommand}" />
+                    <MenuItem Header="Clear selection" InputGestureText="Esc" Command="{Binding Selection.ClearCommand}" />
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+
+            <DataGrid.Columns>
+                <!-- Header is non-empty so the header template is applied -->
+                <DataGridTemplateColumn Header="" Width="44" CanUserResize="False" CanUserSort="False">
+                    <DataGridTemplateColumn.HeaderTemplate>
+                        <DataTemplate>
+                            <CheckBox Focusable="False" MinWidth="0" Padding="0" HorizontalAlignment="Center"
+                                      IsChecked="{Binding DataContext.Selection.HeaderState, RelativeSource={RelativeSource AncestorType=DataGrid}, Mode=OneWay}"
+                                      Command="{Binding DataContext.Selection.ToggleAllCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                      ToolTip="Select everything shown" AutomationProperties.Name="Select all shown" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.HeaderTemplate>
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <CheckBox Focusable="False" MinWidth="0" Padding="0" HorizontalAlignment="Center"
+                                      IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                      Command="{Binding DataContext.Selection.ToggleCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                      CommandParameter="{Binding}"
+                                      AutomationProperties.Name="{Binding Package, StringFormat=Select {0}}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <DataGridTextColumn Header="Creator" Binding="{Binding Creator}" SortMemberPath="creator" Width="160" MinWidth="80"
+                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTemplateColumn Header="Package" SortMemberPath="package" Width="240" MinWidth="100">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <TextBlock Style="{StaticResource GridCellText}" FontWeight="SemiBold" Text="{Binding Package}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Ver" Binding="{Binding Version}" SortMemberPath="version" Width="60" MinWidth="50"
+                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="90" MinWidth="70"
+                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" SortMemberPath="folder" Width="140" MinWidth="70"
+                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <Grid VerticalAlignment="Center" Margin="4,0">
+                                <!-- OK -->
+                                <StackPanel x:Name="Ok" Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE73E;"
+                                               Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
+                                    <TextBlock Margin="6,0,0,0" Text="OK" Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
+                                </StackPanel>
+                                <!-- N missing: red pill -->
+                                <Border x:Name="Missing" Visibility="Collapsed" HorizontalAlignment="Left" Padding="7,1" CornerRadius="9"
+                                        Background="{DynamicResource SystemFillColorCriticalBrush}">
+                                    <TextBlock Text="{Binding DependencyText}" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                </Border>
+                                <!-- Unreadable -->
+                                <TextBlock x:Name="Unreadable" Visibility="Collapsed" Style="{StaticResource WarningText}"
+                                           Text="{Binding DependencyText}" />
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasMissingDependencies}" Value="True">
+                                    <Setter TargetName="Ok" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="Missing" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
+                                    <Setter TargetName="Ok" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="Unreadable" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

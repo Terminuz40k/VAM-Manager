@@ -1,0 +1,169 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace VarManager.App.Sections;
+
+/// <summary>
+/// Routes mouse and keyboard input to the selection model, sorts through the view model, and
+/// remembers column widths. The DataGrid's own selection is only used as the keyboard cursor.
+/// </summary>
+public partial class LibraryView : UserControl
+{
+    private static readonly DependencyPropertyDescriptor ColumnWidth =
+        DependencyPropertyDescriptor.FromProperty(DataGridColumn.WidthProperty, typeof(DataGridColumn));
+
+    private bool _settingCursor;
+    private Style? _themeRowStyle;
+
+    public LibraryView()
+    {
+        InitializeComponent();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private LibrarySectionViewModel? ViewModel => DataContext as LibrarySectionViewModel;
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        ApplySelectionStyles();
+        if (ViewModel is not { } vm)
+            return;
+
+        foreach (var column in Grid.Columns)
+        {
+            if (string.IsNullOrEmpty(column.SortMemberPath))
+                continue;
+            if (vm.ColumnWidths.TryGetValue(column.SortMemberPath, out var width) && double.IsFinite(width) && width > 0)
+                column.Width = new DataGridLength(Math.Max(width, column.MinWidth));
+            ColumnWidth.AddValueChanged(column, OnColumnWidthChanged);
+        }
+        ShowSortGlyph(vm);
+    }
+
+    /// <summary>
+    /// The row highlight follows our IsSelected. Built at runtime on the row style the Fluent
+    /// theme gives the DataGrid (a RowStyle set in XAML would replace it and lose its colors),
+    /// with a template whose border paints Background (SelectableRowTemplate).
+    /// </summary>
+    private void ApplySelectionStyles()
+    {
+        if (Grid.RowStyle is { } current && current.BasedOn == _themeRowStyle && _themeRowStyle is not null)
+            return;
+
+        _themeRowStyle = Grid.RowStyle ?? TryFindResource(typeof(DataGridRow)) as Style;
+        var row = new Style(typeof(DataGridRow), _themeRowStyle);
+        row.Setters.Add(new Setter(TemplateProperty, FindResource("SelectableRowTemplate")));
+        row.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(PackageRowViewModel.ToolTip))));
+        var selected = new DataTrigger { Binding = new Binding(nameof(PackageRowViewModel.IsSelected)), Value = true };
+        selected.Setters.Add(new Setter(BackgroundProperty, new DynamicResourceExtension("SubtleFillColorSecondaryBrush")));
+        row.Triggers.Add(selected);
+        Grid.RowStyle = row;
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        foreach (var column in Grid.Columns)
+            ColumnWidth.RemoveValueChanged(column, OnColumnWidthChanged);
+    }
+
+    private void OnColumnWidthChanged(object? sender, EventArgs e)
+    {
+        // Only widths the user dragged are absolute; the star column keeps filling the rest.
+        if (sender is DataGridColumn { Width.IsAbsolute: true } column && ViewModel is { } vm)
+            vm.ColumnWidths[column.SortMemberPath] = column.Width.Value;
+    }
+
+    private void OnSorting(object sender, DataGridSortingEventArgs e)
+    {
+        e.Handled = true;
+        if (ViewModel is not { } vm)
+            return;
+        vm.SortBy(e.Column.SortMemberPath);
+        ShowSortGlyph(vm);
+    }
+
+    private void ShowSortGlyph(LibrarySectionViewModel vm)
+    {
+        foreach (var column in Grid.Columns)
+        {
+            column.SortDirection = column.SortMemberPath == vm.SortColumn
+                ? vm.SortDescending ? ListSortDirection.Descending : ListSortDirection.Ascending
+                : null;
+        }
+    }
+
+    private void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (FindAncestor<ToggleButton>(source) is not null || RowItem(source) is not { } item || ViewModel is not { } vm)
+            return; // checkboxes, headers and scrollbars handle themselves
+
+        var modifiers = Keyboard.Modifiers;
+        MoveCursor(item);
+        vm.Selection.Click(item, modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));
+        e.Handled = true;
+    }
+
+    private void OnPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (RowItem(e.OriginalSource as DependencyObject) is { } item && ViewModel is { } vm)
+        {
+            MoveCursor(item);
+            vm.Selection.EnsureSelected(item);
+        }
+    }
+
+    /// <summary>
+    /// Arrow keys select a row in the DataGrid; that goes to the selection model (Shift and Ctrl
+    /// work as for clicks) and the DataGrid's own selection is cleared again, so only the
+    /// model's selection is painted. The current cell stays as the keyboard cursor.
+    /// </summary>
+    private void OnGridSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingCursor || Grid.SelectedItem is not PackageRowViewModel item || ViewModel is not { } vm)
+            return;
+        var modifiers = Keyboard.Modifiers;
+        // Ctrl+arrow moves the cursor without changing the selection, as in Explorer.
+        if (!modifiers.HasFlag(ModifierKeys.Control) || modifiers.HasFlag(ModifierKeys.Shift))
+            vm.Selection.Click(item, ctrl: false, shift: modifiers.HasFlag(ModifierKeys.Shift));
+        Dispatcher.BeginInvoke(ClearGridSelection, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void MoveCursor(PackageRowViewModel item)
+    {
+        Grid.CurrentCell = new DataGridCellInfo(item, Grid.Columns[1]);
+        ClearGridSelection();
+        Grid.Focus();
+    }
+
+    private void ClearGridSelection()
+    {
+        _settingCursor = true;
+        try
+        {
+            Grid.UnselectAll();
+        }
+        finally
+        {
+            _settingCursor = false;
+        }
+    }
+
+    private static PackageRowViewModel? RowItem(DependencyObject? source) =>
+        FindAncestor<DataGridRow>(source)?.Item as PackageRowViewModel;
+
+    private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
+    {
+        while (element is not null and not T)
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        return element as T;
+    }
+}

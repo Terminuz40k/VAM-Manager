@@ -14,6 +14,9 @@
 
     <Window.Resources>
         <!-- One view per section type. Placeholders until the section's bucket is built. -->
+        <DataTemplate DataType="{x:Type sections:LibrarySectionViewModel}">
+            <sections:LibraryView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type sections:LogSectionViewModel}">
             <sections:LogView />
         </DataTemplate>

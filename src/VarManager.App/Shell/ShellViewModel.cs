@@ -46,6 +46,7 @@ public sealed class ShellViewModel : ObservableObject
         _statusText = statusText;
 
         ToggleDetailPaneCommand = new RelayCommand(() => IsDetailPaneOpen = !IsDetailPaneOpen);
+        TrackSelection(null, _selectedSection);
         _selectedSection.OnActivated();
     }
 
@@ -73,6 +74,7 @@ public sealed class ShellViewModel : ObservableObject
             previous.IsSelected = false;
             value.IsSelected = true;
             _ui.LastSection = value.Key;
+            TrackSelection(previous, value);
             value.OnActivated();
         }
     }
@@ -126,6 +128,24 @@ public sealed class ShellViewModel : ObservableObject
         // The sidebar's radio buttons set IsSelected directly; follow them.
         if (e.PropertyName == nameof(SectionViewModel.IsSelected) && sender is SectionViewModel { IsSelected: true } section)
             SelectedSection = section;
+    }
+
+    /// <summary>The status bar shows the selection of the open section, and nothing for sections without one.</summary>
+    private void TrackSelection(SectionViewModel? previous, SectionViewModel current)
+    {
+        if (previous is ISelectionSource old)
+            old.SelectionChanged -= OnSelectionChanged;
+        if (current is ISelectionSource source)
+            source.SelectionChanged += OnSelectionChanged;
+        OnSelectionChanged(current, EventArgs.Empty);
+    }
+
+    private void OnSelectionChanged(object? sender, EventArgs e)
+    {
+        if (sender is ISelectionSource source)
+            Library.SetSelection(source.SelectedCount, source.SelectedSize);
+        else
+            Library.SetSelection(0, 0);
     }
 
     private static double ClampWidth(double width) =>

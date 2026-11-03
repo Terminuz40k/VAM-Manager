@@ -41,6 +41,27 @@ public sealed class UiState
     public double DetailPaneWidth { get; set; } = DefaultDetailPaneWidth;
 
     public bool DetailPaneCollapsed { get; set; }
+
+    /// <summary>Column widths and sort order per list, keyed by list (for example "library").</summary>
+    public Dictionary<string, ListViewState> Lists { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The state for one list, created on first use.</summary>
+    public ListViewState List(string key)
+    {
+        if (!Lists.TryGetValue(key, out var state))
+            Lists[key] = state = new ListViewState();
+        return state;
+    }
+}
+
+/// <summary>Remembered state of one list: sort order and column widths, keyed by column.</summary>
+public sealed class ListViewState
+{
+    public string? SortColumn { get; set; }
+
+    public bool SortDescending { get; set; }
+
+    public Dictionary<string, double> ColumnWidths { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Restore bounds of the main window, in device-independent pixels.</summary>

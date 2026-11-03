@@ -190,10 +190,10 @@ The Library section: grid and list over the index, the detail pane and the Pendi
 Virtualized, sortable table: checkbox column, creator, package, version, size, location(s), dependency status. Selection per docs/UI.md: checkboxes (header = select all matching), click, Ctrl, Shift, Ctrl+A, Esc; "N selected" and Clear selection in the toolbar; context menu. Column widths and sort order remembered. Build the selection model as a reusable component; every later list uses it.
 
 Acceptance criteria:
-- [ ] Scrolls smoothly with 10,000 rows
-- [ ] Sortable by every column
-- [ ] Clicking a checkbox keeps the rest of the selection; clicking a row selects only that row
-- [ ] Header checkbox selects only what matches the current search and filters
+- [x] Scrolls smoothly with 10,000 rows
+- [x] Sortable by every column
+- [x] Clicking a checkbox keeps the rest of the selection; clicking a row selects only that row
+- [x] Header checkbox selects only what matches the current search and filters
 
 #### D3-5 Thumbnail extraction and cache
 
