@@ -13,7 +13,8 @@ namespace VarManager.App.Sections;
 /// <summary>
 /// The Library section: every package in AddonPackages, the archive and the inbox as a sortable
 /// grid or list with the shared selection model (docs/UI.md, "Library view"), searchable on
-/// creator and package name and filterable by location, missing dependencies and unreadable. A full name that is in several places is one row (one per AddonPackages copy).
+/// creator and package name and filterable by location, missing dependencies and unreadable.
+/// In folder view a tree of the AddonPackages subfolders narrows the list to one folder. A full name that is in several places is one row (one per AddonPackages copy).
 /// </summary>
 public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 {
@@ -43,6 +44,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private List<PackageRowViewModel> _all = [];
     private List<PackageRowViewModel> _sorted = [];
+    private IReadOnlyList<FolderNodeViewModel> _folderTree = [];
+    private Dictionary<string, FolderNodeViewModel> _folderNodes = new(StringComparer.OrdinalIgnoreCase);
     private string _searchText = "";
     private bool _missingOnly;
     private bool _unreadableOnly;
@@ -153,6 +156,52 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
 
     public ICommand ClearFiltersCommand { get; }
+
+    /// <summary>Folder view (the tree beside the grid or list) instead of the flat view; remembered.</summary>
+    public bool IsFolderView
+    {
+        get => _state.FolderView;
+        set
+        {
+            if (value == _state.FolderView)
+                return;
+            _state.FolderView = value;
+            OnPropertyChanged();
+            ApplyFilter();
+        }
+    }
+
+    /// <summary>"All packages", then AddonPackages with its subfolders nested below.</summary>
+    public IReadOnlyList<FolderNodeViewModel> FolderTree
+    {
+        get => _folderTree;
+        private set => SetProperty(ref _folderTree, value);
+    }
+
+    /// <summary>The folder chosen in the tree, relative to AddonPackages ("" for AddonPackages); null for all packages.</summary>
+    public string? SelectedFolder => _state.SelectedFolder;
+
+    /// <summary>A chosen folder also shows what is in its subfolders; on by default, remembered.</summary>
+    public bool IncludeSubfolders
+    {
+        get => _state.IncludeSubfolders ?? true;
+        set
+        {
+            if (value == IncludeSubfolders)
+                return;
+            _state.IncludeSubfolders = value;
+            OnPropertyChanged();
+            ApplyFilter();
+        }
+    }
+
+    /// <summary>Chooses a folder by its path relative to AddonPackages; null shows all packages.</summary>
+    public void SelectFolder(string? path)
+    {
+        var node = path is null ? FolderTree.FirstOrDefault() : _folderNodes.GetValueOrDefault(path);
+        if (node is not null)
+            node.IsSelected = true;
+    }
 
     public event EventHandler? SelectionChanged;
 
@@ -271,6 +320,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations));
             }
         }
+        BuildFolderTree();
         Apply();
         if (selectedPaths.Count > 0)
             Selection.Select(Rows.Where(r => selectedPaths.Contains(r.Path)));
@@ -310,7 +360,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void ApplyFilter()
     {
         var terms = _searchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null;
+        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null && !IsFolderFiltered;
         Rows = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
         TileRows = TileRow.Chunk(Rows, _gridColumns);
         Selection.SetItems(Rows);
@@ -327,6 +377,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (_unreadableOnly && !row.IsUnreadable)
             return false;
         if (IsLocationFiltered && !row.Locations.Any(IsShown))
+            return false;
+        if (IsFolderFiltered && !InSelectedFolder(row))
             return false;
         foreach (var term in terms)
         {
@@ -367,6 +419,92 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         OnPropertyChanged(nameof(MissingOnly));
         OnPropertyChanged(nameof(UnreadableOnly));
         FiltersChanged();
+    }
+
+    private bool IsFolderFiltered => _state.FolderView && _state.SelectedFolder is not null;
+
+    private bool InSelectedFolder(PackageRowViewModel row)
+    {
+        if (!row.IsInstalled)
+            return false;
+        var folder = FolderKey(row);
+        var selected = _state.SelectedFolder!;
+        if (Text.Equals(folder, selected))
+            return true;
+        return IncludeSubfolders
+            && (selected.Length == 0 || folder.StartsWith(selected + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private const string RootFolder = "(root)";
+
+    /// <summary>The row's folder relative to AddonPackages, "" for the top.</summary>
+    private static string FolderKey(PackageRowViewModel row) => row.Folder == RootFolder ? "" : row.Folder;
+
+    /// <summary>
+    /// Rebuilds the tree from the installed rows, keeping which folders were expanded. A remembered
+    /// folder that no longer holds packages falls back to all packages.
+    /// </summary>
+    private void BuildFolderTree()
+    {
+        var firstBuild = _folderNodes.Count == 0;
+        var expanded = new HashSet<string>(_folderNodes.Values.Where(n => n.IsExpanded).Select(n => n.Path!), Text);
+        var all = new FolderNodeViewModel("All packages", null, OnFolderSelected) { Count = _all.Count };
+        var addon = new FolderNodeViewModel("AddonPackages", "", OnFolderSelected) { IsExpanded = firstBuild || expanded.Contains("") };
+        var nodes = new Dictionary<string, FolderNodeViewModel>(Text) { [""] = addon };
+
+        foreach (var row in _all.Where(r => r.IsInstalled))
+        {
+            addon.Count++;
+            var folder = FolderKey(row);
+            if (folder.Length == 0)
+                continue;
+            var parent = addon;
+            var path = "";
+            foreach (var part in folder.Split(Path.DirectorySeparatorChar))
+            {
+                path = path.Length == 0 ? part : path + Path.DirectorySeparatorChar + part;
+                if (!nodes.TryGetValue(path, out var node))
+                {
+                    node = new FolderNodeViewModel(part, path, OnFolderSelected) { IsExpanded = expanded.Contains(path) };
+                    nodes[path] = node;
+                    parent.Children.Add(node);
+                }
+                node.Count++;
+                parent = node;
+            }
+        }
+        foreach (var node in nodes.Values)
+            node.Children.Sort((a, b) => Text.Compare(a.Name, b.Name));
+
+        _folderNodes = nodes;
+        if (_state.SelectedFolder is not null && !nodes.ContainsKey(_state.SelectedFolder))
+        {
+            _state.SelectedFolder = null;
+            OnPropertyChanged(nameof(SelectedFolder));
+        }
+        var selected = _state.SelectedFolder is null ? all : nodes[_state.SelectedFolder];
+        selected.MarkSelected();
+        // Open the way down to the remembered folder.
+        for (var path = selected.Path; !string.IsNullOrEmpty(path); path = Path.GetDirectoryName(path))
+        {
+            if (nodes.TryGetValue(Path.GetDirectoryName(path) ?? "", out var parent))
+                parent.IsExpanded = true;
+        }
+        FolderTree = [all, addon];
+    }
+
+    private void OnFolderSelected(FolderNodeViewModel node)
+    {
+        foreach (var other in FolderTree.Take(1).Concat(_folderNodes.Values))
+        {
+            if (other != node && other.IsSelected)
+                other.IsSelected = false;
+        }
+        if (Text.Equals(_state.SelectedFolder, node.Path))
+            return;
+        _state.SelectedFolder = node.Path;
+        OnPropertyChanged(nameof(SelectedFolder));
+        ApplyFilter();
     }
 
     private bool IsShown(PackageLocation location) =>
