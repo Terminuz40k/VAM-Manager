@@ -17,6 +17,9 @@
         <DataTemplate DataType="{x:Type sections:LibrarySectionViewModel}">
             <sections:LibraryView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:MissingSectionViewModel}">
+            <sections:MissingView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type sections:PendingSectionViewModel}">
             <sections:PendingView />
         </DataTemplate>
@@ -30,6 +33,24 @@
         <!-- Detail pane content, chosen by what the current section's selection is. -->
         <DataTemplate DataType="{x:Type sections:PackageDetailViewModel}">
             <sections:PackageDetailView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:MissingDetailViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <StackPanel Visibility="{Binding HasCopy, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="Copy" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ContentControl Content="{Binding Copy}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                        <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                   Text="Restoring it to AddonPackages comes with the Archive section." />
+                    </StackPanel>
+                    <TextBlock Margin="0,18,0,6" Text="{Binding NeededByHeader}" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ItemsControl ItemsSource="{Binding NeededBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                </StackPanel>
+            </ScrollViewer>
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:SelectionDetailViewModel}">
             <StackPanel Margin="20">

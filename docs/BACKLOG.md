@@ -239,7 +239,7 @@ Acceptance criteria:
 Library-wide list of missing dependencies, sorted by how many packages need each one.
 
 Acceptance criteria:
-- [ ] Shows which packages need each missing dependency
+- [x] Shows which packages need each missing dependency
 
 #### D3-8 Folder view
 

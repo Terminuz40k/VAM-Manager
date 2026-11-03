@@ -59,6 +59,8 @@ public partial class App : Application
             ShowInExplorer,
             record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)));
         librarySection.Load(library.Current);
+        var missingSection = new MissingSectionViewModel(librarySection.Open);
+        missingSection.Load(library.Current);
         library.IndexChanged += (_, _) =>
         {
             // On the refreshing thread: drop thumbnails of packages that changed or are gone.
@@ -67,6 +69,7 @@ public partial class App : Application
             {
                 libraryStatus.Totals = LibraryTotals.From(library.Current);
                 librarySection.Load(library.Current);
+                missingSection.Load(library.Current);
             });
         };
         var vam = new VamProcessDetector();
@@ -87,7 +90,7 @@ public partial class App : Application
         }, QueueLocations);
 
         var shell = new ShellViewModel(
-            [librarySection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             StatusFor(loaded.Status),
             _scan,
