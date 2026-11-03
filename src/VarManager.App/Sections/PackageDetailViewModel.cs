@@ -51,8 +51,10 @@ public sealed class PackageDetailViewModel
         DependencyGraph graph,
         Action<IndexRecord> open,
         ICommand copyName,
-        ICommand showInExplorer)
+        ICommand showInExplorer,
+        LibrarySectionViewModel? actions = null)
     {
+        Actions = actions;
         var record = row.Record;
         Row = row;
         CopyNameCommand = copyName;
@@ -152,6 +154,9 @@ public sealed class PackageDetailViewModel
     /// <summary>"2 scenes (3 people) · 1 look · 4 hair"; null when the contents weren't read.</summary>
     public string? Contents { get; }
 
+    /// <summary>The Library, for the actions that apply to the selection (Archive); null in tests without one.</summary>
+    public LibrarySectionViewModel? Actions { get; }
+
     public ICommand CopyNameCommand { get; }
 
     public ICommand ShowInExplorerCommand { get; }
@@ -198,8 +203,9 @@ public sealed class PackageDetailViewModel
 /// <summary>The detail pane with several packages selected: how many, how big, and the shared actions.</summary>
 public sealed class SelectionDetailViewModel
 {
-    public SelectionDetailViewModel(int count, long size, ICommand copyNames)
+    public SelectionDetailViewModel(int count, long size, ICommand copyNames, LibrarySectionViewModel? actions = null)
     {
+        Actions = actions;
         Title = $"{count:N0} packages selected";
         SizeText = Formatting.Bytes(size);
         CopyNamesCommand = copyNames;
@@ -210,4 +216,7 @@ public sealed class SelectionDetailViewModel
     public string SizeText { get; }
 
     public ICommand CopyNamesCommand { get; }
+
+    /// <summary>The Library, for the actions that apply to the selection (Archive).</summary>
+    public LibrarySectionViewModel? Actions { get; }
 }

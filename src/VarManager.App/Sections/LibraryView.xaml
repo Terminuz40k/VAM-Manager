@@ -39,6 +39,8 @@
             <MenuItem Header="Copy package names" Command="{Binding CopyNamesCommand}" />
             <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
             <Separator />
+            <MenuItem Header="{Binding ArchiveButtonText}" Command="{Binding ArchiveCommand}" />
+            <Separator />
             <MenuItem Header="Select all" InputGestureText="Ctrl+A" Command="{Binding Selection.SelectAllCommand}" />
             <MenuItem Header="Clear selection" InputGestureText="Esc" Command="{Binding Selection.ClearCommand}" />
         </ContextMenu>
@@ -246,6 +248,22 @@
                 </ToggleButton>
             </StackPanel>
         </Grid>
+
+        <!-- What the last action staged, with a way to the Pending screen. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
+                        ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                </Button>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding Notice}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+        </Border>
 
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="30" LastChildFill="False">
                 <ItemsControl DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" ItemsSource="{Binding Chips}" Focusable="False">

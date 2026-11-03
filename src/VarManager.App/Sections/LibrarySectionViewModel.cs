@@ -43,6 +43,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly ListViewState _state;
     private readonly Func<string?> _addonPackagesRoot;
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
+    private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _archive;
+    private string? _notice;
+    private bool _isStaging;
     private List<PackageRowViewModel> _all = [];
     private List<PackageRowViewModel> _sorted = [];
     private DependencyGraph _graph = new(new PackageIndex());
@@ -64,12 +67,14 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Func<string?> addonPackagesRoot,
         Action<string>? copyText = null,
         Action<string>? showInExplorer = null,
-        Func<IndexRecord, ThumbnailViewModel>? thumbnails = null)
+        Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? archive = null)
         : base(SectionKey, "Library", "")
     {
         _state = state;
         _addonPackagesRoot = addonPackagesRoot;
         _thumbnails = thumbnails;
+        _archive = archive;
         if (SortKey(_state.SortColumn) is null)
             _state.SortColumn = CreatorColumn;
 
@@ -77,6 +82,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Selection.Changed += (_, _) =>
         {
             OnPropertyChanged(nameof(ShowAllCheckboxes));
+            OnPropertyChanged(nameof(ArchiveButtonText));
             UpdateDetail();
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         };
@@ -89,7 +95,62 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         ClearFiltersCommand = new RelayCommand(ClearFilters, () => ActiveFilterCount > 0);
         ClearAllCommand = new RelayCommand(ClearAll);
+        ArchiveCommand = new RelayCommand(() => _ = ArchiveSelectedAsync(), () => CanArchive);
+        DismissNoticeCommand = new RelayCommand(() => Notice = null);
+        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
+    }
+
+    /// <summary>Stages the selected installed packages for archiving (D4-2); nothing is copied before Apply.</summary>
+    public ICommand ArchiveCommand { get; }
+
+    public ICommand DismissNoticeCommand { get; }
+
+    public ICommand OpenPendingCommand { get; }
+
+    /// <summary>True when an archive folder is set and the selection has an installed package to archive.</summary>
+    public bool CanArchive => _archive is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages);
+
+    /// <summary>"Archive" or "Archive 12", for the buttons.</summary>
+    public string ArchiveButtonText
+    {
+        get
+        {
+            var n = Selection.SelectedItems.Count(r => r.Record.Location == PackageLocation.AddonPackages);
+            return n <= 1 ? "Archive" : $"Archive {n:N0}";
+        }
+    }
+
+    /// <summary>What the last action staged, shown above the list until dismissed.</summary>
+    public string? Notice
+    {
+        get => _notice;
+        private set
+        {
+            if (SetProperty(ref _notice, value))
+                OnPropertyChanged(nameof(HasNotice));
+        }
+    }
+
+    public bool HasNotice => _notice is not null;
+
+    /// <summary>Plans and stages archive copies of the selected installed packages, then says what happened.</summary>
+    public async Task ArchiveSelectedAsync()
+    {
+        if (!CanArchive)
+            return;
+        var records = Selection.SelectedItems.Select(r => r.Record).Where(r => r.Location == PackageLocation.AddonPackages).ToList();
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await _archive!(records);
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
     }
 
     /// <summary>Clears search, filters and the chosen folder: everything that can hide a package.</summary>
@@ -405,8 +466,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Detail = Selection.Count switch
         {
             0 => null,
-            1 => new PackageDetailViewModel(Selection.SelectedItems[0], _graph, Open, CopyNamesCommand, ShowInExplorerCommand),
-            _ => new SelectionDetailViewModel(Selection.Count, SelectedSize, CopyNamesCommand),
+            1 => new PackageDetailViewModel(Selection.SelectedItems[0], _graph, Open, CopyNamesCommand, ShowInExplorerCommand, this),
+            _ => new SelectionDetailViewModel(Selection.Count, SelectedSize, CopyNamesCommand, this),
         };
     }
 

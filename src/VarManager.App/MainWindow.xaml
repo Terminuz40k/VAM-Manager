@@ -59,6 +59,8 @@
                 <TextBlock Margin="0,2,0,0" Text="{Binding SizeText, StringFormat=Total size {0}}" Style="{StaticResource SecondaryText}" />
                 <WrapPanel Margin="0,12,0,0">
                     <Button Margin="0,0,8,8" Padding="10,4" Content="Copy names" Command="{Binding CopyNamesCommand}" />
+                    <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.ArchiveButtonText}" Command="{Binding Actions.ArchiveCommand}"
+                            ToolTip="Stage copies to the archive. Nothing is copied until you apply them on the Pending screen." />
                 </WrapPanel>
             </StackPanel>
         </DataTemplate>
