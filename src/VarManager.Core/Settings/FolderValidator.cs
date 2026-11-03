@@ -37,7 +37,8 @@ public sealed class FolderValidation
 }
 
 /// <summary>
-/// Checks the three folders before anything scans them. Besides existence, it rejects layouts
+/// Checks the folders before anything scans them. Only the VaM folder is required; the archive
+/// and inbox may be left blank. Besides existence, it rejects layouts
 /// that would make VaM load the archive or inbox (VaM scans AddonPackages recursively) or make
 /// the archive and inbox overlap.
 /// </summary>
@@ -58,8 +59,8 @@ public static class FolderValidator
         else
             vam = new VamFolders(vamRoot);
 
-        var archive = CheckExisting(folders.ArchiveRoot, FolderField.ArchiveRoot, "Choose your archive folder.", problems);
-        var inbox = CheckExisting(folders.InboxFolder, FolderField.InboxFolder, "Choose your inbox folder.", problems);
+        var archive = CheckOptional(folders.ArchiveRoot, FolderField.ArchiveRoot, problems);
+        var inbox = CheckOptional(folders.InboxFolder, FolderField.InboxFolder, problems);
 
         if (vam is not null)
         {
@@ -109,12 +110,16 @@ public static class FolderValidator
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or somewhere below it (case-insensitive).</summary>
     public static bool IsSameOrInside(string path, string folder) => PathRules.IsSameOrInside(path, folder);
 
-    private static string? CheckExisting(string? raw, FolderField field, string missingMessage, List<FolderProblem> problems)
+    /// <summary>Archive and inbox are optional: blank is fine, but a folder that is set must exist.</summary>
+    private static string? CheckOptional(string? raw, FolderField field, List<FolderProblem> problems)
     {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
         var path = Normalize(raw);
         if (path is null)
         {
-            problems.Add(new(field, string.IsNullOrWhiteSpace(raw) ? missingMessage : "This isn't a valid folder path."));
+            problems.Add(new(field, "This isn't a valid folder path."));
             return null;
         }
         if (!Directory.Exists(path))

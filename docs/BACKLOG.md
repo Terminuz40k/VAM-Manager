@@ -47,6 +47,7 @@ Acceptance criteria:
 - [x] Data-file helper: corrupt file falls back to .bak; unit tests for save, load and migration
 - [x] Invalid or missing folders show a clear error and block scanning
 - [x] Settings survive restart
+- [x] Only the VaM folder is required to scan; archive and inbox are optional, but one that is set must be valid (D0-2a)
 
 #### D0-3 File operations service with safety rules
 
