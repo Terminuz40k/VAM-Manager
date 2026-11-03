@@ -2,6 +2,7 @@ using VarManager.App.Selection;
 
 namespace VarManager.App.Tests.Selection;
 
+[Collection(TimingCollection.Name)]
 public class SelectionModelTests
 {
     private readonly List<Item> _items = Enumerable.Range(0, 10).Select(i => new Item(i)).ToList();

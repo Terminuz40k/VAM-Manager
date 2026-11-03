@@ -5,6 +5,7 @@ using VarManager.Core.Settings;
 
 namespace VarManager.App.Tests.Sections;
 
+[Collection(TimingCollection.Name)]
 public class LibraryFolderViewTests
 {
     private const string Addon = @"C:\VaM\AddonPackages";
