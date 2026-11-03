@@ -110,6 +110,10 @@ public sealed class PackageDetailViewModel
 
     public bool ArchiveDiffers => Row.ArchiveDiffers;
 
+    public bool IsInstalledFile => Record.Location == PackageLocation.AddonPackages;
+
+    public bool IsArchiveFile => Record.Location == PackageLocation.Archive;
+
     public string Modified => Record.ModifiedUtc == default ? "" : Record.ModifiedUtc.ToLocalTime().ToString("g");
 
     public string? License => string.IsNullOrWhiteSpace(Record.LicenseType) ? null : Record.LicenseType;

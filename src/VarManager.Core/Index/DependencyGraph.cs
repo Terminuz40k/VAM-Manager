@@ -31,7 +31,10 @@ public sealed class DependencyGraph
         {
             if (record.Name is not { } name)
                 continue;
-            var map = record.Location == PackageLocation.AddonPackages && !record.Unreadable ? _installedById : _elsewhereById;
+            // An unreadable file in AddonPackages satisfies nothing, and it isn't a copy elsewhere either.
+            if (record.Location == PackageLocation.AddonPackages && record.Unreadable)
+                continue;
+            var map = record.Location == PackageLocation.AddonPackages ? _installedById : _elsewhereById;
             if (!map.TryGetValue(name.PackageId, out var list))
                 map[name.PackageId] = list = [];
             list.Add((name, record));

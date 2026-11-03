@@ -134,7 +134,8 @@ public class DependencyGraphTests
         Assert.Null(report[0].AvailableElsewhere);
         var old = report.Single(m => m.Reference == "Old.O.1");
         Assert.Equal(PackageLocation.Archive, old.AvailableElsewhere!.Location);
-        Assert.Contains(report, m => m.Reference == "Broken.U.1");
+        // The broken file is in AddonPackages: it is missing, and it is not a copy to restore from.
+        Assert.Null(report.Single(m => m.Reference == "Broken.U.1").AvailableElsewhere);
         Assert.Contains(report, m => m.Reference == "Gone.G.1");
     }
 

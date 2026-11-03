@@ -44,6 +44,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<string?> _addonPackagesRoot;
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _archive;
+    private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _restore;
     private string? _notice;
     private bool _isStaging;
     private List<PackageRowViewModel> _all = [];
@@ -68,13 +69,15 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Action<string>? copyText = null,
         Action<string>? showInExplorer = null,
         Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
-        Func<IReadOnlyList<IndexRecord>, Task<string>>? archive = null)
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? archive = null,
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null)
         : base(SectionKey, "Library", "")
     {
         _state = state;
         _addonPackagesRoot = addonPackagesRoot;
         _thumbnails = thumbnails;
         _archive = archive;
+        _restore = restore;
         if (SortKey(_state.SortColumn) is null)
             _state.SortColumn = CreatorColumn;
 
@@ -83,6 +86,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         {
             OnPropertyChanged(nameof(ShowAllCheckboxes));
             OnPropertyChanged(nameof(ArchiveButtonText));
+            OnPropertyChanged(nameof(RestoreButtonText));
             UpdateDetail();
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         };
@@ -96,6 +100,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ClearFiltersCommand = new RelayCommand(ClearFilters, () => ActiveFilterCount > 0);
         ClearAllCommand = new RelayCommand(ClearAll);
         ArchiveCommand = new RelayCommand(() => _ = ArchiveSelectedAsync(), () => CanArchive);
+        RestoreCommand = new RelayCommand(() => _ = RestoreSelectedAsync(), () => CanRestore);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
@@ -103,6 +108,22 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     /// <summary>Stages the selected installed packages for archiving (D4-2); nothing is copied before Apply.</summary>
     public ICommand ArchiveCommand { get; }
+
+    /// <summary>Stages copies of the selected archive-only packages into AddonPackages (D4-3).</summary>
+    public ICommand RestoreCommand { get; }
+
+    /// <summary>True when the selection has a package that is only in the archive.</summary>
+    public bool CanRestore => _restore is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.Archive);
+
+    /// <summary>"Restore" or "Restore 3", for the buttons.</summary>
+    public string RestoreButtonText
+    {
+        get
+        {
+            var n = Selection.SelectedItems.Count(r => r.Record.Location == PackageLocation.Archive);
+            return n <= 1 ? "Restore" : $"Restore {n:N0}";
+        }
+    }
 
     public ICommand DismissNoticeCommand { get; }
 
@@ -135,16 +156,21 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public bool HasNotice => _notice is not null;
 
     /// <summary>Plans and stages archive copies of the selected installed packages, then says what happened.</summary>
-    public async Task ArchiveSelectedAsync()
+    public Task ArchiveSelectedAsync() =>
+        CanArchive ? StageAsync(_archive!, PackageLocation.AddonPackages) : Task.CompletedTask;
+
+    /// <summary>Plans and stages copies of the selected archive-only packages into AddonPackages.</summary>
+    public Task RestoreSelectedAsync() =>
+        CanRestore ? StageAsync(_restore!, PackageLocation.Archive) : Task.CompletedTask;
+
+    private async Task StageAsync(Func<IReadOnlyList<IndexRecord>, Task<string>> stage, PackageLocation from)
     {
-        if (!CanArchive)
-            return;
-        var records = Selection.SelectedItems.Select(r => r.Record).Where(r => r.Location == PackageLocation.AddonPackages).ToList();
+        var records = Selection.SelectedItems.Select(r => r.Record).Where(r => r.Location == from).ToList();
         _isStaging = true;
         RelayCommand.RaiseCanExecuteChanged();
         try
         {
-            Notice = await _archive!(records);
+            Notice = await stage(records);
         }
         finally
         {
