@@ -71,6 +71,15 @@ public sealed class ListViewState
 
     /// <summary>Locations unticked in the Location filter ("AddonPackages", "Archive", "Inbox"); null or empty shows all.</summary>
     public List<string>? HiddenLocations { get; set; }
+
+    /// <summary>Folder view: the AddonPackages folder tree beside the grid or list. False is the flat view.</summary>
+    public bool FolderView { get; set; }
+
+    /// <summary>The folder chosen in the tree, relative to AddonPackages ("" for AddonPackages itself); null for all packages.</summary>
+    public string? SelectedFolder { get; set; }
+
+    /// <summary>Whether a chosen folder also shows the packages in its subfolders; null means yes.</summary>
+    public bool? IncludeSubfolders { get; set; }
 }
 
 /// <summary>Restore bounds of the main window, in device-independent pixels.</summary>

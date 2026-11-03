@@ -5,6 +5,7 @@ using VarManager.Core.Settings;
 
 namespace VarManager.App.Tests.Sections;
 
+[Collection(TimingCollection.Name)]
 public class LibrarySearchTests
 {
     private const string Addon = @"C:\VaM\AddonPackages";
@@ -137,6 +138,9 @@ public class LibrarySearchTests
         var vm = Create(new PackageIndex(Enumerable.Range(0, 10_000)
             .Select(i => Rec($@"F{i % 9}\Creator{i % 400}.Package{i:D5}.{i % 7 + 1}.var"))));
         vm.GridWidth = 1200;
+        // Warm up first: the first filter includes JIT, which a shared CI runner can make look slow.
+        vm.SearchText = "x";
+        vm.SearchText = "";
         var slowest = 0L;
 
         foreach (var text in new[] { "c", "cr", "cre", "crea", "creator1", "creator12", "creator123", "creator123 p", "creator123 package0", "" })

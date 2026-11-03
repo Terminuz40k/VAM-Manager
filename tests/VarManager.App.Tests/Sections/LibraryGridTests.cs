@@ -4,6 +4,7 @@ using VarManager.Core.Settings;
 
 namespace VarManager.App.Tests.Sections;
 
+[Collection(TimingCollection.Name)]
 public class LibraryGridTests
 {
     private readonly ListViewState _state = new();
