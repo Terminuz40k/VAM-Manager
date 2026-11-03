@@ -1,0 +1,162 @@
+<UserControl x:Class="VarManager.App.Sections.PendingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:PendingSectionViewModel}">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style x:Key="StepText" TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <DataTemplate x:Key="StepLine" DataType="{x:Type sections:PendingStepLine}">
+            <TextBlock Text="{Binding Text}" ToolTip="{Binding FullText}" Style="{StaticResource StepText}" />
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <!-- Toolbar: summary on the left; Clear, Dry-run and Apply on the right. -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Padding="12,5" Content="Clear queue" Command="{Binding ClearCommand}" />
+                <Button Margin="8,0,0,0" Padding="12,5" Content="Dry-run" Command="{Binding DryRunCommand}" />
+                <Button Margin="8,0,0,0" Padding="12,5" Content="Apply" Command="{Binding ApplyCommand}" Style="{DynamicResource AccentButtonStyle}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Progress while applying. -->
+        <Border DockPanel.Dock="Top" Style="{StaticResource Card}"
+                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,5" VerticalAlignment="Center"
+                        Content="Cancel" Command="{Binding CancelCommand}" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ProgressBar Margin="0,8,0,0" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}" />
+                    <TextBlock Margin="0,6,0,0" FontSize="12" Style="{StaticResource SecondaryText}"
+                               Text="Cancel stops after the entry that is running." />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <!-- Results of the last Dry-run or Apply. -->
+                <Border Style="{StaticResource Card}" DataContext="{Binding LastRun}"
+                        Visibility="{Binding DataContext.HasLastRun, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Padding="10,4" Content="Dismiss"
+                                    Command="{Binding DataContext.DismissResultsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Title}" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </DockPanel>
+                        <TextBlock Margin="0,4,0,0" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                        <Button Margin="0,10,0,0" Padding="12,5" HorizontalAlignment="Left" Content="Apply anyway while VaM is running"
+                                Command="{Binding DataContext.ApplyAnywayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                Visibility="{Binding BlockedByVam, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl Margin="0,10,0,0" ItemsSource="{Binding Results}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type sections:PendingResultViewModel}">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <DockPanel>
+                                            <TextBlock x:Name="Status" DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding Status}"
+                                                       Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" FontSize="12" Style="{StaticResource CollapsedWhenEmpty}"
+                                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepLine}" Focusable="False" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                            <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Empty queue. -->
+                <StackPanel Margin="0,48,0,0" HorizontalAlignment="Center" MaxWidth="420"
+                            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Nothing staged" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
+                               Text="File actions such as archiving or disabling are staged here first. Nothing changes on disk until you press Apply." />
+                </StackPanel>
+
+                <!-- The queue, grouped by action. -->
+                <ItemsControl ItemsSource="{Binding Groups}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:PendingGroupViewModel}">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Padding="10,4" Content="Remove all" Command="{Binding RemoveAllCommand}"
+                                                AutomationProperties.Name="{Binding Action, StringFormat=Remove all {0}}" />
+                                        <TextBlock VerticalAlignment="Center" Text="{Binding Header}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </DockPanel>
+                                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding Entries}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type sections:PendingEntryViewModel}">
+                                                <Grid Margin="0,8,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                        <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepLine}" Focusable="False" />
+                                                        <ItemsControl ItemsSource="{Binding Warnings}" Focusable="False">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource WarningText}" />
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                        <TextBlock Text="{Binding Conflict}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
+                                                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Margin="12,0" VerticalAlignment="Top" Text="{Binding SizeText}"
+                                                               Style="{StaticResource SecondaryText}" />
+                                                    <Button Grid.Column="2" VerticalAlignment="Top" Padding="8,4" Command="{Binding RemoveCommand}"
+                                                            ToolTip="Remove from the queue" AutomationProperties.Name="{Binding Title, StringFormat=Remove {0}}">
+                                                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                                                    </Button>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

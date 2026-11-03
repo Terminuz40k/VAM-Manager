@@ -10,6 +10,7 @@ using VarManager.Core.Data;
 using VarManager.Core.Files;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
+using VarManager.Core.Pending;
 using VarManager.Core.Settings;
 using VarManager.Core.Thumbnails;
 
@@ -68,10 +69,25 @@ public partial class App : Application
                 librarySection.Load(library.Current);
             });
         };
-        _vamIndicator = new VamIndicator(new VamProcessDetector(), libraryStatus);
+        var vam = new VamProcessDetector();
+        _vamIndicator = new VamIndicator(vam, libraryStatus);
+
+        // Every file change goes through the queue, and every file operation writes the action log.
+        var fileOps = new LoggingFileOps(
+            new FileOps(() => new FileOpsLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot), vam, new WindowsRecycleBin()),
+            actionLog);
+        QueueLocations QueueLocations() =>
+            new(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot, settingsSection.Validation.InboxFolder);
+        var queue = new PendingQueue(dataDirectory, fileOps, vam, QueueLocations);
+        // Applied changes moved files: rescan so the Library matches the disk.
+        var pendingSection = new PendingSectionViewModel(queue, () =>
+        {
+            if (settingsSection.CanScan)
+                _ = _scan.RefreshAsync();
+        }, QueueLocations);
 
         var shell = new ShellViewModel(
-            [librarySection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             StatusFor(loaded.Status),
             _scan,
