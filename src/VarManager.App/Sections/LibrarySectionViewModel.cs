@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
@@ -10,9 +11,9 @@ using VarManager.Core.Settings;
 namespace VarManager.App.Sections;
 
 /// <summary>
-/// The Library section: every package file in AddonPackages as a sortable list with the shared
-/// selection model (docs/UI.md, "Library view"). Search and filters (D3-2) plug in through
-/// <see cref="SetFilter"/>.
+/// The Library section: every package in AddonPackages, the archive and the inbox as a sortable
+/// grid or list with the shared selection model (docs/UI.md, "Library view"), searchable on
+/// creator and package name and filterable by location, missing dependencies and unreadable. A full name that is in several places is one row (one per AddonPackages copy).
 /// </summary>
 public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 {
@@ -23,6 +24,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string VersionColumn = "version";
     public const string SizeColumn = "size";
     public const string FolderColumn = "folder";
+    public const string LocationColumn = "location";
     public const string DependenciesColumn = "dependencies";
 
     public const string GridMode = "grid";
@@ -40,6 +42,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<string?> _addonPackagesRoot;
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private List<PackageRowViewModel> _all = [];
+    private List<PackageRowViewModel> _sorted = [];
+    private string _searchText = "";
+    private bool _missingOnly;
+    private bool _unreadableOnly;
     private IReadOnlyList<PackageRowViewModel> _rows = [];
     private Func<PackageRowViewModel, bool>? _filter;
     private string _summary = "No packages yet";
@@ -73,7 +79,80 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ShowInExplorerCommand = new RelayCommand(
             () => showInExplorer?.Invoke(Selection.SelectedItems[0].Path),
             () => Selection.Count == 1 && showInExplorer is not null);
+        ClearSearchCommand = new RelayCommand(() => SearchText = "");
+        ClearFiltersCommand = new RelayCommand(ClearFilters, () => ActiveFilterCount > 0);
     }
+
+    /// <summary>
+    /// Filters as you type: every word must appear in the creator or package name, so
+    /// "acid look" and "acid.look" both find AcidBubbles.Look.
+    /// </summary>
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (SetProperty(ref _searchText, value ?? ""))
+                ApplyFilter();
+        }
+    }
+
+    public ICommand ClearSearchCommand { get; }
+
+    /// <summary>Location filter: show packages in AddonPackages. Remembered with the other two.</summary>
+    public bool ShowAddonPackages
+    {
+        get => IsShown(PackageLocation.AddonPackages);
+        set => SetShown(PackageLocation.AddonPackages, value);
+    }
+
+    public bool ShowArchive
+    {
+        get => IsShown(PackageLocation.Archive);
+        set => SetShown(PackageLocation.Archive, value);
+    }
+
+    public bool ShowInbox
+    {
+        get => IsShown(PackageLocation.Inbox);
+        set => SetShown(PackageLocation.Inbox, value);
+    }
+
+    /// <summary>True while any location is unticked.</summary>
+    public bool IsLocationFiltered => _state.HiddenLocations is { Count: > 0 };
+
+    /// <summary>Only packages with missing dependencies.</summary>
+    public bool MissingOnly
+    {
+        get => _missingOnly;
+        set
+        {
+            if (SetProperty(ref _missingOnly, value))
+                FiltersChanged();
+        }
+    }
+
+    /// <summary>Only packages that couldn't be read.</summary>
+    public bool UnreadableOnly
+    {
+        get => _unreadableOnly;
+        set
+        {
+            if (SetProperty(ref _unreadableOnly, value))
+                FiltersChanged();
+        }
+    }
+
+    /// <summary>The active filters as removable chips (the search box is not a chip).</summary>
+    public ObservableCollection<FilterChip> Chips { get; } = [];
+
+    public int ActiveFilterCount =>
+        (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0);
+
+    /// <summary>"Filters" or "Filters · 2".</summary>
+    public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
+
+    public ICommand ClearFiltersCommand { get; }
 
     public event EventHandler? SelectionChanged;
 
@@ -178,19 +257,30 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var selectedPaths = new HashSet<string>(Selection.SelectedItems.Select(r => r.Path), Text);
         var graph = new DependencyGraph(index);
         var root = _addonPackagesRoot();
-        _all = index.In(PackageLocation.AddonPackages)
-            .Select(r => new PackageRowViewModel(r, FolderOf(r.Path, root), graph.MissingDependencies(r).Count, _thumbnails))
-            .ToList();
+        _all = [];
+        foreach (var group in index.Records.GroupBy(r => r.FullName ?? r.Path, Text))
+        {
+            var locations = group.Select(r => r.Location).Distinct().Order().ToList();
+            var installed = group.Where(r => r.Location == PackageLocation.AddonPackages).ToList();
+            var shown = installed.Count > 0
+                ? installed
+                : [group.OrderBy(r => r.Location == PackageLocation.Archive ? 0 : 1).First()];
+            foreach (var record in shown)
+            {
+                var folder = record.Location == PackageLocation.AddonPackages ? FolderOf(record.Path, root) : "";
+                _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations));
+            }
+        }
         Apply();
         if (selectedPaths.Count > 0)
             Selection.Select(Rows.Where(r => selectedPaths.Contains(r.Path)));
     }
 
-    /// <summary>Shows only the rows that match (search and filters, D3-2); null shows all.</summary>
+    /// <summary>An extra condition on top of search and filters, for callers that narrow the list; null for none.</summary>
     public void SetFilter(Func<PackageRowViewModel, bool>? filter)
     {
         _filter = filter;
-        Apply();
+        ApplyFilter();
     }
 
     /// <summary>
@@ -208,18 +298,108 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Apply();
     }
 
+    /// <summary>Sorts everything once; typing in the search box then only filters the sorted list.</summary>
     private void Apply()
     {
-        IEnumerable<PackageRowViewModel> rows = _filter is null ? _all : _all.Where(_filter);
         var key = SortKey(SortColumn)!;
-        var ordered = _state.SortDescending ? rows.OrderByDescending(r => r, key) : rows.OrderBy(r => r, key);
-        Rows = ordered.ThenBy(r => r, ByName).ToList();
+        var ordered = _state.SortDescending ? _all.OrderByDescending(r => r, key) : _all.OrderBy(r => r, key);
+        _sorted = ordered.ThenBy(r => r, ByName).ToList();
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        var terms = _searchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null;
+        Rows = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
         TileRows = TileRow.Chunk(Rows, _gridColumns);
         Selection.SetItems(Rows);
         Summary = TotalCount == 0 ? "No packages yet"
             : Rows.Count == TotalCount ? $"{TotalCount:N0} packages"
             : $"{Rows.Count:N0} of {TotalCount:N0} packages";
         OnPropertyChanged(nameof(TotalCount));
+    }
+
+    private bool Matches(PackageRowViewModel row, string[] terms)
+    {
+        if (_missingOnly && !row.HasMissingDependencies)
+            return false;
+        if (_unreadableOnly && !row.IsUnreadable)
+            return false;
+        if (IsLocationFiltered && !row.Locations.Any(IsShown))
+            return false;
+        foreach (var term in terms)
+        {
+            if (!row.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return _filter?.Invoke(row) ?? true;
+    }
+
+    private void FiltersChanged()
+    {
+        OnPropertyChanged(nameof(ActiveFilterCount));
+        OnPropertyChanged(nameof(FiltersButtonText));
+        UpdateChips();
+        ApplyFilter();
+    }
+
+    private void UpdateChips()
+    {
+        Chips.Clear();
+        if (IsLocationFiltered)
+        {
+            var shown = Enum.GetValues<PackageLocation>().Where(IsShown).Select(PackageRowViewModel.LocationName).ToList();
+            var label = shown.Count == 0 ? "Location: none" : "Location: " + string.Join(", ", shown);
+            Chips.Add(new FilterChip(label, new RelayCommand(ShowAllLocations)));
+        }
+        if (_missingOnly)
+            Chips.Add(new FilterChip("Missing dependencies", new RelayCommand(() => MissingOnly = false)));
+        if (_unreadableOnly)
+            Chips.Add(new FilterChip("Unreadable", new RelayCommand(() => UnreadableOnly = false)));
+    }
+
+    private void ClearFilters()
+    {
+        _missingOnly = _unreadableOnly = false;
+        _state.HiddenLocations = null;
+        RaiseLocations();
+        OnPropertyChanged(nameof(MissingOnly));
+        OnPropertyChanged(nameof(UnreadableOnly));
+        FiltersChanged();
+    }
+
+    private bool IsShown(PackageLocation location) =>
+        _state.HiddenLocations is not { Count: > 0 } hidden || !hidden.Contains(PackageRowViewModel.LocationName(location), Text);
+
+    private void SetShown(PackageLocation location, bool shown)
+    {
+        if (IsShown(location) == shown)
+            return;
+        var name = PackageRowViewModel.LocationName(location);
+        var hidden = _state.HiddenLocations ?? [];
+        if (shown)
+            hidden.RemoveAll(h => Text.Equals(h, name));
+        else
+            hidden.Add(name);
+        _state.HiddenLocations = hidden.Count == 0 ? null : hidden;
+        RaiseLocations();
+        FiltersChanged();
+    }
+
+    private void ShowAllLocations()
+    {
+        _state.HiddenLocations = null;
+        RaiseLocations();
+        FiltersChanged();
+    }
+
+    private void RaiseLocations()
+    {
+        OnPropertyChanged(nameof(ShowAddonPackages));
+        OnPropertyChanged(nameof(ShowArchive));
+        OnPropertyChanged(nameof(ShowInbox));
+        OnPropertyChanged(nameof(IsLocationFiltered));
     }
 
     private void UpdateGridColumns()
@@ -249,6 +429,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         VersionColumn => Comparer<PackageRowViewModel>.Create((a, b) => Nullable.Compare(a.Version, b.Version)),
         SizeColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.Size.CompareTo(b.Size)),
         FolderColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.Folder, b.Folder)),
+        LocationColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.LocationText, b.LocationText)),
         DependenciesColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.DependencyRank.CompareTo(b.DependencyRank)),
         _ => null,
     };

@@ -86,6 +86,11 @@
                             <TextBlock Style="{StaticResource BadgeText}" Text="Unreadable"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
+                        <Border x:Name="NotInstalledBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorNeutralBrush}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="{Binding NotInstalledText}"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
                     </StackPanel>
 
                     <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False"
@@ -119,6 +124,9 @@
                 <DataTrigger Binding="{Binding HasMissingDependencies}" Value="True">
                     <Setter TargetName="MissingBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding IsInstalled}" Value="False">
+                    <Setter TargetName="NotInstalledBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
                     <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
@@ -137,37 +145,84 @@
     </UserControl.Resources>
     <DockPanel>
         <!--
-            Toolbar: count; tile size (grid only); "N selected" with Clear selection while
-            anything is selected; the grid/list toggle.
+            Toolbar, first row: search (Ctrl+F) and the Filters dropdown; tile size (grid only) and
+            the grid/list toggle on the right. Second row: the active filters as removable chips,
+            the count, and "N selected" with Clear selection while anything is selected.
         -->
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinHeight="32">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0"
+            <Grid Width="260" VerticalAlignment="Center">
+                <!-- Delay: the box updates at once; the list filters when typing pauses, so a burst of keys costs one filter. -->
+                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" Padding="30,5,8,5"
+                         AutomationProperties.Name="Search creator or package">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                           HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="Search creator or package" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+
+            <Grid Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                <ToggleButton x:Name="FiltersButton" Padding="10,5" AutomationProperties.Name="Filters">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE71C;" />
+                        <TextBlock Margin="8,0,0,0" Text="{Binding FiltersButtonText}" />
+                    </StackPanel>
+                </ToggleButton>
+                <Popup IsOpen="{Binding IsChecked, ElementName=FiltersButton, Mode=TwoWay}" StaysOpen="False"
+                       PlacementTarget="{Binding ElementName=FiltersButton}" Placement="Bottom" VerticalOffset="4"
+                       AllowsTransparency="True">
+                    <Border Padding="14" CornerRadius="8" MinWidth="240"
+                            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                            BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="Location" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <CheckBox Margin="0,4,0,0" Content="AddonPackages" IsChecked="{Binding ShowAddonPackages}" />
+                            <CheckBox Margin="0,4,0,0" Content="Archive" IsChecked="{Binding ShowArchive}" />
+                            <CheckBox Margin="0,4,0,12" Content="Inbox" IsChecked="{Binding ShowInbox}" />
+                            <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
+                            <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
+                            <Button Margin="0,12,0,0" HorizontalAlignment="Left" Padding="10,4" Content="Clear filters"
+                                    Command="{Binding ClearFiltersCommand}" />
+                        </StackPanel>
+                    </Border>
+                </Popup>
+            </Grid>
+
+
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center"
                         Visibility="{Binding IsGridMode, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock VerticalAlignment="Center" Text="Tile size" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Slider Width="140" Margin="10,0,0,0" VerticalAlignment="Center"
+                <Slider Width="120" Margin="10,0,0,0" VerticalAlignment="Center"
                         Minimum="{x:Static sections:LibrarySectionViewModel.MinTileSize}"
                         Maximum="{x:Static sections:LibrarySectionViewModel.MaxTileSize}"
                         Value="{Binding TileSize, Mode=TwoWay}" SmallChange="10" LargeChange="40"
                         AutomationProperties.Name="Tile size" />
             </StackPanel>
 
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0"
-                        Visibility="{Binding Selection.HasSelection, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Selection.CountText}"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Button Margin="12,0,0,0" Padding="10,4" Content="Clear selection" Command="{Binding Selection.ClearCommand}"
-                        ToolTip="Clear the selection (Esc)" />
-            </StackPanel>
-
-            <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0">
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
                 <ToggleButton Padding="8,6" IsChecked="{Binding IsGridMode, Mode=TwoWay}" ToolTip="Grid" AutomationProperties.Name="Grid view">
                     <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xF0E2;" />
                 </ToggleButton>
@@ -176,6 +231,40 @@
                 </ToggleButton>
             </StackPanel>
         </Grid>
+
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="30" LastChildFill="False">
+                <ItemsControl DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" ItemsSource="{Binding Chips}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:FilterChip}">
+                            <Border Margin="0,2,6,2" Padding="10,3,4,3" CornerRadius="12"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding Label}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <Button Margin="4,0,0,0" Padding="4,2" MinWidth="0" MinHeight="0" Command="{Binding Remove}"
+                                            Background="Transparent" BorderThickness="0"
+                                            ToolTip="Remove this filter" AutomationProperties.Name="{Binding Label, StringFormat=Remove filter {0}}">
+                                        <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="&#xE711;" />
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                        Visibility="{Binding Selection.HasSelection, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Selection.CountText}"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <Button Margin="12,0,0,0" Padding="10,3" Content="Clear selection" Command="{Binding Selection.ClearCommand}"
+                        ToolTip="Clear the selection (Esc)" />
+            </StackPanel>
+        </DockPanel>
 
         <Grid>
         <!--
@@ -283,6 +372,8 @@
                 <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="90" MinWidth="70"
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" SortMemberPath="folder" Width="140" MinWidth="70"
+                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" SortMemberPath="location" Width="160" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>

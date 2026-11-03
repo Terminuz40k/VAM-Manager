@@ -68,6 +68,9 @@ public sealed class ListViewState
     public bool SortDescending { get; set; }
 
     public Dictionary<string, double> ColumnWidths { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Locations unticked in the Location filter ("AddonPackages", "Archive", "Inbox"); null or empty shows all.</summary>
+    public List<string>? HiddenLocations { get; set; }
 }
 
 /// <summary>Restore bounds of the main window, in device-independent pixels.</summary>

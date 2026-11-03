@@ -5,18 +5,28 @@ using VarManager.Core.Index;
 
 namespace VarManager.App.Sections;
 
-/// <summary>One package file in the Library list.</summary>
+/// <summary>
+/// One package in the Library list: a file in AddonPackages, or the archive or inbox copy of a
+/// package that isn't installed. <see cref="Locations"/> lists every place the same full name is.
+/// </summary>
 public sealed class PackageRowViewModel : ObservableObject, ISelectable
 {
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private ThumbnailViewModel? _thumbnail;
     private bool _isSelected;
 
-    public PackageRowViewModel(IndexRecord record, string folder, int missingDependencies, Func<IndexRecord, ThumbnailViewModel>? thumbnails = null)
+    public PackageRowViewModel(
+        IndexRecord record,
+        string folder,
+        int missingDependencies,
+        Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
+        IReadOnlyList<PackageLocation>? locations = null)
     {
         Record = record;
         _thumbnails = thumbnails;
         Folder = folder;
+        Locations = locations ?? [record.Location];
+        LocationText = string.Join(" · ", Locations.Select(LocationName));
         MissingDependencies = missingDependencies;
         Creator = record.Creator ?? "";
         Package = record.Package ?? System.IO.Path.GetFileNameWithoutExtension(record.Path);
@@ -24,7 +34,11 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
             : missingDependencies == 0 ? "OK"
             : $"{missingDependencies:N0} missing";
         DependencyRank = record.Unreadable ? int.MaxValue : missingDependencies;
+        SearchText = $"{Creator}.{Package}";
     }
+
+    /// <summary>What search matches against: "Creator.Package".</summary>
+    public string SearchText { get; }
 
     public IndexRecord Record { get; }
 
@@ -40,8 +54,26 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public string SizeText => Formatting.Bytes(Record.Size);
 
-    /// <summary>The subfolder of AddonPackages the file is in, "(root)" at the top.</summary>
+    /// <summary>The subfolder of AddonPackages the file is in, "(root)" at the top; empty when not installed.</summary>
     public string Folder { get; }
+
+    /// <summary>Every place this full name is, in AddonPackages, Archive, Inbox order.</summary>
+    public IReadOnlyList<PackageLocation> Locations { get; }
+
+    /// <summary>"AddonPackages · Archive".</summary>
+    public string LocationText { get; }
+
+    public bool IsInstalled => Locations.Contains(PackageLocation.AddonPackages);
+
+    /// <summary>Tile badge for a package that isn't installed: "Archive" or "Inbox".</summary>
+    public string NotInstalledText => IsInstalled ? "" : LocationName(Record.Location);
+
+    public static string LocationName(PackageLocation location) => location switch
+    {
+        PackageLocation.AddonPackages => "AddonPackages",
+        PackageLocation.Archive => "Archive",
+        _ => "Inbox",
+    };
 
     public int MissingDependencies { get; }
 
