@@ -115,14 +115,6 @@ public class LibraryLocationTests
         Assert.DoesNotContain(reopened.Rows, r => r.Package == "Noor");
     }
 
-    [Fact]
-    public void Folder_choices_only_list_AddonPackages_folders()
-    {
-        var vm = Create();
-
-        Assert.Equal([LibrarySectionViewModel.AnyFolder, "(root)", "Dupes", "Looks"], vm.FolderChoices);
-    }
-
     private static IndexRecord Rec(string root, string folder, string file, PackageLocation location)
     {
         var name = Path.GetFileNameWithoutExtension(file).Split('.');

@@ -13,8 +13,7 @@ namespace VarManager.App.Sections;
 /// <summary>
 /// The Library section: every package in AddonPackages, the archive and the inbox as a sortable
 /// grid or list with the shared selection model (docs/UI.md, "Library view"), searchable on
-/// creator and package name and filterable by location, folder, missing dependencies and
-/// unreadable. A full name that is in several places is one row (one per AddonPackages copy).
+/// creator and package name and filterable by location, missing dependencies and unreadable. A full name that is in several places is one row (one per AddonPackages copy).
 /// </summary>
 public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 {
@@ -47,8 +46,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private string _searchText = "";
     private bool _missingOnly;
     private bool _unreadableOnly;
-    private string? _folderFilter;
-    private IReadOnlyList<string> _folders = [];
     private IReadOnlyList<PackageRowViewModel> _rows = [];
     private Func<PackageRowViewModel, bool>? _filter;
     private string _summary = "No packages yet";
@@ -146,27 +143,11 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
-    /// <summary>Only packages in this AddonPackages subfolder ("(root)" for the top); null for any.</summary>
-    public string? FolderFilter
-    {
-        get => _folderFilter;
-        set
-        {
-            if (SetProperty(ref _folderFilter, string.IsNullOrEmpty(value) || value == AnyFolder ? null : value))
-                FiltersChanged();
-        }
-    }
-
-    public const string AnyFolder = "Any folder";
-
-    /// <summary>"Any folder" followed by the folders packages are in.</summary>
-    public IReadOnlyList<string> FolderChoices => _folders;
-
     /// <summary>The active filters as removable chips (the search box is not a chip).</summary>
     public ObservableCollection<FilterChip> Chips { get; } = [];
 
     public int ActiveFilterCount =>
-        (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (_folderFilter is null ? 0 : 1) + (IsLocationFiltered ? 1 : 0);
+        (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -290,14 +271,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations));
             }
         }
-        _folders = [AnyFolder, .. _all.Select(r => r.Folder).Where(f => f.Length > 0).Distinct(Text).Order(Text)];
-        OnPropertyChanged(nameof(FolderChoices));
-        if (_folderFilter is not null && !_folders.Contains(_folderFilter, Text))
-        {
-            _folderFilter = null;
-            OnPropertyChanged(nameof(FolderFilter));
-            UpdateChips();
-        }
         Apply();
         if (selectedPaths.Count > 0)
             Selection.Select(Rows.Where(r => selectedPaths.Contains(r.Path)));
@@ -353,8 +326,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_unreadableOnly && !row.IsUnreadable)
             return false;
-        if (_folderFilter is not null && !Text.Equals(row.Folder, _folderFilter))
-            return false;
         if (IsLocationFiltered && !row.Locations.Any(IsShown))
             return false;
         foreach (var term in terms)
@@ -382,8 +353,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             var label = shown.Count == 0 ? "Location: none" : "Location: " + string.Join(", ", shown);
             Chips.Add(new FilterChip(label, new RelayCommand(ShowAllLocations)));
         }
-        if (_folderFilter is not null)
-            Chips.Add(new FilterChip($"Folder: {_folderFilter}", new RelayCommand(() => FolderFilter = null)));
         if (_missingOnly)
             Chips.Add(new FilterChip("Missing dependencies", new RelayCommand(() => MissingOnly = false)));
         if (_unreadableOnly)
@@ -393,12 +362,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void ClearFilters()
     {
         _missingOnly = _unreadableOnly = false;
-        _folderFilter = null;
         _state.HiddenLocations = null;
         RaiseLocations();
         OnPropertyChanged(nameof(MissingOnly));
         OnPropertyChanged(nameof(UnreadableOnly));
-        OnPropertyChanged(nameof(FolderFilter));
         FiltersChanged();
     }
 

@@ -59,19 +59,11 @@ public class LibrarySearchTests
     }
 
     [Fact]
-    public void Filters_narrow_by_folder_missing_dependencies_and_unreadable()
+    public void Filters_narrow_by_missing_dependencies_and_unreadable()
     {
         var vm = Create();
-        Assert.Equal([LibrarySectionViewModel.AnyFolder, "(root)", "Looks", "Sub"], vm.FolderChoices);
-
-        vm.FolderFilter = "Looks";
-        Assert.Equal(["AcidBubbles.Hair", "Velvet.Noor"], Names(vm));
 
         vm.MissingOnly = true;
-        Assert.Equal(["AcidBubbles.Hair"], Names(vm));
-
-        vm.FolderFilter = LibrarySectionViewModel.AnyFolder;
-        Assert.Null(vm.FolderFilter);
         Assert.Equal(["AcidBubbles.Hair", "Kestrel.Looker"], Names(vm));
 
         vm.MissingOnly = false;
@@ -86,14 +78,14 @@ public class LibrarySearchTests
         Assert.Equal("Filters", vm.FiltersButtonText);
         Assert.False(vm.ClearFiltersCommand.CanExecute(null));
 
-        vm.FolderFilter = "Looks";
+        vm.UnreadableOnly = true;
         vm.MissingOnly = true;
 
-        Assert.Equal(["Folder: Looks", "Missing dependencies"], vm.Chips.Select(c => c.Label));
+        Assert.Equal(["Missing dependencies", "Unreadable"], vm.Chips.Select(c => c.Label));
         Assert.Equal("Filters · 2", vm.FiltersButtonText);
 
-        vm.Chips[0].Remove.Execute(null);
-        Assert.Null(vm.FolderFilter);
+        vm.Chips[1].Remove.Execute(null);
+        Assert.False(vm.UnreadableOnly);
         Assert.Equal(["Missing dependencies"], vm.Chips.Select(c => c.Label));
 
         vm.ClearFiltersCommand.Execute(null);
@@ -137,19 +129,6 @@ public class LibrarySearchTests
         Assert.Equal(["AcidBubbles.Hair", "AcidBubbles.Look"], Names(vm));
         vm.SortBy(LibrarySectionViewModel.PackageColumn);
         Assert.Equal(["AcidBubbles.Look", "AcidBubbles.Hair"], Names(vm));
-    }
-
-    [Fact]
-    public void A_folder_filter_for_a_folder_that_is_gone_is_dropped_on_reload()
-    {
-        var vm = Create();
-        vm.FolderFilter = "Sub";
-
-        vm.Load(new PackageIndex([Rec("A.B.1.var")]));
-
-        Assert.Null(vm.FolderFilter);
-        Assert.Empty(vm.Chips);
-        Assert.Single(vm.Rows);
     }
 
     [Fact]
