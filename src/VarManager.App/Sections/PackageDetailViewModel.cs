@@ -1,0 +1,199 @@
+using System.Windows.Input;
+using VarManager.App.Mvvm;
+using VarManager.App.Thumbnails;
+using VarManager.Core.Index;
+
+namespace VarManager.App.Sections;
+
+/// <summary>A dependency or used-by entry in the detail pane; clicking it opens that package.</summary>
+public sealed class PackageLinkViewModel
+{
+    public PackageLinkViewModel(string name, string status, PackageLinkState state, ICommand? open)
+    {
+        Name = name;
+        Status = status;
+        State = state;
+        OpenCommand = open;
+    }
+
+    public string Name { get; }
+
+    /// <summary>"Installed", "In archive", "In inbox" or "Missing"; empty for used-by entries.</summary>
+    public string Status { get; }
+
+    public PackageLinkState State { get; }
+
+    public bool IsMissing => State == PackageLinkState.Missing;
+
+    public bool IsElsewhere => State == PackageLinkState.Elsewhere;
+
+    /// <summary>Null when there is nothing to open (a missing dependency).</summary>
+    public ICommand? OpenCommand { get; }
+
+    public bool CanOpen => OpenCommand is not null;
+}
+
+public enum PackageLinkState
+{
+    Installed,
+    Elsewhere,
+    Missing,
+}
+
+/// <summary>
+/// The detail pane for one package (docs/UI.md, "Detail pane"): what it is, where it is, its
+/// dependencies and who uses it, what it contains, and the actions that apply.
+/// </summary>
+public sealed class PackageDetailViewModel
+{
+    public PackageDetailViewModel(
+        PackageRowViewModel row,
+        DependencyGraph graph,
+        Action<IndexRecord> open,
+        ICommand copyName,
+        ICommand showInExplorer)
+    {
+        var record = row.Record;
+        Row = row;
+        CopyNameCommand = copyName;
+        ShowInExplorerCommand = showInExplorer;
+
+        Dependencies = graph.DirectDependencies(record).Select(d => Link(d.Reference, d.Target, graph, open)).ToList();
+        var direct = new HashSet<string>(record.Dependencies, StringComparer.OrdinalIgnoreCase);
+        IndirectMissing = graph.MissingDependencies(record)
+            .Where(r => !direct.Contains(r))
+            .Select(r => Link(r, null, graph, open))
+            .ToList();
+        var users = graph.UsedBy(record);
+        UsedByCount = users.Count;
+        UsedBy = users
+            .OrderBy(r => r.FullName, StringComparer.OrdinalIgnoreCase)
+            .Take(MaxUsedBy)
+            .Select(r => new PackageLinkViewModel(r.FullName ?? System.IO.Path.GetFileName(r.Path), "", PackageLinkState.Installed, new RelayCommand(() => open(r))))
+            .ToList();
+        Contents = ContentsText(record.Content);
+    }
+
+    /// <summary>Used-by entries listed in the pane; a popular dependency can have thousands.</summary>
+    public const int MaxUsedBy = 100;
+
+    public PackageRowViewModel Row { get; }
+
+    public IndexRecord Record => Row.Record;
+
+    public ThumbnailViewModel? Thumbnail => Row.Thumbnail;
+
+    public string Title => Record.FullName ?? System.IO.Path.GetFileName(Record.Path);
+
+    /// <summary>"v12 · 240 MB".</summary>
+    public string Subtitle => Record.Version is { } v ? $"v{v} · {Row.SizeText}" : Row.SizeText;
+
+    public string Creator => Row.Creator;
+
+    public string LocationText => Row.LocationText;
+
+    public string FilePath => Record.Path;
+
+    public string Modified => Record.ModifiedUtc == default ? "" : Record.ModifiedUtc.ToLocalTime().ToString("g");
+
+    public string? License => string.IsNullOrWhiteSpace(Record.LicenseType) ? null : Record.LicenseType;
+
+    public string? Description => string.IsNullOrWhiteSpace(Record.Description) ? null : Record.Description.Trim();
+
+    public bool HasDescription => Description is not null;
+
+    public bool IsUnreadable => Record.Unreadable;
+
+    public string? UnreadableReason => Record.Unreadable ? Record.Reason ?? "The package couldn't be read." : null;
+
+    public IReadOnlyList<PackageLinkViewModel> Dependencies { get; }
+
+    /// <summary>Missing packages needed further down the chain, not by this package directly.</summary>
+    public IReadOnlyList<PackageLinkViewModel> IndirectMissing { get; }
+
+    public IReadOnlyList<PackageLinkViewModel> UsedBy { get; }
+
+    /// <summary>"Dependencies · 2 missing", "Dependencies · none" and so on.</summary>
+    public string DependenciesHeader
+    {
+        get
+        {
+            if (Dependencies.Count == 0 && IndirectMissing.Count == 0)
+                return "Dependencies · none";
+            // VaM only sees AddonPackages, so a dependency kept in the archive or inbox is missing too.
+            var missing = Dependencies.Count(d => d.State != PackageLinkState.Installed) + IndirectMissing.Count;
+            return missing == 0 ? $"Dependencies · {Dependencies.Count:N0}" : $"Dependencies · {Dependencies.Count:N0}, {missing:N0} missing";
+        }
+    }
+
+    public int UsedByCount { get; }
+
+    public string UsedByHeader => UsedByCount == 0 ? "Used by · nothing installed" : $"Used by · {UsedByCount:N0}";
+
+    /// <summary>"and 1,234 more" when the list is cut short.</summary>
+    public string? UsedByMore => UsedByCount > UsedBy.Count ? $"and {UsedByCount - UsedBy.Count:N0} more" : null;
+
+    public bool HasIndirectMissing => IndirectMissing.Count > 0;
+
+    /// <summary>"2 scenes (3 people) · 1 look · 4 hair"; null when the contents weren't read.</summary>
+    public string? Contents { get; }
+
+    public ICommand CopyNameCommand { get; }
+
+    public ICommand ShowInExplorerCommand { get; }
+
+    private static PackageLinkViewModel Link(string reference, IndexRecord? installed, DependencyGraph graph, Action<IndexRecord> open)
+    {
+        if (installed is not null)
+            return new PackageLinkViewModel(reference, "Installed", PackageLinkState.Installed, new RelayCommand(() => open(installed)));
+        var elsewhere = graph.ResolveElsewhere(reference);
+        if (elsewhere is not null)
+        {
+            var where = elsewhere.Location == PackageLocation.Inbox ? "In inbox" : "In archive";
+            return new PackageLinkViewModel(reference, where, PackageLinkState.Elsewhere, new RelayCommand(() => open(elsewhere)));
+        }
+        return new PackageLinkViewModel(reference, "Missing", PackageLinkState.Missing, null);
+    }
+
+    public static string? ContentsText(IndexContent? content)
+    {
+        if (content is null)
+            return null;
+        var parts = new List<string>();
+        if (content.Scenes.Count > 0)
+        {
+            var scenes = Count(content.Scenes.Count, "scene", "scenes");
+            parts.Add(content.PersonAtoms > 0 ? $"{scenes} ({Count(content.PersonAtoms, "person", "people")})" : scenes);
+        }
+        if (content.AppearancePresets > 0)
+            parts.Add(Count(content.AppearancePresets, "look", "looks"));
+        if (content.Hair > 0)
+            parts.Add($"{content.Hair:N0} hair");
+        if (content.Clothing > 0)
+            parts.Add($"{content.Clothing:N0} clothing");
+        if (content.Morphs > 0)
+            parts.Add(Count(content.Morphs, "morph", "morphs"));
+        if (content.Textures > 0)
+            parts.Add(Count(content.Textures, "texture", "textures"));
+        return parts.Count == 0 ? "No scenes, looks or assets" : string.Join(" · ", parts);
+    }
+
+    private static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n:N0} {many}";
+}
+
+/// <summary>The detail pane with several packages selected: how many, how big, and the shared actions.</summary>
+public sealed class SelectionDetailViewModel
+{
+    public SelectionDetailViewModel(int count, long size, ICommand copyNames)
+    {
+        Title = $"{count:N0} packages selected";
+        SizeText = Formatting.Bytes(size);
+        CopyNamesCommand = copyNames;
+    }
+
+    public string Title { get; }
+
+    public string SizeText { get; }
+
+    public ICommand CopyNamesCommand { get; }
+}

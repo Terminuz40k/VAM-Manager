@@ -39,7 +39,14 @@ public sealed class ShellViewModel : ObservableObject
             ?? all[0];
         _selectedSection.IsSelected = true;
         foreach (var section in all)
+        {
             section.PropertyChanged += OnSectionPropertyChanged;
+            section.NavigateRequested += (_, key) =>
+            {
+                if (all.FirstOrDefault(s => s.Key == key) is { } target)
+                    SelectedSection = target;
+            };
+        }
 
         _isDetailPaneOpen = !ui.DetailPaneCollapsed;
         _detailPaneWidth = ClampWidth(ui.DetailPaneWidth);

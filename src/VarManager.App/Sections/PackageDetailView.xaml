@@ -1,0 +1,104 @@
+<UserControl x:Class="VarManager.App.Sections.PackageDetailView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DataContext="{d:DesignInstance sections:PackageDetailViewModel}">
+    <UserControl.Resources>
+        <Style x:Key="PaneHeader" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,18,0,6" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="PaneText" TargetType="TextBlock" BasedOn="{StaticResource CollapsedWhenEmpty}">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+
+        <!-- A dependency or used-by entry: a link when it can be opened, its status on the right. -->
+        <DataTemplate x:Key="LinkTemplate" DataType="{x:Type sections:PackageLinkViewModel}">
+            <DockPanel Margin="0,2">
+                <TextBlock x:Name="Status" DockPanel.Dock="Right" Margin="8,0,0,0" Text="{Binding Status}"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock x:Name="Link" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
+                    <Hyperlink Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name, StringFormat=Open {0}}">
+                        <Run Text="{Binding Name, Mode=OneWay}" />
+                    </Hyperlink>
+                </TextBlock>
+                <TextBlock x:Name="Plain" Visibility="Collapsed" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                           Text="{Binding Name}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding CanOpen}" Value="False">
+                    <Setter TargetName="Link" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Plain" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                    <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsElsewhere}" Value="True">
+                    <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="20">
+            <Border Height="240" CornerRadius="6" ClipToBounds="True"
+                    Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                <Grid>
+                    <TextBlock Text="{Binding Thumbnail.Initials}" FontSize="48" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Image Source="{Binding Thumbnail.Image}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                </Grid>
+            </Border>
+
+            <TextBlock Margin="0,14,0,0" Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" Style="{StaticResource SecondaryText}" />
+            <TextBlock Margin="0,8,0,0" Text="{Binding UnreadableReason}" Style="{StaticResource CollapsedWhenEmpty}"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+
+            <WrapPanel Margin="0,12,0,0">
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Copy name" Command="{Binding CopyNameCommand}" />
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
+            </WrapPanel>
+
+            <TextBlock Text="Location" Style="{StaticResource PaneHeader}" />
+            <TextBlock Text="{Binding LocationText}" Style="{StaticResource PaneText}" />
+            <TextBlock Margin="0,2,0,0" Text="{Binding FilePath}" Style="{StaticResource PaneText}" FontSize="12" />
+            <TextBlock Margin="0,2,0,0" Text="{Binding Modified, StringFormat=Modified {0}}" Style="{StaticResource PaneText}" FontSize="12" />
+            <TextBlock Margin="0,2,0,0" Text="{Binding License, StringFormat=License: {0}}" Style="{StaticResource PaneText}" FontSize="12" />
+
+            <TextBlock Text="Description" Style="{StaticResource PaneHeader}"
+                       Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding Description}" Style="{StaticResource PaneText}" />
+
+            <TextBlock Text="Contents" Style="{StaticResource PaneHeader}" />
+            <TextBlock Text="{Binding Contents, TargetNullValue='Not read yet'}" Style="{StaticResource PaneText}" />
+
+            <TextBlock Text="{Binding DependenciesHeader}" Style="{StaticResource PaneHeader}" />
+            <ItemsControl ItemsSource="{Binding Dependencies}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+            <StackPanel Visibility="{Binding HasIndirectMissing, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Margin="0,8,0,2" Text="Missing further down" Style="{StaticResource SecondaryText}" FontSize="12" />
+                <ItemsControl ItemsSource="{Binding IndirectMissing}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+            </StackPanel>
+
+            <TextBlock Text="{Binding UsedByHeader}" Style="{StaticResource PaneHeader}" />
+            <ItemsControl ItemsSource="{Binding UsedBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+            <TextBlock Margin="0,4,0,0" Text="{Binding UsedByMore}" Style="{StaticResource PaneText}" FontSize="12" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

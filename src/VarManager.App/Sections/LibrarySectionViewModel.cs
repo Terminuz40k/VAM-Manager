@@ -44,6 +44,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private List<PackageRowViewModel> _all = [];
     private List<PackageRowViewModel> _sorted = [];
+    private DependencyGraph _graph = new(new PackageIndex());
     private IReadOnlyList<FolderNodeViewModel> _folderTree = [];
     private Dictionary<string, FolderNodeViewModel> _folderNodes = new(StringComparer.OrdinalIgnoreCase);
     private string _searchText = "";
@@ -74,6 +75,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Selection.Changed += (_, _) =>
         {
             OnPropertyChanged(nameof(ShowAllCheckboxes));
+            UpdateDetail();
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         };
         CopyNamesCommand = new RelayCommand(
@@ -84,7 +86,20 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             () => Selection.Count == 1 && showInExplorer is not null);
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         ClearFiltersCommand = new RelayCommand(ClearFilters, () => ActiveFilterCount > 0);
+        ClearAllCommand = new RelayCommand(ClearAll);
+        OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
     }
+
+    /// <summary>Clears search, filters and the chosen folder: everything that can hide a package.</summary>
+    public ICommand ClearAllCommand { get; }
+
+    public ICommand OpenSettingsCommand { get; }
+
+    /// <summary>Nothing scanned yet; the Library points to Settings.</summary>
+    public bool IsEmpty => TotalCount == 0;
+
+    /// <summary>There are packages, but search, filters or the chosen folder hide them all.</summary>
+    public bool NoMatches => TotalCount > 0 && Rows.Count == 0;
 
     /// <summary>
     /// Filters as you type: every word must appear in the creator or package name, so
@@ -304,7 +319,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public void Load(PackageIndex index)
     {
         var selectedPaths = new HashSet<string>(Selection.SelectedItems.Select(r => r.Path), Text);
-        var graph = new DependencyGraph(index);
+        var graph = _graph = new DependencyGraph(index);
         var root = _addonPackagesRoot();
         _all = [];
         foreach (var group in index.Records.GroupBy(r => r.FullName ?? r.Path, Text))
@@ -324,6 +339,52 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Apply();
         if (selectedPaths.Count > 0)
             Selection.Select(Rows.Where(r => selectedPaths.Contains(r.Path)));
+        UpdateDetail();
+    }
+
+    /// <summary>Asks the view to scroll a row into view after <see cref="Open"/>.</summary>
+    public event EventHandler<PackageRowViewModel>? RevealRequested;
+
+    /// <summary>
+    /// Selects the row for a package (a dependency or used-by entry in the detail pane) and scrolls
+    /// to it. If search, filters or the chosen folder hide it, they are cleared first.
+    /// </summary>
+    public void Open(IndexRecord record)
+    {
+        var row = _all.FirstOrDefault(r => Text.Equals(r.Path, record.Path))
+            ?? _all.FirstOrDefault(r => record.FullName is not null && Text.Equals(r.Record.FullName, record.FullName));
+        if (row is null)
+            return;
+        if (!Rows.Contains(row))
+        {
+            ClearAll();
+            if (!Rows.Contains(row))
+                return;
+        }
+        Selection.Click(row, ctrl: false, shift: false);
+        RevealRequested?.Invoke(this, row);
+    }
+
+    private void ClearAll()
+    {
+        _searchText = "";
+        OnPropertyChanged(nameof(SearchText));
+        if (_state.FolderView && _state.SelectedFolder is not null)
+            SelectFolder(null);
+        ClearFilters();
+    }
+
+    private void UpdateDetail()
+    {
+        // The selection model reports a change on every filter; keep the pane when it shows the same package.
+        if (Selection.Count == 1 && Detail is PackageDetailViewModel shown && shown.Row == Selection.SelectedItems[0])
+            return;
+        Detail = Selection.Count switch
+        {
+            0 => null,
+            1 => new PackageDetailViewModel(Selection.SelectedItems[0], _graph, Open, CopyNamesCommand, ShowInExplorerCommand),
+            _ => new SelectionDetailViewModel(Selection.Count, SelectedSize, CopyNamesCommand),
+        };
     }
 
     /// <summary>An extra condition on top of search and filters, for callers that narrow the list; null for none.</summary>
@@ -368,6 +429,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             : Rows.Count == TotalCount ? $"{TotalCount:N0} packages"
             : $"{Rows.Count:N0} of {TotalCount:N0} packages";
         OnPropertyChanged(nameof(TotalCount));
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(NoMatches));
     }
 
     private bool Matches(PackageRowViewModel row, string[] terms)
