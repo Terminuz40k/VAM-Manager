@@ -25,12 +25,25 @@ public class SettingsSectionViewModelTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
-    public void Fresh_settings_cannot_scan_and_every_row_explains_why()
+    public void Fresh_settings_cannot_scan_and_ask_only_for_the_VaM_folder()
     {
         var vm = Create();
 
         Assert.False(vm.CanScan);
-        Assert.All(vm.Folders, row => Assert.True(row.HasProblem));
+        Assert.True(Row(vm, FolderField.VamRoot).HasProblem);
+        Assert.False(Row(vm, FolderField.ArchiveRoot).HasProblem);
+        Assert.False(Row(vm, FolderField.InboxFolder).HasProblem);
+    }
+
+    [Fact]
+    public void The_VaM_folder_alone_allows_scanning()
+    {
+        var vm = Create();
+
+        Row(vm, FolderField.VamRoot).Path = _vam;
+
+        Assert.True(vm.CanScan);
+        Assert.All(vm.Folders, row => Assert.False(row.HasProblem));
     }
 
     [Fact]

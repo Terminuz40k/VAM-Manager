@@ -32,14 +32,33 @@ public class FolderValidatorTests : IDisposable
     }
 
     [Fact]
-    public void Empty_settings_report_every_folder()
+    public void Empty_settings_ask_only_for_the_VaM_folder()
     {
         var result = FolderValidator.Validate(new FolderSettings());
 
         Assert.False(result.IsValid);
         Assert.Equal("Choose your VaM folder.", result.ProblemFor(FolderField.VamRoot));
-        Assert.Equal("Choose your archive folder.", result.ProblemFor(FolderField.ArchiveRoot));
-        Assert.Equal("Choose your inbox folder.", result.ProblemFor(FolderField.InboxFolder));
+        Assert.Null(result.ProblemFor(FolderField.ArchiveRoot));
+        Assert.Null(result.ProblemFor(FolderField.InboxFolder));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("  ", "")]
+    public void The_VaM_folder_alone_is_valid(string? archive, string? inbox)
+    {
+        var result = Validate(_vam, archive, inbox);
+
+        Assert.True(result.IsValid);
+        Assert.Null(result.ArchiveRoot);
+        Assert.Null(result.InboxFolder);
+    }
+
+    [Fact]
+    public void An_optional_folder_that_is_set_must_still_be_valid()
+    {
+        Assert.Equal("This folder doesn't exist.", Validate(_vam, _temp.Combine("gone"), null).ProblemFor(FolderField.ArchiveRoot));
+        Assert.Contains("AddonPackages", Validate(_vam, null, Path.Combine(_vam, "AddonPackages")).ProblemFor(FolderField.InboxFolder) ?? "");
     }
 
     [Fact]
@@ -122,6 +141,6 @@ public class FolderValidatorTests : IDisposable
         Assert.Equal("This isn't a valid folder path.", result.ProblemFor(FolderField.ArchiveRoot));
     }
 
-    private static FolderValidation Validate(string vam, string archive, string inbox) =>
+    private static FolderValidation Validate(string vam, string? archive, string? inbox) =>
         FolderValidator.Validate(new FolderSettings { VamRoot = vam, ArchiveRoot = archive, InboxFolder = inbox });
 }
