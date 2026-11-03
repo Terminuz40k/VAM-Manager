@@ -208,8 +208,8 @@ Acceptance criteria:
 Virtualized thumbnail grid (WPF built-in virtualization, no third-party panel). Tiles show the thumbnail, creator and name, status badges, favorite and rating slots, and a selection checkbox (shown on hover, on selected tiles, and on all tiles once two or more are selected). Grid/list toggle, grid by default, remembered per section. Tile size slider, remembered.
 
 Acceptance criteria:
-- [ ] Smooth scrolling through 10,000 tiles at the smallest size
-- [ ] Selection is kept when switching between grid and list
+- [x] Smooth scrolling through 10,000 tiles at the smallest size
+- [x] Selection is kept when switching between grid and list
 
 #### D3-2 Search and filters
 

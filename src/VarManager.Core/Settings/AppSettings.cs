@@ -54,9 +54,15 @@ public sealed class UiState
     }
 }
 
-/// <summary>Remembered state of one list: sort order and column widths, keyed by column.</summary>
+/// <summary>Remembered state of one list: grid or list mode, tile size, sort order and column widths (keyed by column).</summary>
 public sealed class ListViewState
 {
+    /// <summary>"grid" or "list"; null means the default (grid).</summary>
+    public string? ViewMode { get; set; }
+
+    /// <summary>Tile width in the grid; null means the default.</summary>
+    public double? TileSize { get; set; }
+
     public string? SortColumn { get; set; }
 
     public bool SortDescending { get; set; }

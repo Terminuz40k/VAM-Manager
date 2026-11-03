@@ -25,6 +25,15 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string FolderColumn = "folder";
     public const string DependenciesColumn = "dependencies";
 
+    public const string GridMode = "grid";
+    public const string ListMode = "list";
+    public const double MinTileSize = 120;
+    public const double MaxTileSize = 320;
+    public const double DefaultTileSize = 170;
+
+    /// <summary>Space between tiles, right and below each one.</summary>
+    public const double TileGap = 12;
+
     private static readonly StringComparer Text = StringComparer.OrdinalIgnoreCase;
 
     private readonly ListViewState _state;
@@ -34,6 +43,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private IReadOnlyList<PackageRowViewModel> _rows = [];
     private Func<PackageRowViewModel, bool>? _filter;
     private string _summary = "No packages yet";
+    private IReadOnlyList<TileRow> _tileRows = [];
+    private double _gridWidth;
+    private int _gridColumns = 1;
 
     public LibrarySectionViewModel(
         ListViewState state,
@@ -49,7 +61,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (SortKey(_state.SortColumn) is null)
             _state.SortColumn = CreatorColumn;
 
-        Selection.Changed += (_, _) => SelectionChanged?.Invoke(this, EventArgs.Empty);
+        _state.TileSize = Math.Clamp(_state.TileSize ?? DefaultTileSize, MinTileSize, MaxTileSize);
+        Selection.Changed += (_, _) =>
+        {
+            OnPropertyChanged(nameof(ShowAllCheckboxes));
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+        };
         CopyNamesCommand = new RelayCommand(
             () => copyText?.Invoke(string.Join(Environment.NewLine, Selection.SelectedItems.Select(r => r.Record.FullName ?? Path.GetFileName(r.Path)))),
             () => Selection.HasSelection && copyText is not null);
@@ -70,6 +87,68 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     }
 
     public int TotalCount => _all.Count;
+
+    /// <summary>Grid (the default) or list; remembered for the section.</summary>
+    public bool IsGridMode
+    {
+        get => !Text.Equals(_state.ViewMode, ListMode);
+        set
+        {
+            if (value == IsGridMode)
+                return;
+            _state.ViewMode = value ? GridMode : ListMode;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsListMode));
+        }
+    }
+
+    public bool IsListMode
+    {
+        get => !IsGridMode;
+        set => IsGridMode = !value;
+    }
+
+    /// <summary>Tile width from the slider; remembered.</summary>
+    public double TileSize
+    {
+        get => _state.TileSize!.Value;
+        set
+        {
+            value = Math.Clamp(Math.Round(value), MinTileSize, MaxTileSize);
+            if (value == _state.TileSize)
+                return;
+            _state.TileSize = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(TileImageHeight));
+            UpdateGridColumns();
+        }
+    }
+
+    /// <summary>Thumbnails are portrait, like VaM's preset images.</summary>
+    public double TileImageHeight => Math.Round(TileSize * 1.25);
+
+    /// <summary>The grid's usable width, set by the view; it decides how many tiles fit in a row.</summary>
+    public double GridWidth
+    {
+        get => _gridWidth;
+        set
+        {
+            if (SetProperty(ref _gridWidth, value))
+                UpdateGridColumns();
+        }
+    }
+
+    public int GridColumns => _gridColumns;
+
+    /// <summary>The visible rows in tile rows of <see cref="GridColumns"/>, for the virtualized grid.</summary>
+    public IReadOnlyList<TileRow> TileRows
+    {
+        get => _tileRows;
+        private set => SetProperty(ref _tileRows, value);
+    }
+
+    /// <summary>Tiles show their checkbox on hover and when selected; once two or more are selected, on every tile.</summary>
+    public bool ShowAllCheckboxes => Selection.Count >= 2;
 
     /// <summary>"6,214 packages", or "412 of 6,214 packages" while filtered.</summary>
     public string Summary
@@ -135,11 +214,22 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var key = SortKey(SortColumn)!;
         var ordered = _state.SortDescending ? rows.OrderByDescending(r => r, key) : rows.OrderBy(r => r, key);
         Rows = ordered.ThenBy(r => r, ByName).ToList();
+        TileRows = TileRow.Chunk(Rows, _gridColumns);
         Selection.SetItems(Rows);
         Summary = TotalCount == 0 ? "No packages yet"
             : Rows.Count == TotalCount ? $"{TotalCount:N0} packages"
             : $"{Rows.Count:N0} of {TotalCount:N0} packages";
         OnPropertyChanged(nameof(TotalCount));
+    }
+
+    private void UpdateGridColumns()
+    {
+        var columns = Math.Max(1, (int)Math.Floor((_gridWidth + TileGap) / (TileSize + TileGap)));
+        if (columns == _gridColumns)
+            return;
+        _gridColumns = columns;
+        OnPropertyChanged(nameof(GridColumns));
+        TileRows = TileRow.Chunk(Rows, columns);
     }
 
     private static readonly IComparer<PackageRowViewModel> ByName = Comparer<PackageRowViewModel>.Create((a, b) =>
