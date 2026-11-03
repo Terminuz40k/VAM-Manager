@@ -20,13 +20,12 @@ public class LibrarySectionViewModelTests
         Rec(@"Looks\Acid.Look.1.var", size: 50, deps: ["Velvet.Clara.latest"]),
         Rec(@"Sub\Deeper\Bob.Hair.10.var", size: 900, deps: ["Gone.Z.1"]),
         Rec(@"Bob.Hair.9.var", size: 10) with { Unreadable = true, Reason = "The zip is damaged" },
-        new IndexRecord { Path = @"D:\Archive\Arch\Arch.Pkg.1.var", Location = PackageLocation.Archive, FullName = "Arch.Pkg.1", Creator = "Arch", Package = "Pkg", Version = 1 },
     ]);
 
     private static string[] Names(LibrarySectionViewModel vm) => vm.Rows.Select(r => $"{r.Creator}.{r.Package}.{r.Version}").ToArray();
 
     [Fact]
-    public void Rows_are_the_AddonPackages_files_sorted_by_creator_by_default()
+    public void Rows_are_sorted_by_creator_by_default()
     {
         var vm = Create();
         vm.Load(Index());

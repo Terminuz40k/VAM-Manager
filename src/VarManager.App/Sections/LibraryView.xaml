@@ -86,6 +86,11 @@
                             <TextBlock Style="{StaticResource BadgeText}" Text="Unreadable"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
+                        <Border x:Name="NotInstalledBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorNeutralBrush}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="{Binding NotInstalledText}"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
                     </StackPanel>
 
                     <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False"
@@ -118,6 +123,9 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding HasMissingDependencies}" Value="True">
                     <Setter TargetName="MissingBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsInstalled}" Value="False">
+                    <Setter TargetName="NotInstalledBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
                     <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
@@ -189,7 +197,11 @@
                             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                             BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
                         <StackPanel>
-                            <TextBlock Text="Folder" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="Location" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <CheckBox Margin="0,4,0,0" Content="AddonPackages" IsChecked="{Binding ShowAddonPackages}" />
+                            <CheckBox Margin="0,4,0,0" Content="Archive" IsChecked="{Binding ShowArchive}" />
+                            <CheckBox Margin="0,4,0,12" Content="Inbox" IsChecked="{Binding ShowInbox}" />
+                            <TextBlock Text="Folder in AddonPackages" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <ComboBox Margin="0,4,0,12" ItemsSource="{Binding FolderChoices}" MinWidth="200"
                                       SelectedItem="{Binding FolderFilter, TargetNullValue={x:Static sections:LibrarySectionViewModel.AnyFolder}}"
                                       AutomationProperties.Name="Folder" />
@@ -363,6 +375,8 @@
                 <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="90" MinWidth="70"
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" SortMemberPath="folder" Width="140" MinWidth="70"
+                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" SortMemberPath="location" Width="160" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>

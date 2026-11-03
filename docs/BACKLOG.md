@@ -241,6 +241,14 @@ Library-wide list of missing dependencies, sorted by how many packages need each
 Acceptance criteria:
 - [ ] Shows which packages need each missing dependency
 
+#### D3-8 Folder view
+
+A Flat / Folders toggle in the Library toolbar, remembered. Flat lists everything, subfolders included. Folders shows a tree of the AddonPackages subfolders beside the grid or list, each with its package count; selecting a folder shows the packages in it (and, with "Include subfolders", below it). Search and filters apply inside the selected folder.
+
+Acceptance criteria:
+- [ ] Switching between flat and folders keeps search, filters and selection
+- [ ] The tree mirrors the AddonPackages subfolders, with counts, and stays fast with 10,000 packages
+
 ### D4: Archive
 
 Track and maintain the creator-sorted archive.
