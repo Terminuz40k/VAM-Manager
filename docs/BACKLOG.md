@@ -324,7 +324,7 @@ Acceptance criteria:
 Sidebar section Looks: the library view filtered to looks, with a preset badge (shipped / none). Context menu: mark as look / not a look (override).
 
 Acceptance criteria:
-- [ ] Override takes effect immediately and survives a rescan
+- [x] Override takes effect immediately and survives a rescan
 
 ### D7: Tags and collections
 

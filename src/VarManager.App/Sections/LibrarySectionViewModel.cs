@@ -7,6 +7,7 @@ using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
 using VarManager.Core.Settings;
+using VarManager.Core.Shared;
 
 namespace VarManager.App.Sections;
 
@@ -15,10 +16,13 @@ namespace VarManager.App.Sections;
 /// grid or list with the shared selection model (docs/UI.md, "Library view"), searchable on
 /// creator and package name and filterable by location, missing dependencies and unreadable.
 /// In folder view a tree of the AddonPackages subfolders narrows the list to one folder. A full name that is in several places is one row (one per AddonPackages copy).
+/// The Looks section is the same view over look packages only (D6-2).
 /// </summary>
 public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 {
     public const string SectionKey = "library";
+
+    public const string LooksSectionKey = "looks";
 
     public const string CreatorColumn = "creator";
     public const string PackageColumn = "package";
@@ -28,6 +32,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string LocationColumn = "location";
     public const string DependenciesColumn = "dependencies";
     public const string ArchiveColumn = "archive";
+    public const string PresetColumn = "preset";
 
     public const string GridMode = "grid";
     public const string ListMode = "list";
@@ -45,6 +50,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _archive;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _restore;
+    private readonly Func<IndexRecord, LookVerdict>? _looks;
+    private readonly Action<IReadOnlyList<IndexRecord>, LookOverride>? _setLook;
+    private readonly string _noun;
     private string? _notice;
     private bool _isStaging;
     private List<PackageRowViewModel> _all = [];
@@ -70,9 +78,16 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Action<string>? showInExplorer = null,
         Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
         Func<IReadOnlyList<IndexRecord>, Task<string>>? archive = null,
-        Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null)
-        : base(SectionKey, "Library", "")
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null,
+        Func<IndexRecord, LookVerdict>? looks = null,
+        Action<IReadOnlyList<IndexRecord>, LookOverride>? setLook = null,
+        bool looksOnly = false)
+        : base(looksOnly ? LooksSectionKey : SectionKey, looksOnly ? "Looks" : "Library", looksOnly ? "" : "")
     {
+        _looks = looks;
+        _setLook = setLook;
+        LooksOnly = looksOnly && looks is not null;
+        _noun = LooksOnly ? "looks" : "packages";
         _state = state;
         _addonPackagesRoot = addonPackagesRoot;
         _thumbnails = thumbnails;
@@ -104,6 +119,31 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
+        MarkLookCommand = new RelayCommand(() => SetLook(LookOverride.Look), () => CanSetLook);
+        MarkNotLookCommand = new RelayCommand(() => SetLook(LookOverride.NotLook), () => CanSetLook);
+        ClearLookCommand = new RelayCommand(() => SetLook(LookOverride.None), () => CanSetLook && Selection.SelectedItems.Any(r => r.Look?.Overridden == true));
+    }
+
+    /// <summary>Only look packages: the Looks section.</summary>
+    public bool LooksOnly { get; }
+
+    /// <summary>Looks are detected, so rows have a look verdict and the menu has the overrides.</summary>
+    public bool HasLooks => _looks is not null;
+
+    /// <summary>Marks the selected packages as looks; applied at once, not through the queue.</summary>
+    public ICommand MarkLookCommand { get; }
+
+    public ICommand MarkNotLookCommand { get; }
+
+    /// <summary>Removes the override, so the heuristic decides again.</summary>
+    public ICommand ClearLookCommand { get; }
+
+    private bool CanSetLook => _setLook is not null && Selection.HasSelection;
+
+    private void SetLook(LookOverride value)
+    {
+        if (CanSetLook)
+            _setLook!(Selection.SelectedItems.Select(r => r.Record).ToList(), value);
     }
 
     /// <summary>Stages the selected installed packages for archiving (D4-2); nothing is copied before Apply.</summary>
@@ -186,6 +226,14 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     /// <summary>Nothing scanned yet; the Library points to Settings.</summary>
     public bool IsEmpty => TotalCount == 0;
+
+    public string EmptyTitle => $"No {_noun} yet";
+
+    public string EmptyText => LooksOnly
+        ? "Packages with an appearance preset, or with scenes of people and little else, show up here. To add one, right-click it in the Library and choose Mark as a look."
+        : "Choose your VaM folder in Settings, then press Refresh in the status bar.";
+
+    public string NoMatchesTitle => $"No {_noun} match";
 
     /// <summary>There are packages, but search, filters or the chosen folder hide them all.</summary>
     public bool NoMatches => TotalCount > 0 && Rows.Count == 0;
@@ -441,8 +489,11 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 : [group.OrderBy(r => r.Location != PackageLocation.Archive ? 2 : r.IsReupload ? 1 : 0).First()];
             foreach (var record in shown)
             {
+                var look = _looks?.Invoke(record);
+                if (LooksOnly && look?.IsLook != true)
+                    continue;
                 var folder = record.Location == PackageLocation.AddonPackages ? FolderOf(record.Path, root) : "";
-                _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, ArchiveStatusResolver.For(record, index)));
+                _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, ArchiveStatusResolver.For(record, index), look));
             }
         }
         BuildFolderTree();
@@ -451,6 +502,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Selection.Select(Rows.Where(r => selectedPaths.Contains(r.Path)));
         UpdateDetail();
     }
+
+    /// <summary>
+    /// For a package this section doesn't list (a dependency of a look that isn't a look itself):
+    /// switches to the Library and opens it there.
+    /// </summary>
+    public Action<IndexRecord>? OpenInLibrary { get; set; }
 
     /// <summary>Asks the view to scroll a row into view after <see cref="Open"/>.</summary>
     public event EventHandler<PackageRowViewModel>? RevealRequested;
@@ -464,7 +521,14 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var row = _all.FirstOrDefault(r => Text.Equals(r.Path, record.Path))
             ?? _all.FirstOrDefault(r => record.FullName is not null && Text.Equals(r.Record.FullName, record.FullName));
         if (row is null)
+        {
+            if (OpenInLibrary is { } open)
+            {
+                Navigate(SectionKey);
+                open(record);
+            }
             return;
+        }
         if (!Rows.Contains(row))
         {
             ClearAll();
@@ -535,9 +599,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Rows = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
         TileRows = TileRow.Chunk(Rows, _gridColumns);
         Selection.SetItems(Rows);
-        Summary = TotalCount == 0 ? "No packages yet"
-            : Rows.Count == TotalCount ? $"{TotalCount:N0} packages"
-            : $"{Rows.Count:N0} of {TotalCount:N0} packages";
+        Summary = TotalCount == 0 ? $"No {_noun} yet"
+            : Rows.Count == TotalCount ? $"{TotalCount:N0} {_noun}"
+            : $"{Rows.Count:N0} of {TotalCount:N0} {_noun}";
         OnPropertyChanged(nameof(TotalCount));
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(NoMatches));
@@ -749,6 +813,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         LocationColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.LocationText, b.LocationText)),
         DependenciesColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.DependencyRank.CompareTo(b.DependencyRank)),
         ArchiveColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.ArchiveRank.CompareTo(b.ArchiveRank)),
+        PresetColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.PresetRank.CompareTo(b.PresetRank)),
         _ => null,
     };
 

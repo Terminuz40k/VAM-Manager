@@ -41,6 +41,13 @@
             <Separator />
             <MenuItem Header="{Binding ArchiveButtonText}" Command="{Binding ArchiveCommand}" />
             <MenuItem Header="{Binding RestoreButtonText}" Command="{Binding RestoreCommand}" />
+            <Separator Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="Mark as a look" Command="{Binding MarkLookCommand}"
+                      Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="Mark as not a look" Command="{Binding MarkNotLookCommand}"
+                      Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="Detect automatically" Command="{Binding ClearLookCommand}"
+                      Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
             <Separator />
             <MenuItem Header="Select all" InputGestureText="Ctrl+A" Command="{Binding Selection.SelectAllCommand}" />
             <MenuItem Header="Clear selection" InputGestureText="Esc" Command="{Binding Selection.ClearCommand}" />
@@ -94,6 +101,11 @@
                             <TextBlock Style="{StaticResource BadgeText}" Text="{Binding NotInstalledText}"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
+                        <Border x:Name="NoPresetBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorNeutralBrush}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="No preset"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
                     </StackPanel>
 
                     <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False"
@@ -132,6 +144,9 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
                     <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ShowsNoPresetBadge}" Value="True">
+                    <Setter TargetName="NoPresetBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
                 <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Check" Property="Visibility" Value="Visible" />
@@ -452,6 +467,8 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Preset" Binding="{Binding PresetText}" SortMemberPath="preset" Width="80" MinWidth="60"
+                                    ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
@@ -491,16 +508,17 @@
         <!-- Empty states: nothing scanned yet, or nothing matching the search and filters. -->
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
                     Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="No packages yet" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+            <TextBlock Text="{Binding EmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
-                       Text="Choose your VaM folder in Settings, then press Refresh in the status bar." />
+                       Text="{Binding EmptyText}" />
             <Button Margin="0,14,0,0" Padding="12,5" HorizontalAlignment="Center" Content="Open Settings"
-                    Command="{Binding OpenSettingsCommand}" />
+                    Command="{Binding OpenSettingsCommand}"
+                    Visibility="{Binding LooksOnly, Converter={StaticResource InverseBoolToVisibility}}" />
         </StackPanel>
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
                     Visibility="{Binding NoMatches, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="No packages match" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+            <TextBlock Text="{Binding NoMatchesTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <Button Margin="0,14,0,0" Padding="12,5" HorizontalAlignment="Center" Content="Clear search and filters"
                     Command="{Binding ClearAllCommand}" />

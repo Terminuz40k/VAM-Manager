@@ -15,6 +15,7 @@ using VarManager.Core.Logging;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
 using VarManager.Core.Thumbnails;
+using VarManager.Core.User;
 
 namespace VarManager.App;
 
@@ -87,15 +88,41 @@ public partial class App : Application
 
         var thumbnails = new ThumbnailCache(Path.Combine(dataDirectory, "thumbs"));
         var thumbnailLoader = new ThumbnailLoader(thumbnails);
-        var librarySection = new LibrarySectionViewModel(
-            _settings.Ui.List(LibrarySectionViewModel.SectionKey),
+
+        // Looks (D6): the heuristic with the user's overrides, which apply at once, not through the queue.
+        var user = new UserStore(dataDirectory);
+        var userLoad = user.Load();
+        LibrarySectionViewModel? librarySection = null, looksSection = null;
+        void SetLook(IReadOnlyList<IndexRecord> records, Core.Shared.LookOverride value)
+        {
+            try
+            {
+                foreach (var id in records.Select(r => r.PackageId).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+                    user.SetLookOverride(id, value);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show($"user.json couldn't be saved: {ex.Message}", "Var Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            librarySection!.Load(library.Current);
+            looksSection!.Load(library.Current);
+        }
+        LibrarySectionViewModel Section(bool looksOnly) => new(
+            _settings.Ui.List(looksOnly ? LibrarySectionViewModel.LooksSectionKey : LibrarySectionViewModel.SectionKey),
             () => settingsSection.Validation.Vam?.AddonPackages,
             Clipboard.SetText,
             ShowInExplorer,
             record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
             StageArchiveAsync,
-            StageRestoreAsync);
+            StageRestoreAsync,
+            record => LookDetection.For(record, user),
+            SetLook,
+            looksOnly);
+        librarySection = Section(looksOnly: false);
+        looksSection = Section(looksOnly: true);
+        looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);
+        looksSection.Load(library.Current);
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync);
         missingSection.Load(library.Current);
         var classifier = new InboxClassifier(path => KnownHash(library.Current, path));
@@ -114,6 +141,7 @@ public partial class App : Application
             {
                 libraryStatus.Totals = LibraryTotals.From(library.Current);
                 librarySection.Load(library.Current);
+                looksSection.Load(library.Current);
                 missingSection.Load(library.Current);
                 _ = inboxSection.LoadAsync(library.Current);
             });
@@ -129,9 +157,9 @@ public partial class App : Application
         }, QueueLocations);
 
         var shell = new ShellViewModel(
-            [librarySection, inboxSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, looksSection, inboxSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
-            StatusFor(loaded.Status),
+            string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
             libraryStatus);
 
@@ -203,6 +231,15 @@ public partial class App : Application
             dialog.InitialDirectory = current;
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
     }
+
+    /// <summary>Problems loading user.json, which can't be rebuilt, so the user is always told.</summary>
+    private static string UserStatusFor(DataFileLoadStatus status) => status switch
+    {
+        DataFileLoadStatus.LoadedFromBackup => "user.json was unreadable, so the previous version was used. The unreadable file was kept.",
+        DataFileLoadStatus.Unreadable => "user.json was unreadable, so look overrides start empty. The unreadable file was kept next to it.",
+        DataFileLoadStatus.LoadedNewerVersion => "user.json was written by a newer version of Var Manager. A copy was kept.",
+        _ => "",
+    };
 
     /// <summary>Problems loading settings.json; scan and folder messages live in the scan status.</summary>
     private static string StatusFor(DataFileLoadStatus status) => status switch

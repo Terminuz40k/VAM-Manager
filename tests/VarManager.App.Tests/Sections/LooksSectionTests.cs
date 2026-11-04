@@ -1,0 +1,166 @@
+using VarManager.App.Sections;
+using VarManager.App.Shell;
+using VarManager.Core.Index;
+using VarManager.Core.Settings;
+using VarManager.Core.Shared;
+using VarManager.Core.User;
+
+namespace VarManager.App.Tests.Sections;
+
+/// <summary>D6-2: the Looks section, its preset badge and the look overrides.</summary>
+public sealed class LooksSectionTests : IDisposable
+{
+    private const string Addon = @"C:\VaM\AddonPackages";
+
+    private readonly string _data = Path.Combine(Path.GetTempPath(), "vm-looks-" + Guid.NewGuid().ToString("N"));
+    private readonly UserStore _user;
+    private readonly LibrarySectionViewModel _library;
+    private readonly LibrarySectionViewModel _looks;
+    private PackageIndex _index;
+
+    public LooksSectionTests()
+    {
+        _user = new UserStore(_data);
+        _user.Load();
+        _index = Index();
+        _library = Section(looksOnly: false);
+        _looks = Section(looksOnly: true);
+        _library.Load(_index);
+        _looks.Load(_index);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_data))
+            Directory.Delete(_data, recursive: true);
+    }
+
+    /// <summary>Like the app: an override is saved and both sections reload at once.</summary>
+    private LibrarySectionViewModel Section(bool looksOnly) => new(
+        new ListViewState(), () => Addon,
+        looks: r => LookDetection.For(r, _user),
+        setLook: (records, value) =>
+        {
+            foreach (var r in records)
+                _user.SetLookOverride(r.PackageId!, value);
+            _library.Load(_index);
+            _looks.Load(_index);
+        },
+        looksOnly: looksOnly);
+
+    private static PackageIndex Index() => new(
+    [
+        Rec("Kestrel.Hana.1", new IndexContent { AppearancePresets = 1 }),
+        Rec("Velvet.Noor.1", new IndexContent { Scenes = [new IndexScene("Saves/scene/Noor.json", 1, 2)] }),
+        Rec("Gale.Bob.3", new IndexContent { Hair = 1 }),
+        Rec("Gale.Room.1", new IndexContent { Scenes = [new IndexScene("Saves/scene/Room.json", 2, 15)] }),
+    ]);
+
+    private static IndexRecord Rec(string fullName, IndexContent content)
+    {
+        var name = fullName.Split('.');
+        return new IndexRecord
+        {
+            Path = Path.Combine(Addon, fullName + ".var"),
+            Location = PackageLocation.AddonPackages,
+            FullName = fullName,
+            Creator = name[0],
+            Package = name[1],
+            Version = int.Parse(name[2]),
+            Size = 1000,
+            Content = content,
+        };
+    }
+
+    private static PackageRowViewModel Row(LibrarySectionViewModel vm, string package) => vm.Rows.Single(r => r.Package == package);
+
+    private void Select(LibrarySectionViewModel vm, string package) => vm.Selection.Click(Row(vm, package), ctrl: false, shift: false);
+
+    [Fact]
+    public void Looks_lists_only_look_packages_and_the_library_lists_everything()
+    {
+        Assert.Equal(LibrarySectionViewModel.LooksSectionKey, _looks.Key);
+        Assert.Equal("Looks", _looks.Title);
+        Assert.Equal(["Hana", "Noor"], _looks.Rows.Select(r => r.Package).Order());
+        Assert.Equal("2 looks", _looks.Summary);
+        Assert.Equal(4, _library.TotalCount);
+    }
+
+    [Fact]
+    public void Looks_without_a_preset_get_the_badge()
+    {
+        Assert.False(Row(_looks, "Hana").ShowsNoPresetBadge);
+        Assert.Equal("Shipped", Row(_looks, "Hana").PresetText);
+        Assert.True(Row(_looks, "Noor").ShowsNoPresetBadge);
+        Assert.Equal("None", Row(_looks, "Noor").PresetText);
+        Assert.False(Row(_library, "Bob").ShowsNoPresetBadge);
+        Assert.Equal("", Row(_library, "Bob").PresetText);
+        Assert.Equal("Not a look · Has a scene with 15 props", Row(_library, "Room").LookText);
+    }
+
+    [Fact]
+    public void Marking_a_package_takes_effect_at_once_in_both_sections()
+    {
+        Select(_library, "Room");
+        _library.MarkLookCommand.Execute(null);
+
+        Assert.Contains("Room", _looks.Rows.Select(r => r.Package));
+        Assert.Equal("Look · marked by you", Row(_library, "Room").LookText);
+
+        Select(_looks, "Noor");
+        _looks.MarkNotLookCommand.Execute(null);
+
+        Assert.DoesNotContain("Noor", _looks.Rows.Select(r => r.Package));
+        Assert.False(Row(_library, "Noor").IsLook);
+    }
+
+    [Fact]
+    public void An_override_survives_a_rescan_and_a_restart()
+    {
+        Select(_library, "Bob");
+        _library.MarkLookCommand.Execute(null);
+
+        // A restart: user.json from disk, and a rebuilt index.
+        var user = new UserStore(_data);
+        user.Load();
+        var looks = new LibrarySectionViewModel(new ListViewState(), () => Addon, looks: r => LookDetection.For(r, user), looksOnly: true);
+        looks.Load(Index());
+
+        Assert.Contains("Bob", looks.Rows.Select(r => r.Package));
+        Assert.Equal(LookOverride.Look, user.LookOverride("Gale.Bob"));
+    }
+
+    [Fact]
+    public void Detect_automatically_is_offered_only_for_an_override_and_clears_it()
+    {
+        Select(_library, "Room");
+        Assert.False(_library.ClearLookCommand.CanExecute(null));
+        _library.MarkLookCommand.Execute(null);
+        Select(_library, "Room");
+        Assert.True(_library.ClearLookCommand.CanExecute(null));
+
+        _library.ClearLookCommand.Execute(null);
+
+        Assert.False(Row(_library, "Room").IsLook);
+        Assert.Equal(LookOverride.None, _user.LookOverride("Gale.Room"));
+    }
+
+    [Fact]
+    public void A_link_to_a_package_that_is_not_a_look_opens_it_in_the_library()
+    {
+        IndexRecord? opened = null;
+        string? navigated = null;
+        _looks.OpenInLibrary = r => opened = r;
+        _looks.NavigateRequested += (_, key) => navigated = key;
+        var bob = _index.Records.Single(r => r.Package == "Bob");
+
+        _looks.Open(bob);
+
+        Assert.Same(bob, opened);
+        Assert.Equal(LibrarySectionViewModel.SectionKey, navigated);
+    }
+
+    [Fact]
+    public void Without_look_detection_the_library_has_no_override_menu() =>
+        Assert.False(new LibrarySectionViewModel(new ListViewState(), () => Addon).HasLooks);
+}
