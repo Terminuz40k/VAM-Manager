@@ -212,6 +212,13 @@ public partial class App : Application
                 DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages))));
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(cleanupSection.Invalidate);
         user.Changed += (_, _) => cleanupSection.Invalidate();
+
+        // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
+        var reportSection = new ReportSectionViewModel(
+            () => (library.Current, record => LookDetection.For(record, user)),
+            StageRestoreAsync,
+            librarySection.Open);
+        user.Changed += (_, _) => reportSection.Invalidate();
         var classifier = new InboxClassifier(path => KnownHash(library.Current, path));
         var inboxSection = new InboxSectionViewModel(
             queue,
@@ -231,6 +238,7 @@ public partial class App : Application
                 looksSection.Load(library.Current);
                 missingSection.Load(library.Current);
                 cleanupSection.Invalidate();
+                reportSection.Invalidate();
                 _ = inboxSection.LoadAsync(library.Current);
             });
         };
@@ -254,7 +262,7 @@ public partial class App : Application
         }, QueueLocations);
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, inboxSection, cleanupSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, looksSection, inboxSection, cleanupSection, reportSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,

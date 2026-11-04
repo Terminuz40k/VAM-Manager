@@ -427,8 +427,8 @@ One screen with the numbers.
 Count and size of AddonPackages and of the archive, looks versus other, largest packages, missing dependencies with restore-from-archive.
 
 Acceptance criteria:
-- [ ] Numbers match the index
-- [ ] Restore uses D4-3
+- [x] Numbers match the index
+- [x] Restore uses D4-3
 
 ## M3: Package editing
 

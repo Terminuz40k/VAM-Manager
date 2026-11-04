@@ -10,6 +10,7 @@
 
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <app:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
+    <app:ShareToStarConverter x:Key="ShareToStar" />
 
     <!--
         The red for missing dependencies and the VaM indicator, and the amber for warnings, defined

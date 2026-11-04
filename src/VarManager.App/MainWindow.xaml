@@ -23,6 +23,9 @@
         <DataTemplate DataType="{x:Type sections:CleanupSectionViewModel}">
             <sections:CleanupView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:ReportSectionViewModel}">
+            <sections:ReportView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type sections:InboxSectionViewModel}">
             <sections:InboxView />
         </DataTemplate>
