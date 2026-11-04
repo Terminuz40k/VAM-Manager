@@ -107,7 +107,7 @@ public partial class App : Application
         }
 
         // Disable (D8-1): archive first when needed, delete against the verified copy. Plans off the UI thread.
-        var disabler = new DisablePlanner(path => KnownHash(library.Current, path));
+        var disabler = new DisablePlanner(path => KnownHash(library.Current, path), record => user.ActiveStrip(record.FullName));
         Task<string> StageDisableAsync(IReadOnlyList<IndexRecord> records) => StageDisableGroupAsync(records, null);
         async Task<string> StageDisableGroupAsync(IReadOnlyList<IndexRecord> records, string? group)
         {
@@ -209,7 +209,7 @@ public partial class App : Application
             var root = settingsSection.Validation.ArchiveRoot;
             var plans = await Task.Run(() => records
                 .Where(r => r.Location == PackageLocation.AddonPackages)
-                .Select(r => debloater.Plan(r, index, root, target => !LookDetection.For(target, user).IsLook))
+                .Select(r => debloater.Plan(r, index, root, target => !LookDetection.For(target, user).IsLook, stripped: user.ActiveStrip(r.FullName)))
                 .ToList());
             return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans));
         }

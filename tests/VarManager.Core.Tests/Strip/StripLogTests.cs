@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using VarManager.Core.Archive;
 using VarManager.Core.Debloat;
 using VarManager.Core.Files;
 using VarManager.Core.Index;
@@ -168,6 +169,59 @@ public class StripLogTests : IDisposable
         var rescanned = await Index();
         Assert.Equal(["Other.Thing.1"], rescanned.ByPath(two)!.Dependencies);
         Assert.Empty(StripLog.RedoOffers(rescanned, _user));
+    }
+
+    [Fact]
+    public async Task Disabling_a_stripped_package_deletes_it_against_its_original_without_archiving_it()
+    {
+        var hana = Hana(1);
+        await Strip(hana, "Missing.Skin.1");
+        var index = await Index();
+        var disabler = new DisablePlanner(stripped: r => _user.ActiveStrip(r.FullName));
+
+        var item = Assert.Single(disabler.Plan([index.ByPath(hana)!], _archive, index));
+        var queue = Queue();
+        DisablePlanner.Stage(queue, [item]);
+        var entry = Assert.Single(queue.Entries);
+        Assert.Equal([PendingStepKind.Delete], entry.Steps.Select(s => s.Kind));
+        Assert.NotNull(entry.Steps[0].Derived);
+        var report = queue.Apply(allowWhileVamRunning: false);
+        DisabledRecords.Update(report, _user, _addon);
+        StripLog.Update(report, _user);
+
+        Assert.Equal(EntryRunStatus.Done, report.Entries.Single().Status);
+        Assert.False(File.Exists(hana));
+        Assert.Equal([Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var")], Directory.GetFiles(_archive, "*.var", SearchOption.AllDirectories));
+        var ended = Assert.Single(_user.Strips("Kestrel.Hana"));
+        Assert.True(ended.EndedByDisable);
+
+        // Enable puts the original back; the same strip is offered again.
+        index = await Index();
+        var queue2 = Queue();
+        EnablePlanner.Stage(queue2, EnablePlanner.Plan([index.ByFullName("Kestrel.Hana.1").Single()], _addon, index, _user.Disabled));
+        queue2.Apply(allowWhileVamRunning: false);
+        index = await Index();
+        var offer = StripLog.RedoFor(index.ByPath(hana)!, _user);
+        Assert.NotNull(offer);
+        Assert.Equal(["Missing.Skin.1"], offer.Dependencies);
+    }
+
+    [Fact]
+    public async Task Disabling_a_stripped_package_is_refused_when_the_file_changed_after_the_strip()
+    {
+        var hana = Hana(1);
+        await Strip(hana, "Missing.Skin.1");
+        File.Delete(hana);
+        new VarBuilder("Kestrel", "Hana", 1).WithDescription("someone else's edit").AddScene("Hana").Build(_addon);
+        var index = await Index();
+        var queue = Queue();
+        DisablePlanner.Stage(queue, new DisablePlanner(stripped: r => _user.ActiveStrip(r.FullName)).Plan([index.ByPath(hana)!], _archive, index));
+
+        var report = queue.Apply(allowWhileVamRunning: false);
+
+        Assert.NotEqual(EntryRunStatus.Done, report.Entries.Single().Status);
+        Assert.Contains("changed since Var Manager changed it", report.Entries.Single().Reason);
+        Assert.True(File.Exists(hana));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using VarManager.Core.Packages;
 using VarManager.Core.Files;
 
 namespace VarManager.Core.Logging;
@@ -25,8 +26,8 @@ public sealed class LoggingFileOps : IFileOps
     public FileOpResult Move(string source, string destination, FileOpOptions options) =>
         Log(_inner.Move(source, destination, options));
 
-    public FileOpResult Delete(string path, string? verifiedArchiveCopy, FileOpOptions options) =>
-        Log(_inner.Delete(path, verifiedArchiveCopy, options));
+    public FileOpResult Delete(string path, string? verifiedArchiveCopy, FileOpOptions options, RepackDerivation? derivation = null) =>
+        Log(_inner.Delete(path, verifiedArchiveCopy, options, derivation));
 
     public FileOpResult Replace(string path, Action<string> write, Func<string, string?>? verify, FileOpOptions options) =>
         Log(_inner.Replace(path, write, verify, options));

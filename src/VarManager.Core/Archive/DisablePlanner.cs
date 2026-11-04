@@ -17,7 +17,11 @@ public enum DisablePlanOutcome
 /// What disabling one installed package would do: the archive file that will back the delete, and
 /// whether that copy has to be made first.
 /// </summary>
-public sealed record DisablePlanItem(IndexRecord Record, DisablePlanOutcome Outcome, string? ArchiveCopy, bool NeedsCopy, string? Reason = null);
+public sealed record DisablePlanItem(IndexRecord Record, DisablePlanOutcome Outcome, string? ArchiveCopy, bool NeedsCopy, string? Reason = null)
+{
+    /// <summary>Set for a stripped package: it is deleted against its logged original, never archived itself (D11-3).</summary>
+    public Packages.RepackDerivation? Derived { get; init; }
+}
 
 /// <summary>
 /// Plans "Disable" (D8-1): a package leaves AddonPackages only against an identical archive copy.
@@ -31,12 +35,15 @@ public sealed class DisablePlanner
 
     private readonly Func<string, string> _hash;
     private readonly ArchivePlanner _archive;
+    private readonly Func<IndexRecord, StripRecord?> _stripped;
 
     /// <param name="hash">SHA-256 of a file; the app passes one backed by the index's hashes.</param>
-    public DisablePlanner(Func<string, string>? hash = null)
+    /// <param name="stripped">The strip in place on a package (D11-3); the app passes the strip log.</param>
+    public DisablePlanner(Func<string, string>? hash = null, Func<IndexRecord, StripRecord?>? stripped = null)
     {
         _hash = hash ?? FileHash.Sha256;
         _archive = new ArchivePlanner(_hash);
+        _stripped = stripped ?? (_ => null);
     }
 
     /// <summary>Works out the archive copy for each package. Reads the disk; may hash.</summary>
@@ -57,6 +64,12 @@ public sealed class DisablePlanner
             return Skip(record, "Only installed packages can be disabled.");
         if (ArchiveStatusResolver.For(record, index) is { State: ArchiveState.Archived, MatchedCopy: { } copy })
             return new DisablePlanItem(record, DisablePlanOutcome.Staged, copy.Path, NeedsCopy: false);
+        // A stripped package isn't archived itself: its original is, and the log can rebuild it.
+        if (_stripped(record) is { StrippedSha256: { } changed } strip && File.Exists(strip.ArchiveCopy))
+            return new DisablePlanItem(record, DisablePlanOutcome.Staged, strip.ArchiveCopy, NeedsCopy: false)
+            {
+                Derived = new Packages.RepackDerivation(strip.OriginalSha256, changed),
+            };
 
         var archived = _archive.Plan([record], archiveRoot)[0];
         switch (archived.Outcome)
@@ -115,7 +128,7 @@ public sealed class DisablePlanner
             var name = item.Record.FullName ?? Path.GetFileNameWithoutExtension(path);
             List<PendingStep> steps = item.NeedsCopy
                 ? [PendingStep.Copy(path, item.ArchiveCopy!), PendingStep.Delete(path, item.ArchiveCopy!)]
-                : [PendingStep.Delete(path, item.ArchiveCopy!)];
+                : [PendingStep.Delete(path, item.ArchiveCopy!, item.Derived)];
             queue.Stage(Action, $"Disable {name}", steps, warnings?.Invoke(item.Record), group);
             staged++;
         }

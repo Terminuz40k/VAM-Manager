@@ -1,3 +1,4 @@
+using VarManager.Core.Packages;
 namespace VarManager.Core.Files;
 
 /// <summary>
@@ -18,7 +19,11 @@ public interface IFileOps
     /// Removes a file. With <paramref name="verifiedArchiveCopy"/> and an identical SHA-256 it is
     /// deleted for good; otherwise it goes to the Recycle Bin (hard rules 2 and 3).
     /// </summary>
-    FileOpResult Delete(string path, string? verifiedArchiveCopy, FileOpOptions options);
+    /// <param name="derivation">
+    /// Set when the file is Var Manager's own change of the archive copy (a stripped package): then the
+    /// archive copy must have the logged original's SHA-256 and the file the logged changed one.
+    /// </param>
+    FileOpResult Delete(string path, string? verifiedArchiveCopy, FileOpOptions options, RepackDerivation? derivation = null);
 
     /// <summary>
     /// Replaces a file's contents atomically: <paramref name="write"/> fills a temp file next to it,
@@ -116,7 +121,7 @@ public sealed class FileOps : IFileOps
         }
     }
 
-    public FileOpResult Delete(string path, string? verifiedArchiveCopy, FileOpOptions options)
+    public FileOpResult Delete(string path, string? verifiedArchiveCopy, FileOpOptions options, RepackDerivation? derivation = null)
     {
         var target = Path.GetFullPath(path);
         var permanent = verifiedArchiveCopy is not null;
@@ -145,8 +150,18 @@ public sealed class FileOps : IFileOps
                     return r with { Message = "The copy isn't in the archive, so the file isn't deleted." };
                 if (!File.Exists(copy))
                     return r with { Message = "The archive copy doesn't exist, so the file isn't deleted." };
-                if (!string.Equals(FileHash.Sha256(copy), hash, StringComparison.Ordinal))
+                if (derivation is not null)
+                {
+                    // Hard rule 2, exception: a file Var Manager changed (stripped) goes against its original.
+                    if (!string.Equals(FileHash.Sha256(copy), derivation.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                        return r with { Message = "The archive copy isn't the logged original, so the file isn't deleted." };
+                    if (!string.Equals(hash, derivation.ChangedSha256, StringComparison.OrdinalIgnoreCase))
+                        return r with { Message = "The file changed since Var Manager changed it, so it isn't deleted." };
+                }
+                else if (!string.Equals(FileHash.Sha256(copy), hash, StringComparison.Ordinal))
+                {
                     return r with { Message = "The archive copy differs (SHA-256 mismatch), so the file isn't deleted." };
+                }
             }
 
             if (options.DryRun)

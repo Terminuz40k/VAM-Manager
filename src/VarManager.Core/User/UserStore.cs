@@ -80,8 +80,11 @@ public sealed class StripRecord
     /// <summary>The archive file holding the original.</summary>
     public string ArchiveCopy { get; set; } = "";
 
-    /// <summary>When the original was put back; null while the strip is in place.</summary>
+    /// <summary>When the original was put back, or the package disabled; null while the strip is in place.</summary>
     public DateTimeOffset? RestoredAt { get; set; }
+
+    /// <summary>The strip ended because the package was disabled, not restored: enabling it again offers the same strip.</summary>
+    public bool EndedByDisable { get; set; }
 
     public bool IsActive => RestoredAt is null;
 }
@@ -343,7 +346,7 @@ public sealed class UserStore
     }
 
     /// <summary>Marks the strips of these versions restored (their originals were put back).</summary>
-    public void MarkStripsRestored(IEnumerable<string> fullNames, DateTimeOffset when)
+    public void MarkStripsRestored(IEnumerable<string> fullNames, DateTimeOffset when, bool byDisable = false)
     {
         var names = fullNames.ToList();
         Mutate(() =>
@@ -356,10 +359,24 @@ public sealed class UserStore
                 foreach (var r in list.Where(r => r.IsActive && string.Equals(r.FullName, name, StringComparison.OrdinalIgnoreCase)))
                 {
                     r.RestoredAt = when;
+                    r.EndedByDisable = byDisable;
                     ids.Add(PackageIdOf(name));
                 }
             }
             return (ids.Count > 0, ids);
+        });
+    }
+
+    /// <summary>A stripped version was changed again by Var Manager (de-bloated): remember its new SHA-256.</summary>
+    public void UpdateStrippedHash(string fullName, string sha256)
+    {
+        Mutate(() =>
+        {
+            if (!_file.Strips.TryGetValue(PackageIdOf(fullName), out var list)
+                || list.LastOrDefault(r => r.IsActive && string.Equals(r.FullName, fullName, StringComparison.OrdinalIgnoreCase)) is not { } active)
+                return (false, []);
+            active.StrippedSha256 = sha256;
+            return (true, [PackageIdOf(fullName)]);
         });
     }
 

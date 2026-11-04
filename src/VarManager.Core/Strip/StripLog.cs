@@ -49,10 +49,15 @@ public static class StripLog
         hash ??= FileHash.Sha256;
         var now = DateTimeOffset.Now;
         var restored = new List<string>();
+        var disabled = new List<string>();
         foreach (var result in report.Entries.Where(e => e.Status == EntryRunStatus.Done))
         {
             var entry = result.Entry;
             restored.AddRange(entry.Steps.Where(s => s.Kind == PendingStepKind.RestoreOriginal).Select(s => Path.GetFileNameWithoutExtension(s.Source)));
+            disabled.AddRange(entry.Steps.Where(s => s.Kind == PendingStepKind.Delete && s.Derived is not null).Select(s => Path.GetFileNameWithoutExtension(s.Source)));
+            // Another change of a stripped package (de-bloat): the log follows its new SHA-256.
+            foreach (var other in entry.Steps.Where(s => s.Kind == PendingStepKind.Repack && s.Repack?.ChangedFrom is not null && entry.Action != StripPlanner.Action && File.Exists(s.Source)))
+                user.UpdateStrippedHash(Path.GetFileNameWithoutExtension(other.Source), hash(other.Source));
             if (entry.Action != StripPlanner.Action
                 || entry.Steps.LastOrDefault(s => s.Kind == PendingStepKind.Repack) is not { Repack.RemoveDependencies.Count: > 0, ArchiveCopy: { } archive } repack)
                 continue;
@@ -68,6 +73,8 @@ public static class StripLog
         }
         if (restored.Count > 0)
             user.MarkStripsRestored(restored, now);
+        if (disabled.Count > 0)
+            user.MarkStripsRestored(disabled, now, byDisable: true);
     }
 
     /// <summary>The meta.json blocks of <paramref name="names"/> in a package, as spelled there; just the names if it can't be read.</summary>
@@ -94,16 +101,18 @@ public static class StripLog
     }
 
     /// <summary>
-    /// The redo offer for an installed version: an earlier version of the package was stripped (and
-    /// not restored), this one isn't, and it still has some of those dependencies.
+    /// The redo offer for an installed version that isn't stripped and still has some of the stripped
+    /// dependencies: an earlier version was stripped (and not restored), or this very version was
+    /// stripped before it was disabled and enabled again.
     /// </summary>
     public static RedoOffer? RedoFor(IndexRecord record, UserStore user)
     {
         if (record.Location != PackageLocation.AddonPackages || record.Unreadable || record.Version is not { } version || user.ActiveStrip(record.FullName) is not null)
             return null;
         var earlier = user.Strips(record.PackageId)
-            .Where(s => s.IsActive && VersionOf(s.FullName) < version)
+            .Where(s => (s.IsActive && VersionOf(s.FullName) < version) || (s.EndedByDisable && VersionOf(s.FullName) == version))
             .OrderBy(s => VersionOf(s.FullName))
+            .ThenBy(s => s.StrippedAt)
             .LastOrDefault();
         if (earlier is null)
             return null;
