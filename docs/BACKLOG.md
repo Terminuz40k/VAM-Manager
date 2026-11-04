@@ -475,7 +475,7 @@ Repoint bundled copies of other creators' assets to the originals.
 Group files into items: hair and clothing (.vam + .vab + .vaj + their textures), morphs (.vmi + .vmb), textures.
 
 Acceptance criteria:
-- [ ] Fixture tests for each item type
+- [x] Fixture tests for each item type
 
 #### D12-2 Match against installed packages
 
