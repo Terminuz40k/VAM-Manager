@@ -40,12 +40,13 @@ public partial class App : Application
 
         var actionLog = new ActionLog(dataDirectory);
         var library = new LibraryService(new IndexStore(dataDirectory));
-        // user.json: looks overrides, favorites, ratings and tags. They apply at once, not through the queue.
+        // user.json: looks overrides, favorites, ratings, tags and collections. They apply at once, not through the queue.
         var user = new UserStore(dataDirectory);
         var userLoad = user.Load();
         var settingsSection = new SettingsSectionViewModel(_settings, _settingsStore.Save, PickFolder, dataDirectory)
         {
-            Tags = new TagListViewModel(user, Confirm),
+            Tags = NameListViewModel.ForTags(user, Confirm),
+            Collections = NameListViewModel.ForCollections(user, Confirm),
         };
 
         // Until the folders are set up there is nothing to scan, so open on Settings.

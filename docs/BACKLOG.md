@@ -350,8 +350,8 @@ Acceptance criteria:
 Named collections of packages, with add/remove from list and grid.
 
 Acceptance criteria:
-- [ ] A package can be in several collections
-- [ ] Collection filter
+- [x] A package can be in several collections
+- [x] Collection filter
 
 ### D8: Enable/disable
 

@@ -62,8 +62,14 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private string? _tagFilter;
     private string _tagInput = "";
     private IReadOnlyList<string> _allTags = [];
-    private IReadOnlyList<TagFilterOption> _tagFilters = [TagFilterOption.Any];
+    private IReadOnlyList<NameFilterOption> _tagFilters = [NameFilterOption.Any];
     private IReadOnlyList<SelectionTagViewModel> _selectionTags = [];
+    private string? _collectionFilter;
+    private string _collectionInput = "";
+    private IReadOnlyList<string> _allCollections = [];
+    private IReadOnlyList<NameFilterOption> _collectionFilters = [NameFilterOption.Any];
+    private IReadOnlyList<SelectionTagViewModel> _selectionCollections = [];
+    private IReadOnlyList<MenuCommandItem> _addToCollectionItems = [];
     private string? _notice;
     private bool _isStaging;
     private List<PackageRowViewModel> _all = [];
@@ -121,6 +127,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(ArchiveButtonText));
             OnPropertyChanged(nameof(RestoreButtonText));
             UpdateSelectionTags();
+            UpdateSelectionCollections();
             UpdateDetail();
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         };
@@ -146,6 +153,98 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         RateCommand = new RelayCommand(p => Rate(Stars(p)), _ => CanMark);
         AddTagCommand = new RelayCommand(AddTag, () => CanMark && UserStore.Normalize(_tagInput).Length > 0);
         RemoveTagCommand = new RelayCommand(p => RemoveTag(p as string), p => CanMark && p is string);
+        AddToCollectionCommand = new RelayCommand(
+            p => AddToCollection(p as string ?? _collectionInput),
+            p => CanMark && UserStore.Normalize(p as string ?? _collectionInput).Length > 0);
+        RemoveFromCollectionCommand = new RelayCommand(p => RemoveFromCollection(p as string), p => CanMark && p is string);
+        RefreshCollections();
+    }
+
+    /// <summary>What is typed in the collection box of the detail pane.</summary>
+    public string CollectionInput
+    {
+        get => _collectionInput;
+        set => SetProperty(ref _collectionInput, value ?? "");
+    }
+
+    /// <summary>
+    /// Adds the selected packages to the collection named in the parameter (from the menu), or else
+    /// to the one typed in the pane, creating it if needed.
+    /// </summary>
+    public ICommand AddToCollectionCommand { get; }
+
+    /// <summary>Takes the selected packages out of the collection in the parameter.</summary>
+    public ICommand RemoveFromCollectionCommand { get; }
+
+    /// <summary>Every collection, for the collection box's autocomplete.</summary>
+    public IReadOnlyList<string> AllCollections
+    {
+        get => _allCollections;
+        private set => SetProperty(ref _allCollections, value);
+    }
+
+    /// <summary>The context menu's "Add to collection" items, one per collection.</summary>
+    public IReadOnlyList<MenuCommandItem> AddToCollectionItems
+    {
+        get => _addToCollectionItems;
+        private set
+        {
+            if (SetProperty(ref _addToCollectionItems, value))
+                OnPropertyChanged(nameof(HasCollections));
+        }
+    }
+
+    public bool HasCollections => _addToCollectionItems.Count > 0;
+
+    /// <summary>The collections the selected packages are in, each with how many of them.</summary>
+    public IReadOnlyList<SelectionTagViewModel> SelectionCollections
+    {
+        get => _selectionCollections;
+        private set => SetProperty(ref _selectionCollections, value);
+    }
+
+    public void AddToCollection(string? name)
+    {
+        var collection = UserStore.Normalize(name);
+        if (!CanMark || collection.Length == 0)
+            return;
+        Mark(ids => _user!.AddToCollection(ids, collection));
+        CollectionInput = "";
+    }
+
+    public void RemoveFromCollection(string? name)
+    {
+        if (CanMark && name is not null)
+            Mark(ids => _user!.RemoveFromCollection(ids, name));
+    }
+
+    private void RefreshCollections()
+    {
+        if (_user is null)
+            return;
+        AllCollections = _user.AllCollections().Select(c => c.Name).ToList();
+        AddToCollectionItems = AllCollections.Select(c => new MenuCommandItem(c, AddToCollectionCommand, c)).ToList();
+        CollectionFilters = [NameFilterOption.Any, .. AllCollections.Select(c => new NameFilterOption(c, c))];
+        if (_collectionFilter is not null && !AllCollections.Contains(_collectionFilter, Text))
+        {
+            _collectionFilter = null;
+            OnPropertyChanged(nameof(CollectionFilter));
+            FiltersChanged();
+        }
+        else
+        {
+            OnPropertyChanged(nameof(CollectionFilter));
+        }
+    }
+
+    private void UpdateSelectionCollections()
+    {
+        var selected = Selection.SelectedItems;
+        SelectionCollections = selected
+            .SelectMany(r => r.Collections)
+            .GroupBy(c => c, Text)
+            .Select(g => new SelectionTagViewModel(g.First(), g.Count(), selected.Count, RemoveFromCollectionCommand, IsCollection: true))
+            .ToList();
     }
 
     /// <summary>What is typed in the tag box of the detail pane.</summary>
@@ -193,7 +292,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void RefreshTags()
     {
         AllTags = _user!.AllTags().Select(t => t.Tag).ToList();
-        TagFilters = [TagFilterOption.Any, .. AllTags.Select(t => new TagFilterOption(t, t))];
+        TagFilters = [NameFilterOption.Any, .. AllTags.Select(t => new NameFilterOption(t, t))];
         // A filter on a tag that was renamed or deleted would hide everything.
         if (_tagFilter is not null && !AllTags.Contains(_tagFilter, Text))
         {
@@ -276,13 +375,15 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         foreach (var row in _all)
         {
             if (row.Record.PackageId is { } id && changed.Contains(id))
-                row.SetMarks(_user!.IsFavorite(id), _user.Rating(id), _user.Tags(id));
+                row.SetMarks(_user!.IsFavorite(id), _user.Rating(id), _user.Tags(id), _user.CollectionsOf(id));
         }
         RefreshTags();
+        RefreshCollections();
         UpdateSelectionTags();
+        UpdateSelectionCollections();
         if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn))
             Apply();
-        else if (_favoritesOnly || _ratingFilter is not null || _tagFilter is not null)
+        else if (_favoritesOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
             ApplyFilter();
     }
 
@@ -512,19 +613,19 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     }
 
     /// <summary>"Any", then every tag in use.</summary>
-    public IReadOnlyList<TagFilterOption> TagFilters
+    public IReadOnlyList<NameFilterOption> TagFilters
     {
         get => _tagFilters;
         private set => SetProperty(ref _tagFilters, value);
     }
 
     /// <summary>Only packages with this tag; "Any" for all.</summary>
-    public TagFilterOption TagFilter
+    public NameFilterOption TagFilter
     {
-        get => _tagFilter is null ? TagFilterOption.Any : _tagFilters.FirstOrDefault(o => Text.Equals(o.Tag, _tagFilter)) ?? TagFilterOption.Any;
+        get => _tagFilter is null ? NameFilterOption.Any : _tagFilters.FirstOrDefault(o => Text.Equals(o.Value, _tagFilter)) ?? NameFilterOption.Any;
         set
         {
-            var tag = value?.Tag;
+            var tag = value?.Value;
             if (Text.Equals(tag, _tagFilter))
                 return;
             _tagFilter = tag;
@@ -533,15 +634,38 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
+    /// <summary>"Any", then every collection.</summary>
+    public IReadOnlyList<NameFilterOption> CollectionFilters
+    {
+        get => _collectionFilters;
+        private set => SetProperty(ref _collectionFilters, value);
+    }
+
+    /// <summary>Only packages in this collection; "Any" for all.</summary>
+    public NameFilterOption CollectionFilter
+    {
+        get => _collectionFilter is null ? NameFilterOption.Any : _collectionFilters.FirstOrDefault(o => Text.Equals(o.Value, _collectionFilter)) ?? NameFilterOption.Any;
+        set
+        {
+            var name = value?.Value;
+            if (Text.Equals(name, _collectionFilter))
+                return;
+            _collectionFilter = name;
+            OnPropertyChanged();
+            FiltersChanged();
+        }
+    }
+
     /// <summary>Shows only the packages with this tag, for a tag clicked elsewhere.</summary>
-    public void FilterByTag(string tag) => TagFilter = new TagFilterOption(tag, tag);
+    public void FilterByTag(string tag) => TagFilter = new NameFilterOption(tag, tag);
 
     /// <summary>The active filters as removable chips (the search box is not a chip).</summary>
     public ObservableCollection<FilterChip> Chips { get; } = [];
 
     public int ActiveFilterCount =>
         (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0)
-        + (_favoritesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0);
+        + (_favoritesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0)
+        + (_collectionFilter is not null ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -697,6 +821,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var selectedPaths = new HashSet<string>(Selection.SelectedItems.Select(r => r.Path), Text);
         var graph = _graph = new DependencyGraph(index);
         var root = _addonPackagesRoot();
+        var collections = _user?.CollectionsByPackage();
         _all = [];
         foreach (var group in index.Records.GroupBy(r => r.FullName ?? r.Path, Text))
         {
@@ -714,7 +839,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 var folder = record.Location == PackageLocation.AddonPackages ? FolderOf(record.Path, root) : "";
                 var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, ArchiveStatusResolver.For(record, index), look);
                 if (_user is not null)
-                    row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId), _user.Tags(record.PackageId));
+                    row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId), _user.Tags(record.PackageId),
+                        record.PackageId is { } id && collections!.TryGetValue(id, out var inCollections) ? inCollections : null);
                 _all.Add(row);
             }
         }
@@ -843,6 +969,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_tagFilter is not null && !row.HasTag(_tagFilter))
             return false;
+        if (_collectionFilter is not null && !row.InCollection(_collectionFilter))
+            return false;
         if (IsLocationFiltered && !row.Locations.Any(IsShown))
             return false;
         if (IsFolderFiltered && !InSelectedFolder(row))
@@ -883,7 +1011,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (_ratingFilter is not null)
             Chips.Add(new FilterChip("Rating: " + _ratingFilter.Name, new RelayCommand(() => RatingFilter = RatingFilters[0])));
         if (_tagFilter is not null)
-            Chips.Add(new FilterChip("Tag: " + _tagFilter, new RelayCommand(() => TagFilter = TagFilterOption.Any)));
+            Chips.Add(new FilterChip("Tag: " + _tagFilter, new RelayCommand(() => TagFilter = NameFilterOption.Any)));
+        if (_collectionFilter is not null)
+            Chips.Add(new FilterChip("Collection: " + _collectionFilter, new RelayCommand(() => CollectionFilter = NameFilterOption.Any)));
     }
 
     private void ClearFilters()
@@ -892,7 +1022,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         _archiveFilter = null;
         _ratingFilter = null;
         _tagFilter = null;
+        _collectionFilter = null;
         OnPropertyChanged(nameof(TagFilter));
+        OnPropertyChanged(nameof(CollectionFilter));
         OnPropertyChanged(nameof(ArchiveFilter));
         OnPropertyChanged(nameof(RatingFilter));
         OnPropertyChanged(nameof(FavoritesOnly));
@@ -1069,22 +1201,28 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     }
 }
 
-/// <summary>One choice in the tag filter; a null tag keeps everything.</summary>
-public sealed record TagFilterOption(string Name, string? Tag)
+/// <summary>One choice in the tag or collection filter; a null value keeps everything.</summary>
+public sealed record NameFilterOption(string Name, string? Value)
 {
-    public static TagFilterOption Any { get; } = new("Any", null);
+    public static NameFilterOption Any { get; } = new("Any", null);
 
     public override string ToString() => Name;
 }
 
-/// <summary>A tag on the selection in the detail pane, with a button that removes it from all of them.</summary>
-public sealed record SelectionTagViewModel(string Tag, int Count, int Selected, ICommand RemoveCommand)
+/// <summary>
+/// A tag or collection of the selection in the detail pane, with a button that takes all of the
+/// selection out of it.
+/// </summary>
+public sealed record SelectionTagViewModel(string Tag, int Count, int Selected, ICommand RemoveCommand, bool IsCollection = false)
 {
     /// <summary>"blonde", or "blonde · 2 of 3" when only some of the selection has it.</summary>
     public string Text => Count == Selected ? Tag : $"{Tag} · {Count:N0} of {Selected:N0}";
 
-    public string RemoveName => $"Remove tag {Tag}";
+    public string RemoveName => IsCollection ? $"Remove from {Tag}" : $"Remove tag {Tag}";
 }
+
+/// <summary>A menu item built from data: its header, and the command it runs with a parameter.</summary>
+public sealed record MenuCommandItem(string Header, ICommand Command, object? Parameter);
 
 /// <summary>One choice in the rating filter: a label and the lowest rating it keeps; 0 keeps everything.</summary>
 public sealed record RatingFilterOption(string Name, int Min)
