@@ -7,6 +7,7 @@ using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
 using VarManager.Core;
 using VarManager.Core.Archive;
+using VarManager.Core.Bridge;
 using VarManager.Core.Cleanup;
 using VarManager.Core.Data;
 using VarManager.Core.Debloat;
@@ -260,8 +261,33 @@ public partial class App : Application
             () => settingsSection.Validation.Vam?.AddonPackages,
             path => KnownHash(library.Current, path));
         _ = inboxSection.LoadAsync(library.Current);
+        // The plugin's index (D13-1): written after every refresh and whenever your marks change.
+        var exportGate = new SemaphoreSlim(1, 1);
+        async Task ExportBridgeAsync()
+        {
+            var folder = settingsSection.Validation.Vam?.PluginData;
+            if (string.IsNullOrEmpty(folder))
+                return;
+            var index = library.Current;
+            await exportGate.WaitAsync();
+            try
+            {
+                await Task.Run(() => BridgeExporter.Write(folder, BridgeExporter.Build(index, user, record => LookDetection.For(record, user))));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The plugin keeps the previous export; the next refresh writes it again.
+            }
+            finally
+            {
+                exportGate.Release();
+            }
+        }
+        user.Changed += (_, _) => _ = ExportBridgeAsync();
+
         library.IndexChanged += (_, _) =>
         {
+            _ = ExportBridgeAsync();
             // On the refreshing thread: drop thumbnails of packages that changed or are gone.
             thumbnails.Prune(library.Current.Records);
             Dispatcher.BeginInvoke(() =>
