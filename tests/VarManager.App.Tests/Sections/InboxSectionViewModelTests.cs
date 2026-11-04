@@ -150,9 +150,37 @@ public sealed class InboxSectionViewModelTests : IDisposable
 
         vm.SetSelection([Row(vm, "Dup.A.1")]);
 
-        Assert.Same(Row(vm, "Dup.A.1"), vm.Detail);
+        Assert.Same(Row(vm, "Dup.A.1"), Assert.IsType<InboxFileDetailViewModel>(vm.Detail).Row);
         vm.SetSelection([]);
         Assert.Null(vm.Detail);
+    }
+
+    [Fact]
+    public async Task A_re_upload_is_compared_with_its_same_name_copies_by_size_date_and_hash()
+    {
+        var archived = Path.Combine(_archive, "Re.B.1.var");
+        File.WriteAllText(archived, "the archived upload");
+        var copy = new IndexRecord { Path = archived, Location = PackageLocation.Archive, FullName = "Re.B.1", Size = 19 };
+        var inbox = Item("Re.B.1", InboxClass.Reupload) with { SameName = [copy] };
+        var row = new InboxRowViewModel(inbox, InboxAction.KeepBoth);
+
+        var detail = new InboxFileDetailViewModel(row, path => path == archived ? "AAAA1111BBBB2222" : "CCCC3333DDDD4444");
+        for (var i = 0; i < 100 && detail.Copies[0].Sha256 is null; i++)
+            await Task.Delay(10);
+
+        Assert.True(detail.HasComparison);
+        Assert.Equal(["This file", "Archive"], detail.Copies.Select(c => c.Where));
+        Assert.Equal(["cccc3333dddd", "aaaa1111bbbb"], detail.Copies.Select(c => c.HashText));
+        Assert.False(detail.Copies[1].IsIdentical);
+        Assert.Equal("19 bytes", detail.Copies[1].SizeText);
+    }
+
+    [Fact]
+    public void Re_uploads_offer_keeping_both_and_switching()
+    {
+        var row = new InboxRowViewModel(Item("Re.B.1", InboxClass.Reupload), InboxAction.KeepBoth);
+
+        Assert.Equal(["Keep both", "Keep both, switch", "Skip", "Delete"], row.Actions.Select(a => a.Name));
     }
 
     private sealed class NotRunning : IVamProcessDetector

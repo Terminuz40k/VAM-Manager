@@ -301,9 +301,9 @@ Acceptance criteria:
 Queue entry types for the inbox: Import = archive + copy to AddonPackages; Archive only; Delete = Recycle Bin; Keep both (re-upload) = archive to `<Creator>\_reuploads\<yyyy-MM-dd>\`, optionally also replacing the installed file. Applied through the pending queue and logged. After Apply, show missing dependencies of newly imported packages.
 
 Acceptance criteria:
-- [ ] Inbox file is removed only after the archive copy verifies
-- [ ] A re-upload never overwrites an archive file; the re-upload detail pane compares size, date and hash
-- [ ] Each action appears in the action log
+- [x] Inbox file is removed only after the archive copy verifies
+- [x] A re-upload never overwrites an archive file; the re-upload detail pane compares size, date and hash
+- [x] Each action appears in the action log
 
 ## M2: Curation and cleanup
 

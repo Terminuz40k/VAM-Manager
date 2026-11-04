@@ -103,7 +103,8 @@ public partial class App : Application
             queue,
             index => classifier.ClassifyAll(index),
             () => settingsSection.Validation.ArchiveRoot,
-            () => settingsSection.Validation.Vam?.AddonPackages);
+            () => settingsSection.Validation.Vam?.AddonPackages,
+            path => KnownHash(library.Current, path));
         _ = inboxSection.LoadAsync(library.Current);
         library.IndexChanged += (_, _) =>
         {
@@ -119,10 +120,12 @@ public partial class App : Application
         };
 
         // Applied changes moved files: rescan so the Library matches the disk.
-        var pendingSection = new PendingSectionViewModel(queue, () =>
+        var pendingSection = new PendingSectionViewModel(queue, async report =>
         {
-            if (settingsSection.CanScan)
-                _ = _scan.RefreshAsync();
+            if (!settingsSection.CanScan)
+                return null;
+            await _scan.RefreshAsync();
+            return ImportFollowUp.For(report, library.Current);
         }, QueueLocations);
 
         var shell = new ShellViewModel(
