@@ -20,6 +20,9 @@
         <DataTemplate DataType="{x:Type sections:MissingSectionViewModel}">
             <sections:MissingView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:CleanupSectionViewModel}">
+            <sections:CleanupView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type sections:InboxSectionViewModel}">
             <sections:InboxView />
         </DataTemplate>

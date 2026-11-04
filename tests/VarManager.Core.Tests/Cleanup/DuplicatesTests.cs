@@ -60,6 +60,14 @@ public class DuplicatesTests
     }
 
     [Fact]
+    public void At_the_same_depth_the_copy_in_its_creator_folder_is_kept()
+    {
+        var index = new PackageIndex([Rec(@"DupTest\Kestrel.Hana.1"), Rec(@"Kestrel\Kestrel.Hana.1")]);
+
+        Assert.Equal(Path.Combine(Addon, @"Kestrel\Kestrel.Hana.1.var"), new CleanupAnalyzer(index).Duplicates().Single().Keep.Path);
+    }
+
+    [Fact]
     public void Groups_that_free_the_most_space_come_first()
     {
         var index = new PackageIndex([Rec("Small.A.1", 10), Rec(@"x\Small.A.1", 10), Rec("Big.B.1", 900), Rec(@"x\Big.B.1", 900)]);
