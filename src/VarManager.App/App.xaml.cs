@@ -9,6 +9,7 @@ using VarManager.Core;
 using VarManager.Core.Archive;
 using VarManager.Core.Data;
 using VarManager.Core.Files;
+using VarManager.Core.Inbox;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
 using VarManager.Core.Pending;
@@ -97,6 +98,13 @@ public partial class App : Application
         librarySection.Load(library.Current);
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync);
         missingSection.Load(library.Current);
+        var classifier = new InboxClassifier(path => KnownHash(library.Current, path));
+        var inboxSection = new InboxSectionViewModel(
+            queue,
+            index => classifier.ClassifyAll(index),
+            () => settingsSection.Validation.ArchiveRoot,
+            () => settingsSection.Validation.Vam?.AddonPackages);
+        _ = inboxSection.LoadAsync(library.Current);
         library.IndexChanged += (_, _) =>
         {
             // On the refreshing thread: drop thumbnails of packages that changed or are gone.
@@ -106,6 +114,7 @@ public partial class App : Application
                 libraryStatus.Totals = LibraryTotals.From(library.Current);
                 librarySection.Load(library.Current);
                 missingSection.Load(library.Current);
+                _ = inboxSection.LoadAsync(library.Current);
             });
         };
 
@@ -117,7 +126,7 @@ public partial class App : Application
         }, QueueLocations);
 
         var shell = new ShellViewModel(
-            [librarySection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, inboxSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             StatusFor(loaded.Status),
             _scan,
