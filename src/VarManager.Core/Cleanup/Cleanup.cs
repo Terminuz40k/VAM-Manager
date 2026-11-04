@@ -11,19 +11,29 @@ public sealed record CleanupItem(IndexRecord Record, string Reason)
 }
 
 /// <summary>
-/// One full name installed more than once (D9-4): every copy, and the one to keep, nearest the top
-/// of AddonPackages. The others are the extras VaM reports as duplicates at start.
+/// One full name installed more than once (D9-4): every copy, deepest folder first, and the one to
+/// keep. Packages you sorted into subfolders are the ones you chose to keep, while new downloads
+/// land at the top, so the deepest copy is kept. When two or more copies share the deepest folder
+/// level, <see cref="Keep"/> is null until you pick one (<see cref="WithKeep"/>).
 /// </summary>
-public sealed record DuplicateGroup(string FullName, IReadOnlyList<IndexRecord> Copies, IndexRecord Keep)
+public sealed record DuplicateGroup(string FullName, IReadOnlyList<IndexRecord> Copies, IndexRecord? Keep)
 {
-    public IReadOnlyList<IndexRecord> Extras => Copies.Where(c => c != Keep).ToList();
+    /// <summary>True while the copy to keep is yours to pick: nothing is removed until then.</summary>
+    public bool NeedsChoice => Keep is null;
+
+    /// <summary>The copies that go; none while <see cref="NeedsChoice"/>.</summary>
+    public IReadOnlyList<IndexRecord> Extras => Keep is null ? [] : Copies.Where(c => c != Keep).ToList();
 
     /// <summary>The space the extras take.</summary>
     public long ExtraSize => Extras.Sum(e => e.Size);
 
     /// <summary>True when every copy has the same size and a known, equal SHA-256.</summary>
     public bool KnownIdentical =>
-        Copies.All(c => c.Size == Keep.Size && c.Sha256 is not null && string.Equals(c.Sha256, Keep.Sha256, StringComparison.OrdinalIgnoreCase));
+        Copies.All(c => c.Size == Copies[0].Size && c.Sha256 is not null && string.Equals(c.Sha256, Copies[0].Sha256, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The same group keeping <paramref name="copy"/>, which must be one of <see cref="Copies"/>.</summary>
+    public DuplicateGroup WithKeep(IndexRecord copy) =>
+        Copies.Contains(copy) ? this with { Keep = copy } : throw new ArgumentException("Not a copy of this duplicate.", nameof(copy));
 }
 
 /// <summary>
@@ -71,9 +81,9 @@ public sealed class CleanupAnalyzer
     private static string Key(IndexRecord record) => record.FullName ?? record.Path;
 
     /// <summary>
-    /// Duplicates (D9-4): every full name installed more than once, with every path, most space
-    /// to free first. The copy to keep is the one in the fewest subfolders, then one in a folder
-    /// named after its creator, then by path.
+    /// Duplicates (D9-4): every full name installed more than once, with every path. The copy to
+    /// keep is the one in the most subfolders; a tie at that depth is left for you to pick, and
+    /// those groups come first. Then most space to free first.
     /// </summary>
     public IReadOnlyList<DuplicateGroup> Duplicates() =>
         _index.Records
@@ -82,15 +92,14 @@ public sealed class CleanupAnalyzer
             .Where(g => g.Count() > 1)
             .Select(g =>
             {
-                var copies = g.OrderBy(Depth).ThenBy(r => InCreatorFolder(r) ? 0 : 1).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
-                return new DuplicateGroup(copies[0].FullName!, copies, copies[0]);
+                var copies = g.OrderByDescending(Depth).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                var tied = Depth(copies[1]) == Depth(copies[0]);
+                return new DuplicateGroup(copies[0].FullName!, copies, tied ? null : copies[0]);
             })
-            .OrderByDescending(d => d.ExtraSize)
+            .OrderByDescending(d => d.NeedsChoice)
+            .ThenByDescending(d => d.ExtraSize)
             .ThenBy(d => d.FullName, StringComparer.OrdinalIgnoreCase)
             .ToList();
-
-    private static bool InCreatorFolder(IndexRecord record) =>
-        string.Equals(Path.GetFileName(Path.GetDirectoryName(record.Path)), record.Creator, StringComparison.OrdinalIgnoreCase);
 
     private static int Depth(IndexRecord record) =>
         record.Path.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);

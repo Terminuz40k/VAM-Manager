@@ -410,6 +410,7 @@ The same Creator.Package.Version present more than once in AddonPackages.
 
 Acceptance criteria:
 - [x] Shows every path of each duplicate
+- [x] Keeps the copy in the deepest folder; a tie at the deepest level waits for you to pick, and any other copy can be kept instead
 
 #### D9-5 Cleanup section and actions
 

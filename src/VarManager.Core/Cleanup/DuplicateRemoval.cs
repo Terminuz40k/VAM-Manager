@@ -29,7 +29,7 @@ public static class DuplicateRemoval
                     continue;
                 var where = Where(extra.Path, addonPackages);
                 var title = $"Remove duplicate {group.FullName} ({where})";
-                var keep = $"Keeps {Where(group.Keep.Path, addonPackages)}.";
+                var keep = $"Keeps {Where(group.Keep!.Path, addonPackages)}.";
                 if (ArchiveStatusResolver.For(extra, index) is { State: ArchiveState.Archived, MatchedCopy: { } copy })
                     queue.Stage(Action, title, [PendingStep.Delete(extra.Path, copy.Path)], [keep]);
                 else

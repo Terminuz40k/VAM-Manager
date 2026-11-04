@@ -35,6 +35,7 @@ public sealed class CleanupSectionViewModel : SectionViewModel
     private IReadOnlyList<CleanupRowViewModel> _unused = [];
     private IReadOnlyList<CleanupRowViewModel> _oldVersions = [];
     private IReadOnlyList<DuplicateRowViewModel> _duplicates = [];
+    private readonly Dictionary<string, string> _chosenKeep = new(StringComparer.OrdinalIgnoreCase);
     private CleanupList _list;
     private bool _stale = true;
     private bool _isLoading;
@@ -236,11 +237,24 @@ public sealed class CleanupSectionViewModel : SectionViewModel
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         Unused = unused.Select(i => new CleanupRowViewModel(i, ticked.Contains(i.Record.Path), RaiseCounts)).ToList();
         OldVersions = old.Select(i => new CleanupRowViewModel(i, ticked.Contains(i.Record.Path), RaiseCounts)).ToList();
-        Duplicates = duplicates.Select(d => new DuplicateRowViewModel(d, ticked.Contains(d.FullName), RaiseCounts)).ToList();
+        Duplicates = duplicates.Select(d => new DuplicateRowViewModel(Chosen(d), ticked.Contains(d.FullName), RaiseCounts, KeepChosen)).ToList();
         IsLoading = false;
         OnPropertyChanged(nameof(CurrentRows));
         OnPropertyChanged(nameof(UnusedText));
         OnPropertyChanged(nameof(OldVersionsText));
+        OnPropertyChanged(nameof(DuplicatesText));
+        RaiseCounts();
+    }
+
+    /// <summary>The group with the copy you picked earlier kept, while that copy is still there.</summary>
+    private DuplicateGroup Chosen(DuplicateGroup group) =>
+        _chosenKeep.TryGetValue(group.FullName, out var path) && group.Copies.FirstOrDefault(c => string.Equals(c.Path, path, StringComparison.OrdinalIgnoreCase)) is { } copy
+            ? group.WithKeep(copy)
+            : group;
+
+    private void KeepChosen(DuplicateGroup group)
+    {
+        _chosenKeep[group.FullName] = group.Keep!.Path;
         OnPropertyChanged(nameof(DuplicatesText));
         RaiseCounts();
     }
@@ -272,8 +286,15 @@ public sealed class CleanupSectionViewModel : SectionViewModel
             if (_list == CleanupList.Duplicates)
             {
                 var groups = _duplicates.Where(d => !selectedOnly || d.IsChecked).Select(d => d.Group).ToList();
+                var undecided = groups.Count(g => g.NeedsChoice);
+                groups.RemoveAll(g => g.NeedsChoice);
+                var notices = new List<string>();
                 if (groups.Count > 0)
-                    Notice = await _removeExtras!(groups);
+                    notices.Add(await _removeExtras!(groups));
+                if (undecided > 0)
+                    notices.Add(undecided == 1 ? "1 skipped: pick the copy to keep first" : $"{undecided:N0} skipped: pick the copy to keep first");
+                if (notices.Count > 0)
+                    Notice = string.Join(" · ", notices);
             }
             else
             {
@@ -334,36 +355,50 @@ public sealed class CleanupRowViewModel : ObservableObject
     }
 }
 
-/// <summary>A duplicate: every copy with the one kept marked, the space the extras take, and its tick.</summary>
+/// <summary>
+/// A duplicate: every copy with the one kept marked, the space the extras take, and its tick. Each
+/// copy can be picked as the one to keep; a tie at the deepest folder waits for that pick.
+/// </summary>
 public sealed class DuplicateRowViewModel : ObservableObject
 {
     private readonly Action _changed;
+    private readonly Action<DuplicateGroup>? _chosen;
+    private DuplicateGroup _group;
+    private IReadOnlyList<DuplicateCopyLine> _copies = [];
     private bool _isChecked;
 
-    public DuplicateRowViewModel(DuplicateGroup group, bool isChecked, Action changed)
+    /// <param name="chosen">Called after you pick a copy to keep, with the group keeping it.</param>
+    public DuplicateRowViewModel(DuplicateGroup group, bool isChecked, Action changed, Action<DuplicateGroup>? chosen = null)
     {
-        Group = group;
+        _group = group;
         _isChecked = isChecked;
         _changed = changed;
-        Copies = group.Copies
-            .Select(c => new DuplicateCopyLine(c.Path, Formatting.Bytes(c.Size), c == group.Keep))
-            .ToList();
+        _chosen = chosen;
+        BuildCopies();
     }
 
-    public DuplicateGroup Group { get; }
+    public DuplicateGroup Group => _group;
 
-    public string FullName => Group.FullName;
+    public string FullName => _group.FullName;
 
-    public IReadOnlyList<DuplicateCopyLine> Copies { get; }
+    public IReadOnlyList<DuplicateCopyLine> Copies
+    {
+        get => _copies;
+        private set => SetProperty(ref _copies, value);
+    }
 
-    /// <summary>"2 extra copies · 120 MB · identical" (or "not compared yet").</summary>
+    public bool NeedsChoice => _group.NeedsChoice;
+
+    /// <summary>"2 extra copies · 120 MB · identical" (or "not compared yet"), or what to pick.</summary>
     public string Summary
     {
         get
         {
-            var extras = Group.Extras.Count;
+            if (_group.NeedsChoice)
+                return $"{_group.Copies.Count:N0} copies in equally deep folders · pick the one to keep";
+            var extras = _group.Extras.Count;
             var copies = extras == 1 ? "1 extra copy" : $"{extras:N0} extra copies";
-            return $"{copies} · {Formatting.Bytes(Group.ExtraSize)} · {(Group.KnownIdentical ? "identical" : "not compared yet")}";
+            return $"{copies} · {Formatting.Bytes(_group.ExtraSize)} · {(_group.KnownIdentical ? "identical" : "not compared yet")}";
         }
     }
 
@@ -376,10 +411,33 @@ public sealed class DuplicateRowViewModel : ObservableObject
                 _changed();
         }
     }
+
+    /// <summary>Keeps <paramref name="copy"/> instead; the other copies become the extras.</summary>
+    public void Keep(IndexRecord copy)
+    {
+        if (copy == _group.Keep)
+            return;
+        _group = _group.WithKeep(copy);
+        BuildCopies();
+        OnPropertyChanged(nameof(Group));
+        OnPropertyChanged(nameof(NeedsChoice));
+        OnPropertyChanged(nameof(Summary));
+        _chosen?.Invoke(_group);
+        _changed();
+    }
+
+    private void BuildCopies() =>
+        Copies = _group.Copies
+            .Select(c => new DuplicateCopyLine(c.Path, Formatting.Bytes(c.Size), c == _group.Keep, _group.NeedsChoice, new RelayCommand(() => Keep(c))))
+            .ToList();
 }
 
-/// <summary>One copy of a duplicate: its path and size, and whether it is the one kept.</summary>
-public sealed record DuplicateCopyLine(string Path, string SizeText, bool IsKeep)
+/// <summary>One copy of a duplicate: its path and size, whether it is the one kept, and the command to keep it instead.</summary>
+public sealed record DuplicateCopyLine(string Path, string SizeText, bool IsKeep, bool Undecided, ICommand KeepCommand)
 {
-    public string Text => IsKeep ? $"Keep · {Path}" : $"Remove · {Path}";
+    public string Text => IsKeep ? $"Keep · {Path}" : Undecided ? Path : $"Remove · {Path}";
+
+    public bool CanKeep => !IsKeep;
+
+    public string KeepText => Undecided ? "Keep this" : "Keep this instead";
 }
