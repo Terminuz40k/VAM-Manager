@@ -41,6 +41,17 @@
             <Separator />
             <MenuItem Header="{Binding ArchiveButtonText}" Command="{Binding ArchiveCommand}" />
             <MenuItem Header="{Binding RestoreButtonText}" Command="{Binding RestoreCommand}" />
+            <Separator Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="Favorite" InputGestureText="Space" Command="{Binding ToggleFavoriteCommand}"
+                      Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="Rating" Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
+                <MenuItem Header="★" InputGestureText="1" Command="{Binding SetRatingCommand}" CommandParameter="1" />
+                <MenuItem Header="★★" InputGestureText="2" Command="{Binding SetRatingCommand}" CommandParameter="2" />
+                <MenuItem Header="★★★" InputGestureText="3" Command="{Binding SetRatingCommand}" CommandParameter="3" />
+                <MenuItem Header="★★★★" InputGestureText="4" Command="{Binding SetRatingCommand}" CommandParameter="4" />
+                <MenuItem Header="★★★★★" InputGestureText="5" Command="{Binding SetRatingCommand}" CommandParameter="5" />
+                <MenuItem Header="Clear rating" InputGestureText="0" Command="{Binding SetRatingCommand}" CommandParameter="0" />
+            </MenuItem>
             <Separator Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="Mark as a look" Command="{Binding MarkLookCommand}"
                       Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
@@ -127,8 +138,11 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="{Binding Package}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <!-- Favorite and rating slot (filled by the ratings item). -->
-                        <Border Height="16" Margin="0,2,0,0" />
+                        <Grid Height="16" Margin="0,2,0,0">
+                            <TextBlock Text="{Binding RatingText}" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding FavoriteText}" FontSize="13" HorizontalAlignment="Right"
+                                       Foreground="{DynamicResource SystemFillColorCriticalBrush}" AutomationProperties.Name="Favorite" />
+                        </Grid>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -223,6 +237,13 @@
                             <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
                             <CheckBox Margin="0,4,0,12" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
+                            <StackPanel Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Favorites and rating" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <CheckBox Margin="0,4,0,0" Content="Favorites" IsChecked="{Binding FavoritesOnly}" />
+                                <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                          ItemsSource="{x:Static sections:LibrarySectionViewModel.RatingFilters}"
+                                          SelectedItem="{Binding RatingFilter}" AutomationProperties.Name="Rating" />
+                            </StackPanel>
                             <TextBlock Text="Archive" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
                                       ItemsSource="{x:Static sections:LibrarySectionViewModel.ArchiveFilters}"
@@ -467,8 +488,24 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Preset" Binding="{Binding PresetText}" SortMemberPath="preset" Width="80" MinWidth="60"
+                <DataGridTextColumn x:Name="PresetColumn" Header="Preset" Binding="{Binding PresetText}" SortMemberPath="preset" Width="80" MinWidth="60"
                                     ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTemplateColumn Header="♥" SortMemberPath="favorite" Width="44" MinWidth="40">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <TextBlock Text="{Binding FavoriteText}" Style="{StaticResource GridCellText}"
+                                       Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="Rating" SortMemberPath="rating" Width="96" MinWidth="80">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <TextBlock Text="{Binding RatingText}" Style="{StaticResource GridCellText}"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">

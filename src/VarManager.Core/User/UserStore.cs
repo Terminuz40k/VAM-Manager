@@ -10,8 +10,13 @@ public sealed class PackageUserData
     /// <summary>A manual "look" / "not a look" choice; None (left out of the file) lets the heuristic decide.</summary>
     public LookOverride Look { get; set; }
 
+    public bool Favorite { get; set; }
+
+    /// <summary>1 to 5 stars; 0 for no rating.</summary>
+    public int Rating { get; set; }
+
     [JsonIgnore]
-    public bool IsEmpty => Look == LookOverride.None;
+    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0;
 }
 
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
@@ -64,30 +69,72 @@ public sealed class UserStore
         return result;
     }
 
-    /// <summary>The manual look choice for a Creator.Package, or None.</summary>
-    public LookOverride LookOverride(string? packageId)
+    public const int MaxRating = 5;
+
+    /// <summary>
+    /// After a change is saved, with the Creator.Package ids it touched, so every view showing
+    /// those packages can update in place.
+    /// </summary>
+    public event EventHandler<IReadOnlyCollection<string>>? Changed;
+
+    public bool IsFavorite(string? packageId) => Read(packageId, d => d.Favorite);
+
+    /// <summary>1 to 5, or 0 when not rated.</summary>
+    public int Rating(string? packageId) => Read(packageId, d => d.Rating);
+
+    public void SetFavorite(IEnumerable<string> packageIds, bool favorite) => Update(packageIds, d => d.Favorite = favorite);
+
+    /// <summary>Sets 1 to 5 stars; 0 clears the rating.</summary>
+    public void SetRating(IEnumerable<string> packageIds, int rating)
     {
-        if (packageId is null)
-            return Shared.LookOverride.None;
-        lock (_gate)
-            return _file.Packages.TryGetValue(packageId, out var data) ? data.Look : Shared.LookOverride.None;
+        var value = Math.Clamp(rating, 0, MaxRating);
+        Update(packageIds, d => d.Rating = value);
     }
 
+    /// <summary>The manual look choice for a Creator.Package, or None.</summary>
+    public LookOverride LookOverride(string? packageId) => Read(packageId, d => d.Look);
+
     /// <summary>Sets (or with None, clears) the manual look choice and saves user.json.</summary>
-    public void SetLookOverride(string packageId, LookOverride value)
+    public void SetLookOverride(string packageId, LookOverride value) => Update([packageId], d => d.Look = value);
+
+    private T Read<T>(string? packageId, Func<PackageUserData, T> get)
     {
+        if (packageId is null)
+            return default!;
         lock (_gate)
+            return _file.Packages.TryGetValue(packageId, out var data) ? get(data) : default!;
+    }
+
+    /// <summary>
+    /// Applies a change to each package, drops entries left empty, saves user.json once and raises
+    /// <see cref="Changed"/>. If the save fails the change stays in memory (and is saved with the
+    /// next change) and the exception is passed on.
+    /// </summary>
+    private void Update(IEnumerable<string> packageIds, Action<PackageUserData> change)
+    {
+        var ids = packageIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ids.Count == 0)
+            return;
+        try
         {
-            if (!_file.Packages.TryGetValue(packageId, out var data))
+            lock (_gate)
             {
-                if (value == Shared.LookOverride.None)
-                    return;
-                data = _file.Packages[packageId] = new PackageUserData();
+                foreach (var id in ids)
+                {
+                    if (!_file.Packages.TryGetValue(id, out var data))
+                        data = new PackageUserData();
+                    change(data);
+                    if (data.IsEmpty)
+                        _file.Packages.Remove(id);
+                    else
+                        _file.Packages[id] = data;
+                }
+                DataFile.Save(FilePath, _file);
             }
-            data.Look = value;
-            if (data.IsEmpty)
-                _file.Packages.Remove(packageId);
-            DataFile.Save(FilePath, _file);
+        }
+        finally
+        {
+            Changed?.Invoke(this, ids);
         }
     }
 }

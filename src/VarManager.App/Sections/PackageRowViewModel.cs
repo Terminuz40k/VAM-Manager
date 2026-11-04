@@ -15,6 +15,8 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private ThumbnailViewModel? _thumbnail;
     private bool _isSelected;
+    private bool _isFavorite;
+    private int _rating;
 
     public PackageRowViewModel(
         IndexRecord record,
@@ -152,4 +154,57 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         get => _isSelected;
         set => SetProperty(ref _isSelected, value);
     }
+
+    /// <summary>Favorite, kept in user.json per Creator.Package, so every version shares it.</summary>
+    public bool IsFavorite
+    {
+        get => _isFavorite;
+        private set
+        {
+            if (!SetProperty(ref _isFavorite, value))
+                return;
+            OnPropertyChanged(nameof(FavoriteText));
+            OnPropertyChanged(nameof(FavoriteGlyph));
+        }
+    }
+
+    /// <summary>The detail pane's heart: filled for a favorite, outlined otherwise.</summary>
+    public string FavoriteGlyph => _isFavorite ? "♥" : "♡";
+
+    /// <summary>1 to 5 stars, 0 when not rated.</summary>
+    public int Rating
+    {
+        get => _rating;
+        private set
+        {
+            if (!SetProperty(ref _rating, value))
+                return;
+            OnPropertyChanged(nameof(RatingText));
+            OnPropertyChanged(nameof(Stars));
+        }
+    }
+
+    /// <summary>"♥" for a favorite, else empty.</summary>
+    public string FavoriteText => _isFavorite ? "♥" : "";
+
+    /// <summary>"★★★☆☆", or empty when not rated.</summary>
+    public string RatingText => _rating == 0 ? "" : new string('★', _rating) + new string('☆', 5 - _rating);
+
+    /// <summary>The five stars of the detail pane, filled up to the rating.</summary>
+    public IReadOnlyList<RatingStar> Stars => [.. Enumerable.Range(1, 5).Select(n => new RatingStar(n, n <= _rating))];
+
+    public void SetMarks(bool favorite, int rating)
+    {
+        IsFavorite = favorite;
+        Rating = rating;
+    }
+}
+
+/// <summary>One star in the detail pane: its value and whether it is filled.</summary>
+public sealed record RatingStar(int Value, bool Filled)
+{
+    public string Glyph => Filled ? "★" : "☆";
+
+    /// <summary>The name screen readers and UI Automation see.</summary>
+    public string Name => Value == 1 ? "Rate 1 star" : $"Rate {Value} stars";
 }

@@ -117,7 +117,8 @@ public partial class App : Application
             StageRestoreAsync,
             record => LookDetection.For(record, user),
             SetLook,
-            looksOnly);
+            looksOnly,
+            user);
         librarySection = Section(looksOnly: false);
         looksSection = Section(looksOnly: true);
         looksSection.OpenInLibrary = librarySection.Open;
