@@ -36,6 +36,113 @@ namespace VarManager.Core.Shared
             return value;
         }
 
+        /// <summary>
+        /// Writes a value from <see cref="Parse"/> (or built the same way) as JSON the way VaM writes
+        /// it: three-space indents and <c>"key" : value</c>. Whole numbers are written without a fraction.
+        /// </summary>
+        public static string Write(object value)
+        {
+            var text = new StringBuilder();
+            WriteValue(text, value, 0);
+            return text.ToString();
+        }
+
+        private static void WriteValue(StringBuilder text, object value, int depth)
+        {
+            if (value == null)
+            {
+                text.Append("null");
+            }
+            else if (value is string)
+            {
+                WriteString(text, (string)value);
+            }
+            else if (value is bool)
+            {
+                text.Append((bool)value ? "true" : "false");
+            }
+            else if (value is double || value is int || value is long || value is float)
+            {
+                text.Append(Convert.ToDouble(value, CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture));
+            }
+            else if (value is IDictionary<string, object>)
+            {
+                var o = (IDictionary<string, object>)value;
+                if (o.Count == 0)
+                {
+                    text.Append("{ }");
+                    return;
+                }
+                text.Append("{ \n");
+                var first = true;
+                foreach (var pair in o)
+                {
+                    if (!first)
+                        text.Append(", \n");
+                    first = false;
+                    Indent(text, depth + 1);
+                    WriteString(text, pair.Key);
+                    text.Append(" : ");
+                    WriteValue(text, pair.Value, depth + 1);
+                }
+                text.Append('\n');
+                Indent(text, depth);
+                text.Append('}');
+            }
+            else if (value is IList<object>)
+            {
+                var list = (IList<object>)value;
+                if (list.Count == 0)
+                {
+                    text.Append("[ ]");
+                    return;
+                }
+                text.Append("[ \n");
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (i > 0)
+                        text.Append(", \n");
+                    Indent(text, depth + 1);
+                    WriteValue(text, list[i], depth + 1);
+                }
+                text.Append('\n');
+                Indent(text, depth);
+                text.Append(']');
+            }
+            else
+            {
+                WriteString(text, Convert.ToString(value, CultureInfo.InvariantCulture));
+            }
+        }
+
+        private static void Indent(StringBuilder text, int depth)
+        {
+            text.Append(' ', depth * 3);
+        }
+
+        private static void WriteString(StringBuilder text, string value)
+        {
+            text.Append('"');
+            foreach (var c in value)
+            {
+                switch (c)
+                {
+                    case '"': text.Append("\\\""); break;
+                    case '\\': text.Append("\\\\"); break;
+                    case '\n': text.Append("\\n"); break;
+                    case '\r': text.Append("\\r"); break;
+                    case '\t': text.Append("\\t"); break;
+                    default:
+                        if (c < ' ')
+                            text.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else
+                            text.Append(c);
+                        break;
+                }
+            }
+            text.Append('"');
+        }
+
         private object ReadValue()
         {
             SkipSpace();
