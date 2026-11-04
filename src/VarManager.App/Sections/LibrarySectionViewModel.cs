@@ -27,6 +27,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string FolderColumn = "folder";
     public const string LocationColumn = "location";
     public const string DependenciesColumn = "dependencies";
+    public const string ArchiveColumn = "archive";
 
     public const string GridMode = "grid";
     public const string ListMode = "list";
@@ -50,6 +51,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private string _searchText = "";
     private bool _missingOnly;
     private bool _unreadableOnly;
+    private ArchiveFilterOption? _archiveFilter;
     private IReadOnlyList<PackageRowViewModel> _rows = [];
     private Func<PackageRowViewModel, bool>? _filter;
     private string _summary = "No packages yet";
@@ -161,11 +163,31 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
+    /// <summary>The choices for the archive filter; the first, "Any", shows everything.</summary>
+    public static IReadOnlyList<ArchiveFilterOption> ArchiveFilters { get; } =
+    [
+        new ArchiveFilterOption("Any", null),
+        .. new[] { ArchiveState.NotArchived, ArchiveState.Differs, ArchiveState.Unverified, ArchiveState.Archived, ArchiveState.ArchiveOnly }
+            .Select(s => new ArchiveFilterOption(PackageRowViewModel.ArchiveName(s), s)),
+    ];
+
+    /// <summary>Only packages with this archive status; "Any" (or null) for all.</summary>
+    public ArchiveFilterOption ArchiveFilter
+    {
+        get => _archiveFilter ?? ArchiveFilters[0];
+        set
+        {
+            var option = value?.State is null ? null : value;
+            if (SetProperty(ref _archiveFilter, option))
+                FiltersChanged();
+        }
+    }
+
     /// <summary>The active filters as removable chips (the search box is not a chip).</summary>
     public ObservableCollection<FilterChip> Chips { get; } = [];
 
     public int ActiveFilterCount =>
-        (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0);
+        (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -328,11 +350,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             var installed = group.Where(r => r.Location == PackageLocation.AddonPackages).ToList();
             var shown = installed.Count > 0
                 ? installed
-                : [group.OrderBy(r => r.Location == PackageLocation.Archive ? 0 : 1).First()];
+                // Not installed: show the main archive copy, else a re-upload, else the inbox file.
+                : [group.OrderBy(r => r.Location != PackageLocation.Archive ? 2 : r.IsReupload ? 1 : 0).First()];
             foreach (var record in shown)
             {
                 var folder = record.Location == PackageLocation.AddonPackages ? FolderOf(record.Path, root) : "";
-                _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations));
+                _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, ArchiveStatusResolver.For(record, index)));
             }
         }
         BuildFolderTree();
@@ -439,6 +462,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_unreadableOnly && !row.IsUnreadable)
             return false;
+        if (_archiveFilter is { State: { } state } && row.ArchiveState != state)
+            return false;
         if (IsLocationFiltered && !row.Locations.Any(IsShown))
             return false;
         if (IsFolderFiltered && !InSelectedFolder(row))
@@ -472,11 +497,15 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Chips.Add(new FilterChip("Missing dependencies", new RelayCommand(() => MissingOnly = false)));
         if (_unreadableOnly)
             Chips.Add(new FilterChip("Unreadable", new RelayCommand(() => UnreadableOnly = false)));
+        if (_archiveFilter is not null)
+            Chips.Add(new FilterChip("Archive: " + _archiveFilter.Name.ToLowerInvariant(), new RelayCommand(() => ArchiveFilter = ArchiveFilters[0])));
     }
 
     private void ClearFilters()
     {
         _missingOnly = _unreadableOnly = false;
+        _archiveFilter = null;
+        OnPropertyChanged(nameof(ArchiveFilter));
         _state.HiddenLocations = null;
         RaiseLocations();
         OnPropertyChanged(nameof(MissingOnly));
@@ -632,6 +661,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         FolderColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.Folder, b.Folder)),
         LocationColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.LocationText, b.LocationText)),
         DependenciesColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.DependencyRank.CompareTo(b.DependencyRank)),
+        ArchiveColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.ArchiveRank.CompareTo(b.ArchiveRank)),
         _ => null,
     };
 
@@ -643,4 +673,11 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var relative = Path.GetRelativePath(addonPackagesRoot, directory);
         return relative == "." ? "(root)" : relative;
     }
+}
+
+/// <summary>One choice in the archive filter: a label and the status it keeps; null keeps everything.</summary>
+public sealed record ArchiveFilterOption(string Name, ArchiveState? State)
+{
+    /// <summary>The label, which is also what screen readers and UI Automation see for the item.</summary>
+    public override string ToString() => Name;
 }

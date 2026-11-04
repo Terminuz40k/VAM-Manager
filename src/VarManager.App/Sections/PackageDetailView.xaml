@@ -52,6 +52,17 @@
 
             <TextBlock Text="Location" Style="{StaticResource PaneHeader}" />
             <TextBlock Text="{Binding LocationText}" Style="{StaticResource PaneText}" />
+            <TextBlock Margin="0,2,0,0" Text="{Binding ArchiveText}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource PaneText}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ArchiveDiffers}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <TextBlock Margin="0,2,0,0" Text="{Binding FilePath}" Style="{StaticResource PaneText}" FontSize="12" />
             <TextBlock Margin="0,2,0,0" Text="{Binding Modified, StringFormat=Modified {0}}" Style="{StaticResource PaneText}" FontSize="12" />
             <TextBlock Margin="0,2,0,0" Text="{Binding License, StringFormat=License: {0}}" Style="{StaticResource PaneText}" FontSize="12" />

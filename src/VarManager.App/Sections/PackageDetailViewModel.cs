@@ -94,6 +94,20 @@ public sealed class PackageDetailViewModel
 
     public string FilePath => Record.Path;
 
+    /// <summary>"Archive: identical copy in the archive" and so on.</summary>
+    public string ArchiveText => Row.Archive.State switch
+    {
+        ArchiveState.Archived when Row.Archive.MatchedReupload => "Archive: identical to an archived re-upload",
+        ArchiveState.Archived => "Archive: identical copy in the archive",
+        ArchiveState.Differs => "Archive: the archive copy is a different file",
+        ArchiveState.Unverified => "Archive: a copy is there, not checked yet",
+        ArchiveState.ArchiveOnly when Record.IsReupload => "Archive: only an archived re-upload, not installed",
+        ArchiveState.ArchiveOnly => "Archive: only in the archive, not installed",
+        _ => "Archive: not archived",
+    };
+
+    public bool ArchiveDiffers => Row.ArchiveDiffers;
+
     public string Modified => Record.ModifiedUtc == default ? "" : Record.ModifiedUtc.ToLocalTime().ToString("g");
 
     public string? License => string.IsNullOrWhiteSpace(Record.LicenseType) ? null : Record.LicenseType;

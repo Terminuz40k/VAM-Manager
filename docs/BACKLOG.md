@@ -258,8 +258,8 @@ Track and maintain the creator-sorted archive.
 Per package: installed only, archived only, both, both but different (hash mismatch). Files under `_reuploads` are indexed as archived re-uploads of their package, not as duplicates. Shown as a column and a filter.
 
 Acceptance criteria:
-- [ ] Hash comparison runs only for packages present in both places
-- [ ] "Both but different" is resolved when the installed file matches the main archive copy or any re-upload
+- [x] Hash comparison runs only for packages present in both places
+- [x] "Both but different" is resolved when the installed file matches the main archive copy or any re-upload
 
 #### D4-2 Archive packages
 

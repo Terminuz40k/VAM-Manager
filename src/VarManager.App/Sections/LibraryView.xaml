@@ -204,7 +204,11 @@
                             <CheckBox Margin="0,4,0,12" Content="Inbox" IsChecked="{Binding ShowInbox}" />
                             <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
-                            <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
+                            <CheckBox Margin="0,4,0,12" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
+                            <TextBlock Text="Archive" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                      ItemsSource="{x:Static sections:LibrarySectionViewModel.ArchiveFilters}"
+                                      SelectedItem="{Binding ArchiveFilter}" AutomationProperties.Name="Archive status" />
                             <Button Margin="0,12,0,0" HorizontalAlignment="Left" Padding="10,4" Content="Clear filters"
                                     Command="{Binding ClearFiltersCommand}" />
                         </StackPanel>
@@ -417,6 +421,18 @@
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" SortMemberPath="location" Width="160" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTemplateColumn Header="Archive" SortMemberPath="archive" Width="125" MinWidth="80">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <TextBlock x:Name="Text" Text="{Binding ArchiveText}" Style="{StaticResource GridCellText}" />
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ArchiveDiffers}" Value="True">
+                                    <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
