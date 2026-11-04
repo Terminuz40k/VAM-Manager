@@ -15,6 +15,27 @@ public sealed class AppSettings : IVersionedData
     public FolderSettings Folders { get; set; } = new();
 
     public UiState Ui { get; set; } = new();
+
+    public StripSettings Strip { get; set; } = new();
+}
+
+/// <summary>What to do when a dependency you strip is used by the package (D11-2).</summary>
+public enum StripUsePolicy
+{
+    /// <summary>Warn only when the character uses it: appearance presets or a Person atom, not plugins.</summary>
+    WarnIfCharacter,
+    Warn,
+    Block,
+    SayNothing,
+}
+
+/// <summary>Choices for stripping dependencies (D11-2, docs/SPEC.md §7).</summary>
+public sealed class StripSettings
+{
+    /// <summary>Leave dependencies the package only uses for plugins unticked.</summary>
+    public bool KeepPluginDependencies { get; set; } = true;
+
+    public StripUsePolicy WhenUsed { get; set; } = StripUsePolicy.WarnIfCharacter;
 }
 
 /// <summary>The folders the user chooses. Everything else is derived from these (see <see cref="VamFolders"/>).</summary>

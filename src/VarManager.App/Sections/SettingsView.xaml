@@ -122,6 +122,26 @@
                 <ContentControl Content="{Binding Collections}" ContentTemplate="{StaticResource NameListTemplate}" Focusable="False" />
             </StackPanel>
 
+            <TextBlock Text="Stripping dependencies" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,4"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8" TextWrapping="Wrap"
+                       Text="Stripping removes dependencies from a package's meta.json, so VaM stops reporting them missing. The package keeps its name, and the archive keeps the original." />
+            <Border Margin="0,0,0,12" Padding="16,12" CornerRadius="6"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel>
+                    <CheckBox Content="Keep plugin dependencies" IsChecked="{Binding KeepPluginDependencies}" />
+                    <TextBlock Style="{StaticResource SecondaryText}" Margin="28,0,0,12" FontSize="12" TextWrapping="Wrap"
+                               Text="Dependencies the package only uses for plugins stay unticked. They are often small and widely used. You can still tick one by hand." />
+                    <TextBlock Text="When a stripped dependency is used by the package" FontWeight="SemiBold" Margin="0,0,0,6"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ComboBox HorizontalAlignment="Left" MinWidth="320" ItemsSource="{Binding StripUseOptions}" SelectedItem="{Binding SelectedStripUse}"
+                              DisplayMemberPath="Label" AutomationProperties.Name="When a stripped dependency is used by the package" />
+                    <TextBlock Style="{StaticResource SecondaryText}" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                               Text="{Binding SelectedStripUse.Description}" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="App data" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,4"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Style="{StaticResource SecondaryText}"

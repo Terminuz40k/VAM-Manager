@@ -74,6 +74,8 @@ public sealed class PackageDetailViewModel
             .Select(r => new PackageLinkViewModel(r.FullName ?? System.IO.Path.GetFileName(r.Path), "", PackageLinkState.Installed, new RelayCommand(() => open(r))))
             .ToList();
         Contents = ContentsText(record.Content);
+        if (actions?.Stripper is { } stripper && record.Location == PackageLocation.AddonPackages && !record.Unreadable && record.Dependencies.Count > 0)
+            Strip = new StripPanelViewModel(record, stripper);
     }
 
     /// <summary>Used-by entries listed in the pane; a popular dependency can have thousands.</summary>
@@ -154,6 +156,11 @@ public sealed class PackageDetailViewModel
     public string? UsedByMore => UsedByCount > UsedBy.Count ? $"and {UsedByCount - UsedBy.Count:N0} more" : null;
 
     public bool HasIndirectMissing => IndirectMissing.Count > 0;
+
+    /// <summary>Stripping dependencies from meta.json (D11-2); null when the package can't be stripped.</summary>
+    public StripPanelViewModel? Strip { get; }
+
+    public bool CanStrip => Strip is not null;
 
     /// <summary>"2 scenes (3 people) · 1 look · 4 hair"; null when the contents weren't read.</summary>
     public string? Contents { get; }

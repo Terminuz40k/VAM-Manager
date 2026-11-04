@@ -129,16 +129,26 @@ public static class ReferenceRewriter
             }
         }
 
-        if (zip.GetEntry(VarRepacker.MetaEntry) is { } meta && (spec.AddDependencies.Count > 0 || removed.Count > 0))
+        var stripped = new List<string>();
+        if (zip.GetEntry(VarRepacker.MetaEntry) is { } meta && (spec.AddDependencies.Count > 0 || removed.Count > 0 || spec.RemoveDependencies.Count > 0))
         {
             var (text, bom) = ReadText(meta);
-            changes[meta.FullName] = Encode(UpdateMeta(text, spec.AddDependencies.Select(d => (d.FullName, d.License)), removed), bom);
+            changes[meta.FullName] = Encode(UpdateMeta(text, spec.AddDependencies.Select(d => (d.FullName, d.License)), removed, spec.RemoveDependencies, stripped), bom);
         }
-        return new RepackChanges(changes, removedFiles, rewrittenEntries, [.. spec.AddDependencies.Select(d => d.FullName)], rewritten, bytes);
+        return new RepackChanges(changes, removedFiles, rewrittenEntries, [.. spec.AddDependencies.Select(d => d.FullName)], rewritten, bytes, stripped);
     }
 
-    /// <summary>Adds the dependencies (if missing) and drops removed files from the content list.</summary>
-    public static string UpdateMeta(string json, IEnumerable<(string FullName, string? License)> dependencies, IReadOnlySet<string> removed)
+    /// <summary>
+    /// Adds the dependencies (if missing), drops removed files from the content list, and strips the
+    /// top-level dependencies named in <paramref name="strip"/> (with everything nested under them),
+    /// adding the names actually stripped, as meta.json spells them, to <paramref name="stripped"/>.
+    /// </summary>
+    public static string UpdateMeta(
+        string json,
+        IEnumerable<(string FullName, string? License)> dependencies,
+        IReadOnlySet<string> removed,
+        IReadOnlyCollection<string>? strip = null,
+        List<string>? stripped = null)
     {
         var node = JsonNode.Parse(json.TrimStart('﻿'), new JsonNodeOptions { PropertyNameCaseInsensitive = true },
             new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
@@ -152,6 +162,14 @@ public static class ReferenceRewriter
                 continue;
             deps[fullName] = new JsonObject { ["licenseType"] = license ?? "", ["dependencies"] = new JsonObject() };
         }
+        if (strip is { Count: > 0 })
+        {
+            foreach (var key in deps.Select(d => d.Key).Where(k => strip.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList())
+            {
+                deps.Remove(key);
+                stripped?.Add(key);
+            }
+        }
         if (node["contentList"] is JsonArray content)
         {
             for (var i = content.Count - 1; i >= 0; i--)
@@ -163,7 +181,7 @@ public static class ReferenceRewriter
         return node.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
 
-    private static (string Text, bool Bom) ReadText(ZipArchiveEntry entry)
+    internal static (string Text, bool Bom) ReadText(ZipArchiveEntry entry)
     {
         using var stream = entry.Open();
         using var memory = new MemoryStream();

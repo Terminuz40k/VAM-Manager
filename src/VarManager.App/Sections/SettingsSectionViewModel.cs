@@ -76,10 +76,53 @@ public sealed class SettingsSectionViewModel : SectionViewModel
         private set => SetProperty(ref _saveError, value);
     }
 
+    /// <summary>Stripping (D11-2): what is ticked and what a used dependency warns about.</summary>
+    public StripSettings Strip => _settings.Strip;
+
+    /// <summary>Leave dependencies the package only uses for plugins unticked when stripping.</summary>
+    public bool KeepPluginDependencies
+    {
+        get => _settings.Strip.KeepPluginDependencies;
+        set
+        {
+            if (_settings.Strip.KeepPluginDependencies == value)
+                return;
+            _settings.Strip.KeepPluginDependencies = value;
+            OnPropertyChanged();
+            Save();
+        }
+    }
+
+    public IReadOnlyList<StripUseOption> StripUseOptions { get; } =
+    [
+        new(StripUsePolicy.WarnIfCharacter, "Warn only if it affects the character", "Its appearance presets, or a Person in its scenes, use it: clothing, hair, morphs, skin, decals. Plugins and the rest of the scene don't count."),
+        new(StripUsePolicy.Warn, "Warn", "Warn for any use, the scene's environment and plugins included."),
+        new(StripUsePolicy.Block, "Block", "Refuse to strip a dependency the package uses."),
+        new(StripUsePolicy.SayNothing, "Say nothing", "Strip without checking what uses it."),
+    ];
+
+    public StripUseOption SelectedStripUse
+    {
+        get => StripUseOptions.First(o => o.Value == _settings.Strip.WhenUsed);
+        set
+        {
+            if (value is null || _settings.Strip.WhenUsed == value.Value)
+                return;
+            _settings.Strip.WhenUsed = value.Value;
+            OnPropertyChanged();
+            Save();
+        }
+    }
+
     private void OnFoldersChanged()
     {
         Validation = FolderValidator.Validate(_settings.Folders);
         ApplyValidation();
+        Save();
+    }
+
+    private void Save()
+    {
         try
         {
             _save(_settings);
@@ -102,3 +145,6 @@ public sealed class SettingsSectionViewModel : SectionViewModel
         }
     }
 }
+
+/// <summary>One choice for what a stripped dependency in use does.</summary>
+public sealed record StripUseOption(StripUsePolicy Value, string Label, string Description);
