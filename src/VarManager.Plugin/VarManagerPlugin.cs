@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using MVR.FileManagementSecure;
 using UnityEngine;
@@ -8,8 +9,9 @@ namespace VarManager.Plugin
 {
     /// <summary>
     /// Var Manager inside VaM (P1): a session plugin that reads the index the desktop app writes to
-    /// Saves/PluginData/VarManager/index.json (docs/bridge.md) and shows what it found. The look
-    /// browser (P2) and actions (P3) build on this.
+    /// Saves/PluginData/VarManager/index.json (docs/bridge.md) and shows what it found. The list can
+    /// be narrowed and ordered with the look browser's filters (P2-1); the thumbnail grid (P2-2) and
+    /// actions (P3) build on this.
     /// </summary>
     /// <remarks>
     /// Compiled by VaM's plugin compiler together with the plugin-compatible sources in Shared/, so
@@ -19,6 +21,12 @@ namespace VarManager.Plugin
     {
         public const string IndexPath = "Saves/PluginData/VarManager/index.json";
 
+        /// <summary>Looks listed at once; the grid (P2-2) pages instead.</summary>
+        public const int MaxListed = 200;
+
+        private static readonly List<string> SortNames = new List<string> { "Favorites first", "Name", "Rating", "Size" };
+
+        private readonly LookQuery _query = new LookQuery();
         private JSONStorableString _status;
         private JSONStorableString _looks;
         private PluginIndex _index;
@@ -36,6 +44,15 @@ namespace VarManager.Plugin
                 CreateTextField(_status).height = 120f;
                 var reload = CreateButton("Reload Var Manager's index");
                 reload.button.onClick.AddListener(Reload);
+                CreateToggle(new JSONStorableBool("Favorites only", false, on => { _query.FavoritesOnly = on; Show(); }));
+                CreateToggle(new JSONStorableBool("No preset only", false, on => { _query.NoPresetOnly = on; Show(); }));
+                CreateToggle(new JSONStorableBool("Missing dependencies only", false, on => { _query.MissingDependenciesOnly = on; Show(); }));
+                CreatePopup(new JSONStorableStringChooser("Sort", SortNames, SortNames[0], "Sort", name =>
+                {
+                    var at = SortNames.IndexOf(name);
+                    _query.Sort = at < 0 ? LookSort.Favorites : (LookSort)at;
+                    Show();
+                }));
                 _looks = new JSONStorableString("Looks", "");
                 CreateTextField(_looks, true).height = 1100f;
                 Reload();
@@ -58,6 +75,16 @@ namespace VarManager.Plugin
             }
 
             _index = BridgeIndexReader.Parse(FileManagerSecure.ReadAllText(IndexPath));
+            Show();
+        }
+
+        /// <summary>Shows the counts and the looks the filters let through.</summary>
+        private void Show()
+        {
+            if (_status == null || _looks == null)
+                return;
+            if (_index == null)
+                return;
             if (_index.Error != null)
             {
                 _status.val = _index.Error;
@@ -77,16 +104,15 @@ namespace VarManager.Plugin
                 if (look.MissingDependencies.Count > 0)
                     missing++;
             }
+            var shown = LookFilter.Apply(_index.Looks, _query);
             _status.val = string.Format(
-                "{0} looks ({1} installed) from Var Manager, exported {2}.\n{3} have no appearance preset; {4} are missing dependencies.",
-                _index.Looks.Count, installed, _index.ExportedAt, withoutPreset, missing);
+                "{0} looks ({1} installed) from Var Manager, exported {2}.\n{3} have no appearance preset; {4} are missing dependencies.\nShowing {5}.",
+                _index.Looks.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(shown.Count, installed));
 
             var text = new StringBuilder();
-            var shown = 0;
-            foreach (var look in _index.Looks)
+            int pages;
+            foreach (var look in LookFilter.Page(shown, 0, MaxListed, out pages))
             {
-                if (!look.Installed)
-                    continue;
                 text.Append(look.FullName);
                 if (look.Favorite)
                     text.Append("  ♥");
@@ -97,12 +123,9 @@ namespace VarManager.Plugin
                 if (look.MissingDependencies.Count > 0)
                     text.Append("  (").Append(look.MissingDependencies.Count).Append(" missing)");
                 text.Append('\n');
-                if (++shown >= 200)
-                {
-                    text.Append("…\n");
-                    break;
-                }
             }
+            if (pages > 1)
+                text.Append("…\n");
             _looks.val = text.ToString();
         }
     }

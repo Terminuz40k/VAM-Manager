@@ -43,6 +43,28 @@ public class UIDynamicButton : UIDynamic
 
 public class UIDynamicTextField : UIDynamic { }
 
+public class UIDynamicToggle : UIDynamic { }
+
+public class UIDynamicPopup : UIDynamic { }
+
+public class JSONStorableBool
+{
+    public delegate void SetBoolCallback(bool val);
+
+    public JSONStorableBool(string paramName, bool startingValue, SetBoolCallback callback) { val = startingValue; }
+
+    public bool val { get; set; }
+}
+
+public class JSONStorableStringChooser
+{
+    public delegate void SetStringCallback(string val);
+
+    public JSONStorableStringChooser(string paramName, System.Collections.Generic.List<string> choicesList, string startingValue, string displayName, SetStringCallback callback) { val = startingValue; }
+
+    public string val { get; set; }
+}
+
 public class JSONStorableString
 {
     public JSONStorableString(string name, string startingValue) { val = startingValue; }
@@ -64,4 +86,8 @@ public class MVRScript : UnityEngine.MonoBehaviour
     public UIDynamicButton CreateButton(string label, bool rightSide = false) { return new UIDynamicButton(); }
 
     public UIDynamicTextField CreateTextField(JSONStorableString jss, bool rightSide = false) { return new UIDynamicTextField(); }
+
+    public UIDynamicToggle CreateToggle(JSONStorableBool jsb, bool rightSide = false) { return new UIDynamicToggle(); }
+
+    public UIDynamicPopup CreatePopup(JSONStorableStringChooser jsc, bool rightSide = false) { return new UIDynamicPopup(); }
 }

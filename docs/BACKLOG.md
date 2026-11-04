@@ -563,8 +563,8 @@ Session plugin that reads the exported index.
 Search by creator and name; filters: tags, favorites, collections, no preset, missing dependencies, modified physics (once P5 exports it). Pure logic over `PluginIndex`.
 
 Acceptance criteria:
-- [ ] Every filter and search combination is unit-tested
-- [ ] Sort: favorites first, then rating, then name (and by name or newest on request)
+- [x] Every filter and search combination is unit-tested
+- [x] Sort: favorites first, then rating, then name (and by name, rating or size on request; the index has no date to sort by)
 
 #### P2-2 Look browser UI — **verify in VaM**
 
