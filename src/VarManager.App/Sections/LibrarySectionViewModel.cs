@@ -8,6 +8,7 @@ using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
 using VarManager.Core.Settings;
 using VarManager.Core.Shared;
+using VarManager.Core.Strip;
 using VarManager.Core.User;
 
 namespace VarManager.App.Sections;
@@ -160,7 +161,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             () => DebloatStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages));
         RestoreOriginalCommand = new RelayCommand(
             () => _ = StageAsync(RestoreOriginalStager!, PackageLocation.AddonPackages),
-            () => RestoreOriginalStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.ArchiveState == ArchiveState.Differs));
+            () => RestoreOriginalStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.ArchiveState is ArchiveState.Differs or ArchiveState.Stripped));
         DisableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: true), () => CanBulkCreator);
         EnableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: false), () => CanBulkCreator);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
@@ -457,6 +458,60 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>Strips dependencies from one package's meta.json, from its detail pane (D11-2). Set by the app.</summary>
     public StripActions? Stripper { get; set; }
 
+    private IReadOnlyList<RedoOffer> _redoOffers = [];
+    private string? _redoNotice;
+
+    /// <summary>"2 new versions of packages you stripped still have the stripped dependencies." Null when there are none or it was dismissed.</summary>
+    public string? RedoNotice
+    {
+        get => _redoNotice;
+        private set
+        {
+            if (SetProperty(ref _redoNotice, value))
+                OnPropertyChanged(nameof(HasRedoNotice));
+        }
+    }
+
+    public bool HasRedoNotice => _redoNotice is not null;
+
+    /// <summary>Stages every redo offer (D11-3).</summary>
+    public ICommand RedoStripsCommand => _redoStripsCommand ??= new RelayCommand(() => _ = RedoStripsAsync(), () => _redoOffers.Count > 0 && Stripper?.StageRedo is not null && !_isStaging);
+
+    public ICommand DismissRedoCommand => _dismissRedoCommand ??= new RelayCommand(() => RedoNotice = null);
+
+    private ICommand? _redoStripsCommand;
+    private ICommand? _dismissRedoCommand;
+
+    private void UpdateRedoOffers(PackageIndex index)
+    {
+        _redoOffers = Stripper is null || LooksOnly ? [] : Stripper.RedoOffers(index);
+        RedoNotice = _redoOffers.Count switch
+        {
+            0 => null,
+            1 => $"A new version of a package you stripped still has the stripped dependencies: {_redoOffers[0].Package.FullName}.",
+            var n => $"{n:N0} new versions of packages you stripped still have the stripped dependencies.",
+        };
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task RedoStripsAsync()
+    {
+        if (Stripper?.StageRedo is not { } stage || _redoOffers.Count == 0)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await stage(_redoOffers);
+            RedoNotice = null;
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
     /// <summary>Stages putting the archive original back over selected packages that were changed. Set by the app.</summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? RestoreOriginalStager { get; set; }
 
@@ -672,7 +727,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public static IReadOnlyList<ArchiveFilterOption> ArchiveFilters { get; } =
     [
         new ArchiveFilterOption("Any", null),
-        .. new[] { ArchiveState.NotArchived, ArchiveState.Differs, ArchiveState.Unverified, ArchiveState.Archived, ArchiveState.ArchiveOnly }
+        .. new[] { ArchiveState.NotArchived, ArchiveState.Differs, ArchiveState.Unverified, ArchiveState.Archived, ArchiveState.Stripped, ArchiveState.ArchiveOnly }
             .Select(s => new ArchiveFilterOption(PackageRowViewModel.ArchiveName(s), s)),
     ];
 
@@ -955,7 +1010,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 if (LooksOnly && look?.IsLook != true)
                     continue;
                 var folder = record.Location == PackageLocation.AddonPackages ? FolderOf(record.Path, root) : "";
-                var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, ArchiveStatusResolver.For(record, index), look);
+                var archive = _user is null ? ArchiveStatusResolver.For(record, index) : StripLog.Status(record, index, _user);
+                var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, archive, look);
                 if (_user is not null)
                     row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId), _user.Tags(record.PackageId),
                         record.PackageId is { } id && collections!.TryGetValue(id, out var inCollections) ? inCollections : null);
@@ -966,6 +1022,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
         BuildFolderTree();
         Apply();
+        UpdateRedoOffers(index);
         if (selectedPaths.Count > 0)
             Selection.Select(Rows.Where(r => selectedPaths.Contains(r.Path)));
         UpdateDetail();

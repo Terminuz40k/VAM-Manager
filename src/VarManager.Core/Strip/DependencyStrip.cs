@@ -215,7 +215,15 @@ public sealed class StripPlanner
     /// <param name="hash">SHA-256 of a file; the app passes one backed by the index's hashes.</param>
     public StripPlanner(Func<string, string>? hash = null) => _archive = new ArchivePlanner(hash);
 
-    public StripPlan Plan(IndexRecord package, IReadOnlyList<StripCandidate> candidates, IEnumerable<string> strip, PackageIndex index, string? archiveRoot, StripSettings settings)
+    /// <param name="stripped">The strip already in place on this version (D11-3): its archive original is used, so the stripped file is never archived.</param>
+    public StripPlan Plan(
+        IndexRecord package,
+        IReadOnlyList<StripCandidate> candidates,
+        IEnumerable<string> strip,
+        PackageIndex index,
+        string? archiveRoot,
+        StripSettings settings,
+        User.StripRecord? stripped = null)
     {
         var names = strip.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (package.Location != PackageLocation.AddonPackages || package.Unreadable)
@@ -227,11 +235,17 @@ public sealed class StripPlanner
         if (blocked)
             return Problem(package, names, warnings, "The package uses what you ticked, and Settings say to block that.");
 
-        var (archiveCopy, needsCopy, problem) = ArchiveFirst.Resolve(package, index, archiveRoot, _archive, "stripped");
+        var (archiveCopy, needsCopy, problem) = stripped is not null && File.Exists(stripped.ArchiveCopy)
+            ? (stripped.ArchiveCopy, false, null)
+            : ArchiveFirst.Resolve(package, index, archiveRoot, _archive, "stripped");
         if (problem is not null)
             return Problem(package, names, warnings, problem);
 
-        var spec = new RepackSpec { RemoveDependencies = names };
+        var spec = new RepackSpec
+        {
+            RemoveDependencies = names,
+            ChangedFrom = stripped is { StrippedSha256: { } changed } ? new RepackDerivation(stripped.OriginalSha256, changed) : null,
+        };
         string newMeta;
         try
         {

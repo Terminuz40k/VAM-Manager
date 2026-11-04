@@ -106,6 +106,7 @@ VaM has no per-package option to ignore missing dependencies (checked by the use
 - **No extra copies.** The repack replaces the installed file in place, and its archive original is the one the archive keeps anyway. The log stores only the removed `meta.json` text. Stripped files are never archived; the original plus the log rebuild them.
 - **Log** (in `user.json`, keyed by `Creator.Package`): the version, the date, each removed dependency with the exact `meta.json` block removed, the original's SHA-256 and the stripped file's SHA-256. The package's detail pane shows it.
 - **Restore** puts the archive copy whose SHA-256 matches the recorded original back over the stripped file (staged, atomic, and verified against that SHA-256). The stripped file is replaced, not recycled: the archive original and the log can rebuild it, so keeping it would only waste space. The log entry is marked restored, not deleted.
+- **Stripping a stripped package again** starts from the stripped file and adds to the same log entry. The repack checks that the archive copy still has the original's SHA-256 and the file still has the logged stripped SHA-256; if the file changed in between, it refuses until the original is restored.
 - **A new version** of a stripped package arrives with the original `meta.json`. The app offers to redo the strip from the log; one click stages it.
 - One package at a time for now; stripping a dependency from many packages at once is a later item (D11-4).
 

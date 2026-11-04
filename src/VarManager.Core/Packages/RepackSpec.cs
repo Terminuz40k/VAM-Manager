@@ -9,6 +9,12 @@ namespace VarManager.Core.Packages;
 public sealed record RepackDependency(string FullName, string? License);
 
 /// <summary>
+/// The package is Var Manager's own earlier change of an archived original (a second strip, D11-3):
+/// the archive copy must still have the original's SHA-256, and the file the one logged after that change.
+/// </summary>
+public sealed record RepackDerivation(string OriginalSha256, string ChangedSha256);
+
+/// <summary>
 /// What a queued repack does to a package, small enough for pending.json: entries to remove,
 /// SELF:/ paths to repoint, dependencies to add or strip. The new contents are worked out from the package
 /// when the step runs (the queue checks first that the package hasn't changed since staging).
@@ -24,6 +30,9 @@ public sealed record RepackSpec
 
     /// <summary>Top-level meta.json dependencies to remove, with their nested ones (D11-2).</summary>
     public List<string> RemoveDependencies { get; init; } = [];
+
+    /// <summary>Set when the package was already changed by Var Manager; null for an untouched package.</summary>
+    public RepackDerivation? ChangedFrom { get; init; }
 
     /// <summary>"remove 4 files, repoint 4 paths, add dependency Gale.Bob.3".</summary>
     public string Describe()
@@ -98,7 +107,7 @@ public static class RepackStep
             return new FileOpResult(FileOpKind.Replace, path, path, FileOpOutcome.Failed, Message: $"The package couldn't be read: {ex.Message}", DryRun: options.DryRun);
         }
         var before = new FileInfo(path).Length;
-        var result = VarRepacker.Repack(ops, path, changes.Changes, archiveCopy ?? step.ArchiveCopy, options);
+        var result = VarRepacker.Repack(ops, path, changes.Changes, archiveCopy ?? step.ArchiveCopy, options, derivation: step.Repack.ChangedFrom);
         if (!result.Succeeded)
             return result;
         var freed = result.Outcome == FileOpOutcome.Done && result.Size is { } after ? before - after : changes.BytesRemoved;

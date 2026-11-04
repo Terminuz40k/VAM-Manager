@@ -121,6 +121,33 @@
                 <ItemsControl ItemsSource="{Binding IndirectMissing}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
             </StackPanel>
 
+            <!-- Strip record (D11-3): what was stripped and Restore, or the offer to redo an earlier strip. -->
+            <StackPanel DataContext="{Binding StripHistory}" Visibility="{Binding DataContext.HasStripHistory, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Visibility="{Binding IsStripped, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Stripped" Style="{StaticResource PaneHeader}" />
+                    <TextBlock Text="{Binding StrippedText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
+                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Removed}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Json}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,4,0,0" Text="{Binding OriginalText}" Style="{StaticResource PaneText}" FontSize="12" TextWrapping="Wrap" />
+                    <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Restore original"
+                            Command="{Binding DataContext.Actions.RestoreOriginalCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            ToolTip="Stage putting the archive original back over the stripped file. Nothing changes until you apply it on the Pending screen." />
+                </StackPanel>
+                <StackPanel Visibility="{Binding HasRedo, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Strip like the earlier version" Style="{StaticResource PaneHeader}" />
+                    <TextBlock Text="{Binding RedoText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
+                    <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip the same dependencies" Command="{Binding RedoCommand}"
+                            ToolTip="Stage the same strip on this version. Nothing changes until you apply it on the Pending screen." />
+                    <TextBlock Margin="0,6,0,0" Text="{Binding Status}" Style="{StaticResource PaneText}" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+
             <!-- Strip dependencies (D11-2): tick, see the new meta.json and the warnings, stage. -->
             <StackPanel Visibility="{Binding CanStrip, Converter={StaticResource BoolToVisibility}}">
                 <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip dependencies…"

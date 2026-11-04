@@ -100,7 +100,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public ArchiveState ArchiveState => Archive.State;
 
-    /// <summary>"Not archived", "Archived", "Differs", "Not checked" or "Archive only".</summary>
+    /// <summary>"Not archived", "Archived", "Differs", "Not checked", "Stripped" or "Archive only".</summary>
     public string ArchiveText => ArchiveName(Archive.State);
 
     /// <summary>Sort key: the ones that need attention first (differs, not archived), archive-only last.</summary>
@@ -109,7 +109,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         ArchiveState.Differs => 0,
         ArchiveState.NotArchived => 1,
         ArchiveState.Unverified => 2,
-        ArchiveState.Archived => 3,
+        ArchiveState.Archived or ArchiveState.Stripped => 3,
         _ => 4,
     };
 
@@ -121,6 +121,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         ArchiveState.Archived => "Archived",
         ArchiveState.Differs => "Differs",
         ArchiveState.Unverified => "Not checked",
+        ArchiveState.Stripped => "Stripped",
         _ => "Archive only",
     };
 

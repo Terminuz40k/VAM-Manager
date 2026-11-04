@@ -1,0 +1,126 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using VarManager.Core.Debloat;
+using VarManager.Core.Files;
+using VarManager.Core.Index;
+using VarManager.Core.Packages;
+using VarManager.Core.Pending;
+using VarManager.Core.Shared;
+using VarManager.Core.User;
+
+namespace VarManager.Core.Strip;
+
+/// <summary>A newer version of a stripped package that still has some of the stripped dependencies (D11-3).</summary>
+public sealed record RedoOffer(IndexRecord Package, StripRecord From, IReadOnlyList<string> Dependencies);
+
+/// <summary>
+/// The strip log (D11-3): written after Apply, read for the Stripped archive status, the detail
+/// pane, restoring the original and redoing a strip on a new version.
+/// </summary>
+public static class StripLog
+{
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
+    /// <summary>
+    /// The package's archive status, with <see cref="ArchiveState.Stripped"/> for an installed
+    /// version Var Manager stripped: its archive copy is the original, so it isn't a different file.
+    /// </summary>
+    public static ArchiveStatus Status(IndexRecord record, PackageIndex index, UserStore user)
+    {
+        var status = ArchiveStatusResolver.For(record, index);
+        if (record.Location != PackageLocation.AddonPackages
+            || status.State is not (ArchiveState.Differs or ArchiveState.Unverified)
+            || user.ActiveStrip(record.FullName) is not { } strip)
+            return status;
+        return new ArchiveStatus(ArchiveState.Stripped, index.ByPath(strip.ArchiveCopy));
+    }
+
+    /// <summary>
+    /// After Apply: logs every strip that was done, with the exact meta.json blocks removed (read
+    /// from the archive original) and both SHA-256s, and marks strips restored when their original
+    /// was put back.
+    /// </summary>
+    /// <param name="hash">SHA-256 of a file; tests can pass a counter.</param>
+    public static void Update(QueueRunReport report, UserStore user, Func<string, string>? hash = null)
+    {
+        if (report.DryRun)
+            return;
+        hash ??= FileHash.Sha256;
+        var now = DateTimeOffset.Now;
+        var restored = new List<string>();
+        foreach (var result in report.Entries.Where(e => e.Status == EntryRunStatus.Done))
+        {
+            var entry = result.Entry;
+            restored.AddRange(entry.Steps.Where(s => s.Kind == PendingStepKind.RestoreOriginal).Select(s => Path.GetFileNameWithoutExtension(s.Source)));
+            if (entry.Action != StripPlanner.Action
+                || entry.Steps.LastOrDefault(s => s.Kind == PendingStepKind.Repack) is not { Repack.RemoveDependencies.Count: > 0, ArchiveCopy: { } archive } repack)
+                continue;
+            user.RecordStrip(new StripRecord
+            {
+                FullName = Path.GetFileNameWithoutExtension(repack.Source),
+                StrippedAt = now,
+                Dependencies = Blocks(archive, repack.Repack!.RemoveDependencies),
+                OriginalSha256 = hash(archive),
+                StrippedSha256 = File.Exists(repack.Source) ? hash(repack.Source) : null,
+                ArchiveCopy = archive,
+            });
+        }
+        if (restored.Count > 0)
+            user.MarkStripsRestored(restored, now);
+    }
+
+    /// <summary>The meta.json blocks of <paramref name="names"/> in a package, as spelled there; just the names if it can't be read.</summary>
+    public static List<StrippedDependency> Blocks(string varPath, IEnumerable<string> names)
+    {
+        var wanted = names.ToList();
+        try
+        {
+            using var zip = ZipFile.OpenRead(varPath);
+            var meta = zip.GetEntry(VarRepacker.MetaEntry) ?? throw new InvalidDataException("The package has no meta.json.");
+            var deps = (StripAnalyzer.Parse(ReferenceRewriter.ReadText(meta).Text) as JsonObject)?["dependencies"] as JsonObject;
+            return wanted.Select(name =>
+            {
+                var found = deps?.FirstOrDefault(d => string.Equals(d.Key, name, StringComparison.OrdinalIgnoreCase));
+                return found is { Key: { } key } pair
+                    ? new StrippedDependency { Name = key, Json = pair.Value?.ToJsonString(Indented) ?? "null" }
+                    : new StrippedDependency { Name = name };
+            }).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+        {
+            return wanted.Select(n => new StrippedDependency { Name = n }).ToList();
+        }
+    }
+
+    /// <summary>
+    /// The redo offer for an installed version: an earlier version of the package was stripped (and
+    /// not restored), this one isn't, and it still has some of those dependencies.
+    /// </summary>
+    public static RedoOffer? RedoFor(IndexRecord record, UserStore user)
+    {
+        if (record.Location != PackageLocation.AddonPackages || record.Unreadable || record.Version is not { } version || user.ActiveStrip(record.FullName) is not null)
+            return null;
+        var earlier = user.Strips(record.PackageId)
+            .Where(s => s.IsActive && VersionOf(s.FullName) < version)
+            .OrderBy(s => VersionOf(s.FullName))
+            .LastOrDefault();
+        if (earlier is null)
+            return null;
+        var names = earlier.Dependencies.Select(d => d.Name)
+            .Where(n => record.Dependencies.Contains(n, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        return names.Count == 0 ? null : new RedoOffer(record, earlier, names);
+    }
+
+    /// <summary>Every installed version that can have an earlier strip redone.</summary>
+    public static IReadOnlyList<RedoOffer> RedoOffers(PackageIndex index, UserStore user) =>
+        index.Records
+            .Where(r => r.Location == PackageLocation.AddonPackages && user.Strips(r.PackageId).Count > 0)
+            .Select(r => RedoFor(r, user))
+            .OfType<RedoOffer>()
+            .ToList();
+
+    private static int VersionOf(string fullName) =>
+        PackageName.TryParseFullName(fullName, out var name, out _) ? name.Version : 0;
+}

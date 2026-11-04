@@ -219,9 +219,16 @@ public partial class App : Application
             var staged = 0;
             foreach (var record in records.Where(r => r.Location == PackageLocation.AddonPackages))
             {
-                if (ArchiveStatusResolver.ArchiveCopies(record, index).FirstOrDefault(c => !c.IsReupload) is { } original)
+                // A stripped version goes back to the archive copy whose SHA-256 the strip log recorded (D11-3).
+                var strip = user.ActiveStrip(record.FullName);
+                var copies = ArchiveStatusResolver.ArchiveCopies(record, index);
+                var original = strip is null
+                    ? copies.FirstOrDefault(c => !c.IsReupload)?.Path
+                    : copies.FirstOrDefault(c => string.Equals(c.Sha256, strip.OriginalSha256, StringComparison.OrdinalIgnoreCase))?.Path
+                        ?? (File.Exists(strip.ArchiveCopy) ? strip.ArchiveCopy : null);
+                if (original is not null)
                 {
-                    DebloatPlanner.StageRestore(queue, record, original.Path);
+                    DebloatPlanner.StageRestore(queue, record, original);
                     staged++;
                 }
             }
@@ -237,9 +244,42 @@ public partial class App : Application
                 return StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null);
             }),
             (record, candidates, names) => Task.Run(() =>
-                stripper.Plan(record, candidates, names, library.Current, settingsSection.Validation.ArchiveRoot, _settings!.Strip)),
+                stripper.Plan(record, candidates, names, library.Current, settingsSection.Validation.ArchiveRoot, _settings!.Strip, user.ActiveStrip(record.FullName))),
             plan => StripPlanner.Stage(queue, plan) ? "Staged. Apply it on the Pending screen." : "It is in the Pending queue already.",
-            () => _settings!.Strip);
+            () => _settings!.Strip)
+        {
+            Active = record => user.ActiveStrip(record.FullName),
+            RedoFor = record => StripLog.RedoFor(record, user),
+            RedoOffers = index => StripLog.RedoOffers(index, user),
+            StageRedo = StageRedoAsync,
+        };
+        // Redo (D11-3): the same dependencies, checked against the settings like any strip.
+        async Task<string> StageRedoAsync(IReadOnlyList<RedoOffer> offers)
+        {
+            var index = library.Current;
+            var root = settingsSection.Validation.ArchiveRoot;
+            var settings = _settings!.Strip;
+            var plans = await Task.Run(() => offers.Select(offer =>
+            {
+                try
+                {
+                    var graph = new DependencyGraph(index);
+                    using var zip = System.IO.Compression.ZipFile.OpenRead(offer.Package.Path);
+                    var candidates = StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null);
+                    return stripper.Plan(offer.Package, candidates, offer.Dependencies, index, root, settings);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    return new StripPlan(offer.Package, offer.Dependencies, null, null, false, null, [], $"The package couldn't be read: {ex.Message}");
+                }
+            }).ToList());
+            var staged = plans.Count(plan => StripPlanner.Stage(queue, plan));
+            var refused = plans.Where(p => !p.CanStage).ToList();
+            var parts = new List<string> { staged == 1 ? "Staged 1 strip to redo" : $"Staged {staged:N0} strips to redo" };
+            if (refused.Count > 0)
+                parts.Add($"{refused.Count:N0} not staged: {refused[0].Package.FullName}: {refused[0].Problem}");
+            return string.Join(" · ", parts);
+        }
         foreach (var section in new[] { librarySection, looksSection })
         {
             section.DebloatStager = StageDebloatAsync;
@@ -373,6 +413,15 @@ public partial class App : Application
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 MessageBox.Show($"user.json couldn't be saved, so Enable may not know where disabled packages were: {ex.Message}",
+                    "Var Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            try
+            {
+                await Task.Run(() => StripLog.Update(report, user, path => KnownHash(library.Current, path)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show($"The strip log couldn't be saved to user.json: {ex.Message}",
                     "Var Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             if (!settingsSection.CanScan)
