@@ -285,8 +285,8 @@ Process new downloads with confirmation.
 Each file: duplicate (same name + hash already present anywhere, including `_reuploads`), re-upload (same name, different hash), older version, newer version, or new.
 
 Acceptance criteria:
-- [ ] Unit tests for every class
-- [ ] A file identical to an archived re-upload counts as a duplicate
+- [x] Unit tests for every class
+- [x] A file identical to an archived re-upload counts as a duplicate
 
 #### D5-2 Inbox review screen
 
