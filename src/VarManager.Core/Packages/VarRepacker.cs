@@ -20,24 +20,48 @@ public static class VarRepacker
     /// <param name="changes">Entry name to its new contents; null removes the entry. Names match case-insensitively.</param>
     /// <param name="archiveCopy">The archive file that must be identical to <paramref name="varPath"/> now.</param>
     /// <param name="hash">SHA-256 of a file; the app passes one backed by the index's hashes.</param>
+    /// <param name="derivation">Set when the package is Var Manager's own earlier change of the archive copy.</param>
     public static FileOpResult Repack(
         IFileOps ops,
         string varPath,
         IReadOnlyDictionary<string, byte[]?> changes,
         string? archiveCopy,
         FileOpOptions options,
-        Func<string, string>? hash = null)
+        Func<string, string>? hash = null,
+        RepackDerivation? derivation = null)
     {
         hash ??= FileHash.Sha256;
         var target = Path.GetFullPath(varPath);
         var refused = new FileOpResult(FileOpKind.Replace, target, target, FileOpOutcome.Blocked, DryRun: options.DryRun);
         if (changes.Count == 0)
             return refused with { Outcome = FileOpOutcome.Failed, Message = "Nothing to change." };
-        if (OriginalArchived(target, archiveCopy, hash) is { } problem)
+        if ((derivation is null ? OriginalArchived(target, archiveCopy, hash) : DerivedFromArchived(target, archiveCopy, derivation, hash)) is { } problem)
             return refused with { Message = problem };
 
         var byName = new Dictionary<string, byte[]?>(changes, StringComparer.OrdinalIgnoreCase);
         return ops.Replace(target, temp => Write(target, temp, byName), temp => Verify(target, temp, byName), options);
+    }
+
+    /// <summary>
+    /// Null when the archive copy is the original (its SHA-256 matches) and the file is still exactly
+    /// Var Manager's earlier change of it; otherwise why not.
+    /// </summary>
+    public static string? DerivedFromArchived(string varPath, string? archiveCopy, RepackDerivation derivation, Func<string, string> hash)
+    {
+        if (string.IsNullOrEmpty(archiveCopy) || !File.Exists(archiveCopy))
+            return "The archive original is missing, so the package isn't changed again.";
+        try
+        {
+            if (!string.Equals(hash(archiveCopy), derivation.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                return "The archive copy isn't the original that was logged, so the package isn't changed again.";
+            if (!string.Equals(hash(varPath), derivation.ChangedSha256, StringComparison.OrdinalIgnoreCase))
+                return "The file changed since Var Manager last changed it. Restore the original first.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"The archive copy couldn't be compared: {ex.Message}";
+        }
+        return null;
     }
 
     /// <summary>Null when the archive holds an identical copy of the file; otherwise why not.</summary>

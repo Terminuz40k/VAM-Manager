@@ -467,11 +467,11 @@ Acceptance criteria:
 Log of strips per package; when a new version arrives, offer to redo the strip; restore the original from the archive.
 
 Acceptance criteria:
-- [ ] Redo applies the same removals to the new version
-- [ ] Restore returns the archive original
-- [ ] The detail pane shows what was stripped and when
-- [ ] Archive status shows **Stripped** instead of "different"
-- [ ] Restore replaces the stripped file (no copy left in the Recycle Bin) and marks the log entry restored
+- [x] Redo applies the same removals to the new version
+- [x] Restore returns the archive original
+- [x] The detail pane shows what was stripped and when
+- [x] Archive status shows **Stripped** instead of "different"
+- [x] Restore replaces the stripped file (no copy left in the Recycle Bin) and marks the log entry restored
 
 #### D11-4 Bulk strip
 

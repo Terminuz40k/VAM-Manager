@@ -5,15 +5,102 @@ using VarManager.App.Mvvm;
 using VarManager.Core.Index;
 using VarManager.Core.Settings;
 using VarManager.Core.Strip;
+using VarManager.Core.User;
 
 namespace VarManager.App.Sections;
 
-/// <summary>What the strip panel needs from the app (D11-2): read a package, plan a strip, stage it, and the current settings.</summary>
+/// <summary>
+/// What stripping needs from the app: read a package, plan a strip, stage it, and the current
+/// settings (D11-2); the strip log and redoing a strip on a new version (D11-3).
+/// </summary>
 public sealed record StripActions(
     Func<IndexRecord, Task<IReadOnlyList<StripCandidate>>> Analyze,
     Func<IndexRecord, IReadOnlyList<StripCandidate>, IReadOnlyList<string>, Task<StripPlan>> Plan,
     Func<StripPlan, string> Stage,
-    Func<StripSettings> Settings);
+    Func<StripSettings> Settings)
+{
+    /// <summary>The strip in place on a version; null when it isn't stripped.</summary>
+    public Func<IndexRecord, StripRecord?> Active { get; init; } = _ => null;
+
+    /// <summary>The offer to redo an earlier version's strip on this one; null when there is none.</summary>
+    public Func<IndexRecord, RedoOffer?> RedoFor { get; init; } = _ => null;
+
+    /// <summary>Every installed version an earlier strip can be redone on.</summary>
+    public Func<PackageIndex, IReadOnlyList<RedoOffer>> RedoOffers { get; init; } = _ => [];
+
+    /// <summary>Stages redoing the offers; returns what happened.</summary>
+    public Func<IReadOnlyList<RedoOffer>, Task<string>>? StageRedo { get; init; }
+}
+
+/// <summary>
+/// The strip record in the detail pane (D11-3): what was stripped from this version and when (with
+/// Restore original next to it), or the offer to strip a new version the way an earlier one was.
+/// </summary>
+public sealed class StripHistoryViewModel : ObservableObject
+{
+    private readonly RedoOffer? _redo;
+    private readonly Func<IReadOnlyList<RedoOffer>, Task<string>>? _stageRedo;
+    private string? _status;
+    private bool _isStaging;
+
+    public StripHistoryViewModel(StripRecord? active, RedoOffer? redo, Func<IReadOnlyList<RedoOffer>, Task<string>>? stageRedo)
+    {
+        Active = active;
+        _redo = redo;
+        _stageRedo = stageRedo;
+        RedoCommand = new RelayCommand(() => _ = RedoAsync(), () => _redo is not null && _stageRedo is not null && !_isStaging);
+    }
+
+    public StripRecord? Active { get; }
+
+    public bool IsStripped => Active is not null;
+
+    /// <summary>"Stripped 04-11-2026 22:10 · 2 dependencies removed from meta.json".</summary>
+    public string? StrippedText => Active is null
+        ? null
+        : $"Stripped {Active.StrippedAt.LocalDateTime:g} · {(Active.Dependencies.Count == 1 ? "1 dependency" : $"{Active.Dependencies.Count:N0} dependencies")} removed from meta.json";
+
+    /// <summary>Each removed dependency, with the meta.json block in its tooltip.</summary>
+    public IReadOnlyList<StrippedDependency> Removed => Active?.Dependencies ?? [];
+
+    /// <summary>"The archive keeps the original: Archive\Kestrel\Kestrel.Hana.1.var".</summary>
+    public string? OriginalText => Active is null ? null : $"The archive keeps the original: {Active.ArchiveCopy}";
+
+    public bool HasRedo => _redo is not null;
+
+    /// <summary>"Version 1 was stripped of Gale.Bob.3, Moss.Skin.2 on 04-11-2026. This version has them too."</summary>
+    public string? RedoText => _redo is null
+        ? null
+        : $"Version {VersionOf(_redo.From.FullName)} was stripped of {string.Join(", ", _redo.Dependencies)} on {_redo.From.StrippedAt.LocalDateTime:d}. This version has {(_redo.Dependencies.Count == 1 ? "it" : "them")} too.";
+
+    public ICommand RedoCommand { get; }
+
+    public string? Status
+    {
+        get => _status;
+        private set => SetProperty(ref _status, value);
+    }
+
+    private async Task RedoAsync()
+    {
+        if (_redo is null || _stageRedo is null)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Status = await _stageRedo([_redo]);
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private static int VersionOf(string fullName) =>
+        VarManager.Core.Shared.PackageName.TryParseFullName(fullName, out var name, out _) ? name.Version : 0;
+}
 
 /// <summary>
 /// "Strip dependencies" in the detail pane (D11-2): every top-level dependency to tick, missing ones

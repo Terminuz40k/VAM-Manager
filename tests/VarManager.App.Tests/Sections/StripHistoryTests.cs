@@ -1,0 +1,76 @@
+using VarManager.App.Sections;
+using VarManager.Core.Index;
+using VarManager.Core.Strip;
+using VarManager.Core.User;
+
+namespace VarManager.App.Tests.Sections;
+
+/// <summary>D11-3: the strip record in the detail pane, the redo offer, and the Stripped archive status.</summary>
+public sealed class StripHistoryTests
+{
+    private static IndexRecord Rec(int version) => new()
+    {
+        Path = $@"C:\VaM\AddonPackages\Kestrel.Hana.{version}.var",
+        Location = PackageLocation.AddonPackages,
+        FullName = $"Kestrel.Hana.{version}",
+        Creator = "Kestrel",
+        Package = "Hana",
+        Version = version,
+        Dependencies = ["Missing.Skin.1"],
+    };
+
+    private static readonly StripRecord Stripped = new()
+    {
+        FullName = "Kestrel.Hana.1",
+        StrippedAt = new DateTimeOffset(2026, 11, 4, 22, 10, 0, TimeSpan.Zero),
+        Dependencies = [new StrippedDependency { Name = "Missing.Skin.1", Json = "{ \"licenseType\" : \"CC BY\" }" }, new StrippedDependency { Name = "Plug.In.2" }],
+        OriginalSha256 = "aa",
+        StrippedSha256 = "bb",
+        ArchiveCopy = @"D:\Archive\Kestrel\Kestrel.Hana.1.var",
+    };
+
+    [Fact]
+    public void A_stripped_version_shows_what_was_removed_and_where_the_original_is()
+    {
+        var history = new StripHistoryViewModel(Stripped, null, null);
+
+        Assert.True(history.IsStripped);
+        Assert.False(history.HasRedo);
+        Assert.StartsWith("Stripped ", history.StrippedText);
+        Assert.EndsWith(" · 2 dependencies removed from meta.json", history.StrippedText);
+        Assert.Equal(["Missing.Skin.1", "Plug.In.2"], history.Removed.Select(d => d.Name));
+        Assert.Equal(@"The archive keeps the original: D:\Archive\Kestrel\Kestrel.Hana.1.var", history.OriginalText);
+    }
+
+    [Fact]
+    public async Task A_new_version_offers_the_same_strip_and_one_click_stages_it()
+    {
+        var offer = new RedoOffer(Rec(2), Stripped, ["Missing.Skin.1"]);
+        var staged = new List<IReadOnlyList<RedoOffer>>();
+        var history = new StripHistoryViewModel(null, offer, offers =>
+        {
+            staged.Add(offers);
+            return Task.FromResult("Staged 1 strip to redo");
+        });
+
+        Assert.False(history.IsStripped);
+        Assert.StartsWith("Version 1 was stripped of Missing.Skin.1 on ", history.RedoText);
+        Assert.EndsWith(". This version has it too.", history.RedoText);
+
+        history.RedoCommand.Execute(null);
+        await Task.Yield();
+
+        Assert.Same(offer, Assert.Single(Assert.Single(staged)));
+        Assert.Equal("Staged 1 strip to redo", history.Status);
+    }
+
+    [Fact]
+    public void Stripped_is_an_archive_state_of_its_own()
+    {
+        var row = new PackageRowViewModel(Rec(1), "", 0, null, null, new ArchiveStatus(ArchiveState.Stripped));
+
+        Assert.Equal("Stripped", row.ArchiveText);
+        Assert.False(row.ArchiveDiffers);
+        Assert.Contains(LibrarySectionViewModel.ArchiveFilters, f => f.State == ArchiveState.Stripped);
+    }
+}

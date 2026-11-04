@@ -330,6 +330,23 @@
             </DockPanel>
         </Border>
 
+        <!-- Redo strips (D11-3): new versions of stripped packages that still have the stripped dependencies. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasRedoNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissRedoCommand}"
+                        ToolTip="Dismiss" AutomationProperties.Name="Dismiss redo">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                </Button>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Strip them the same way" Command="{Binding RedoStripsCommand}"
+                        ToolTip="Stage the same strip for each new version. Nothing changes until you apply it on the Pending screen." />
+                <TextBlock VerticalAlignment="Center" Text="{Binding RedoNotice}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+        </Border>
+
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="30" LastChildFill="False">
                 <ItemsControl DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" ItemsSource="{Binding Chips}" Focusable="False">
                     <ItemsControl.ItemsPanel>

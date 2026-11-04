@@ -13,6 +13,8 @@ public enum ArchiveState
     Unverified,
     /// <summary>In the archive, not installed.</summary>
     ArchiveOnly,
+    /// <summary>Installed and stripped by Var Manager (D11-3): the archive holds the untouched original.</summary>
+    Stripped,
 }
 
 /// <summary>A package's archive state, and the archive copy that matched it, if any.</summary>

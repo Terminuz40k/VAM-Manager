@@ -51,6 +51,41 @@ public sealed class DisabledPackage
     public DateTimeOffset DisabledAt { get; set; }
 }
 
+/// <summary>One dependency stripped from a package: its name and the exact block removed from meta.json.</summary>
+public sealed class StrippedDependency
+{
+    public string Name { get; set; } = "";
+
+    /// <summary>The JSON removed from meta.json's dependencies, nested dependencies included.</summary>
+    public string Json { get; set; } = "";
+}
+
+/// <summary>
+/// One strip of one package version (D11-3): what was removed and when, and the SHA-256 of the
+/// original (kept in the archive) and of the stripped file. Restoring marks it, it is never deleted.
+/// </summary>
+public sealed class StripRecord
+{
+    /// <summary>Creator.Package.Version of the stripped file.</summary>
+    public string FullName { get; set; } = "";
+
+    public DateTimeOffset StrippedAt { get; set; }
+
+    public List<StrippedDependency> Dependencies { get; set; } = [];
+
+    public string OriginalSha256 { get; set; } = "";
+
+    public string? StrippedSha256 { get; set; }
+
+    /// <summary>The archive file holding the original.</summary>
+    public string ArchiveCopy { get; set; } = "";
+
+    /// <summary>When the original was put back; null while the strip is in place.</summary>
+    public DateTimeOffset? RestoredAt { get; set; }
+
+    public bool IsActive => RestoredAt is null;
+}
+
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
 public sealed class UserFile : IVersionedData
 {
@@ -65,6 +100,9 @@ public sealed class UserFile : IVersionedData
 
     /// <summary>Disabled packages by full name (Creator.Package.Version).</summary>
     public Dictionary<string, DisabledPackage> Disabled { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The strip log (D11-3) by Creator.Package, oldest first.</summary>
+    public Dictionary<string, List<StripRecord>> Strips { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -115,6 +153,14 @@ public sealed class UserStore
                 .ToList();
             result.Value.Disabled = new Dictionary<string, DisabledPackage>(
                 (result.Value.Disabled ?? []).Where(d => d.Value is not null), StringComparer.OrdinalIgnoreCase);
+            // Same package id in different case: one list, oldest first.
+            result.Value.Strips = (result.Value.Strips ?? [])
+                .Where(s => s.Value is not null)
+                .GroupBy(s => s.Key, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.SelectMany(s => s.Value).Where(r => r is not null).OrderBy(r => r.StrippedAt).ToList(),
+                    StringComparer.OrdinalIgnoreCase);
             _file = result.Value;
             LoadResult = result;
         }
@@ -248,6 +294,72 @@ public sealed class UserStore
         {
             var removed = names.Where(n => _file.Disabled.Remove(n)).ToList();
             return (removed.Count > 0, removed.Select(PackageIdOf).ToList());
+        });
+    }
+
+    /// <summary>Every strip of the package's versions, oldest first; empty when it was never stripped.</summary>
+    public IReadOnlyList<StripRecord> Strips(string? packageId)
+    {
+        if (packageId is null)
+            return [];
+        lock (_gate)
+            return _file.Strips.TryGetValue(packageId, out var list) ? list.ToList() : [];
+    }
+
+    /// <summary>The strip in place on this exact version; null when it isn't stripped.</summary>
+    public StripRecord? ActiveStrip(string? fullName)
+    {
+        if (fullName is null)
+            return null;
+        lock (_gate)
+            return _file.Strips.TryGetValue(PackageIdOf(fullName), out var list)
+                ? list.LastOrDefault(r => r.IsActive && string.Equals(r.FullName, fullName, StringComparison.OrdinalIgnoreCase))
+                : null;
+    }
+
+    /// <summary>
+    /// Logs a strip. Stripping a version that is stripped already adds to that strip: the record
+    /// keeps the first date and original, and gains the new dependencies.
+    /// </summary>
+    public void RecordStrip(StripRecord record)
+    {
+        var id = PackageIdOf(record.FullName);
+        Mutate(() =>
+        {
+            if (!_file.Strips.TryGetValue(id, out var list))
+                _file.Strips[id] = list = [];
+            var active = list.LastOrDefault(r => r.IsActive && string.Equals(r.FullName, record.FullName, StringComparison.OrdinalIgnoreCase));
+            if (active is null)
+            {
+                list.Add(record);
+            }
+            else
+            {
+                active.Dependencies.AddRange(record.Dependencies.Where(d => !active.Dependencies.Any(a => string.Equals(a.Name, d.Name, StringComparison.OrdinalIgnoreCase))));
+                active.StrippedSha256 = record.StrippedSha256;
+            }
+            return (true, [id]);
+        });
+    }
+
+    /// <summary>Marks the strips of these versions restored (their originals were put back).</summary>
+    public void MarkStripsRestored(IEnumerable<string> fullNames, DateTimeOffset when)
+    {
+        var names = fullNames.ToList();
+        Mutate(() =>
+        {
+            var ids = new List<string>();
+            foreach (var name in names)
+            {
+                if (!_file.Strips.TryGetValue(PackageIdOf(name), out var list))
+                    continue;
+                foreach (var r in list.Where(r => r.IsActive && string.Equals(r.FullName, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    r.RestoredAt = when;
+                    ids.Add(PackageIdOf(name));
+                }
+            }
+            return (ids.Count > 0, ids);
         });
     }
 

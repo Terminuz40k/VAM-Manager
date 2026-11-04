@@ -74,8 +74,15 @@ public sealed class PackageDetailViewModel
             .Select(r => new PackageLinkViewModel(r.FullName ?? System.IO.Path.GetFileName(r.Path), "", PackageLinkState.Installed, new RelayCommand(() => open(r))))
             .ToList();
         Contents = ContentsText(record.Content);
-        if (actions?.Stripper is { } stripper && record.Location == PackageLocation.AddonPackages && !record.Unreadable && record.Dependencies.Count > 0)
-            Strip = new StripPanelViewModel(record, stripper);
+        if (actions?.Stripper is { } stripper && record.Location == PackageLocation.AddonPackages && !record.Unreadable)
+        {
+            if (record.Dependencies.Count > 0)
+                Strip = new StripPanelViewModel(record, stripper);
+            var active = stripper.Active(record);
+            var redo = stripper.RedoFor(record);
+            if (active is not null || redo is not null)
+                StripHistory = new StripHistoryViewModel(active, redo, stripper.StageRedo);
+        }
     }
 
     /// <summary>Used-by entries listed in the pane; a popular dependency can have thousands.</summary>
@@ -104,6 +111,7 @@ public sealed class PackageDetailViewModel
         ArchiveState.Archived when Row.Archive.MatchedReupload => "Archive: identical to an archived re-upload",
         ArchiveState.Archived => "Archive: identical copy in the archive",
         ArchiveState.Differs => "Archive: the archive copy is a different file",
+        ArchiveState.Stripped => "Archive: stripped by Var Manager; the archive keeps the original",
         ArchiveState.Unverified => "Archive: a copy is there, not checked yet",
         ArchiveState.ArchiveOnly when Record.IsReupload => "Archive: only an archived re-upload, not installed",
         ArchiveState.ArchiveOnly => "Archive: only in the archive, not installed",
@@ -161,6 +169,11 @@ public sealed class PackageDetailViewModel
     public StripPanelViewModel? Strip { get; }
 
     public bool CanStrip => Strip is not null;
+
+    /// <summary>What was stripped from this version, or the offer to redo an earlier strip (D11-3); null when neither applies.</summary>
+    public StripHistoryViewModel? StripHistory { get; }
+
+    public bool HasStripHistory => StripHistory is not null;
 
     /// <summary>"2 scenes (3 people) · 1 look · 4 hair"; null when the contents weren't read.</summary>
     public string? Contents { get; }
