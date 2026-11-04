@@ -490,8 +490,8 @@ Acceptance criteria:
 For matched items, replace every occurrence of the old SELF: path in all JSON entries of the package with `Creator.Package.Version:/path`, and add the dependency to meta.json.
 
 Acceptance criteria:
-- [ ] Global replace covers storable IDs and morph UIDs
-- [ ] No partial-path collisions (one path being a prefix of another)
+- [x] Global replace covers storable IDs and morph UIDs
+- [x] No partial-path collisions (one path being a prefix of another)
 
 #### D12-4 Apply and report
 
