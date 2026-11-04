@@ -30,12 +30,12 @@ public class RestoreActionTests
     [Fact]
     public async Task Library_restores_only_archive_only_packages_in_the_selection()
     {
-        var vm = new LibrarySectionViewModel(new ListViewState(), () => Addon, restore: Restore);
+        var vm = new LibrarySectionViewModel(new ListViewState(), () => Addon, enable: Restore);
         vm.Load(Index());
         vm.Selection.SelectAll();
 
-        Assert.Equal("Restore 2", vm.RestoreButtonText);
-        await vm.RestoreSelectedAsync();
+        Assert.Equal("Enable 2", vm.EnableButtonText);
+        await vm.EnableSelectedAsync();
 
         Assert.Equal(["Kept.Away.2", "Old.Look.1"], Assert.Single(_calls).Select(r => r.FullName).Order());
         Assert.Equal("Staged 2 to restore", vm.Notice);
@@ -44,15 +44,15 @@ public class RestoreActionTests
     [Fact]
     public void Library_offers_restore_only_for_archive_only_packages()
     {
-        var vm = new LibrarySectionViewModel(new ListViewState(), () => Addon, restore: Restore);
+        var vm = new LibrarySectionViewModel(new ListViewState(), () => Addon, enable: Restore);
         vm.Load(Index());
 
         vm.Selection.Click(vm.Rows.Single(r => r.Package == "One"), ctrl: false, shift: false);
-        Assert.False(vm.CanRestore);
+        Assert.False(vm.CanEnable);
         Assert.False(Assert.IsType<PackageDetailViewModel>(vm.Detail).IsArchiveFile);
 
         vm.Selection.Click(vm.Rows.Single(r => r.Package == "Away"), ctrl: false, shift: false);
-        Assert.True(vm.CanRestore);
+        Assert.True(vm.CanEnable);
         Assert.True(Assert.IsType<PackageDetailViewModel>(vm.Detail).IsArchiveFile);
     }
 

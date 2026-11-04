@@ -93,6 +93,28 @@ public partial class App : Application
             return Task.FromResult(RestorePlanner.Notice(plan, RestorePlanner.Stage(queue, plan)));
         }
 
+        // Disable (D8-1): archive first when needed, delete against the verified copy. Plans off the UI thread.
+        var disabler = new DisablePlanner(path => KnownHash(library.Current, path));
+        async Task<string> StageDisableAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var root = settingsSection.Validation.ArchiveRoot;
+            if (string.IsNullOrEmpty(root))
+                return "Choose an archive folder in Settings first: Disable keeps an archive copy of every package.";
+            var index = library.Current;
+            var plan = await Task.Run(() => disabler.Plan(records, root, index));
+            return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan));
+        }
+
+        // Enable (D8-1): back into the subfolder the package was disabled from.
+        Task<string> StageEnableAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var addon = settingsSection.Validation.Vam?.AddonPackages;
+            if (string.IsNullOrEmpty(addon))
+                return Task.FromResult("Choose your VaM folder in Settings first.");
+            var plan = EnablePlanner.Plan(records, addon, library.Current, user.Disabled);
+            return Task.FromResult(EnablePlanner.Notice(plan, EnablePlanner.Stage(queue, plan)));
+        }
+
         var thumbnails = new ThumbnailCache(Path.Combine(dataDirectory, "thumbs"));
         var thumbnailLoader = new ThumbnailLoader(thumbnails);
 
@@ -119,11 +141,12 @@ public partial class App : Application
             ShowInExplorer,
             record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
             StageArchiveAsync,
-            StageRestoreAsync,
+            StageEnableAsync,
             record => LookDetection.For(record, user),
             SetLook,
             looksOnly,
-            user);
+            user,
+            StageDisableAsync);
         librarySection = Section(looksOnly: false);
         looksSection = Section(looksOnly: true);
         looksSection.OpenInLibrary = librarySection.Open;
@@ -156,6 +179,15 @@ public partial class App : Application
         // Applied changes moved files: rescan so the Library matches the disk.
         var pendingSection = new PendingSectionViewModel(queue, async report =>
         {
+            try
+            {
+                DisabledRecords.Update(report, user, settingsSection.Validation.Vam?.AddonPackages);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show($"user.json couldn't be saved, so Enable may not know where disabled packages were: {ex.Message}",
+                    "Var Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
             if (!settingsSection.CanScan)
                 return null;
             await _scan.RefreshAsync();

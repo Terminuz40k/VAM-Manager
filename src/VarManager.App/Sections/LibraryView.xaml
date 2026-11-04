@@ -40,7 +40,8 @@
             <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
             <Separator />
             <MenuItem Header="{Binding ArchiveButtonText}" Command="{Binding ArchiveCommand}" />
-            <MenuItem Header="{Binding RestoreButtonText}" Command="{Binding RestoreCommand}" />
+            <MenuItem Header="{Binding EnableButtonText}" Command="{Binding EnableCommand}" />
+            <MenuItem Header="{Binding DisableButtonText}" Command="{Binding DisableCommand}" />
             <Separator Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="Favorite" InputGestureText="Space" Command="{Binding ToggleFavoriteCommand}"
                       Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
@@ -246,7 +247,8 @@
                             <CheckBox Margin="0,4,0,12" Content="Inbox" IsChecked="{Binding ShowInbox}" />
                             <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
-                            <CheckBox Margin="0,4,0,12" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
+                            <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
+                            <CheckBox Margin="0,4,0,12" Content="Disabled" IsChecked="{Binding DisabledOnly}" />
                             <StackPanel Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="Favorites and rating" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                 <CheckBox Margin="0,4,0,0" Content="Favorites" IsChecked="{Binding FavoritesOnly}" />

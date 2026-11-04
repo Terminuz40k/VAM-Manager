@@ -52,7 +52,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<string?> _addonPackagesRoot;
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _archive;
-    private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _restore;
+    private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _enable;
+    private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _disable;
+    private bool _disabledOnly;
     private readonly Func<IndexRecord, LookVerdict>? _looks;
     private readonly Action<IReadOnlyList<IndexRecord>, LookOverride>? _setLook;
     private readonly string _noun;
@@ -95,11 +97,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Action<string>? showInExplorer = null,
         Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
         Func<IReadOnlyList<IndexRecord>, Task<string>>? archive = null,
-        Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null,
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? enable = null,
         Func<IndexRecord, LookVerdict>? looks = null,
         Action<IReadOnlyList<IndexRecord>, LookOverride>? setLook = null,
         bool looksOnly = false,
-        UserStore? user = null)
+        UserStore? user = null,
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? disable = null)
         : base(looksOnly ? LooksSectionKey : SectionKey, looksOnly ? "Looks" : "Library", looksOnly ? "" : "")
     {
         _looks = looks;
@@ -116,7 +119,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         _addonPackagesRoot = addonPackagesRoot;
         _thumbnails = thumbnails;
         _archive = archive;
-        _restore = restore;
+        _enable = enable;
+        _disable = disable;
         if (SortKey(_state.SortColumn) is null)
             _state.SortColumn = CreatorColumn;
 
@@ -125,7 +129,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         {
             OnPropertyChanged(nameof(ShowAllCheckboxes));
             OnPropertyChanged(nameof(ArchiveButtonText));
-            OnPropertyChanged(nameof(RestoreButtonText));
+            OnPropertyChanged(nameof(EnableButtonText));
+            OnPropertyChanged(nameof(DisableButtonText));
             UpdateSelectionTags();
             UpdateSelectionCollections();
             UpdateDetail();
@@ -141,7 +146,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ClearFiltersCommand = new RelayCommand(ClearFilters, () => ActiveFilterCount > 0);
         ClearAllCommand = new RelayCommand(ClearAll);
         ArchiveCommand = new RelayCommand(() => _ = ArchiveSelectedAsync(), () => CanArchive);
-        RestoreCommand = new RelayCommand(() => _ = RestoreSelectedAsync(), () => CanRestore);
+        EnableCommand = new RelayCommand(() => _ = EnableSelectedAsync(), () => CanEnable);
+        DisableCommand = new RelayCommand(() => _ = DisableSelectedAsync(), () => CanDisable);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
@@ -375,7 +381,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         foreach (var row in _all)
         {
             if (row.Record.PackageId is { } id && changed.Contains(id))
+            {
                 row.SetMarks(_user!.IsFavorite(id), _user.Rating(id), _user.Tags(id), _user.CollectionsOf(id));
+                row.IsDisabled = !row.IsInstalled && _user.Disabled(row.Record.FullName) is not null;
+            }
         }
         RefreshTags();
         RefreshCollections();
@@ -383,7 +392,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         UpdateSelectionCollections();
         if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn))
             Apply();
-        else if (_favoritesOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
+        else if (_favoritesOnly || _disabledOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
             ApplyFilter();
     }
 
@@ -412,19 +421,43 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>Stages the selected installed packages for archiving (D4-2); nothing is copied before Apply.</summary>
     public ICommand ArchiveCommand { get; }
 
-    /// <summary>Stages copies of the selected archive-only packages into AddonPackages (D4-3).</summary>
-    public ICommand RestoreCommand { get; }
+    /// <summary>
+    /// Stages copies of the selected archive-only packages into AddonPackages (D4-3): back into the
+    /// subfolder they were disabled from (D8-1), else to the top.
+    /// </summary>
+    public ICommand EnableCommand { get; }
+
+    /// <summary>
+    /// Stages the selected installed packages for disabling (D8-1): archived first when needed, then
+    /// deleted from AddonPackages against the verified archive copy.
+    /// </summary>
+    public ICommand DisableCommand { get; }
+
+    public bool CanDisable => _disable is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages);
+
+    /// <summary>"Disable" or "Disable 3".</summary>
+    public string DisableButtonText
+    {
+        get
+        {
+            var n = Selection.SelectedItems.Count(r => r.Record.Location == PackageLocation.AddonPackages);
+            return n <= 1 ? "Disable" : $"Disable {n:N0}";
+        }
+    }
+
+    public Task DisableSelectedAsync() =>
+        CanDisable ? StageAsync(_disable!, PackageLocation.AddonPackages) : Task.CompletedTask;
 
     /// <summary>True when the selection has a package that is only in the archive.</summary>
-    public bool CanRestore => _restore is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.Archive);
+    public bool CanEnable => _enable is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.Archive);
 
-    /// <summary>"Restore" or "Restore 3", for the buttons.</summary>
-    public string RestoreButtonText
+    /// <summary>"Enable" or "Enable 3", for the buttons.</summary>
+    public string EnableButtonText
     {
         get
         {
             var n = Selection.SelectedItems.Count(r => r.Record.Location == PackageLocation.Archive);
-            return n <= 1 ? "Restore" : $"Restore {n:N0}";
+            return n <= 1 ? "Enable" : $"Enable {n:N0}";
         }
     }
 
@@ -463,8 +496,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         CanArchive ? StageAsync(_archive!, PackageLocation.AddonPackages) : Task.CompletedTask;
 
     /// <summary>Plans and stages copies of the selected archive-only packages into AddonPackages.</summary>
-    public Task RestoreSelectedAsync() =>
-        CanRestore ? StageAsync(_restore!, PackageLocation.Archive) : Task.CompletedTask;
+    public Task EnableSelectedAsync() =>
+        CanEnable ? StageAsync(_enable!, PackageLocation.Archive) : Task.CompletedTask;
 
     private async Task StageAsync(Func<IReadOnlyList<IndexRecord>, Task<string>> stage, PackageLocation from)
     {
@@ -581,6 +614,17 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
+    /// <summary>Only packages disabled here (archived, taken out of AddonPackages).</summary>
+    public bool DisabledOnly
+    {
+        get => _disabledOnly;
+        set
+        {
+            if (SetProperty(ref _disabledOnly, value))
+                FiltersChanged();
+        }
+    }
+
     /// <summary>Only favorites.</summary>
     public bool FavoritesOnly
     {
@@ -665,7 +709,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public int ActiveFilterCount =>
         (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0)
         + (_favoritesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0)
-        + (_collectionFilter is not null ? 1 : 0);
+        + (_collectionFilter is not null ? 1 : 0) + (_disabledOnly ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -841,6 +885,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 if (_user is not null)
                     row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId), _user.Tags(record.PackageId),
                         record.PackageId is { } id && collections!.TryGetValue(id, out var inCollections) ? inCollections : null);
+                if (_user is not null)
+                    row.IsDisabled = !row.IsInstalled && _user.Disabled(record.FullName) is not null;
                 _all.Add(row);
             }
         }
@@ -965,6 +1011,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_favoritesOnly && !row.IsFavorite)
             return false;
+        if (_disabledOnly && !row.IsDisabled)
+            return false;
         if (_ratingFilter is { } rating && row.Rating < rating.Min)
             return false;
         if (_tagFilter is not null && !row.HasTag(_tagFilter))
@@ -1008,6 +1056,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Chips.Add(new FilterChip("Archive: " + _archiveFilter.Name.ToLowerInvariant(), new RelayCommand(() => ArchiveFilter = ArchiveFilters[0])));
         if (_favoritesOnly)
             Chips.Add(new FilterChip("Favorites", new RelayCommand(() => FavoritesOnly = false)));
+        if (_disabledOnly)
+            Chips.Add(new FilterChip("Disabled", new RelayCommand(() => DisabledOnly = false)));
         if (_ratingFilter is not null)
             Chips.Add(new FilterChip("Rating: " + _ratingFilter.Name, new RelayCommand(() => RatingFilter = RatingFilters[0])));
         if (_tagFilter is not null)
@@ -1018,7 +1068,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     private void ClearFilters()
     {
-        _missingOnly = _unreadableOnly = _favoritesOnly = false;
+        _missingOnly = _unreadableOnly = _favoritesOnly = _disabledOnly = false;
+        OnPropertyChanged(nameof(DisabledOnly));
         _archiveFilter = null;
         _ratingFilter = null;
         _tagFilter = null;

@@ -36,6 +36,21 @@ public sealed class CollectionData
 /// <summary>A collection and how many packages are in it.</summary>
 public sealed record CollectionCount(string Name, int Count);
 
+/// <summary>
+/// Where a disabled package was installed and which archive file was verified identical to it
+/// before it was deleted (D8-1), so Enable puts that file back in the same subfolder.
+/// </summary>
+public sealed class DisabledPackage
+{
+    /// <summary>The subfolder of AddonPackages it was in; empty for the top.</summary>
+    public string Folder { get; set; } = "";
+
+    /// <summary>The archive file that backed the delete.</summary>
+    public string ArchiveCopy { get; set; } = "";
+
+    public DateTimeOffset DisabledAt { get; set; }
+}
+
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
 public sealed class UserFile : IVersionedData
 {
@@ -47,6 +62,9 @@ public sealed class UserFile : IVersionedData
 
     /// <summary>Named collections; a package can be in several.</summary>
     public List<CollectionData> Collections { get; set; } = [];
+
+    /// <summary>Disabled packages by full name (Creator.Package.Version).</summary>
+    public Dictionary<string, DisabledPackage> Disabled { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -95,6 +113,8 @@ public sealed class UserStore
                     Packages = g.SelectMany(c => c.Packages ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 })
                 .ToList();
+            result.Value.Disabled = new Dictionary<string, DisabledPackage>(
+                (result.Value.Disabled ?? []).Where(d => d.Value is not null), StringComparer.OrdinalIgnoreCase);
             _file = result.Value;
             LoadResult = result;
         }
@@ -198,6 +218,42 @@ public sealed class UserStore
         lock (_gate)
             return _file.Packages.Where(p => p.Value.Tags.Contains(name, StringComparer.OrdinalIgnoreCase)).Select(p => p.Key).ToList();
     }
+
+    /// <summary>Where a disabled package was and its archive copy; null when it isn't disabled.</summary>
+    public DisabledPackage? Disabled(string? fullName)
+    {
+        if (fullName is null)
+            return null;
+        lock (_gate)
+            return _file.Disabled.TryGetValue(fullName, out var d) ? d : null;
+    }
+
+    /// <summary>Records packages as disabled, by full name.</summary>
+    public void RecordDisabled(IEnumerable<(string FullName, DisabledPackage Info)> packages)
+    {
+        var list = packages.ToList();
+        Mutate(() =>
+        {
+            foreach (var (fullName, info) in list)
+                _file.Disabled[fullName] = info;
+            return (list.Count > 0, list.Select(p => PackageIdOf(p.FullName)).ToList());
+        });
+    }
+
+    /// <summary>Forgets that packages were disabled (they were enabled again).</summary>
+    public void ClearDisabled(IEnumerable<string> fullNames)
+    {
+        var names = fullNames.ToList();
+        Mutate(() =>
+        {
+            var removed = names.Where(n => _file.Disabled.Remove(n)).ToList();
+            return (removed.Count > 0, removed.Select(PackageIdOf).ToList());
+        });
+    }
+
+    /// <summary>"Creator.Package" from "Creator.Package.12"; the name itself if it has no version.</summary>
+    private static string PackageIdOf(string fullName) =>
+        Shared.PackageName.TryParseFullName(fullName, out var name, out _) ? $"{name.Creator}.{name.Package}" : fullName;
 
     /// <summary>Every collection with its package count, sorted by name; empty ones too.</summary>
     public IReadOnlyList<CollectionCount> AllCollections()
