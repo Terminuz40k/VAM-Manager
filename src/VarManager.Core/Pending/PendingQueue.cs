@@ -1,5 +1,6 @@
 using VarManager.Core.Data;
 using VarManager.Core.Files;
+using VarManager.Core.Packages;
 
 namespace VarManager.Core.Pending;
 
@@ -216,6 +217,11 @@ public sealed class PendingQueue
             return new FileOpResult(kind, step.Source, step.Destination ?? step.ArchiveCopy, FileOpOutcome.WouldRun, Size: size, DryRun: true);
         }
 
+        // A repack whose archive original an earlier step would make: that copy will be verified
+        // identical to the package, so the package itself stands in for it.
+        if (step.Kind == PendingStepKind.Repack && step.ArchiveCopy is not null && wouldCreate.ContainsKey(step.ArchiveCopy))
+            return RepackStep.Run(_fileOps, step, options, archiveCopy: step.Source);
+
         // Delete backed by an archive copy that an earlier step would make: check the delete itself
         // (exists, not in the archive, VaM) and trust the copy step, which verifies its hash on Apply.
         if (step.Kind == PendingStepKind.Delete && wouldCreate.ContainsKey(step.ArchiveCopy!))
@@ -233,6 +239,8 @@ public sealed class PendingQueue
         PendingStepKind.Move => _fileOps.Move(step.Source, step.Destination!, options),
         PendingStepKind.Delete => _fileOps.Delete(step.Source, step.ArchiveCopy!, options),
         PendingStepKind.Recycle => _fileOps.Delete(step.Source, null, options),
+        PendingStepKind.Repack => RepackStep.Run(_fileOps, step, options),
+        PendingStepKind.RestoreOriginal => RepackStep.Restore(_fileOps, step, options),
         _ => throw new NotSupportedException($"Unknown step kind {step.Kind}."),
     };
 
@@ -342,6 +350,9 @@ public sealed class PendingQueue
                 case FileOpKind.Delete:
                 case FileOpKind.Recycle:
                     Add(step.Source, -size);
+                    break;
+                case FileOpKind.Replace:
+                    Add(step.Source, -(step.Freed ?? 0));
                     break;
             }
         }

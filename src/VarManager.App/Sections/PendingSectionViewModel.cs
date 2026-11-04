@@ -246,6 +246,8 @@ public sealed class PendingEntryViewModel
         PendingStepKind.Copy => $"Copy {path(step.Source)} → {path(step.Destination!)}",
         PendingStepKind.Move => $"Move {path(step.Source)} → {path(step.Destination!)}",
         PendingStepKind.Delete => $"Delete {path(step.Source)} (identical copy: {path(step.ArchiveCopy!)})",
+        PendingStepKind.Repack => $"Repack {path(step.Source)}: {step.Repack?.Describe()} (original kept in {path(step.ArchiveCopy!)})",
+        PendingStepKind.RestoreOriginal => $"Restore {path(step.Source)} from {path(step.ArchiveCopy!)}",
         _ => $"Recycle Bin {path(step.Source)}",
     };
 }

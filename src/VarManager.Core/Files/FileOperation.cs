@@ -41,7 +41,9 @@ public sealed record FileOpResult(
     string? Sha256 = null,
     long? Size = null,
     string? Message = null,
-    bool DryRun = false)
+    bool DryRun = false,
+    long? Freed = null)
 {
+    // Freed: for a replace (repack), the bytes it saves (negative when the file grows).
     public bool Succeeded => Outcome is FileOpOutcome.Done or FileOpOutcome.WouldRun;
 }
