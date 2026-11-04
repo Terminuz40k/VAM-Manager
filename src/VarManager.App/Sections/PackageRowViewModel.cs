@@ -17,6 +17,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     private bool _isSelected;
     private bool _isFavorite;
     private int _rating;
+    private IReadOnlyList<string> _tags = [];
 
     public PackageRowViewModel(
         IndexRecord record,
@@ -193,10 +194,29 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>The five stars of the detail pane, filled up to the rating.</summary>
     public IReadOnlyList<RatingStar> Stars => [.. Enumerable.Range(1, 5).Select(n => new RatingStar(n, n <= _rating))];
 
-    public void SetMarks(bool favorite, int rating)
+    /// <summary>The package's tags, from user.json.</summary>
+    public IReadOnlyList<string> Tags
+    {
+        get => _tags;
+        private set
+        {
+            _tags = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(TagsText));
+        }
+    }
+
+    /// <summary>"blonde, short hair".</summary>
+    public string TagsText => string.Join(", ", _tags);
+
+    public bool HasTag(string tag) => _tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+
+    public void SetMarks(bool favorite, int rating, IReadOnlyList<string>? tags = null)
     {
         IsFavorite = favorite;
         Rating = rating;
+        if (!(tags ?? []).SequenceEqual(_tags))
+            Tags = tags ?? [];
     }
 }
 

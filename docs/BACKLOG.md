@@ -343,7 +343,7 @@ Acceptance criteria:
 Free tags, many per package, with autocomplete and a tag filter.
 
 Acceptance criteria:
-- [ ] Rename and delete a tag across all packages
+- [x] Rename and delete a tag across all packages
 
 #### D7-3 Collections
 

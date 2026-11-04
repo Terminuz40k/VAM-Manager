@@ -15,9 +15,15 @@ public sealed class PackageUserData
     /// <summary>1 to 5 stars; 0 for no rating.</summary>
     public int Rating { get; set; }
 
+    /// <summary>Free tags, each once (case-insensitive), in the order they were added.</summary>
+    public List<string> Tags { get; set; } = [];
+
     [JsonIgnore]
-    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0;
+    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0;
 }
+
+/// <summary>A tag and how many packages carry it.</summary>
+public sealed record TagCount(string Tag, int Count);
 
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
 public sealed class UserFile : IVersionedData
@@ -59,8 +65,10 @@ public sealed class UserStore
             var packages = new Dictionary<string, PackageUserData>(StringComparer.OrdinalIgnoreCase);
             foreach (var (id, data) in result.Value.Packages ?? [])
             {
-                if (data is not null)
-                    packages[id] = data;
+                if (data is null)
+                    continue;
+                data.Tags = (data.Tags ?? []).Select(Normalize).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                packages[id] = data;
             }
             result.Value.Packages = packages;
             _file = result.Value;
@@ -90,6 +98,86 @@ public sealed class UserStore
         var value = Math.Clamp(rating, 0, MaxRating);
         Update(packageIds, d => d.Rating = value);
     }
+
+    /// <summary>The package's tags, in the order they were added.</summary>
+    public IReadOnlyList<string> Tags(string? packageId) => Read(packageId, d => (IReadOnlyList<string>)d.Tags.ToList()) ?? [];
+
+    /// <summary>Every tag in use with its package count, sorted by name.</summary>
+    public IReadOnlyList<TagCount> AllTags()
+    {
+        lock (_gate)
+        {
+            return _file.Packages.Values
+                .SelectMany(d => d.Tags)
+                .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new TagCount(g.First(), g.Count()))
+                .OrderBy(t => t.Tag, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// Tags the packages. Surrounding and repeated spaces are dropped, and a tag that is already in
+    /// use keeps its existing spelling, so "Blonde" and "blonde" stay one tag.
+    /// </summary>
+    public void AddTag(IEnumerable<string> packageIds, string tag)
+    {
+        var name = Normalize(tag);
+        if (name.Length == 0)
+            return;
+        name = AllTags().FirstOrDefault(t => string.Equals(t.Tag, name, StringComparison.OrdinalIgnoreCase))?.Tag ?? name;
+        Update(packageIds, d =>
+        {
+            if (!d.Tags.Contains(name, StringComparer.OrdinalIgnoreCase))
+                d.Tags.Add(name);
+        });
+    }
+
+    public void RemoveTag(IEnumerable<string> packageIds, string tag) =>
+        Update(packageIds, d => d.Tags.RemoveAll(t => string.Equals(t, Normalize(tag), StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// Renames a tag on every package that has it; renaming onto an existing tag merges the two.
+    /// Returns how many packages changed.
+    /// </summary>
+    public int RenameTag(string tag, string newName)
+    {
+        var to = Normalize(newName);
+        if (to.Length == 0)
+            return 0;
+        var ids = WithTag(tag);
+        var existing = AllTags().FirstOrDefault(t => string.Equals(t.Tag, to, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(t.Tag, Normalize(tag), StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+            to = existing.Tag;
+        Update(ids, d =>
+        {
+            var at = d.Tags.FindIndex(t => string.Equals(t, Normalize(tag), StringComparison.OrdinalIgnoreCase));
+            d.Tags.RemoveAt(at);
+            if (!d.Tags.Contains(to, StringComparer.OrdinalIgnoreCase))
+                d.Tags.Insert(at, to);
+        });
+        return ids.Count;
+    }
+
+    /// <summary>Removes a tag from every package. Returns how many packages changed.</summary>
+    public int DeleteTag(string tag)
+    {
+        var ids = WithTag(tag);
+        RemoveTag(ids, tag);
+        return ids.Count;
+    }
+
+    private List<string> WithTag(string tag)
+    {
+        var name = Normalize(tag);
+        lock (_gate)
+            return _file.Packages.Where(p => p.Value.Tags.Contains(name, StringComparer.OrdinalIgnoreCase)).Select(p => p.Key).ToList();
+    }
+
+    /// <summary>Trims a tag and collapses runs of whitespace to one space.</summary>
+    public static string Normalize(string? tag) =>
+        string.Join(' ', (tag ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>The manual look choice for a Creator.Package, or None.</summary>
     public LookOverride LookOverride(string? packageId) => Read(packageId, d => d.Look);

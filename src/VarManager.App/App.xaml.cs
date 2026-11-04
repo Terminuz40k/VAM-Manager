@@ -40,7 +40,13 @@ public partial class App : Application
 
         var actionLog = new ActionLog(dataDirectory);
         var library = new LibraryService(new IndexStore(dataDirectory));
-        var settingsSection = new SettingsSectionViewModel(_settings, _settingsStore.Save, PickFolder, dataDirectory);
+        // user.json: looks overrides, favorites, ratings and tags. They apply at once, not through the queue.
+        var user = new UserStore(dataDirectory);
+        var userLoad = user.Load();
+        var settingsSection = new SettingsSectionViewModel(_settings, _settingsStore.Save, PickFolder, dataDirectory)
+        {
+            Tags = new TagListViewModel(user, Confirm),
+        };
 
         // Until the folders are set up there is nothing to scan, so open on Settings.
         if (!settingsSection.CanScan)
@@ -89,9 +95,7 @@ public partial class App : Application
         var thumbnails = new ThumbnailCache(Path.Combine(dataDirectory, "thumbs"));
         var thumbnailLoader = new ThumbnailLoader(thumbnails);
 
-        // Looks (D6): the heuristic with the user's overrides, which apply at once, not through the queue.
-        var user = new UserStore(dataDirectory);
-        var userLoad = user.Load();
+        // Looks (D6): the heuristic with the user's overrides.
         LibrarySectionViewModel? librarySection = null, looksSection = null;
         void SetLook(IReadOnlyList<IndexRecord> records, Core.Shared.LookOverride value)
         {
@@ -224,6 +228,9 @@ public partial class App : Application
             // Nothing to do if Explorer can't be started.
         }
     }
+
+    private static bool Confirm(string question) =>
+        MessageBox.Show(question, "Var Manager", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private static string? PickFolder(string? current)
     {

@@ -125,6 +125,7 @@
                     <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.RestoreButtonText}" Command="{Binding Actions.RestoreCommand}"
                             ToolTip="Stage copies of archive-only packages into AddonPackages. Nothing is copied until you apply them." />
                 </WrapPanel>
+                <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>
     </Window.Resources>

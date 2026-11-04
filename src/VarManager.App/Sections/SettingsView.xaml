@@ -47,6 +47,45 @@
             <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,0,0,12" Text="{Binding SaveError}"
                        Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
 
+            <Border Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel DataContext="{Binding Tags}" Margin="0,8,0,12">
+                <TextBlock Text="Tags" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8"
+                           Text="Rename or delete a tag on every package at once. Renaming onto a tag that exists merges the two." />
+                <TextBlock Style="{StaticResource SecondaryText}" Text="No tags yet. Add them in a package's detail pane."
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+                <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:TagItemViewModel}">
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="{Binding Tag, StringFormat=New name for {0}}">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Enter" Command="{Binding RenameCommand}" />
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding CountText}"
+                                           Style="{StaticResource SecondaryText}" />
+                                <Button Grid.Column="2" Margin="8,0,0,0" Padding="12,4" Content="Rename" Command="{Binding RenameCommand}"
+                                        AutomationProperties.Name="{Binding Tag, StringFormat=Rename {0}}" />
+                                <Button Grid.Column="3" Margin="8,0,0,0" Padding="12,4" Content="Delete" Command="{Binding DeleteCommand}"
+                                        AutomationProperties.Name="{Binding Tag, StringFormat=Delete {0}}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,4,0,0" Text="{Binding Status}"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            </Border>
+
             <TextBlock Text="App data" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,4"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Style="{StaticResource SecondaryText}"

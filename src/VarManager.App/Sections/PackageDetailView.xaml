@@ -101,6 +101,8 @@
             <TextBlock Margin="0,2,0,0" Text="{Binding Modified, StringFormat=Modified {0}}" Style="{StaticResource PaneText}" FontSize="12" />
             <TextBlock Margin="0,2,0,0" Text="{Binding License, StringFormat=License: {0}}" Style="{StaticResource PaneText}" FontSize="12" />
 
+            <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
+
             <TextBlock Text="Description" Style="{StaticResource PaneHeader}"
                        Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
             <TextBlock Text="{Binding Description}" Style="{StaticResource PaneText}" />
