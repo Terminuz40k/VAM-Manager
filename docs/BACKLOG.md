@@ -482,8 +482,8 @@ Acceptance criteria:
 Hash each item's files and find byte-identical copies in other installed packages. Classify each item as matched, modified or unmatched.
 
 Acceptance criteria:
-- [ ] An item counts as matched only if all its files match
-- [ ] Matching ignores paths
+- [x] An item counts as matched only if all its files match
+- [x] Matching ignores paths
 
 #### D12-3 Reference rewrite
 
