@@ -12,6 +12,7 @@ using VarManager.Core.Files;
 using VarManager.Core.Inbox;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
+using VarManager.Core.OwnContent;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
 using VarManager.Core.Thumbnails;
@@ -53,8 +54,16 @@ public partial class App : Application
         if (!settingsSection.CanScan)
             _settings.Ui.LastSection = SettingsSectionViewModel.SectionKey;
 
+        // Your own scenes and presets (D9-1): read after the packages, in the same Refresh.
+        var ownContent = new OwnContentService(dataDirectory);
         _scan = new ScanStatusViewModel(
-            (progress, ct) => library.RefreshAsync(LocationsFrom(settingsSection.Validation), progress, ct),
+            async (progress, ct) =>
+            {
+                var outcome = await library.RefreshAsync(LocationsFrom(settingsSection.Validation), progress, ct);
+                if (!outcome.Cancelled)
+                    await ownContent.RefreshAsync(settingsSection.Validation.Vam?.Root, progress, ct);
+                return outcome;
+            },
             () => settingsSection.CanScan,
             library.Current.ScannedAt);
 
@@ -101,7 +110,7 @@ public partial class App : Application
             if (string.IsNullOrEmpty(root))
                 return "Choose an archive folder in Settings first: Disable keeps an archive copy of every package.";
             var index = library.Current;
-            var (plan, impact) = await Task.Run(() => (disabler.Plan(records, root, index), new DisableImpact(index, records)));
+            var (plan, impact) = await Task.Run(() => (disabler.Plan(records, root, index), new DisableImpact(index, records, ownContent.Current)));
             return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, impact.Warnings));
         }
 
@@ -136,7 +145,7 @@ public partial class App : Application
                 var records = BulkSelection.Installed(index, pick);
                 if (records.Count == 0)
                     return $"Nothing installed for {group.Kind} {group.Name}.";
-                var (plan, impact) = await Task.Run(() => (disabler.Plan(records, root, index), new DisableImpact(index, records)));
+                var (plan, impact) = await Task.Run(() => (disabler.Plan(records, root, index), new DisableImpact(index, records, ownContent.Current)));
                 return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, impact.Warnings, group.Label(disable: true)));
             }
             var addon = settingsSection.Validation.Vam?.AddonPackages;

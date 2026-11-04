@@ -9,11 +9,13 @@ namespace VarManager.Core.Index;
 /// <summary>The three folders to scan, from the validated settings. A null folder is skipped.</summary>
 public sealed record ScanLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox);
 
-/// <summary>The two parts of a refresh: reading packages, then hashing to check the archive copies.</summary>
+/// <summary>The parts of a refresh: reading packages, hashing to check the archive copies, then reading your own content.</summary>
 public enum ScanPhase
 {
     Scanning,
     CheckingArchive,
+    /// <summary>Reading your own scenes and presets in Saves and Custom (D9-1).</summary>
+    OwnContent,
 }
 
 public sealed record ScanProgress(int Done, int Total, string? Current, ScanPhase Phase = ScanPhase.Scanning);
