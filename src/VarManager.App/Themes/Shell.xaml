@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:app="clr-namespace:VarManager.App">
+                    xmlns:app="clr-namespace:VarManager.App"
+                    xmlns:sections="clr-namespace:VarManager.App.Sections">
 
     <!--
         Shell styles. Colors come only from the Fluent theme's resources (DynamicResource), so the
@@ -114,6 +115,33 @@
         <RadioButton Style="{StaticResource NavItem}" GroupName="Sections"
                      IsChecked="{Binding IsSelected, Mode=TwoWay}"
                      AutomationProperties.Name="{Binding Title}" />
+    </DataTemplate>
+
+    <!-- A dependency or used-by entry: a link when it can be opened, its status on the right. -->
+    <DataTemplate x:Key="LinkTemplate" DataType="{x:Type sections:PackageLinkViewModel}">
+        <DockPanel Margin="0,2">
+            <TextBlock x:Name="Status" DockPanel.Dock="Right" Margin="8,0,0,0" Text="{Binding Status}"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            <TextBlock x:Name="Link" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
+                <Hyperlink Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name, StringFormat=Open {0}}">
+                    <Run Text="{Binding Name, Mode=OneWay}" />
+                </Hyperlink>
+            </TextBlock>
+            <TextBlock x:Name="Plain" Visibility="Collapsed" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                       Text="{Binding Name}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        </DockPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding CanOpen}" Value="False">
+                <Setter TargetName="Link" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Plain" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsElsewhere}" Value="True">
+                <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
     </DataTemplate>
 
 </ResourceDictionary>

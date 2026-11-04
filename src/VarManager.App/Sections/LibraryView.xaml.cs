@@ -40,6 +40,9 @@ public partial class LibraryView : UserControl
             return;
         _revealSource = vm;
         vm.RevealRequested += OnRevealRequested;
+        // Opened from another section, or coming back to the Library: show the selected package.
+        if (vm.Selection.HasSelection)
+            OnRevealRequested(vm, vm.Selection.SelectedItems[0]);
 
         foreach (var column in Grid.Columns)
         {

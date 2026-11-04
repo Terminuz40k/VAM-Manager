@@ -49,6 +49,7 @@ A sidebar on the left, the content in the middle, a detail pane on the right, an
 | Archive | archive status and archive actions | D4 |
 | Cleanup | unused, old versions, duplicates | D9 |
 | Report | library totals, largest packages, missing dependencies | D10 |
+| Missing dependencies | every missing dependency, most-needed first; the detail pane lists the packages that need it | D3 |
 | Pending (n) | the pending changes queue | D3 |
 | Log | the action log | D0 |
 | Settings | folders and preferences, pinned to the bottom of the sidebar | D0 |
