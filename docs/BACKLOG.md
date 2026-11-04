@@ -409,7 +409,7 @@ Acceptance criteria:
 The same Creator.Package.Version present more than once in AddonPackages.
 
 Acceptance criteria:
-- [ ] Shows every path of each duplicate
+- [x] Shows every path of each duplicate
 
 #### D9-5 Cleanup section and actions
 

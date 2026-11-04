@@ -11,7 +11,23 @@ public sealed record CleanupItem(IndexRecord Record, string Reason)
 }
 
 /// <summary>
-/// What can leave AddonPackages (D9): packages nothing uses, and old versions nothing pins. Everything here only reads the index
+/// One full name installed more than once (D9-4): every copy, and the one to keep, nearest the top
+/// of AddonPackages. The others are the extras VaM reports as duplicates at start.
+/// </summary>
+public sealed record DuplicateGroup(string FullName, IReadOnlyList<IndexRecord> Copies, IndexRecord Keep)
+{
+    public IReadOnlyList<IndexRecord> Extras => Copies.Where(c => c != Keep).ToList();
+
+    /// <summary>The space the extras take.</summary>
+    public long ExtraSize => Extras.Sum(e => e.Size);
+
+    /// <summary>True when every copy has the same size and a known, equal SHA-256.</summary>
+    public bool KnownIdentical =>
+        Copies.All(c => c.Size == Keep.Size && c.Sha256 is not null && string.Equals(c.Sha256, Keep.Sha256, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>
+/// What can leave AddonPackages (D9): packages nothing uses, old versions nothing pins, and duplicates. Everything here only reads the index
 /// and your own content; staging Disable for the results is the Cleanup section's job (D9-5).
 /// </summary>
 public sealed class CleanupAnalyzer
@@ -53,6 +69,27 @@ public sealed class CleanupAnalyzer
     public bool IsUsed(IndexRecord record) => _used.Contains(Key(record));
 
     private static string Key(IndexRecord record) => record.FullName ?? record.Path;
+
+    /// <summary>
+    /// Duplicates (D9-4): every full name installed more than once, with every path, most space
+    /// to free first. The copy to keep is the one in the fewest subfolders, then by path.
+    /// </summary>
+    public IReadOnlyList<DuplicateGroup> Duplicates() =>
+        _index.Records
+            .Where(r => r.Location == PackageLocation.AddonPackages && r.FullName is not null)
+            .GroupBy(r => r.FullName!, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .Select(g =>
+            {
+                var copies = g.OrderBy(Depth).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                return new DuplicateGroup(copies[0].FullName!, copies, copies[0]);
+            })
+            .OrderByDescending(d => d.ExtraSize)
+            .ThenBy(d => d.FullName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private static int Depth(IndexRecord record) =>
+        record.Path.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);
 
     /// <summary>Remembers "Creator.Package.12" for an exact reference; latest and minN pin nothing.</summary>
     private void Pin(string reference)
