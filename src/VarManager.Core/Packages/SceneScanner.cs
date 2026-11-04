@@ -2,10 +2,14 @@ using System.Text.Json;
 
 namespace VarManager.Core.Packages;
 
+/// <summary>Person atoms and props in a scene; see <see cref="SceneScanner"/>.</summary>
+public readonly record struct SceneCounts(int Persons, int Props);
+
 /// <summary>
-/// Counts Person atoms in a VaM scene by streaming its JSON token by token, so a scene of any
+/// Counts Person atoms and props in a VaM scene by streaming its JSON token by token, so a scene of any
 /// size is read through a small buffer instead of being loaded whole. A Person atom is an entry of
-/// the root "atoms" array whose "type" is "Person".
+/// the root "atoms" array whose "type" is "Person". A prop is any other atom except staging: VaM's
+/// built-in CoreControl, WindowCamera, PlayerNavigationPanel and VRController, and lights.
 /// </summary>
 public static class SceneScanner
 {
@@ -24,8 +28,16 @@ public static class SceneScanner
 
     private static ReadOnlySpan<byte> Person => "Person"u8;
 
+    private static readonly HashSet<string> Staging = new(StringComparer.Ordinal)
+    {
+        "CoreControl", "WindowCamera", "PlayerNavigationPanel", "VRController",
+    };
+
     /// <summary>Returns the number of Person atoms. Throws <see cref="JsonException"/> on malformed JSON.</summary>
-    public static int CountPersonAtoms(Stream scene)
+    public static int CountPersonAtoms(Stream scene) => Count(scene).Persons;
+
+    /// <summary>Returns the Person atoms and props. Throws <see cref="JsonException"/> on malformed JSON.</summary>
+    public static SceneCounts Count(Stream scene)
     {
         var buffer = new byte[InitialBuffer];
         var length = 0;
@@ -55,7 +67,7 @@ public static class SceneScanner
                 walker.Visit(ref reader);
 
             if (endOfStream)
-                return walker.Persons;
+                return new SceneCounts(walker.Persons, walker.Props);
 
             state = reader.CurrentState;
             var consumed = (int)reader.BytesConsumed + (length - span.Length);
@@ -99,6 +111,8 @@ public static class SceneScanner
 
         public int Persons { get; private set; }
 
+        public int Props { get; private set; }
+
         public void Visit(ref Utf8JsonReader reader)
         {
             switch (reader.TokenType)
@@ -127,8 +141,13 @@ public static class SceneScanner
                     break;
 
                 case JsonTokenType.String:
-                    if (_nextIsAtomType && reader.ValueTextEquals(Person))
-                        Persons++;
+                    if (_nextIsAtomType)
+                    {
+                        if (reader.ValueTextEquals(Person))
+                            Persons++;
+                        else if (IsProp(reader.GetString()!))
+                            Props++;
+                    }
                     _nextIsAtomType = false;
                     _nextIsAtomsArray = false;
                     break;
@@ -139,5 +158,8 @@ public static class SceneScanner
                     break;
             }
         }
+
+        private static bool IsProp(string type) =>
+            !Staging.Contains(type) && !type.EndsWith("Light", StringComparison.Ordinal);
     }
 }
