@@ -579,8 +579,8 @@ Acceptance criteria:
 Favorite, rate or tag a look in the plugin; the change goes to the desktop app through the queue (D13-2).
 
 Acceptance criteria:
-- [ ] The queue file the plugin writes is read by `BridgeQueue` (contract test)
-- [ ] The look shows the change at once, before the desktop app applies it
+- [x] The queue file the plugin writes is read by `BridgeQueue` (contract test)
+- [x] The look shows the change at once, before the desktop app applies it (`PluginQueue.ShowPending`; the buttons come with the grid, P2-2)
 
 #### P2-4 New packages notice
 

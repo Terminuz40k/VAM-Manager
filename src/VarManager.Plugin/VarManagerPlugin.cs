@@ -75,6 +75,12 @@ namespace VarManager.Plugin
             }
 
             _index = BridgeIndexReader.Parse(FileManagerSecure.ReadAllText(IndexPath));
+            // Changes made in VaM that the desktop app hasn't applied yet show at once (P2-3).
+            if (_index.Error == null && FileManagerSecure.FileExists(PluginQueue.QueuePath))
+            {
+                var done = FileManagerSecure.FileExists(PluginQueue.DonePath) ? FileManagerSecure.ReadAllText(PluginQueue.DonePath) : "";
+                PluginQueue.ShowPending(_index, PluginQueue.Pending(FileManagerSecure.ReadAllText(PluginQueue.QueuePath), done));
+            }
             Show();
         }
 
