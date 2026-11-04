@@ -1,0 +1,125 @@
+<UserControl x:Class="VarManager.App.Sections.ReportView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:ReportSectionViewModel}">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Margin" Value="0,0,12,12" />
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="MinWidth" Value="220" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style x:Key="CardLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="BigNumber" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="26" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+            <Border Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
+                            ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                    </Button>
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                    <TextBlock VerticalAlignment="Center" Text="{Binding Notice}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                </DockPanel>
+            </Border>
+
+            <TextBlock Text="Working out the numbers…" Style="{StaticResource SecondaryText}"
+                       Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
+
+            <WrapPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="AddonPackages" Style="{StaticResource CardLabel}" />
+                        <TextBlock Text="{Binding AddonPackagesCount}" Style="{StaticResource BigNumber}" AutomationProperties.Name="AddonPackages count" />
+                        <TextBlock Text="{Binding AddonPackagesSize}" Style="{StaticResource CardLabel}" AutomationProperties.Name="AddonPackages size" />
+                        <TextBlock Text="{Binding UnreadableText}" Style="{StaticResource CollapsedWhenEmpty}"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Archive" Style="{StaticResource CardLabel}" />
+                        <TextBlock Text="{Binding ArchiveCount}" Style="{StaticResource BigNumber}" AutomationProperties.Name="Archive count" />
+                        <TextBlock Text="{Binding ArchiveSize}" Style="{StaticResource CardLabel}" AutomationProperties.Name="Archive size" />
+                        <TextBlock Text="{Binding ArchiveDetail}" Style="{StaticResource CardLabel}" />
+                        <TextBlock Text="{Binding InboxText}" Style="{StaticResource CardLabel}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" MinWidth="300">
+                    <StackPanel>
+                        <TextBlock Text="AddonPackages: looks and everything else" Style="{StaticResource CardLabel}" />
+                        <Grid Margin="0,10,0,6" Height="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="{Binding LooksShare, Converter={StaticResource ShareToStar}}" />
+                                <ColumnDefinition Width="{Binding LooksShare, Converter={StaticResource ShareToStar}, ConverterParameter=rest}" />
+                            </Grid.ColumnDefinitions>
+                            <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="3,0,0,3" />
+                            <Border Grid.Column="1" Background="{DynamicResource SubtleFillColorTertiaryBrush}" CornerRadius="0,3,3,0" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource CardLabel}">
+                            <Run Text="Looks: " /><Run Text="{Binding LooksText, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource CardLabel}">
+                            <Run Text="Everything else: " /><Run Text="{Binding OtherText, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+
+            <Border Style="{StaticResource Card}" HorizontalAlignment="Left" MinWidth="460">
+                <StackPanel>
+                    <TextBlock Text="Missing dependencies" Style="{StaticResource CardLabel}" />
+                    <TextBlock Margin="0,4,0,8" Text="{Binding MissingText}" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <WrapPanel>
+                        <Button Margin="0,0,8,0" Padding="12,5" Content="{Binding RestoreText}" Command="{Binding RestoreCommand}"
+                                ToolTip="Stage copies into AddonPackages of every missing dependency the archive holds. Nothing is copied until you apply them." />
+                        <Button Padding="12,5" Content="Open Missing dependencies" Command="{Binding OpenMissingCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Margin="0,8,0,6" Text="Largest installed packages" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ItemsControl ItemsSource="{Binding Largest}" Focusable="False" MaxWidth="720" HorizontalAlignment="Left">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type sections:ReportPackageViewModel}">
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="36" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="100" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Rank}" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" HorizontalAlignment="Left" Padding="4,2" Background="Transparent" BorderThickness="0"
+                                    Content="{Binding Name}" Command="{Binding OpenCommand}" ToolTip="Show in the Library"
+                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Grid.Column="2" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
