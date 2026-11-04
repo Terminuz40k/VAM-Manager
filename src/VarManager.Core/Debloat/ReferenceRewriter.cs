@@ -70,8 +70,8 @@ public static class ReferenceRewriter
     private static bool IsPathChar(char c) =>
         char.IsLetterOrDigit(c) || c is '.' or '_' or '-' or ' ' or '/' or '\\' or '(' or ')' or '[' or ']' or '+' or '&' or '\'' or '~' or '#';
 
-    /// <summary>Works out the edit for the matched items of an open look. Reads the look; changes nothing.</summary>
-    public static DebloatEdit Plan(ZipArchive look, IEnumerable<ItemMatch> matches)
+    /// <summary>The repack that de-bloats a look: its matched items' files go, their SELF:/ paths are repointed.</summary>
+    public static RepackSpec Spec(IEnumerable<ItemMatch> matches)
     {
         var matched = matches.Where(m => m.Status == MatchStatus.Matched && m.Target?.FullName is not null).ToList();
         var references = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -80,40 +80,61 @@ public static class ReferenceRewriter
             foreach (var file in match.Item.Files)
                 references[file] = match.TargetReference(file)!;
         }
-        var removed = references.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var changes = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in removed)
-            changes[file] = null;
+        return new RepackSpec
+        {
+            RemoveEntries = [.. references.Keys.Order(StringComparer.OrdinalIgnoreCase)],
+            References = references,
+            AddDependencies = [.. matched.Select(m => m.Target!).DistinctBy(t => t.FullName, StringComparer.OrdinalIgnoreCase)
+                .Select(t => new RepackDependency(t.FullName!, t.LicenseType))],
+        };
+    }
 
+    /// <summary>Works out the edit for the matched items of an open look. Reads the look; changes nothing.</summary>
+    public static DebloatEdit Plan(ZipArchive look, IEnumerable<ItemMatch> matches)
+    {
+        var changes = Apply(look, Spec(matches));
+        return new DebloatEdit(changes.Changes, changes.RemovedFiles, changes.AddedDependencies, changes.ReferencesRewritten, changes.BytesRemoved);
+    }
+
+    /// <summary>The new entry contents a spec gives an open package.</summary>
+    public static RepackChanges Apply(ZipArchive zip, RepackSpec spec)
+    {
+        var removed = spec.RemoveEntries.Select(e => e.Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var changes = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase);
+        var removedFiles = new List<string>();
+        var rewrittenEntries = new List<string>();
         var rewritten = 0;
         long bytes = 0;
-        foreach (var entry in look.Entries)
+        foreach (var entry in zip.Entries)
         {
             var name = entry.FullName.Replace('\\', '/');
             if (removed.Contains(name))
             {
-                bytes += entry.Length;
+                changes[entry.FullName] = null;
+                removedFiles.Add(entry.FullName);
+                bytes += entry.CompressedLength;
                 continue;
             }
-            if (string.Equals(name, VarRepacker.MetaEntry, StringComparison.OrdinalIgnoreCase)
+            if (spec.References.Count == 0
+                || string.Equals(name, VarRepacker.MetaEntry, StringComparison.OrdinalIgnoreCase)
                 || !TextExtensions.Any(x => name.EndsWith(x, StringComparison.OrdinalIgnoreCase)))
                 continue;
             var (text, bom) = ReadText(entry);
-            var updated = Rewrite(text, references, out var count);
+            var updated = Rewrite(text, spec.References, out var count);
             if (count > 0)
             {
                 changes[entry.FullName] = Encode(updated, bom);
+                rewrittenEntries.Add(entry.FullName);
                 rewritten += count;
             }
         }
 
-        var dependencies = matched.Select(m => m.Target!).DistinctBy(t => t.FullName, StringComparer.OrdinalIgnoreCase).ToList();
-        if (look.GetEntry(VarRepacker.MetaEntry) is { } meta && (dependencies.Count > 0 || removed.Count > 0))
+        if (zip.GetEntry(VarRepacker.MetaEntry) is { } meta && (spec.AddDependencies.Count > 0 || removed.Count > 0))
         {
             var (text, bom) = ReadText(meta);
-            changes[meta.FullName] = Encode(UpdateMeta(text, dependencies.Select(d => (d.FullName!, d.LicenseType)), removed), bom);
+            changes[meta.FullName] = Encode(UpdateMeta(text, spec.AddDependencies.Select(d => (d.FullName, d.License)), removed), bom);
         }
-        return new DebloatEdit(changes, [.. removed.Order(StringComparer.OrdinalIgnoreCase)], [.. dependencies.Select(d => d.FullName!)], rewritten, bytes);
+        return new RepackChanges(changes, removedFiles, rewrittenEntries, [.. spec.AddDependencies.Select(d => d.FullName)], rewritten, bytes);
     }
 
     /// <summary>Adds the dependencies (if missing) and drops removed files from the content list.</summary>

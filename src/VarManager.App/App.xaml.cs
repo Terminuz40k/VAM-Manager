@@ -9,6 +9,7 @@ using VarManager.Core;
 using VarManager.Core.Archive;
 using VarManager.Core.Cleanup;
 using VarManager.Core.Data;
+using VarManager.Core.Debloat;
 using VarManager.Core.Files;
 using VarManager.Core.Inbox;
 using VarManager.Core.Index;
@@ -197,6 +198,38 @@ public partial class App : Application
             StageBulkAsync);
         librarySection = Section(looksOnly: false);
         looksSection = Section(looksOnly: true);
+
+        // De-bloat (D12-4): bundled copies of installed originals go; only non-looks can be originals.
+        var debloater = new DebloatPlanner(new AssetHashCache(dataDirectory), path => KnownHash(library.Current, path));
+        async Task<string> StageDebloatAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var index = library.Current;
+            var root = settingsSection.Validation.ArchiveRoot;
+            var plans = await Task.Run(() => records
+                .Where(r => r.Location == PackageLocation.AddonPackages)
+                .Select(r => debloater.Plan(r, index, root, target => !LookDetection.For(target, user).IsLook))
+                .ToList());
+            return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans));
+        }
+        Task<string> StageRestoreOriginalAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var index = library.Current;
+            var staged = 0;
+            foreach (var record in records.Where(r => r.Location == PackageLocation.AddonPackages))
+            {
+                if (ArchiveStatusResolver.ArchiveCopies(record, index).FirstOrDefault(c => !c.IsReupload) is { } original)
+                {
+                    DebloatPlanner.StageRestore(queue, record, original.Path);
+                    staged++;
+                }
+            }
+            return Task.FromResult(staged == 0 ? "No archive original to restore from." : staged == 1 ? "Staged 1 to restore its archive original" : $"Staged {staged:N0} to restore their archive originals");
+        }
+        foreach (var section in new[] { librarySection, looksSection })
+        {
+            section.DebloatStager = StageDebloatAsync;
+            section.RestoreOriginalStager = StageRestoreOriginalAsync;
+        }
         looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);
         looksSection.Load(library.Current);

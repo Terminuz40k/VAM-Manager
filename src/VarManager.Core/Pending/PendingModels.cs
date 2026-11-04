@@ -1,5 +1,6 @@
 using VarManager.Core.Data;
 using VarManager.Core.Files;
+using VarManager.Core.Packages;
 
 namespace VarManager.Core.Pending;
 
@@ -13,6 +14,10 @@ public enum PendingStepKind
     Delete,
     /// <summary>Delete to the Recycle Bin.</summary>
     Recycle,
+    /// <summary>Change entries inside a package (<see cref="PendingStep.Repack"/>), its archive original verified first.</summary>
+    Repack,
+    /// <summary>Put the archive original (<see cref="PendingStep.ArchiveCopy"/>) back over a changed package.</summary>
+    RestoreOriginal,
 }
 
 /// <summary>
@@ -29,6 +34,9 @@ public sealed record PendingStep
 
     public string? ArchiveCopy { get; init; }
 
+    /// <summary>For <see cref="PendingStepKind.Repack"/>: what changes inside the package.</summary>
+    public RepackSpec? Repack { get; init; }
+
     public long? SourceSize { get; init; }
 
     public DateTime? SourceModifiedUtc { get; init; }
@@ -40,6 +48,12 @@ public sealed record PendingStep
     public static PendingStep Delete(string path, string archiveCopy) => new() { Kind = PendingStepKind.Delete, Source = path, ArchiveCopy = archiveCopy };
 
     public static PendingStep Recycle(string path) => new() { Kind = PendingStepKind.Recycle, Source = path };
+
+    public static PendingStep RepackWith(string path, string archiveCopy, RepackSpec spec) =>
+        new() { Kind = PendingStepKind.Repack, Source = path, ArchiveCopy = archiveCopy, Repack = spec };
+
+    public static PendingStep RestoreOriginal(string path, string archiveCopy) =>
+        new() { Kind = PendingStepKind.RestoreOriginal, Source = path, ArchiveCopy = archiveCopy };
 
     /// <summary>True when the step takes the source away (it is gone from its place afterwards).</summary>
     public bool RemovesSource => Kind is PendingStepKind.Move or PendingStepKind.Delete or PendingStepKind.Recycle;

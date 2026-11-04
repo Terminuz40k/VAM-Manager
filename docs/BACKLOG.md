@@ -498,7 +498,7 @@ Acceptance criteria:
 Stage the de-bloat in the pending queue; on Apply, delete the bundled files, repack (D11-1), verify, log, and report space saved per look and in total. Restore from the archive.
 
 Acceptance criteria:
-- [ ] Dry-run shows exactly what would change
+- [x] Dry-run shows exactly what would change
 
 #### D12-5 Verify in VaM: de-bloated looks — **verify in VaM**
 

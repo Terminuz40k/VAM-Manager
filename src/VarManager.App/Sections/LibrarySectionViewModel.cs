@@ -155,6 +155,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ArchiveCommand = new RelayCommand(() => _ = ArchiveSelectedAsync(), () => CanArchive);
         EnableCommand = new RelayCommand(() => _ = EnableSelectedAsync(), () => CanEnable);
         DisableCommand = new RelayCommand(() => _ = DisableSelectedAsync(), () => CanDisable);
+        DebloatCommand = new RelayCommand(
+            () => _ = StageAsync(DebloatStager!, PackageLocation.AddonPackages),
+            () => DebloatStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages));
+        RestoreOriginalCommand = new RelayCommand(
+            () => _ = StageAsync(RestoreOriginalStager!, PackageLocation.AddonPackages),
+            () => RestoreOriginalStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.ArchiveState == ArchiveState.Differs));
         DisableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: true), () => CanBulkCreator);
         EnableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: false), () => CanBulkCreator);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
@@ -441,6 +447,19 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// deleted from AddonPackages against the verified archive copy.
     /// </summary>
     public ICommand DisableCommand { get; }
+
+    /// <summary>
+    /// Stages de-bloating the selected installed packages (D12-4): their bundled copies of installed
+    /// originals go, and their references point at the originals. Set by the app.
+    /// </summary>
+    public Func<IReadOnlyList<IndexRecord>, Task<string>>? DebloatStager { get; set; }
+
+    /// <summary>Stages putting the archive original back over selected packages that were changed. Set by the app.</summary>
+    public Func<IReadOnlyList<IndexRecord>, Task<string>>? RestoreOriginalStager { get; set; }
+
+    public ICommand DebloatCommand { get; }
+
+    public ICommand RestoreOriginalCommand { get; }
 
     /// <summary>The creator of every selected package, when they share one; else null.</summary>
     public string? SelectedCreator

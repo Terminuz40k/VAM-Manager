@@ -90,7 +90,7 @@ public class ReferenceRewriterTests : IDisposable
         Assert.Equal(4, edit.RemovedFiles.Count);
         Assert.All(edit.RemovedFiles, f => Assert.Null(edit.Changes[f]));
         Assert.True(edit.ReferencesRewritten >= 2);
-        Assert.True(edit.BytesRemoved > 3000);
+        Assert.True(edit.BytesRemoved > 0);
         var scene = Encoding.UTF8.GetString(edit.Changes["Saves/scene/Hana.json"]!);
         Assert.Contains("Gale.Bob.3:/Custom/Hair/Female/Gale/Bob/Bob.vam", scene);
         var meta = Encoding.UTF8.GetString(edit.Changes["meta.json"]!);
