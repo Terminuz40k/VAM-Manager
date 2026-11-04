@@ -37,8 +37,8 @@ public sealed class PluginRequestsTests : IDisposable
 
         Assert.Equal("The VaM plugin asks for 3 changes", vm.Header);
         Assert.Equal(["De-bloat Kestrel.Hana.1", "Strip Moss.Junk.1 from Kestrel.Hana.1", "Mark Kestrel.Hana as a favorite"], vm.Items.Select(i => i.Text));
-        Assert.False(vm.Items[1].CanAccept);
-        Assert.NotNull(vm.Items[1].Note);
+        Assert.True(vm.Items[1].CanAccept);
+        Assert.Equal("Accepting stages the strip; your strip settings apply.", vm.Items[1].Note);
     }
 
     [Fact]

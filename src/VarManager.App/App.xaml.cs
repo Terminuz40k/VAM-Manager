@@ -380,6 +380,8 @@ public partial class App : Application
                         return archived is null
                             ? (BridgeQueue.Failed, "The archive has no copy of it.")
                             : (BridgeQueue.Staged, await StageEnableAsync([archived]));
+                    case PluginActionTypes.Strip:
+                        return await AcceptStripAsync(action, index);
                     case PluginActionTypes.AddTag when !string.IsNullOrWhiteSpace(action.Tag):
                         user.AddTag([id], action.Tag);
                         return (BridgeQueue.Applied, "Tagged.");
@@ -401,6 +403,29 @@ public partial class App : Application
                 return (BridgeQueue.Failed, ex.Message);
             }
         }
+        // A strip asked for in VaM (P6-2): the named dependencies, as the package lists them, through the same planner and settings.
+        async Task<(string, string)> AcceptStripAsync(PluginAction action, PackageIndex index)
+        {
+            if (index.ByFullName(action.Package).FirstOrDefault(r => r.Location == PackageLocation.AddonPackages) is not { } package)
+                return (BridgeQueue.Failed, "It isn't installed.");
+            var names = PluginStripRequest.TopLevel(package, action.Dependencies);
+            if (names.Count == 0)
+                return (BridgeQueue.Failed, "It doesn't list those dependencies itself (they may be nested under another one).");
+            var root = settingsSection.Validation.ArchiveRoot;
+            var plan = await Task.Run(() =>
+            {
+                var graph = new DependencyGraph(index);
+                using var zip = System.IO.Compression.ZipFile.OpenRead(package.Path);
+                var candidates = StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null);
+                return stripper.Plan(package, candidates, names, index, root, _settings!.Strip, user.ActiveStrip(package.FullName));
+            });
+            if (!plan.CanStage)
+                return (BridgeQueue.Failed, plan.Problem ?? "It can't be stripped.");
+            var skipped = action.Dependencies.Count - names.Count;
+            var message = StripPlanner.Stage(queue, plan) ? $"Staged stripping {string.Join(", ", names)}" : "It is in the Pending queue already";
+            return (BridgeQueue.Staged, skipped == 0 ? message + "." : $"{message}; {skipped:N0} not listed by the package itself.");
+        }
+
         var pluginRequests = new PluginRequestsViewModel(PluginQueue, AcceptPluginActionAsync);
 
         // Applied changes moved files: rescan so the Library matches the disk.

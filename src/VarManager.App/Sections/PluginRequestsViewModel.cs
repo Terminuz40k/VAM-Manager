@@ -104,9 +104,11 @@ public sealed class PluginRequestViewModel
     public PluginRequestViewModel(PluginAction action, PluginRequestsViewModel owner)
     {
         Action = action;
-        CanAccept = action.Type != PluginActionTypes.Strip && Describe(action) is not null;
+        CanAccept = Describe(action) is not null && (action.Type != PluginActionTypes.Strip || action.Dependencies.Count > 0);
         Text = Describe(action) ?? $"Unknown request \"{action.Type}\" for {action.Package}";
-        Note = action.Type == PluginActionTypes.Strip ? "Stripping dependencies isn't available yet; dismiss it for now." : null;
+        Note = action.Type == PluginActionTypes.Strip
+            ? action.Dependencies.Count == 0 ? "It names no dependencies to strip; dismiss it." : "Accepting stages the strip; your strip settings apply."
+            : null;
         AcceptCommand = new RelayCommand(() => _ = owner.AcceptAsync(this), () => CanAccept);
         DismissCommand = new RelayCommand(() => owner.Dismiss(this));
     }

@@ -77,7 +77,7 @@ What the plugin asks the desktop app to do. The plugin owns this file: it adds r
 | --- | --- | --- |
 | `debloat` | `package` (full name) | Stages a De-bloat entry (D12-4) in the pending queue. |
 | `restoreFromArchive` | `package` (full name, or a reference such as `Creator.Package.latest`) | Stages copying the archive copy into AddonPackages: back into its old subfolder if it was disabled (D8-1). |
-| `strip` | `package`, `dependencies` | Not available yet (D11-2); it can only be dismissed. |
+| `strip` | `package` (full name), `dependencies` | Stages stripping those dependencies (D11-2): only the ones the package lists itself, as it spells them, through your strip settings. |
 | `addTag`, `removeTag` | `package` (`Creator.Package` or a full name), `tag` | Applied at once. |
 | `favorite` | `package`, `favorite` (true/false) | Applied at once. |
 | `rating` | `package`, `rating` (0 clears, 1 to 5) | Applied at once. |
