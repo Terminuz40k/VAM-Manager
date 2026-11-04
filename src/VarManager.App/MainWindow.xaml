@@ -126,6 +126,7 @@
                             ToolTip="Stage copies of archive-only packages into AddonPackages. Nothing is copied until you apply them." />
                 </WrapPanel>
                 <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
+                <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource CollectionEditorTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>
     </Window.Resources>

@@ -52,6 +52,16 @@
                 <MenuItem Header="★★★★★" InputGestureText="5" Command="{Binding SetRatingCommand}" CommandParameter="5" />
                 <MenuItem Header="Clear rating" InputGestureText="0" Command="{Binding SetRatingCommand}" CommandParameter="0" />
             </MenuItem>
+            <MenuItem Header="Add to collection" ItemsSource="{Binding AddToCollectionItems}"
+                      Visibility="{Binding HasCollections, Converter={StaticResource BoolToVisibility}}">
+                <MenuItem.ItemContainerStyle>
+                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                        <Setter Property="Header" Value="{Binding Header}" />
+                        <Setter Property="Command" Value="{Binding Command}" />
+                        <Setter Property="CommandParameter" Value="{Binding Parameter}" />
+                    </Style>
+                </MenuItem.ItemContainerStyle>
+            </MenuItem>
             <Separator Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="Mark as a look" Command="{Binding MarkLookCommand}"
                       Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}" />
@@ -247,6 +257,10 @@
                                 <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
                                           IsTextSearchEnabled="True"
                                           ItemsSource="{Binding TagFilters}" SelectedItem="{Binding TagFilter}" AutomationProperties.Name="Tag" />
+                                <TextBlock Text="Collection" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                          IsTextSearchEnabled="True"
+                                          ItemsSource="{Binding CollectionFilters}" SelectedItem="{Binding CollectionFilter}" AutomationProperties.Name="Collection" />
                             </StackPanel>
                             <TextBlock Text="Archive" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"

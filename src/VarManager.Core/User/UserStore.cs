@@ -25,6 +25,17 @@ public sealed class PackageUserData
 /// <summary>A tag and how many packages carry it.</summary>
 public sealed record TagCount(string Tag, int Count);
 
+/// <summary>A named collection of packages (Creator.Package ids). It can be empty.</summary>
+public sealed class CollectionData
+{
+    public string Name { get; set; } = "";
+
+    public List<string> Packages { get; set; } = [];
+}
+
+/// <summary>A collection and how many packages are in it.</summary>
+public sealed record CollectionCount(string Name, int Count);
+
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
 public sealed class UserFile : IVersionedData
 {
@@ -33,6 +44,9 @@ public sealed class UserFile : IVersionedData
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
     public Dictionary<string, PackageUserData> Packages { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Named collections; a package can be in several.</summary>
+    public List<CollectionData> Collections { get; set; } = [];
 }
 
 /// <summary>
@@ -71,6 +85,16 @@ public sealed class UserStore
                 packages[id] = data;
             }
             result.Value.Packages = packages;
+            // Tidy names, and merge collections whose names differ only in case.
+            result.Value.Collections = (result.Value.Collections ?? [])
+                .Where(c => c is not null && Normalize(c.Name).Length > 0)
+                .GroupBy(c => Normalize(c.Name), StringComparer.OrdinalIgnoreCase)
+                .Select(g => new CollectionData
+                {
+                    Name = Normalize(g.First().Name),
+                    Packages = g.SelectMany(c => c.Packages ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                })
+                .ToList();
             _file = result.Value;
             LoadResult = result;
         }
@@ -173,6 +197,158 @@ public sealed class UserStore
         var name = Normalize(tag);
         lock (_gate)
             return _file.Packages.Where(p => p.Value.Tags.Contains(name, StringComparer.OrdinalIgnoreCase)).Select(p => p.Key).ToList();
+    }
+
+    /// <summary>Every collection with its package count, sorted by name; empty ones too.</summary>
+    public IReadOnlyList<CollectionCount> AllCollections()
+    {
+        lock (_gate)
+            return _file.Collections.Select(c => new CollectionCount(c.Name, c.Packages.Count)).OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The collections each package is in, for building many rows at once.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> CollectionsByPackage()
+    {
+        lock (_gate)
+        {
+            return _file.Collections
+                .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                .SelectMany(c => c.Packages.Select(id => (Id: id, c.Name)))
+                .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Name).ToList(), StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>The collections a package is in, sorted by name.</summary>
+    public IReadOnlyList<string> CollectionsOf(string? packageId)
+    {
+        if (packageId is null)
+            return [];
+        lock (_gate)
+        {
+            return _file.Collections
+                .Where(c => c.Packages.Contains(packageId, StringComparer.OrdinalIgnoreCase))
+                .Select(c => c.Name)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
+    /// <summary>Creates an empty collection; false when the name is empty or already taken.</summary>
+    public bool CreateCollection(string name)
+    {
+        var created = false;
+        Mutate(() =>
+        {
+            var n = Normalize(name);
+            if (n.Length > 0 && FindCollection(n) is null)
+            {
+                _file.Collections.Add(new CollectionData { Name = n });
+                created = true;
+            }
+            return (created, []);
+        });
+        return created;
+    }
+
+    /// <summary>Adds the packages to a collection, creating it if needed.</summary>
+    public void AddToCollection(IEnumerable<string> packageIds, string name)
+    {
+        var n = Normalize(name);
+        if (n.Length == 0)
+            return;
+        Mutate(() =>
+        {
+            var collection = FindCollection(n);
+            var created = collection is null;
+            if (collection is null)
+                _file.Collections.Add(collection = new CollectionData { Name = n });
+            var added = packageIds.Where(id => !collection.Packages.Contains(id, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            collection.Packages.AddRange(added);
+            return (added.Count > 0 || created, added);
+        });
+    }
+
+    public void RemoveFromCollection(IEnumerable<string> packageIds, string name) => Mutate(() =>
+    {
+        var collection = FindCollection(Normalize(name));
+        if (collection is null)
+            return (false, []);
+        var ids = new HashSet<string>(packageIds, StringComparer.OrdinalIgnoreCase);
+        var removed = collection.Packages.Where(ids.Contains).ToList();
+        collection.Packages.RemoveAll(ids.Contains);
+        return (removed.Count > 0, removed);
+    });
+
+    /// <summary>
+    /// Renames a collection; renaming onto an existing one merges the two. Returns the number of
+    /// packages in the renamed collection.
+    /// </summary>
+    public int RenameCollection(string name, string newName)
+    {
+        var to = Normalize(newName);
+        var count = 0;
+        Mutate(() =>
+        {
+            var collection = FindCollection(Normalize(name));
+            if (collection is null || to.Length == 0 || collection.Name == to)
+                return (false, []);
+            count = collection.Packages.Count;
+            var target = FindCollection(to);
+            if (target is null || target == collection)
+            {
+                collection.Name = to;
+            }
+            else
+            {
+                target.Packages.AddRange(collection.Packages.Where(id => !target.Packages.Contains(id, StringComparer.OrdinalIgnoreCase)));
+                _file.Collections.Remove(collection);
+            }
+            return (true, collection.Packages.ToList());
+        });
+        return count;
+    }
+
+    /// <summary>Deletes a collection (never the packages). Returns how many packages were in it.</summary>
+    public int DeleteCollection(string name)
+    {
+        var count = 0;
+        Mutate(() =>
+        {
+            var collection = FindCollection(Normalize(name));
+            if (collection is null)
+                return (false, []);
+            _file.Collections.Remove(collection);
+            count = collection.Packages.Count;
+            return (true, collection.Packages.ToList());
+        });
+        return count;
+    }
+
+    private CollectionData? FindCollection(string name) =>
+        _file.Collections.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Changes the collections under the lock, saves and raises <see cref="Changed"/> with the
+    /// packages whose collections changed (possibly none, when only the list of collections did).
+    /// </summary>
+    private void Mutate(Func<(bool Changed, IReadOnlyCollection<string> Ids)> change)
+    {
+        (bool Changed, IReadOnlyCollection<string> Ids) result = (false, []);
+        try
+        {
+            lock (_gate)
+            {
+                result = change();
+                if (result.Changed)
+                    DataFile.Save(FilePath, _file);
+            }
+        }
+        finally
+        {
+            if (result.Changed)
+                Changed?.Invoke(this, result.Ids);
+        }
     }
 
     /// <summary>Trims a tag and collapses runs of whitespace to one space.</summary>

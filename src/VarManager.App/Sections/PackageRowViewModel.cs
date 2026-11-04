@@ -18,6 +18,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     private bool _isFavorite;
     private int _rating;
     private IReadOnlyList<string> _tags = [];
+    private IReadOnlyList<string> _collections = [];
 
     public PackageRowViewModel(
         IndexRecord record,
@@ -211,12 +212,27 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public bool HasTag(string tag) => _tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
 
-    public void SetMarks(bool favorite, int rating, IReadOnlyList<string>? tags = null)
+    /// <summary>The collections the package is in, from user.json.</summary>
+    public IReadOnlyList<string> Collections
+    {
+        get => _collections;
+        private set
+        {
+            _collections = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool InCollection(string name) => _collections.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    public void SetMarks(bool favorite, int rating, IReadOnlyList<string>? tags = null, IReadOnlyList<string>? collections = null)
     {
         IsFavorite = favorite;
         Rating = rating;
         if (!(tags ?? []).SequenceEqual(_tags))
             Tags = tags ?? [];
+        if (!(collections ?? []).SequenceEqual(_collections))
+            Collections = collections ?? [];
     }
 }
 

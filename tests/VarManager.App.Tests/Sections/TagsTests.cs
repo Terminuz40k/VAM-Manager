@@ -101,13 +101,13 @@ public sealed class TagsTests : IDisposable
         Tag("blonde", "Hana");
         Tag("tall", "Noor");
 
-        _library.TagFilter = _library.TagFilters.Single(o => o.Tag == "tall");
+        _library.TagFilter = _library.TagFilters.Single(o => o.Value == "tall");
         Assert.Equal(["Noor"], _library.Rows.Select(r => r.Package));
         Assert.Equal("Tag: tall", Assert.Single(_library.Chips).Label);
 
-        new TagListViewModel(_user, _ => true).Delete(new TagListViewModel(_user, _ => true).Items.Single(i => i.Tag == "tall"));
+        NameListViewModel.ForTags(_user, _ => true).Delete(NameListViewModel.ForTags(_user, _ => true).Items.Single(i => i.Name == "tall"));
 
-        Assert.Equal(TagFilterOption.Any, _library.TagFilter);
+        Assert.Equal(NameFilterOption.Any, _library.TagFilter);
         Assert.Equal(3, _library.Rows.Count);
         Assert.Empty(_library.Chips);
     }
@@ -116,7 +116,7 @@ public sealed class TagsTests : IDisposable
     public void Settings_renames_a_tag_across_all_packages()
     {
         Tag("blond", "Hana", "Noor");
-        var tags = new TagListViewModel(_user, _ => _confirm);
+        var tags = NameListViewModel.ForTags(_user, _ => _confirm);
         var item = Assert.Single(tags.Items);
         Assert.Equal("2 packages", item.CountText);
 
@@ -126,14 +126,14 @@ public sealed class TagsTests : IDisposable
         Assert.Equal(["blonde"], Row("Hana").Tags);
         Assert.Equal(["blonde"], Row("Noor").Tags);
         Assert.Equal("Renamed \"blond\" to \"blonde\" on 2 packages.", tags.Status);
-        Assert.Equal("blonde", Assert.Single(tags.Items).Tag);
+        Assert.Equal("blonde", Assert.Single(tags.Items).Name);
     }
 
     [Fact]
     public void Settings_deletes_a_tag_across_all_packages_only_when_confirmed()
     {
         Tag("wip", "Hana", "Noor", "Bob");
-        var tags = new TagListViewModel(_user, _ => _confirm);
+        var tags = NameListViewModel.ForTags(_user, _ => _confirm);
 
         _confirm = false;
         tags.Items.Single().DeleteCommand.Execute(null);
