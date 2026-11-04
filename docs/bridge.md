@@ -6,6 +6,7 @@ How the desktop app and the VaM plugin talk. They share one folder, `<VaM>/Saves
 | --- | --- | --- | --- |
 | `index.json` | desktop app | plugin | D13-1 |
 | `queue.json` | plugin | desktop app | D13-2 |
+| `queue-done.json` | desktop app | plugin | D13-2 |
 
 All files are UTF-8 JSON with a `schemaVersion` field. A reader that finds a newer `schemaVersion` than it knows should treat the file as unreadable and say so, not guess. The desktop app writes atomically (temp file, then replace) and keeps the previous version as `index.json.bak`.
 
@@ -60,4 +61,40 @@ Written after every Refresh and whenever your tags, favorites, ratings, collecti
 
 ## queue.json (plugin → desktop)
 
-Specified with D13-2.
+What the plugin asks the desktop app to do. The plugin owns this file: it adds requests and may remove ones that are done. The desktop app only reads it (never moves, rewrites or locks it), on start and on Refresh, and shows each request on the Pending screen to accept or dismiss. Numbers and booleans may be written as strings, the way VaM's SimpleJSON writes them.
+
+```json
+{
+  "schemaVersion": 1,
+  "actions": [
+    { "id": "4f6c…", "type": "debloat", "package": "Kestrel.Hana.1", "createdAt": "2026-11-04T08:00:00+01:00" },
+    { "id": "9a1b…", "type": "addTag", "package": "Kestrel.Hana", "tag": "blonde" }
+  ]
+}
+```
+
+| `type` | Fields | What accepting does |
+| --- | --- | --- |
+| `debloat` | `package` (full name) | Stages a De-bloat entry (D12-4) in the pending queue. |
+| `restoreFromArchive` | `package` (full name, or a reference such as `Creator.Package.latest`) | Stages copying the archive copy into AddonPackages: back into its old subfolder if it was disabled (D8-1). |
+| `strip` | `package`, `dependencies` | Not available yet (D11-2); it can only be dismissed. |
+| `addTag`, `removeTag` | `package` (`Creator.Package` or a full name), `tag` | Applied at once. |
+| `favorite` | `package`, `favorite` (true/false) | Applied at once. |
+| `rating` | `package`, `rating` (0 clears, 1 to 5) | Applied at once. |
+
+`id` must be unique per request; a GUID is fine. Requests are shown oldest first by `createdAt`.
+
+## queue-done.json (desktop → plugin)
+
+Every request the desktop app has dealt with, so it is never shown or run again, even if it stays in queue.json. The plugin can use it to show results and to prune its queue.
+
+```json
+{
+  "schemaVersion": 1,
+  "done": [
+    { "id": "4f6c…", "outcome": "staged", "message": "Staged 1 look to de-bloat · frees about 40 MB …", "at": "2026-11-04T08:05:00+01:00" }
+  ]
+}
+```
+
+`outcome` is `staged` (in the pending queue; it changes files only when the user applies it), `applied` (user data, changed at once), `dismissed`, or `failed` (with the reason in `message`).

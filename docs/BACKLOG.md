@@ -526,7 +526,7 @@ Acceptance criteria:
 Read queued actions from the plugin (strip, de-bloat, restore from archive, tag changes) and show them for confirmation.
 
 Acceptance criteria:
-- [ ] Processed entries are marked done, never re-run
+- [x] Processed entries are marked done, never re-run
 
 ## M5: VaM plugin
 
