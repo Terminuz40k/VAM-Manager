@@ -243,6 +243,10 @@
                                 <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
                                           ItemsSource="{x:Static sections:LibrarySectionViewModel.RatingFilters}"
                                           SelectedItem="{Binding RatingFilter}" AutomationProperties.Name="Rating" />
+                                <TextBlock Text="Tag" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                          IsTextSearchEnabled="True"
+                                          ItemsSource="{Binding TagFilters}" SelectedItem="{Binding TagFilter}" AutomationProperties.Name="Tag" />
                             </StackPanel>
                             <TextBlock Text="Archive" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"

@@ -17,6 +17,11 @@ public sealed class SettingsSectionViewModel : SectionViewModel
     private FolderValidation _validation;
     private string? _saveError;
 
+    /// <summary>The tags in use, to rename or delete across all packages (D7-2); set by the app.</summary>
+    public TagListViewModel? Tags { get; init; }
+
+    public bool HasTags => Tags is not null;
+
     public SettingsSectionViewModel(AppSettings settings, Action<AppSettings> save, Func<string?, string?> pickFolder, string dataDirectory)
         : base(SectionKey, "Settings", "", pinnedToBottom: true)
     {

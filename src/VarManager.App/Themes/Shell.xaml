@@ -144,4 +144,50 @@
         </DataTemplate.Triggers>
     </DataTemplate>
 
+    <!--
+        Tags of the selection, in both detail panes (one package or several): each tag with a remove
+        button, and a box that autocompletes from the tags in use. Bound to the section view model.
+    -->
+    <DataTemplate x:Key="TagEditorTemplate" DataType="{x:Type sections:LibrarySectionViewModel}">
+        <StackPanel Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Margin="0,18,0,6" Text="Tags" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ItemsControl ItemsSource="{Binding SelectionTags}" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type sections:SelectionTagViewModel}">
+                        <Border Margin="0,0,6,6" Padding="10,2,4,2" CornerRadius="12"
+                                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock VerticalAlignment="Center" Text="{Binding Text}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <Button Margin="4,0,0,0" Padding="4,0" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
+                                        Command="{Binding RemoveCommand}" CommandParameter="{Binding Tag}"
+                                        ToolTip="{Binding RemoveName}" AutomationProperties.Name="{Binding RemoveName}">
+                                    <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="&#xE711;" />
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid Margin="0,2,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox IsEditable="True" IsTextSearchEnabled="True" StaysOpenOnEdit="True"
+                          ItemsSource="{Binding AllTags}" Text="{Binding TagInput, UpdateSourceTrigger=PropertyChanged}"
+                          AutomationProperties.Name="New tag">
+                    <ComboBox.InputBindings>
+                        <KeyBinding Key="Enter" Command="{Binding AddTagCommand}" />
+                    </ComboBox.InputBindings>
+                </ComboBox>
+                <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,4" Content="Add tag" Command="{Binding AddTagCommand}" />
+            </Grid>
+        </StackPanel>
+    </DataTemplate>
+
 </ResourceDictionary>
