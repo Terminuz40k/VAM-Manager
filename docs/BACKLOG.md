@@ -518,8 +518,8 @@ The shared folder contract.
 Write the index (looks only plus dependency status), tags and overrides to `<VaM>/Saves/PluginData/VarManager/` as versioned JSON. Document the format in docs/bridge.md.
 
 Acceptance criteria:
-- [ ] Written on every refresh
-- [ ] Schema version field present
+- [x] Written on every refresh
+- [x] Schema version field present
 
 #### D13-2 Import the plugin's action queue
 
