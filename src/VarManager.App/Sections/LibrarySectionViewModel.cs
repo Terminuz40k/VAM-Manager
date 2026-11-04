@@ -8,6 +8,7 @@ using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
 using VarManager.Core.Settings;
 using VarManager.Core.Shared;
+using VarManager.Core.User;
 
 namespace VarManager.App.Sections;
 
@@ -33,6 +34,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string DependenciesColumn = "dependencies";
     public const string ArchiveColumn = "archive";
     public const string PresetColumn = "preset";
+    public const string FavoriteColumn = "favorite";
+    public const string RatingColumn = "rating";
 
     public const string GridMode = "grid";
     public const string ListMode = "list";
@@ -53,6 +56,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<IndexRecord, LookVerdict>? _looks;
     private readonly Action<IReadOnlyList<IndexRecord>, LookOverride>? _setLook;
     private readonly string _noun;
+    private readonly UserStore? _user;
+    private bool _favoritesOnly;
+    private RatingFilterOption? _ratingFilter;
     private string? _notice;
     private bool _isStaging;
     private List<PackageRowViewModel> _all = [];
@@ -81,13 +87,17 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null,
         Func<IndexRecord, LookVerdict>? looks = null,
         Action<IReadOnlyList<IndexRecord>, LookOverride>? setLook = null,
-        bool looksOnly = false)
+        bool looksOnly = false,
+        UserStore? user = null)
         : base(looksOnly ? LooksSectionKey : SectionKey, looksOnly ? "Looks" : "Library", looksOnly ? "" : "")
     {
         _looks = looks;
         _setLook = setLook;
         LooksOnly = looksOnly && looks is not null;
         _noun = LooksOnly ? "looks" : "packages";
+        _user = user;
+        if (user is not null)
+            user.Changed += (_, ids) => OnUserChanged(ids);
         _state = state;
         _addonPackagesRoot = addonPackagesRoot;
         _thumbnails = thumbnails;
@@ -122,6 +132,76 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         MarkLookCommand = new RelayCommand(() => SetLook(LookOverride.Look), () => CanSetLook);
         MarkNotLookCommand = new RelayCommand(() => SetLook(LookOverride.NotLook), () => CanSetLook);
         ClearLookCommand = new RelayCommand(() => SetLook(LookOverride.None), () => CanSetLook && Selection.SelectedItems.Any(r => r.Look?.Overridden == true));
+        ToggleFavoriteCommand = new RelayCommand(ToggleFavorite, () => CanMark);
+        SetRatingCommand = new RelayCommand(p => SetRating(Stars(p)), _ => CanMark);
+        RateCommand = new RelayCommand(p => Rate(Stars(p)), _ => CanMark);
+    }
+
+    /// <summary>Favorite or not, for the selection: if any selected package isn't one, all become favorites.</summary>
+    public ICommand ToggleFavoriteCommand { get; }
+
+    /// <summary>Sets the selection's rating to the parameter (0 to 5; 0 clears). For the menu and the 0-5 keys.</summary>
+    public ICommand SetRatingCommand { get; }
+
+    /// <summary>A star in the detail pane: sets that rating, or clears it when it is already the rating.</summary>
+    public ICommand RateCommand { get; }
+
+    /// <summary>Favorites and ratings are kept, so the commands and filters for them apply.</summary>
+    public bool HasMarks => _user is not null;
+
+    private bool CanMark => _user is not null && Selection.HasSelection;
+
+    public void ToggleFavorite()
+    {
+        if (!CanMark)
+            return;
+        var favorite = Selection.SelectedItems.Any(r => !r.IsFavorite);
+        Mark(ids => _user!.SetFavorite(ids, favorite));
+    }
+
+    public void SetRating(int stars)
+    {
+        if (CanMark)
+            Mark(ids => _user!.SetRating(ids, stars));
+    }
+
+    private void Rate(int stars) =>
+        SetRating(Selection.SelectedItems.All(r => r.Rating == stars) ? 0 : stars);
+
+    private static int Stars(object? parameter) => parameter switch
+    {
+        int n => n,
+        string text when int.TryParse(text, out var n) => n,
+        _ => 0,
+    };
+
+    /// <summary>Saves at once (user data never goes through the queue); a failed save is shown as a notice.</summary>
+    private void Mark(Action<IReadOnlyList<string>> change)
+    {
+        var ids = Selection.SelectedItems.Select(r => r.Record.PackageId).OfType<string>().ToList();
+        try
+        {
+            change(ids);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Notice = $"user.json couldn't be saved: {ex.Message}";
+        }
+    }
+
+    /// <summary>Updates the rows of the changed packages in place, and re-applies filters and sort that use them.</summary>
+    private void OnUserChanged(IReadOnlyCollection<string> ids)
+    {
+        var changed = new HashSet<string>(ids, Text);
+        foreach (var row in _all)
+        {
+            if (row.Record.PackageId is { } id && changed.Contains(id))
+                row.SetMarks(_user!.IsFavorite(id), _user.Rating(id));
+        }
+        if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn))
+            Apply();
+        else if (_favoritesOnly || _ratingFilter is not null)
+            ApplyFilter();
     }
 
     /// <summary>Only look packages: the Looks section.</summary>
@@ -318,11 +398,43 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
+    /// <summary>Only favorites.</summary>
+    public bool FavoritesOnly
+    {
+        get => _favoritesOnly;
+        set
+        {
+            if (SetProperty(ref _favoritesOnly, value))
+                FiltersChanged();
+        }
+    }
+
+    /// <summary>The choices for the rating filter; the first, "Any", shows everything.</summary>
+    public static IReadOnlyList<RatingFilterOption> RatingFilters { get; } =
+    [
+        new RatingFilterOption("Any", 0),
+        .. Enumerable.Range(1, 4).Select(n => new RatingFilterOption($"{new string('★', n)} or more", n)),
+        new RatingFilterOption("★★★★★", 5),
+    ];
+
+    /// <summary>Only packages rated at least this; "Any" (or null) for all.</summary>
+    public RatingFilterOption RatingFilter
+    {
+        get => _ratingFilter ?? RatingFilters[0];
+        set
+        {
+            var option = value is null || value.Min == 0 ? null : value;
+            if (SetProperty(ref _ratingFilter, option))
+                FiltersChanged();
+        }
+    }
+
     /// <summary>The active filters as removable chips (the search box is not a chip).</summary>
     public ObservableCollection<FilterChip> Chips { get; } = [];
 
     public int ActiveFilterCount =>
-        (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0);
+        (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0)
+        + (_favoritesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -493,7 +605,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 if (LooksOnly && look?.IsLook != true)
                     continue;
                 var folder = record.Location == PackageLocation.AddonPackages ? FolderOf(record.Path, root) : "";
-                _all.Add(new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, ArchiveStatusResolver.For(record, index), look));
+                var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, ArchiveStatusResolver.For(record, index), look);
+                if (_user is not null)
+                    row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId));
+                _all.Add(row);
             }
         }
         BuildFolderTree();
@@ -615,6 +730,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_archiveFilter is { State: { } state } && row.ArchiveState != state)
             return false;
+        if (_favoritesOnly && !row.IsFavorite)
+            return false;
+        if (_ratingFilter is { } rating && row.Rating < rating.Min)
+            return false;
         if (IsLocationFiltered && !row.Locations.Any(IsShown))
             return false;
         if (IsFolderFiltered && !InSelectedFolder(row))
@@ -650,13 +769,20 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Chips.Add(new FilterChip("Unreadable", new RelayCommand(() => UnreadableOnly = false)));
         if (_archiveFilter is not null)
             Chips.Add(new FilterChip("Archive: " + _archiveFilter.Name.ToLowerInvariant(), new RelayCommand(() => ArchiveFilter = ArchiveFilters[0])));
+        if (_favoritesOnly)
+            Chips.Add(new FilterChip("Favorites", new RelayCommand(() => FavoritesOnly = false)));
+        if (_ratingFilter is not null)
+            Chips.Add(new FilterChip("Rating: " + _ratingFilter.Name, new RelayCommand(() => RatingFilter = RatingFilters[0])));
     }
 
     private void ClearFilters()
     {
-        _missingOnly = _unreadableOnly = false;
+        _missingOnly = _unreadableOnly = _favoritesOnly = false;
         _archiveFilter = null;
+        _ratingFilter = null;
         OnPropertyChanged(nameof(ArchiveFilter));
+        OnPropertyChanged(nameof(RatingFilter));
+        OnPropertyChanged(nameof(FavoritesOnly));
         _state.HiddenLocations = null;
         RaiseLocations();
         OnPropertyChanged(nameof(MissingOnly));
@@ -814,6 +940,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         DependenciesColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.DependencyRank.CompareTo(b.DependencyRank)),
         ArchiveColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.ArchiveRank.CompareTo(b.ArchiveRank)),
         PresetColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.PresetRank.CompareTo(b.PresetRank)),
+        // Favorites and the highest ratings first when ascending: that's what a click on the header is for.
+        FavoriteColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.IsFavorite.CompareTo(a.IsFavorite)),
+        RatingColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.Rating.CompareTo(a.Rating)),
         _ => null,
     };
 
@@ -825,6 +954,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var relative = Path.GetRelativePath(addonPackagesRoot, directory);
         return relative == "." ? "(root)" : relative;
     }
+}
+
+/// <summary>One choice in the rating filter: a label and the lowest rating it keeps; 0 keeps everything.</summary>
+public sealed record RatingFilterOption(string Name, int Min)
+{
+    public override string ToString() => Name;
 }
 
 /// <summary>One choice in the archive filter: a label and the status it keeps; null keeps everything.</summary>

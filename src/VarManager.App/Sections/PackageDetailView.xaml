@@ -45,6 +45,32 @@
             <TextBlock Margin="0,8,0,0" Text="{Binding UnreadableReason}" Style="{StaticResource CollapsedWhenEmpty}"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}" />
 
+            <!-- Favorite and rating: applied at once, kept per Creator.Package. -->
+            <StackPanel Margin="0,8,0,0" Orientation="Horizontal"
+                        Visibility="{Binding Actions.HasMarks, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                <ItemsControl ItemsSource="{Binding Row.Stars}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:RatingStar}">
+                            <Button Content="{Binding Glyph}" FontSize="18" Padding="2,0" MinWidth="0" Background="Transparent" BorderThickness="0"
+                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                    Command="{Binding DataContext.Actions.RateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding Value}"
+                                    ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Margin="12,0,0,0" Content="{Binding Row.FavoriteGlyph}" FontSize="18" Padding="4,0" MinWidth="0"
+                        Background="Transparent" BorderThickness="0"
+                        Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                        Command="{Binding Actions.ToggleFavoriteCommand}"
+                        ToolTip="Favorite (Space)" AutomationProperties.Name="Favorite" />
+            </StackPanel>
+
             <WrapPanel Margin="0,12,0,0">
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Copy name" Command="{Binding CopyNameCommand}" />
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />

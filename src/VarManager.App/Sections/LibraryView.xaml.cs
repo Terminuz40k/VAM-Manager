@@ -24,11 +24,17 @@ public partial class LibraryView : UserControl
     public LibraryView()
     {
         InitializeComponent();
+        foreach (var column in Grid.Columns)
+            _defaultWidths[column] = column.Width;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        DataContextChanged += OnDataContextChanged;
     }
 
     private LibrarySectionViewModel? ViewModel => DataContext as LibrarySectionViewModel;
+
+    /// <summary>The widths set in XAML, for a section that has none of its own remembered.</summary>
+    private readonly Dictionary<DataGridColumn, DataGridLength> _defaultWidths = [];
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -36,7 +42,24 @@ public partial class LibraryView : UserControl
         _window = Window.GetWindow(this);
         if (_window is not null)
             _window.PreviewKeyDown += OnWindowPreviewKeyDown;
-        if (ViewModel is not { } vm)
+        Attach(ViewModel);
+    }
+
+    /// <summary>
+    /// Library and Looks share this view: switching between them keeps the view and only swaps the
+    /// view model, so everything tied to one section is detached and attached again.
+    /// </summary>
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!IsLoaded)
+            return;
+        Detach();
+        Attach(ViewModel);
+    }
+
+    private void Attach(LibrarySectionViewModel? vm)
+    {
+        if (vm is null)
             return;
         _revealSource = vm;
         vm.RevealRequested += OnRevealRequested;
@@ -44,15 +67,28 @@ public partial class LibraryView : UserControl
         if (vm.Selection.HasSelection)
             OnRevealRequested(vm, vm.Selection.SelectedItems[0]);
 
+        if (TileGrid.ActualWidth > 0)
+            vm.GridWidth = Math.Max(0, TileGrid.ActualWidth - SystemParameters.VerticalScrollBarWidth);
+        PresetColumn.Visibility = vm.LooksOnly ? Visibility.Visible : Visibility.Collapsed;
         foreach (var column in Grid.Columns)
         {
             if (string.IsNullOrEmpty(column.SortMemberPath))
                 continue;
-            if (vm.ColumnWidths.TryGetValue(column.SortMemberPath, out var width) && double.IsFinite(width) && width > 0)
-                column.Width = new DataGridLength(Math.Max(width, column.MinWidth));
+            column.Width = vm.ColumnWidths.TryGetValue(column.SortMemberPath, out var width) && double.IsFinite(width) && width > 0
+                ? new DataGridLength(Math.Max(width, column.MinWidth))
+                : _defaultWidths[column];
             ColumnWidth.AddValueChanged(column, OnColumnWidthChanged);
         }
         ShowSortGlyph(vm);
+    }
+
+    private void Detach()
+    {
+        foreach (var column in Grid.Columns)
+            ColumnWidth.RemoveValueChanged(column, OnColumnWidthChanged);
+        if (_revealSource is not null)
+            _revealSource.RevealRequested -= OnRevealRequested;
+        _revealSource = null;
     }
 
     /// <summary>
@@ -77,14 +113,10 @@ public partial class LibraryView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        foreach (var column in Grid.Columns)
-            ColumnWidth.RemoveValueChanged(column, OnColumnWidthChanged);
         if (_window is not null)
             _window.PreviewKeyDown -= OnWindowPreviewKeyDown;
         _window = null;
-        if (_revealSource is not null)
-            _revealSource.RevealRequested -= OnRevealRequested;
-        _revealSource = null;
+        Detach();
     }
 
     private LibrarySectionViewModel? _revealSource;
@@ -125,7 +157,11 @@ public partial class LibraryView : UserControl
         return null;
     }
 
-    /// <summary>Ctrl+F focuses search from anywhere in the window while the Library is shown.</summary>
+    /// <summary>
+    /// Ctrl+F focuses search from anywhere in the window while the Library is shown. Space toggles
+    /// favorite and 1–5 set the rating (0 clears it) for the selection, unless the key is meant for
+    /// a text box, list box or button that has focus.
+    /// </summary>
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
@@ -133,8 +169,29 @@ public partial class LibraryView : UserControl
             SearchBox.Focus();
             SearchBox.SelectAll();
             e.Handled = true;
+            return;
+        }
+        if (Keyboard.Modifiers != ModifierKeys.None || ViewModel is not { HasMarks: true, Selection.HasSelection: true } vm
+            || Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox or ButtonBase)
+            return;
+        if (e.Key == Key.Space)
+        {
+            vm.ToggleFavorite();
+            e.Handled = true;
+        }
+        else if (RatingKey(e.Key) is { } stars)
+        {
+            vm.SetRating(stars);
+            e.Handled = true;
         }
     }
+
+    private static int? RatingKey(Key key) => key switch
+    {
+        >= Key.D0 and <= Key.D5 => key - Key.D0,
+        >= Key.NumPad0 and <= Key.NumPad5 => key - Key.NumPad0,
+        _ => null,
+    };
 
     private void OnColumnWidthChanged(object? sender, EventArgs e)
     {

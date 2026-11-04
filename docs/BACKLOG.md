@@ -335,8 +335,8 @@ Curate the library. Stored in `user.json`, keyed by Creator.Package so it surviv
 Favorite toggle and a 1–5 rating per package, shown on grid tiles, in list mode and in the detail pane. Shortcuts: Space toggles favorite, 1–5 set the rating, 0 clears it. Applied immediately, not through the pending queue.
 
 Acceptance criteria:
-- [ ] Kept when a new version of the package is indexed
-- [ ] Filterable
+- [x] Kept when a new version of the package is indexed
+- [x] Filterable
 
 #### D7-2 Tags
 
