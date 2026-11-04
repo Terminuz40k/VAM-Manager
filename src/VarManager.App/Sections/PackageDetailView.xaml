@@ -69,6 +69,8 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
+            <TextBlock Margin="0,2,0,0" Text="{Binding Row.LookText}" Style="{StaticResource CollapsedWhenEmpty}"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             <TextBlock Margin="0,2,0,0" Text="{Binding FilePath}" Style="{StaticResource PaneText}" FontSize="12" />
             <TextBlock Margin="0,2,0,0" Text="{Binding Modified, StringFormat=Modified {0}}" Style="{StaticResource PaneText}" FontSize="12" />
             <TextBlock Margin="0,2,0,0" Text="{Binding License, StringFormat=License: {0}}" Style="{StaticResource PaneText}" FontSize="12" />

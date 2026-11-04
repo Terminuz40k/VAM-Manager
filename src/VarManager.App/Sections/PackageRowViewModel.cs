@@ -2,6 +2,7 @@ using VarManager.App.Mvvm;
 using VarManager.App.Selection;
 using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
+using VarManager.Core.Shared;
 
 namespace VarManager.App.Sections;
 
@@ -21,9 +22,11 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         int missingDependencies,
         Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
         IReadOnlyList<PackageLocation>? locations = null,
-        ArchiveStatus? archive = null)
+        ArchiveStatus? archive = null,
+        LookVerdict? look = null)
     {
         Record = record;
+        Look = look;
         Archive = archive ?? new ArchiveStatus(record.Location == PackageLocation.Archive ? ArchiveState.ArchiveOnly : ArchiveState.NotArchived);
         _thumbnails = thumbnails;
         Folder = folder;
@@ -104,6 +107,27 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         ArchiveState.Unverified => "Not checked",
         _ => "Archive only",
     };
+
+    /// <summary>Whether the package is a look and why; null when looks aren't detected.</summary>
+    public LookVerdict? Look { get; }
+
+    public bool IsLook => Look?.IsLook == true;
+
+    /// <summary>The package ships an appearance preset.</summary>
+    public bool HasPreset => Record.Content?.AppearancePresets > 0;
+
+    /// <summary>Tile badge on a look that ships no appearance preset (docs/UI.md, "Grid tiles").</summary>
+    public bool ShowsNoPresetBadge => IsLook && !HasPreset;
+
+    /// <summary>The Preset column: "Shipped" or "None" for a look, empty for anything else.</summary>
+    public string PresetText => !IsLook ? "" : HasPreset ? "Shipped" : "None";
+
+    /// <summary>Sort key: looks without a preset first, then looks with one, then the rest.</summary>
+    public int PresetRank => !IsLook ? 2 : HasPreset ? 1 : 0;
+
+    /// <summary>"Look · Ships an appearance preset", or "Not a look · Marked by you".</summary>
+    public string LookText => Look is null ? ""
+        : (Look.IsLook ? "Look" : "Not a look") + " · " + (Look.Overridden ? "marked by you" : Look.Reason);
 
     public int MissingDependencies { get; }
 
