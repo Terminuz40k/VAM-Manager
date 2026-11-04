@@ -388,7 +388,7 @@ Find what can leave AddonPackages.
 Scan loose scene and preset JSON in Saves and Custom (outside .vars) for package references; those packages count as used.
 
 Acceptance criteria:
-- [ ] References with exact, latest and minN versions are all recognized
+- [x] References with exact, latest and minN versions are all recognized
 
 #### D9-2 Unused packages
 

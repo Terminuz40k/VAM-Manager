@@ -1,0 +1,93 @@
+using VarManager.Core.Archive;
+using VarManager.Core.Index;
+using VarManager.Core.OwnContent;
+using VarManager.Fixtures;
+
+namespace VarManager.Core.Tests.OwnContent;
+
+/// <summary>D9-1: your own loose scenes and presets, and what they reference.</summary>
+public class OwnContentTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly string _vam;
+
+    public OwnContentTests()
+    {
+        _vam = Directory.CreateDirectory(_temp.Combine("VaM")).FullName;
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private string Write(string relative, string text)
+    {
+        var path = Path.Combine(_vam, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private string[] Roots => [Path.Combine(_vam, "Saves"), Path.Combine(_vam, "Custom")];
+
+    [Fact]
+    public void Scenes_presets_and_script_lists_in_Saves_and_Custom_are_read()
+    {
+        Write(@"Saves\scene\Evening.json", """{ "atoms" : [ { "url" : "Gale.Bob.3:/Custom/Hair/x.vam" } ] }""");
+        Write(@"Custom\Atom\Person\Appearance\Me\Look.vap", """{ "storables" : [ { "url" : "Kestrel.Hana.latest:/Custom/x.jpg" } ] }""");
+        Write(@"Custom\Scripts\Mine\Tools.cslist", "Moss.Tools.min2:/Custom/Scripts/a.cs\n");
+        Write(@"Custom\Atom\Person\Textures\skin.jpg", "Gale.Bob.9:/not a text file we read");
+        Write(@"Saves\scene\Empty.json", """{ "atoms" : [] }""");
+
+        var index = OwnContentScanner.Refresh(new OwnContentIndex(), Roots);
+
+        Assert.Equal(4, index.Files.Count);
+        Assert.Equal(
+            ["Gale.Bob.3", "Kestrel.Hana.latest", "Moss.Tools.min2"],
+            index.WithReferences.SelectMany(f => f.References).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_refresh_only_reads_files_that_changed()
+    {
+        var scene = Write(@"Saves\scene\Evening.json", """{ "a" : "Gale.Bob.3:/x" }""");
+        var first = OwnContentScanner.Refresh(new OwnContentIndex(), Roots);
+        var unchanged = first.ByPath(scene)!;
+
+        var second = OwnContentScanner.Refresh(first, Roots);
+        Assert.Same(unchanged, second.ByPath(scene));
+
+        File.WriteAllText(scene, """{ "a" : "Gale.Bob.4:/x" }""");
+        File.SetLastWriteTimeUtc(scene, unchanged.ModifiedUtc.AddMinutes(1));
+        var third = OwnContentScanner.Refresh(second, Roots);
+        Assert.Equal(["Gale.Bob.4"], third.ByPath(scene)!.References);
+    }
+
+    [Fact]
+    public async Task The_service_keeps_its_cache_in_owncontent_json()
+    {
+        Write(@"Saves\scene\Evening.json", """{ "a" : "Gale.Bob.3:/x" }""");
+        var data = _temp.Combine("VarManagerData");
+        await new OwnContentService(data).RefreshAsync(_vam);
+
+        var reloaded = new OwnContentService(data);
+
+        Assert.Equal(["Gale.Bob.3"], Assert.Single(reloaded.Current.Files).References);
+        Assert.True(File.Exists(Path.Combine(data, OwnContentService.FileName)));
+    }
+
+    [Fact]
+    public void Disabling_a_package_your_own_scene_needs_warns_with_the_scene()
+    {
+        var scene = Write(@"Saves\scene\Evening.json", """{ "a" : "Gale.Bob.3:/x", "b" : "Moss.Tools.latest:/y" }""");
+        var own = OwnContentScanner.Refresh(new OwnContentIndex(), Roots);
+        var hair = new IndexRecord
+        {
+            Path = @"C:\VaM\AddonPackages\Gale.Bob.3.var", Location = PackageLocation.AddonPackages,
+            FullName = "Gale.Bob.3", Creator = "Gale", Package = "Bob", Version = 3,
+        };
+
+        var impact = new DisableImpact(new PackageIndex([hair]), [hair], own);
+
+        Assert.Equal([scene], impact.OwnDependents(hair).Select(f => f.Path));
+        Assert.Equal([@"Needed by 1 of your own files: Saves\scene\Evening.json"], impact.Warnings(hair));
+    }
+}

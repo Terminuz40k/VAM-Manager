@@ -72,7 +72,12 @@ public sealed class ScanStatusViewModel : ObservableObject
             {
                 if (_progress is not { Total: > 0 } p)
                     return "Looking for packages…";
-                var verb = p.Phase == ScanPhase.CheckingArchive ? "Checking archive" : "Scanning";
+                var verb = p.Phase switch
+                {
+                    ScanPhase.CheckingArchive => "Checking archive",
+                    ScanPhase.OwnContent => "Reading your content",
+                    _ => "Scanning",
+                };
                 return $"{verb} {p.Done.ToString("N0", CultureInfo.CurrentCulture)} / {p.Total.ToString("N0", CultureInfo.CurrentCulture)}";
             }
             if (_problem is not null)
