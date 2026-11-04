@@ -101,8 +101,8 @@ public partial class App : Application
             if (string.IsNullOrEmpty(root))
                 return "Choose an archive folder in Settings first: Disable keeps an archive copy of every package.";
             var index = library.Current;
-            var plan = await Task.Run(() => disabler.Plan(records, root, index));
-            return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan));
+            var (plan, impact) = await Task.Run(() => (disabler.Plan(records, root, index), new DisableImpact(index, records)));
+            return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, impact.Warnings));
         }
 
         // Enable (D8-1): back into the subfolder the package was disabled from.
@@ -136,8 +136,8 @@ public partial class App : Application
                 var records = BulkSelection.Installed(index, pick);
                 if (records.Count == 0)
                     return $"Nothing installed for {group.Kind} {group.Name}.";
-                var plan = await Task.Run(() => disabler.Plan(records, root, index));
-                return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, group: group.Label(disable: true)));
+                var (plan, impact) = await Task.Run(() => (disabler.Plan(records, root, index), new DisableImpact(index, records)));
+                return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, impact.Warnings, group.Label(disable: true)));
             }
             var addon = settingsSection.Validation.Vam?.AddonPackages;
             if (string.IsNullOrEmpty(addon))

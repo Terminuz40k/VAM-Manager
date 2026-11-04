@@ -377,7 +377,7 @@ Acceptance criteria:
 Warn, on the queue entry, when a package being disabled is needed by an enabled package. D9-1 adds your own scenes to this check.
 
 Acceptance criteria:
-- [ ] The warning names the dependent packages
+- [x] The warning names the dependent packages
 
 ### D9: Cleanup: unused, old versions, duplicates
 
