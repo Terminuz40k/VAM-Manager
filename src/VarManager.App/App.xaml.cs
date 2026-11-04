@@ -302,6 +302,52 @@ public partial class App : Application
             });
         };
 
+        // Requests from the VaM plugin (D13-2): read on start and Refresh, confirmed on the Pending screen.
+        BridgeQueue? PluginQueue() => settingsSection.Validation.Vam?.PluginData is { Length: > 0 } shared ? new BridgeQueue(shared) : null;
+        async Task<(string, string)> AcceptPluginActionAsync(PluginAction action)
+        {
+            var index = library.Current;
+            var id = action.Package.Count(c => c == '.') >= 2 && Core.Shared.PackageName.TryParseFullName(action.Package, out var name, out _)
+                ? $"{name.Creator}.{name.Package}" : action.Package;
+            try
+            {
+                switch (action.Type)
+                {
+                    case PluginActionTypes.Debloat:
+                        return index.ByFullName(action.Package).FirstOrDefault(r => r.Location == PackageLocation.AddonPackages) is { } look
+                            ? (BridgeQueue.Staged, await StageDebloatAsync([look]))
+                            : (BridgeQueue.Failed, "It isn't installed.");
+                    case PluginActionTypes.RestoreFromArchive:
+                        // A full name in the archive, or a reference ("Creator.Package.latest") the archive can fill.
+                        var archived = index.ByFullName(action.Package).Where(r => r.Location == PackageLocation.Archive).OrderBy(r => r.IsReupload).FirstOrDefault();
+                        if (archived is null && new DependencyGraph(index).ResolveElsewhere(action.Package) is { Location: PackageLocation.Archive } copy)
+                            archived = copy;
+                        return archived is null
+                            ? (BridgeQueue.Failed, "The archive has no copy of it.")
+                            : (BridgeQueue.Staged, await StageEnableAsync([archived]));
+                    case PluginActionTypes.AddTag when !string.IsNullOrWhiteSpace(action.Tag):
+                        user.AddTag([id], action.Tag);
+                        return (BridgeQueue.Applied, "Tagged.");
+                    case PluginActionTypes.RemoveTag when !string.IsNullOrWhiteSpace(action.Tag):
+                        user.RemoveTag([id], action.Tag);
+                        return (BridgeQueue.Applied, "Tag removed.");
+                    case PluginActionTypes.Favorite:
+                        user.SetFavorite([id], action.Favorite ?? true);
+                        return (BridgeQueue.Applied, action.Favorite == false ? "Removed from favorites." : "Marked as a favorite.");
+                    case PluginActionTypes.Rating:
+                        user.SetRating([id], action.Rating ?? 0);
+                        return (BridgeQueue.Applied, "Rated.");
+                    default:
+                        return (BridgeQueue.Failed, "Var Manager can't do this request.");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (BridgeQueue.Failed, ex.Message);
+            }
+        }
+        var pluginRequests = new PluginRequestsViewModel(PluginQueue, AcceptPluginActionAsync);
+
         // Applied changes moved files: rescan so the Library matches the disk.
         var pendingSection = new PendingSectionViewModel(queue, async report =>
         {
@@ -318,7 +364,11 @@ public partial class App : Application
                 return null;
             await _scan.RefreshAsync();
             return ImportFollowUp.For(report, library.Current);
-        }, QueueLocations);
+        }, QueueLocations)
+        {
+            PluginRequests = pluginRequests,
+        };
+        library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() => _ = pluginRequests.ReloadAsync());
 
         var shell = new ShellViewModel(
             [librarySection, looksSection, inboxSection, cleanupSection, reportSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],

@@ -26,6 +26,43 @@
     </UserControl.Resources>
 
     <DockPanel>
+        <!-- Requests from the VaM plugin (D13-2): accept stages them like any other change. -->
+        <Border DockPanel.Dock="Top" Style="{StaticResource Card}" DataContext="{Binding PluginRequests}">
+            <Border.Visibility>
+                <Binding Path="HasItems" Converter="{StaticResource BoolToVisibility}" FallbackValue="Collapsed" />
+            </Border.Visibility>
+            <StackPanel>
+                <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,2,0,8" Style="{StaticResource SecondaryText}" TextWrapping="Wrap"
+                           Text="Accepting a file change adds it to the queue below; nothing happens until you apply it. Tags, favorites and ratings change at once." />
+                <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:PluginRequestViewModel}">
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="{Binding Note}" Style="{StaticResource CollapsedWhenEmpty}" FontSize="12"
+                                               Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,4" Content="Accept" Command="{Binding AcceptCommand}"
+                                        AutomationProperties.Name="{Binding Text, StringFormat=Accept {0}}" />
+                                <Button Grid.Column="2" Margin="8,0,0,0" Padding="12,4" Content="Dismiss" Command="{Binding DismissCommand}"
+                                        AutomationProperties.Name="{Binding Text, StringFormat=Dismiss {0}}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding Problem}" Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+            </StackPanel>
+        </Border>
+        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" Text="{Binding PluginRequests.Status}" Style="{StaticResource CollapsedWhenEmpty}"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
         <!-- Toolbar: summary on the left; Clear, Dry-run and Apply on the right. -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>

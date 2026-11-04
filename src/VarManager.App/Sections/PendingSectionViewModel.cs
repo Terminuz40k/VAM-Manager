@@ -18,6 +18,11 @@ public sealed class PendingSectionViewModel : SectionViewModel
 
     private readonly PendingQueue _queue;
     private readonly Func<QueueRunReport, Task<string?>>? _applied;
+
+    /// <summary>Requests from the VaM plugin waiting for confirmation (D13-2); set by the app.</summary>
+    public PluginRequestsViewModel? PluginRequests { get; init; }
+
+    public bool HasPluginRequests => PluginRequests is not null;
     private readonly Func<string, string> _shorten;
     private readonly RelayCommand _dryRunCommand;
     private readonly RelayCommand _applyCommand;
