@@ -37,6 +37,9 @@ public sealed record PendingStep
     /// <summary>For <see cref="PendingStepKind.Repack"/>: what changes inside the package.</summary>
     public RepackSpec? Repack { get; init; }
 
+    /// <summary>For <see cref="PendingStepKind.Delete"/> of a stripped package: it goes against its logged original (D11-3).</summary>
+    public RepackDerivation? Derived { get; init; }
+
     public long? SourceSize { get; init; }
 
     public DateTime? SourceModifiedUtc { get; init; }
@@ -45,7 +48,8 @@ public sealed record PendingStep
 
     public static PendingStep Move(string source, string destination) => new() { Kind = PendingStepKind.Move, Source = source, Destination = destination };
 
-    public static PendingStep Delete(string path, string archiveCopy) => new() { Kind = PendingStepKind.Delete, Source = path, ArchiveCopy = archiveCopy };
+    public static PendingStep Delete(string path, string archiveCopy, RepackDerivation? derived = null) =>
+        new() { Kind = PendingStepKind.Delete, Source = path, ArchiveCopy = archiveCopy, Derived = derived };
 
     public static PendingStep Recycle(string path) => new() { Kind = PendingStepKind.Recycle, Source = path };
 

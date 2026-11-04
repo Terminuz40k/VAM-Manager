@@ -69,9 +69,13 @@ public sealed class StripHistoryViewModel : ObservableObject
     public bool HasRedo => _redo is not null;
 
     /// <summary>"Version 1 was stripped of Gale.Bob.3, Moss.Skin.2 on 04-11-2026. This version has them too."</summary>
-    public string? RedoText => _redo is null
-        ? null
-        : $"Version {VersionOf(_redo.From.FullName)} was stripped of {string.Join(", ", _redo.Dependencies)} on {_redo.From.StrippedAt.LocalDateTime:d}. This version has {(_redo.Dependencies.Count == 1 ? "it" : "them")} too.";
+    public string? RedoText => _redo switch
+    {
+        null => null,
+        { From.EndedByDisable: true } when string.Equals(_redo.From.FullName, _redo.Package.FullName, StringComparison.OrdinalIgnoreCase) =>
+            $"This version was stripped of {string.Join(", ", _redo.Dependencies)} on {_redo.From.StrippedAt.LocalDateTime:d}, before it was disabled. Enabling it put the original back.",
+        _ => $"Version {VersionOf(_redo.From.FullName)} was stripped of {string.Join(", ", _redo.Dependencies)} on {_redo.From.StrippedAt.LocalDateTime:d}. This version has {(_redo.Dependencies.Count == 1 ? "it" : "them")} too.",
+    };
 
     public ICommand RedoCommand { get; }
 

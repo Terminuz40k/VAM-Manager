@@ -237,7 +237,7 @@ public sealed class PendingQueue
     {
         PendingStepKind.Copy => _fileOps.Copy(step.Source, step.Destination!, options),
         PendingStepKind.Move => _fileOps.Move(step.Source, step.Destination!, options),
-        PendingStepKind.Delete => _fileOps.Delete(step.Source, step.ArchiveCopy!, options),
+        PendingStepKind.Delete => _fileOps.Delete(step.Source, step.ArchiveCopy!, options, step.Derived),
         PendingStepKind.Recycle => _fileOps.Delete(step.Source, null, options),
         PendingStepKind.Repack => RepackStep.Run(_fileOps, step, options),
         PendingStepKind.RestoreOriginal => RepackStep.Restore(_fileOps, step, options),

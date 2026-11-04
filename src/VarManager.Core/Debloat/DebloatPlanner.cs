@@ -48,7 +48,14 @@ public sealed class DebloatPlanner
     }
 
     /// <param name="canBeTarget">Which packages may be pointed at; the app passes "not a look" (see <see cref="AssetMatcher"/>).</param>
-    public DebloatPlan Plan(IndexRecord look, PackageIndex index, string? archiveRoot, Func<IndexRecord, bool>? canBeTarget = null, CancellationToken cancellationToken = default)
+    /// <param name="stripped">The strip in place on the look (D11-3): its archive original is used, so the stripped file is never archived.</param>
+    public DebloatPlan Plan(
+        IndexRecord look,
+        PackageIndex index,
+        string? archiveRoot,
+        Func<IndexRecord, bool>? canBeTarget = null,
+        CancellationToken cancellationToken = default,
+        User.StripRecord? stripped = null)
     {
         if (look.Location != PackageLocation.AddonPackages || look.Unreadable)
             return Problem(look, [], "Only readable, installed packages can be de-bloated.");
@@ -64,11 +71,16 @@ public sealed class DebloatPlanner
         if (!matches.Any(m => m.Status == MatchStatus.Matched))
             return Problem(look, matches, "Nothing it bundles is installed elsewhere as an identical original.");
 
-        var (archiveCopy, needsCopy, problem) = ArchiveFirst.Resolve(look, index, archiveRoot, _archive);
+        var (archiveCopy, needsCopy, problem) = stripped is { StrippedSha256: not null } && File.Exists(stripped.ArchiveCopy)
+            ? (stripped.ArchiveCopy, false, null)
+            : ArchiveFirst.Resolve(look, index, archiveRoot, _archive);
         if (problem is not null)
             return Problem(look, matches, problem);
 
-        var spec = ReferenceRewriter.Spec(matches);
+        var spec = ReferenceRewriter.Spec(matches) with
+        {
+            ChangedFrom = stripped is { StrippedSha256: { } changed } ? new RepackDerivation(stripped.OriginalSha256, changed) : null,
+        };
         // What leaves the disk is the compressed size of the removed entries.
         long freed;
         try
