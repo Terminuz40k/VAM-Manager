@@ -7,6 +7,7 @@ using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
 using VarManager.Core;
 using VarManager.Core.Archive;
+using VarManager.Core.Cleanup;
 using VarManager.Core.Data;
 using VarManager.Core.Files;
 using VarManager.Core.Inbox;
@@ -104,14 +105,15 @@ public partial class App : Application
 
         // Disable (D8-1): archive first when needed, delete against the verified copy. Plans off the UI thread.
         var disabler = new DisablePlanner(path => KnownHash(library.Current, path));
-        async Task<string> StageDisableAsync(IReadOnlyList<IndexRecord> records)
+        Task<string> StageDisableAsync(IReadOnlyList<IndexRecord> records) => StageDisableGroupAsync(records, null);
+        async Task<string> StageDisableGroupAsync(IReadOnlyList<IndexRecord> records, string? group)
         {
             var root = settingsSection.Validation.ArchiveRoot;
             if (string.IsNullOrEmpty(root))
                 return "Choose an archive folder in Settings first: Disable keeps an archive copy of every package.";
             var index = library.Current;
             var (plan, impact) = await Task.Run(() => (disabler.Plan(records, root, index), new DisableImpact(index, records, ownContent.Current)));
-            return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, impact.Warnings));
+            return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, impact.Warnings, group));
         }
 
         // Enable (D8-1): back into the subfolder the package was disabled from.
@@ -200,6 +202,16 @@ public partial class App : Application
         looksSection.Load(library.Current);
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync);
         missingSection.Load(library.Current);
+
+        // Cleanup (D9-5): unused and old versions are disabled through D8; duplicate extras removed.
+        var cleanupSection = new CleanupSectionViewModel(
+            () => (library.Current, ownContent.Current, record => LookDetection.For(record, user)),
+            StageDisableGroupAsync,
+            groups => Task.FromResult(DuplicateRemoval.Notice(
+                groups.Sum(g => g.Extras.Count),
+                DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages))));
+        ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(cleanupSection.Invalidate);
+        user.Changed += (_, _) => cleanupSection.Invalidate();
         var classifier = new InboxClassifier(path => KnownHash(library.Current, path));
         var inboxSection = new InboxSectionViewModel(
             queue,
@@ -218,6 +230,7 @@ public partial class App : Application
                 librarySection.Load(library.Current);
                 looksSection.Load(library.Current);
                 missingSection.Load(library.Current);
+                cleanupSection.Invalidate();
                 _ = inboxSection.LoadAsync(library.Current);
             });
         };
@@ -241,7 +254,7 @@ public partial class App : Application
         }, QueueLocations);
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, inboxSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, looksSection, inboxSection, cleanupSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,

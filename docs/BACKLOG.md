@@ -416,7 +416,7 @@ Acceptance criteria:
 Cleanup section with the three lists; stage bulk disable (unused, old) or removal of extras (duplicates) in the pending queue.
 
 Acceptance criteria:
-- [ ] Goes through D8 and IFileOps rules; all actions logged
+- [x] Goes through D8 and IFileOps rules; all actions logged
 
 ### D10: Library report
 

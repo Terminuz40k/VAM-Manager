@@ -72,7 +72,8 @@ public sealed class CleanupAnalyzer
 
     /// <summary>
     /// Duplicates (D9-4): every full name installed more than once, with every path, most space
-    /// to free first. The copy to keep is the one in the fewest subfolders, then by path.
+    /// to free first. The copy to keep is the one in the fewest subfolders, then one in a folder
+    /// named after its creator, then by path.
     /// </summary>
     public IReadOnlyList<DuplicateGroup> Duplicates() =>
         _index.Records
@@ -81,12 +82,15 @@ public sealed class CleanupAnalyzer
             .Where(g => g.Count() > 1)
             .Select(g =>
             {
-                var copies = g.OrderBy(Depth).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                var copies = g.OrderBy(Depth).ThenBy(r => InCreatorFolder(r) ? 0 : 1).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
                 return new DuplicateGroup(copies[0].FullName!, copies, copies[0]);
             })
             .OrderByDescending(d => d.ExtraSize)
             .ThenBy(d => d.FullName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    private static bool InCreatorFolder(IndexRecord record) =>
+        string.Equals(Path.GetFileName(Path.GetDirectoryName(record.Path)), record.Creator, StringComparison.OrdinalIgnoreCase);
 
     private static int Depth(IndexRecord record) =>
         record.Path.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);

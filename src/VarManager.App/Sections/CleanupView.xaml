@@ -1,0 +1,119 @@
+<UserControl x:Class="VarManager.App.Sections.CleanupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:CleanupSectionViewModel}">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
+                        ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                </Button>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding Notice}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+        </Border>
+
+        <!-- The three lists, like tabs. -->
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,0" Padding="12,5" GroupName="CleanupList"
+                         Content="{Binding UnusedText}" IsChecked="{Binding IsUnused}" AutomationProperties.Name="Unused" />
+            <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,0" Padding="12,5" GroupName="CleanupList"
+                         Content="{Binding OldVersionsText}" IsChecked="{Binding IsOldVersions}" AutomationProperties.Name="Old versions" />
+            <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,0" Padding="12,5" GroupName="CleanupList"
+                         Content="{Binding DuplicatesText}" IsChecked="{Binding IsDuplicates}" AutomationProperties.Name="Duplicates" />
+        </WrapPanel>
+
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Button Margin="0,0,8,0" Padding="12,5" Content="Tick all / none" Command="{Binding ToggleAllCommand}" />
+            <Button Margin="0,0,8,0" Padding="12,5" Content="{Binding StageSelectedText}" Command="{Binding StageSelectedCommand}"
+                    ToolTip="Stage the ticked ones in the pending queue. Nothing changes until you apply them on the Pending screen." />
+            <Button Margin="0,0,8,0" Padding="12,5" Content="{Binding StageAllText}" Command="{Binding StageAllCommand}"
+                    ToolTip="Stage every one in this list in the pending queue. Nothing changes until you apply them on the Pending screen." />
+        </WrapPanel>
+
+        <Grid>
+            <!-- Unused and old versions -->
+            <DataGrid x:Name="Packages" ItemsSource="{Binding CurrentRows}" AutoGenerateColumns="False"
+                      HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single"
+                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"
+                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      AutomationProperties.Name="Cleanup packages"
+                      Visibility="{Binding IsPackageList, Converter={StaticResource BoolToVisibility}}">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="" Width="44" CanUserResize="False" CanUserSort="False">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate DataType="{x:Type sections:CleanupRowViewModel}">
+                                <CheckBox HorizontalAlignment="Center" MinWidth="0" Padding="0"
+                                          IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}"
+                                          AutomationProperties.Name="{Binding Name, StringFormat=Tick {0}}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="260" MinWidth="140" IsReadOnly="True"
+                                        ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Item.Size" Width="90" MinWidth="70" IsReadOnly="True"
+                                        ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTemplateColumn Header="Reason" Width="*" MinWidth="200" IsReadOnly="True">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate DataType="{x:Type sections:CleanupRowViewModel}">
+                                <TextBlock Text="{Binding Reason}" ToolTip="{Binding Path}" Style="{StaticResource GridCellText}"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <!-- Duplicates: every copy, the one kept marked -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Visibility="{Binding IsDuplicates, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl ItemsSource="{Binding Duplicates}" Focusable="False" AutomationProperties.Name="Duplicates list">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:DuplicateRowViewModel}">
+                            <Border Margin="0,0,0,8" Padding="12,10" CornerRadius="6"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,8,0" MinWidth="0"
+                                              IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding FullName, StringFormat=Tick {0}}" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding FullName}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        <TextBlock Margin="0,2,0,4" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
+                                        <ItemsControl ItemsSource="{Binding Copies}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type sections:DuplicateCopyLine}">
+                                                    <TextBlock x:Name="Line" Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding Path}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding IsKeep}" Value="True">
+                                                            <Setter TargetName="Line" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" TextWrapping="Wrap" TextAlignment="Center"
+                       Text="{Binding EmptyText}" Style="{StaticResource SecondaryText}"
+                       Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="Working out what can go…" Style="{StaticResource SecondaryText}"
+                       Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
+    </DockPanel>
+</UserControl>
