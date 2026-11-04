@@ -110,4 +110,17 @@ public class ShellViewModelTests
 
         Assert.Equal(UiState.DefaultDetailPaneWidth, shell.DetailPaneWidth);
     }
+
+    [Fact]
+    public void Open_Settings_in_an_empty_Library_switches_to_Settings()
+    {
+        var library = new LibrarySectionViewModel(new ListViewState(), () => null);
+        var shell = new ShellViewModel([library, new SettingsSectionViewModel(new AppSettings(), _ => { }, _ => null, "data")], new UiState(), "status");
+
+        Assert.True(library.IsEmpty);
+        library.OpenSettingsCommand.Execute(null);
+
+        Assert.Equal("settings", shell.SelectedSection.Key);
+        Assert.False(library.IsSelected);
+    }
 }

@@ -48,6 +48,26 @@ public abstract class SectionViewModel : ObservableObject
 
     public bool HasBadge => Badge > 0;
 
+    /// <summary>What the detail pane shows for the current selection; null shows its placeholder.</summary>
+    public object? Detail
+    {
+        get => _detail;
+        protected set
+        {
+            if (SetProperty(ref _detail, value))
+                OnPropertyChanged(nameof(HasDetail));
+        }
+    }
+
+    public bool HasDetail => _detail is not null;
+
+    private object? _detail;
+
+    /// <summary>Asks the shell to show another section, by its key.</summary>
+    public event EventHandler<string>? NavigateRequested;
+
+    protected void Navigate(string key) => NavigateRequested?.Invoke(this, key);
+
     /// <summary>Called each time the section is shown, including at startup. Sections refresh here.</summary>
     public virtual void OnActivated()
     {

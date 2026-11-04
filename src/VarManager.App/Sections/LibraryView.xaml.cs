@@ -38,6 +38,8 @@ public partial class LibraryView : UserControl
             _window.PreviewKeyDown += OnWindowPreviewKeyDown;
         if (ViewModel is not { } vm)
             return;
+        _revealSource = vm;
+        vm.RevealRequested += OnRevealRequested;
 
         foreach (var column in Grid.Columns)
         {
@@ -77,6 +79,47 @@ public partial class LibraryView : UserControl
         if (_window is not null)
             _window.PreviewKeyDown -= OnWindowPreviewKeyDown;
         _window = null;
+        if (_revealSource is not null)
+            _revealSource.RevealRequested -= OnRevealRequested;
+        _revealSource = null;
+    }
+
+    private LibrarySectionViewModel? _revealSource;
+
+    /// <summary>Scrolls to a package opened from the detail pane, once the list has updated.</summary>
+    private void OnRevealRequested(object? sender, PackageRowViewModel row)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (ViewModel is not { } vm)
+                return;
+            if (vm.IsListMode)
+            {
+                Grid.ScrollIntoView(row);
+                return;
+            }
+            var index = -1;
+            for (var i = 0; i < vm.TileRows.Count && index < 0; i++)
+            {
+                if (vm.TileRows[i].Items.Contains(row))
+                    index = i;
+            }
+            if (index >= 0 && FindDescendant<VirtualizingStackPanel>(TileGrid) is { } panel)
+                panel.BringIndexIntoViewPublic(index);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private static T? FindDescendant<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found)
+                return found;
+            if (FindDescendant<T>(child) is { } deeper)
+                return deeper;
+        }
+        return null;
     }
 
     /// <summary>Ctrl+F focuses search from anywhere in the window while the Library is shown.</summary>

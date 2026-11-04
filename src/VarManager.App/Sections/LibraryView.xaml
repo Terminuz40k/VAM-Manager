@@ -452,6 +452,24 @@
                 </DataGridTemplateColumn>
             </DataGrid.Columns>
         </DataGrid>
+
+        <!-- Empty states: nothing scanned yet, or nothing matching the search and filters. -->
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
+                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="No packages yet" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
+                       Text="Choose your VaM folder in Settings, then press Refresh in the status bar." />
+            <Button Margin="0,14,0,0" Padding="12,5" HorizontalAlignment="Center" Content="Open Settings"
+                    Command="{Binding OpenSettingsCommand}" />
+        </StackPanel>
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
+                    Visibility="{Binding NoMatches, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="No packages match" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Button Margin="0,14,0,0" Padding="12,5" HorizontalAlignment="Center" Content="Clear search and filters"
+                    Command="{Binding ClearAllCommand}" />
+        </StackPanel>
         </Grid>
         </DockPanel>
     </DockPanel>

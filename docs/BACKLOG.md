@@ -223,8 +223,8 @@ Acceptance criteria:
 Right-hand pane per docs/UI.md: metadata, dependencies with installed/missing status, used-by, contents summary, action buttons. With several packages selected: count, total size and the shared actions.
 
 Acceptance criteria:
-- [ ] Clicking a dependency or a used-by entry navigates to it
-- [ ] Pane width and collapsed state are remembered
+- [x] Clicking a dependency or a used-by entry navigates to it
+- [x] Pane width and collapsed state are remembered
 
 #### D3-7 Pending changes screen
 
