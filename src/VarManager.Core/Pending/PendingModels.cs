@@ -64,6 +64,16 @@ public sealed record PendingEntry
 
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
+    /// <summary>
+    /// A bulk group the entry was staged in, for example "Disable · creator Kestrel" (D8-2); the
+    /// Pending screen groups by it instead of <see cref="Action"/>. Null for single entries.
+    /// </summary>
+    public string? Group { get; init; }
+
+    /// <summary>What the Pending screen groups by: the bulk group, else the action.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string GroupName => Group ?? Action;
+
     /// <summary>Total size of the files the entry works on, as recorded at staging; each file counted once.</summary>
     public long Size => Steps.DistinctBy(s => s.Source, StringComparer.OrdinalIgnoreCase).Sum(s => s.SourceSize ?? 0);
 }

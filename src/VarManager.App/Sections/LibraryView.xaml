@@ -42,6 +42,10 @@
             <MenuItem Header="{Binding ArchiveButtonText}" Command="{Binding ArchiveCommand}" />
             <MenuItem Header="{Binding EnableButtonText}" Command="{Binding EnableCommand}" />
             <MenuItem Header="{Binding DisableButtonText}" Command="{Binding DisableCommand}" />
+            <MenuItem Header="{Binding DisableCreatorText}" Command="{Binding DisableCreatorCommand}"
+                      Visibility="{Binding HasSelectedCreator, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="{Binding EnableCreatorText}" Command="{Binding EnableCreatorCommand}"
+                      Visibility="{Binding HasSelectedCreator, Converter={StaticResource BoolToVisibility}}" />
             <Separator Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="Favorite" InputGestureText="Space" Command="{Binding ToggleFavoriteCommand}"
                       Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />

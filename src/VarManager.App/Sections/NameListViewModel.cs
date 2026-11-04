@@ -18,6 +18,7 @@ public sealed class NameListViewModel : ObservableObject
     private readonly Func<string, bool>? _create;
     private readonly Func<string, bool> _confirm;
     private readonly NameListTexts _texts;
+    private Func<string, bool, Task<string>>? _bulk;
     private IReadOnlyList<NameItemViewModel> _items = [];
     private string? _status;
     private string _newName = "";
@@ -29,8 +30,10 @@ public sealed class NameListViewModel : ObservableObject
         Func<string, int> delete,
         Func<string, bool>? create,
         Func<string, bool> confirm,
-        NameListTexts texts)
+        NameListTexts texts,
+        Func<string, bool, Task<string>>? bulk)
     {
+        _bulk = bulk;
         _list = list;
         _rename = rename;
         _delete = delete;
@@ -43,7 +46,8 @@ public sealed class NameListViewModel : ObservableObject
     }
 
     /// <param name="confirm">Asks the user a yes/no question; true to go ahead.</param>
-    public static NameListViewModel ForTags(UserStore user, Func<string, bool> confirm) => new(
+    /// <param name="bulk">Stages Disable (true) or Enable (false) for every package with the tag (D8-2).</param>
+    public static NameListViewModel ForTags(UserStore user, Func<string, bool> confirm, Func<string, bool, Task<string>>? bulk = null) => new(
         user,
         () => [.. user.AllTags().Select(t => (t.Tag, t.Count))],
         user.RenameTag,
@@ -55,9 +59,10 @@ public sealed class NameListViewModel : ObservableObject
             Renamed: (from, to, n) => $"Renamed \"{from}\" to \"{to}\" on {Packages(n)}.",
             Merged: (from, to, n) => $"Merged \"{from}\" into \"{to}\" on {Packages(n)}.",
             ConfirmDelete: (name, n) => $"Remove the tag \"{name}\" from {Packages(n)}?",
-            Deleted: (name, n) => $"Removed \"{name}\" from {Packages(n)}."));
+            Deleted: (name, n) => $"Removed \"{name}\" from {Packages(n)}."),
+        bulk);
 
-    public static NameListViewModel ForCollections(UserStore user, Func<string, bool> confirm) => new(
+    public static NameListViewModel ForCollections(UserStore user, Func<string, bool> confirm, Func<string, bool, Task<string>>? bulk = null) => new(
         user,
         () => [.. user.AllCollections().Select(c => (c.Name, c.Count))],
         user.RenameCollection,
@@ -69,7 +74,8 @@ public sealed class NameListViewModel : ObservableObject
             Renamed: (from, to, _) => $"Renamed the collection \"{from}\" to \"{to}\".",
             Merged: (from, to, n) => $"Merged \"{from}\" into \"{to}\" ({Packages(n)}).",
             ConfirmDelete: (name, n) => $"Delete the collection \"{name}\"? Its {Packages(n)} stay in your library.",
-            Deleted: (name, _) => $"Deleted the collection \"{name}\"."));
+            Deleted: (name, _) => $"Deleted the collection \"{name}\"."),
+        bulk);
 
     public IReadOnlyList<NameItemViewModel> Items
     {
@@ -126,6 +132,31 @@ public sealed class NameListViewModel : ObservableObject
         });
     }
 
+    /// <summary>Disable and Enable for everything with a name are offered.</summary>
+    public bool HasBulk => _bulk is not null;
+
+    /// <summary>Turns on Disable all / Enable all; set by the app once the queue exists.</summary>
+    public void SetBulk(Func<string, bool, Task<string>> bulk)
+    {
+        _bulk = bulk;
+        Reload();
+    }
+
+    /// <summary>Stages Disable or Enable for every package with this tag or in this collection.</summary>
+    public async Task BulkAsync(NameItemViewModel item, bool disable)
+    {
+        if (_bulk is null)
+            return;
+        try
+        {
+            Status = await _bulk(item.Name, disable);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = ex.Message;
+        }
+    }
+
     public void Delete(NameItemViewModel item)
     {
         if (!_confirm(_texts.ConfirmDelete(item.Name, item.Count)))
@@ -171,7 +202,18 @@ public sealed class NameItemViewModel : ObservableObject
         _newName = name;
         RenameCommand = new RelayCommand(() => owner.Rename(this), () => UserStore.Normalize(_newName) is { Length: > 0 } n && n != Name);
         DeleteCommand = new RelayCommand(() => owner.Delete(this));
+        DisableAllCommand = new RelayCommand(() => _ = owner.BulkAsync(this, disable: true), () => owner.HasBulk);
+        EnableAllCommand = new RelayCommand(() => _ = owner.BulkAsync(this, disable: false), () => owner.HasBulk);
+        HasBulk = owner.HasBulk;
     }
+
+    public bool HasBulk { get; }
+
+    /// <summary>Stages Disable for every installed package with this name (D8-2).</summary>
+    public ICommand DisableAllCommand { get; }
+
+    /// <summary>Stages Enable for every package with this name that is only in the archive.</summary>
+    public ICommand EnableAllCommand { get; }
 
     public string Name { get; }
 

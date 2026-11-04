@@ -370,7 +370,7 @@ Acceptance criteria:
 Stage disable or enable for whole groups.
 
 Acceptance criteria:
-- [ ] The Pending screen shows count and total size per group
+- [x] The Pending screen shows count and total size per group
 
 #### D8-3 Dependency warnings
 

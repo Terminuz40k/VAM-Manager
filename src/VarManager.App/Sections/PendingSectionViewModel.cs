@@ -161,11 +161,11 @@ public sealed class PendingSectionViewModel : SectionViewModel
     private void Rebuild()
     {
         Groups = _queue.Entries
-            .GroupBy(e => e.Action)
+            .GroupBy(e => e.GroupName)
             .Select(g => new PendingGroupViewModel(
                 g.Key,
                 g.Select(e => new PendingEntryViewModel(e, _queue.ConflictFor(e.Id), new RelayCommand(() => _queue.Remove(e.Id)), _shorten)).ToList(),
-                new RelayCommand(() => _queue.RemoveAction(g.Key))))
+                new RelayCommand(() => _queue.RemoveGroup(g.Key))))
             .ToList();
         Badge = _queue.Count;
         OnPropertyChanged(nameof(IsEmpty));

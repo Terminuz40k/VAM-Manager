@@ -99,7 +99,7 @@ public sealed class DisablePlanner
     /// Stages a Disable entry per staged item not queued for disabling already; returns how many.
     /// <paramref name="warnings"/> adds warnings per package (D8-3: who still needs it).
     /// </summary>
-    public static int Stage(PendingQueue queue, IEnumerable<DisablePlanItem> plan, Func<IndexRecord, IReadOnlyList<string>>? warnings = null)
+    public static int Stage(PendingQueue queue, IEnumerable<DisablePlanItem> plan, Func<IndexRecord, IReadOnlyList<string>>? warnings = null, string? group = null)
     {
         var queued = queue.Entries
             .Where(e => e.Action == Action)
@@ -116,7 +116,7 @@ public sealed class DisablePlanner
             List<PendingStep> steps = item.NeedsCopy
                 ? [PendingStep.Copy(path, item.ArchiveCopy!), PendingStep.Delete(path, item.ArchiveCopy!)]
                 : [PendingStep.Delete(path, item.ArchiveCopy!)];
-            queue.Stage(Action, $"Disable {name}", steps, warnings?.Invoke(item.Record));
+            queue.Stage(Action, $"Disable {name}", steps, warnings?.Invoke(item.Record), group);
             staged++;
         }
         return staged;
@@ -187,7 +187,7 @@ public static class EnablePlanner
     }
 
     /// <summary>Stages a copy per staged item whose destination isn't queued already; returns how many.</summary>
-    public static int Stage(PendingQueue queue, IEnumerable<RestorePlanItem> plan)
+    public static int Stage(PendingQueue queue, IEnumerable<RestorePlanItem> plan, string? group = null)
     {
         var queued = queue.Entries
             .Where(e => e.Action is Action or RestorePlanner.Action)
@@ -201,7 +201,7 @@ public static class EnablePlanner
             if (!queued.Add(Path.GetFullPath(item.Destination!)))
                 continue;
             var name = item.Record.FullName ?? Path.GetFileNameWithoutExtension(item.Record.Path);
-            queue.Stage(Action, $"Enable {name}", [PendingStep.Copy(item.Record.Path, item.Destination!)]);
+            queue.Stage(Action, $"Enable {name}", [PendingStep.Copy(item.Record.Path, item.Destination!)], group: group);
             staged++;
         }
         return staged;

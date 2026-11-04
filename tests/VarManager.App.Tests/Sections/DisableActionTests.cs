@@ -88,6 +88,52 @@ public sealed class DisableActionTests : IDisposable
     }
 
     [Fact]
+    public async Task All_by_a_creator_is_offered_when_the_selection_shares_one()
+    {
+        var asked = new List<(BulkGroup Group, bool Disable)>();
+        var library = new LibrarySectionViewModel(new ListViewState(), () => Addon, user: _user,
+            bulk: (group, disable) =>
+            {
+                asked.Add((group, disable));
+                return Task.FromResult($"Staged {group.Label(disable)}");
+            });
+        library.Load(new PackageIndex([Rec(Addon, "Kestrel.Hana.1"), Rec(Addon, "Kestrel.Mei.1"), Rec(Addon, "Velvet.Noor.1")]));
+
+        library.Selection.Select(library.Rows.Where(r => r.Creator == "Kestrel"));
+        Assert.Equal("Kestrel", library.SelectedCreator);
+        Assert.True(library.HasSelectedCreator);
+        library.DisableCreatorCommand.Execute(null);
+        await Task.Yield();
+
+        Assert.Equal((BulkGroup.Creator("Kestrel"), true), Assert.Single(asked));
+        Assert.Equal("Staged Disable · creator Kestrel", library.Notice);
+
+        library.Selection.SelectAll();
+        Assert.Null(library.SelectedCreator);
+        Assert.False(library.DisableCreatorCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Settings_offers_disable_and_enable_all_for_a_tag()
+    {
+        _user.AddTag(["Kestrel.Hana"], "wip");
+        var tags = NameListViewModel.ForTags(_user, _ => true);
+        Assert.False(Assert.Single(tags.Items).HasBulk);
+        var asked = new List<(string, bool)>();
+
+        tags.SetBulk((name, disable) =>
+        {
+            asked.Add((name, disable));
+            return Task.FromResult("Staged 1 to enable");
+        });
+        await tags.BulkAsync(tags.Items.Single(), disable: false);
+
+        Assert.True(tags.Items.Single().HasBulk);
+        Assert.Equal(("wip", false), Assert.Single(asked));
+        Assert.Equal("Staged 1 to enable", tags.Status);
+    }
+
+    [Fact]
     public void Enabling_again_clears_the_badge_in_place()
     {
         _user.ClearDisabled(["Gone.Away.1"]);

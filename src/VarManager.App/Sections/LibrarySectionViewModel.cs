@@ -54,6 +54,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _archive;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _enable;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _disable;
+    private readonly Func<BulkGroup, bool, Task<string>>? _bulk;
     private bool _disabledOnly;
     private readonly Func<IndexRecord, LookVerdict>? _looks;
     private readonly Action<IReadOnlyList<IndexRecord>, LookOverride>? _setLook;
@@ -102,7 +103,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Action<IReadOnlyList<IndexRecord>, LookOverride>? setLook = null,
         bool looksOnly = false,
         UserStore? user = null,
-        Func<IReadOnlyList<IndexRecord>, Task<string>>? disable = null)
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? disable = null,
+        Func<BulkGroup, bool, Task<string>>? bulk = null)
         : base(looksOnly ? LooksSectionKey : SectionKey, looksOnly ? "Looks" : "Library", looksOnly ? "" : "")
     {
         _looks = looks;
@@ -121,6 +123,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         _archive = archive;
         _enable = enable;
         _disable = disable;
+        _bulk = bulk;
         if (SortKey(_state.SortColumn) is null)
             _state.SortColumn = CreatorColumn;
 
@@ -131,6 +134,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(ArchiveButtonText));
             OnPropertyChanged(nameof(EnableButtonText));
             OnPropertyChanged(nameof(DisableButtonText));
+            OnPropertyChanged(nameof(SelectedCreator));
+            OnPropertyChanged(nameof(HasSelectedCreator));
+            OnPropertyChanged(nameof(DisableCreatorText));
+            OnPropertyChanged(nameof(EnableCreatorText));
             UpdateSelectionTags();
             UpdateSelectionCollections();
             UpdateDetail();
@@ -148,6 +155,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ArchiveCommand = new RelayCommand(() => _ = ArchiveSelectedAsync(), () => CanArchive);
         EnableCommand = new RelayCommand(() => _ = EnableSelectedAsync(), () => CanEnable);
         DisableCommand = new RelayCommand(() => _ = DisableSelectedAsync(), () => CanDisable);
+        DisableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: true), () => CanBulkCreator);
+        EnableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: false), () => CanBulkCreator);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
@@ -432,6 +441,49 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// deleted from AddonPackages against the verified archive copy.
     /// </summary>
     public ICommand DisableCommand { get; }
+
+    /// <summary>The creator of every selected package, when they share one; else null.</summary>
+    public string? SelectedCreator
+    {
+        get
+        {
+            var creators = Selection.SelectedItems.Select(r => r.Record.Creator).Distinct(Text).ToList();
+            return creators is [{ } creator] ? creator : null;
+        }
+    }
+
+    public bool HasSelectedCreator => _bulk is not null && SelectedCreator is not null;
+
+    /// <summary>"Disable all by Kestrel", for the menu.</summary>
+    public string DisableCreatorText => $"Disable all by {SelectedCreator}";
+
+    public string EnableCreatorText => $"Enable all by {SelectedCreator}";
+
+    /// <summary>Stages Disable for every installed package by the selected creator (D8-2).</summary>
+    public ICommand DisableCreatorCommand { get; }
+
+    /// <summary>Stages Enable for every package by the selected creator that is only in the archive.</summary>
+    public ICommand EnableCreatorCommand { get; }
+
+    private bool CanBulkCreator => _bulk is not null && !_isStaging && SelectedCreator is not null;
+
+    private async Task BulkCreatorAsync(bool disable)
+    {
+        if (!CanBulkCreator)
+            return;
+        var group = BulkGroup.Creator(SelectedCreator!);
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await _bulk!(group, disable);
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
 
     public bool CanDisable => _disable is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages);
 
@@ -1270,6 +1322,19 @@ public sealed record SelectionTagViewModel(string Tag, int Count, int Selected, 
     public string Text => Count == Selected ? Tag : $"{Tag} · {Count:N0} of {Selected:N0}";
 
     public string RemoveName => IsCollection ? $"Remove from {Tag}" : $"Remove tag {Tag}";
+}
+
+/// <summary>A bulk group for Disable and Enable (D8-2): a creator, tag or collection.</summary>
+public sealed record BulkGroup(string Kind, string Name)
+{
+    public static BulkGroup Creator(string name) => new("creator", name);
+
+    public static BulkGroup Tag(string name) => new("tag", name);
+
+    public static BulkGroup Collection(string name) => new("collection", name);
+
+    /// <summary>The Pending screen's group: "Disable · creator Kestrel".</summary>
+    public string Label(bool disable) => $"{(disable ? "Disable" : "Enable")} · {Kind} {Name}";
 }
 
 /// <summary>A menu item built from data: its header, and the command it runs with a parameter.</summary>
