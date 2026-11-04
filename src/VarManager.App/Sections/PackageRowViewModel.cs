@@ -15,6 +15,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private ThumbnailViewModel? _thumbnail;
     private bool _isSelected;
+    private bool _isDisabled;
     private bool _isFavorite;
     private int _rating;
     private IReadOnlyList<string> _tags = [];
@@ -74,8 +75,19 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public bool IsInstalled => Locations.Contains(PackageLocation.AddonPackages);
 
-    /// <summary>Tile badge for a package that isn't installed: "Archive" or "Inbox".</summary>
-    public string NotInstalledText => IsInstalled ? "" : LocationName(Record.Location);
+    /// <summary>Tile badge for a package that isn't installed: "Disabled", "Archive" or "Inbox".</summary>
+    public string NotInstalledText => IsInstalled ? "" : _isDisabled ? "Disabled" : LocationName(Record.Location);
+
+    /// <summary>Disabled here (D8-1): archived and taken out of AddonPackages, so Enable puts it back.</summary>
+    public bool IsDisabled
+    {
+        get => _isDisabled;
+        set
+        {
+            if (SetProperty(ref _isDisabled, value))
+                OnPropertyChanged(nameof(NotInstalledText));
+        }
+    }
 
     public static string LocationName(PackageLocation location) => location switch
     {

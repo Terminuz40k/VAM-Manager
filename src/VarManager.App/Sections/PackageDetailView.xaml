@@ -77,7 +77,10 @@
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Archive" Command="{Binding Actions.ArchiveCommand}"
                         Visibility="{Binding IsInstalledFile, Converter={StaticResource BoolToVisibility}}"
                         ToolTip="Stage a copy to the archive. Nothing is copied until you apply it on the Pending screen." />
-                <Button Margin="0,0,8,8" Padding="10,4" Content="Restore" Command="{Binding Actions.RestoreCommand}"
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Disable" Command="{Binding Actions.DisableCommand}"
+                        Visibility="{Binding IsInstalledFile, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Stage taking it out of AddonPackages, archived first if needed. Nothing changes until you apply it on the Pending screen." />
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Enable" Command="{Binding Actions.EnableCommand}"
                         Visibility="{Binding IsArchiveFile, Converter={StaticResource BoolToVisibility}}"
                         ToolTip="Stage a copy into AddonPackages. Nothing is copied until you apply it on the Pending screen." />
             </WrapPanel>

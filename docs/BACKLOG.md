@@ -362,8 +362,8 @@ Control what VaM loads, safely, using the archive.
 Disable and Enable as pending-queue entries. Disable: make sure an identical archive copy exists (archive first if not), then delete from AddonPackages. Enable: copy back from the archive.
 
 Acceptance criteria:
-- [ ] Disable never deletes without a hash-verified archive copy
-- [ ] Enable restores to the original subfolder
+- [x] Disable never deletes without a hash-verified archive copy
+- [x] Enable restores to the original subfolder
 
 #### D8-2 Bulk by creator, tag or collection
 
