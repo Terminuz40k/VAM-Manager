@@ -457,10 +457,10 @@ Acceptance criteria:
 Tick dependencies in the detail pane, preview the new meta.json, and stage the strip in the pending queue.
 
 Acceptance criteria:
-- [ ] After the strip, a rescan no longer reports those dependencies as missing
-- [ ] Any top-level dependency can be ticked; missing ones are highlighted and ticked by default; nested ones go with their parent
-- [ ] Settings: *Keep plugin dependencies* (on by default) and *When a stripped dependency is used* (warn if it affects the character · warn · block · say nothing)
-- [ ] The file keeps its name; the original is archived before the first strip
+- [x] After the strip, a rescan no longer reports those dependencies as missing
+- [x] Any top-level dependency can be ticked; missing ones are highlighted and ticked by default; nested ones go with their parent
+- [x] Settings: *Keep plugin dependencies* (on by default) and *When a stripped dependency is used* (warn if it affects the character · warn · block · say nothing)
+- [x] The file keeps its name; the original is archived before the first strip
 
 #### D11-3 Strip log, redo and restore
 

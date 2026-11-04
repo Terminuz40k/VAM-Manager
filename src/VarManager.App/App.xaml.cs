@@ -18,6 +18,7 @@ using VarManager.Core.Logging;
 using VarManager.Core.OwnContent;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
+using VarManager.Core.Strip;
 using VarManager.Core.Thumbnails;
 using VarManager.Core.User;
 
@@ -226,10 +227,24 @@ public partial class App : Application
             }
             return Task.FromResult(staged == 0 ? "No archive original to restore from." : staged == 1 ? "Staged 1 to restore its archive original" : $"Staged {staged:N0} to restore their archive originals");
         }
+        // Strip dependencies (D11-2): from the detail pane, the original archived first.
+        var stripper = new StripPlanner(path => KnownHash(library.Current, path));
+        var strip = new StripActions(
+            record => Task.Run(() =>
+            {
+                var graph = new DependencyGraph(library.Current);
+                using var zip = System.IO.Compression.ZipFile.OpenRead(record.Path);
+                return StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null);
+            }),
+            (record, candidates, names) => Task.Run(() =>
+                stripper.Plan(record, candidates, names, library.Current, settingsSection.Validation.ArchiveRoot, _settings!.Strip)),
+            plan => StripPlanner.Stage(queue, plan) ? "Staged. Apply it on the Pending screen." : "It is in the Pending queue already.",
+            () => _settings!.Strip);
         foreach (var section in new[] { librarySection, looksSection })
         {
             section.DebloatStager = StageDebloatAsync;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
+            section.Stripper = strip;
         }
         looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);

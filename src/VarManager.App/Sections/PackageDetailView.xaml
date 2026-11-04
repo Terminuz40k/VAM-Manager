@@ -121,6 +121,67 @@
                 <ItemsControl ItemsSource="{Binding IndirectMissing}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
             </StackPanel>
 
+            <!-- Strip dependencies (D11-2): tick, see the new meta.json and the warnings, stage. -->
+            <StackPanel Visibility="{Binding CanStrip, Converter={StaticResource BoolToVisibility}}">
+                <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip dependencies…"
+                        Command="{Binding Strip.OpenCommand}"
+                        Visibility="{Binding Strip.IsOpen, Converter={StaticResource InverseBoolToVisibility}, FallbackValue=Collapsed}"
+                        ToolTip="Remove dependencies from this package's meta.json so VaM stops reporting them missing. Nothing changes until you apply it on the Pending screen." />
+                <Border Margin="0,8,0,0" Padding="12,10" CornerRadius="6" DataContext="{Binding Strip}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Padding="8,2" MinWidth="0" Content="Close" Command="{Binding CloseCommand}" />
+                            <TextBlock Text="Strip dependencies" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </DockPanel>
+                        <TextBlock Margin="0,4,0,8" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                   Text="Ticked dependencies, and the ones nested under them, are removed from meta.json. The package keeps its name; the archive keeps the original." />
+                        <TextBlock Text="Reading the package…" Style="{StaticResource SecondaryText}"
+                                   Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type sections:StripRowViewModel}">
+                                    <CheckBox Margin="0,0,0,4" IsChecked="{Binding IsChecked}" ToolTip="{Binding UsesToolTip}"
+                                              AutomationProperties.Name="{Binding Name, StringFormat=Strip {0}}">
+                                        <StackPanel>
+                                            <TextBlock x:Name="Name" Text="{Binding Name}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Text="{Binding Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                            <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding Warnings}" Focusable="False"
+                                      Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Margin="0,0,0,4" Text="{Binding}" FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Margin="0,6,0,0" Text="{Binding Problem}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                        <Expander Margin="0,8,0,0" Header="New meta.json" Visibility="{Binding HasNewMeta, Converter={StaticResource BoolToVisibility}}">
+                            <TextBox Margin="0,4,0,0" Text="{Binding NewMeta, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                                     MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                     AutomationProperties.Name="New meta.json" />
+                        </Expander>
+                        <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="{Binding StageText}" Command="{Binding StageCommand}"
+                                ToolTip="Stage the strip. The original is archived first if needed. Nothing changes until you apply it on the Pending screen." />
+                        <TextBlock Margin="0,6,0,0" Text="{Binding Status}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource PaneText}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
             <TextBlock Text="{Binding UsedByHeader}" Style="{StaticResource PaneHeader}" />
             <ItemsControl ItemsSource="{Binding UsedBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
             <TextBlock Margin="0,4,0,0" Text="{Binding UsedByMore}" Style="{StaticResource PaneText}" FontSize="12" />

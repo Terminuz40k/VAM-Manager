@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Text;
 using VarManager.Core.Debloat;
 using VarManager.Core.Files;
 using VarManager.Core.Pending;
@@ -11,7 +10,7 @@ public sealed record RepackDependency(string FullName, string? License);
 
 /// <summary>
 /// What a queued repack does to a package, small enough for pending.json: entries to remove,
-/// SELF:/ paths to repoint, dependencies to add. The new contents are worked out from the package
+/// SELF:/ paths to repoint, dependencies to add or strip. The new contents are worked out from the package
 /// when the step runs (the queue checks first that the package hasn't changed since staging).
 /// </summary>
 public sealed record RepackSpec
@@ -23,6 +22,9 @@ public sealed record RepackSpec
 
     public List<RepackDependency> AddDependencies { get; init; } = [];
 
+    /// <summary>Top-level meta.json dependencies to remove, with their nested ones (D11-2).</summary>
+    public List<string> RemoveDependencies { get; init; } = [];
+
     /// <summary>"remove 4 files, repoint 4 paths, add dependency Gale.Bob.3".</summary>
     public string Describe()
     {
@@ -33,6 +35,8 @@ public sealed record RepackSpec
             parts.Add(References.Count == 1 ? "repoint 1 path" : $"repoint {References.Count:N0} paths");
         if (AddDependencies.Count > 0)
             parts.Add((AddDependencies.Count == 1 ? "add dependency " : "add dependencies ") + string.Join(", ", AddDependencies.Select(d => d.FullName)));
+        if (RemoveDependencies.Count > 0)
+            parts.Add((RemoveDependencies.Count == 1 ? "strip dependency " : "strip dependencies ") + string.Join(", ", RemoveDependencies));
         return string.Join(", ", parts);
     }
 
@@ -47,7 +51,8 @@ public sealed record RepackChanges(
     IReadOnlyList<string> RewrittenEntries,
     IReadOnlyList<string> AddedDependencies,
     int ReferencesRewritten,
-    long BytesRemoved)
+    long BytesRemoved,
+    IReadOnlyList<string>? StrippedDependencies = null)
 {
     // BytesRemoved: the removed entries' compressed size, which is what leaves the disk.
     /// <summary>
@@ -57,13 +62,18 @@ public sealed record RepackChanges(
     public string Summary(bool dryRun)
     {
         string Verb(string would, string did) => dryRun ? would : did;
-        var text = new StringBuilder();
-        text.Append($"{Verb("Would remove", "Removed")} {RemovedFiles.Count:N0} files ({Format(BytesRemoved)}): {string.Join(", ", RemovedFiles)}");
+        var stripped = StrippedDependencies ?? [];
+        var parts = new List<string>();
+        if (RemovedFiles.Count > 0 || stripped.Count == 0)
+            parts.Add($"{Verb("would remove", "removed")} {RemovedFiles.Count:N0} files ({Format(BytesRemoved)}): {string.Join(", ", RemovedFiles)}");
         if (RewrittenEntries.Count > 0)
-            text.Append($"; {Verb("would repoint", "repointed")} {ReferencesRewritten:N0} references in {string.Join(", ", RewrittenEntries)}");
+            parts.Add($"{Verb("would repoint", "repointed")} {ReferencesRewritten:N0} references in {string.Join(", ", RewrittenEntries)}");
         if (AddedDependencies.Count > 0)
-            text.Append($"; {Verb("would add", "added")} {string.Join(", ", AddedDependencies)} to meta.json");
-        return text.ToString();
+            parts.Add($"{Verb("would add", "added")} {string.Join(", ", AddedDependencies)} to meta.json");
+        if (stripped.Count > 0)
+            parts.Add($"{Verb("would strip", "stripped")} {string.Join(", ", stripped)} from meta.json's dependencies");
+        var text = string.Join("; ", parts);
+        return char.ToUpperInvariant(text[0]) + text[1..];
     }
 
     private static string Format(long bytes) =>

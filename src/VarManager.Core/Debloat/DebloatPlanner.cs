@@ -64,23 +64,9 @@ public sealed class DebloatPlanner
         if (!matches.Any(m => m.Status == MatchStatus.Matched))
             return Problem(look, matches, "Nothing it bundles is installed elsewhere as an identical original.");
 
-        string? archiveCopy;
-        bool needsCopy;
-        if (ArchiveStatusResolver.For(look, index) is { State: ArchiveState.Archived, MatchedCopy: { } copy })
-        {
-            (archiveCopy, needsCopy) = (copy.Path, false);
-        }
-        else if (string.IsNullOrEmpty(archiveRoot))
-        {
-            return Problem(look, matches, "Choose an archive folder in Settings first: the original is archived before it is changed.");
-        }
-        else
-        {
-            var archived = _archive.Plan([look], archiveRoot)[0];
-            if (archived.Outcome is not (ArchivePlanOutcome.Staged or ArchivePlanOutcome.AlreadyArchived))
-                return Problem(look, matches, archived.Reason ?? "The original can't be archived first.");
-            (archiveCopy, needsCopy) = (archived.Destination, archived.Outcome == ArchivePlanOutcome.Staged);
-        }
+        var (archiveCopy, needsCopy, problem) = ArchiveFirst.Resolve(look, index, archiveRoot, _archive);
+        if (problem is not null)
+            return Problem(look, matches, problem);
 
         var spec = ReferenceRewriter.Spec(matches);
         // What leaves the disk is the compressed size of the removed entries.

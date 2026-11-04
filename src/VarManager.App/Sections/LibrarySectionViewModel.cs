@@ -454,6 +454,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// </summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? DebloatStager { get; set; }
 
+    /// <summary>Strips dependencies from one package's meta.json, from its detail pane (D11-2). Set by the app.</summary>
+    public StripActions? Stripper { get; set; }
+
     /// <summary>Stages putting the archive original back over selected packages that were changed. Set by the app.</summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? RestoreOriginalStager { get; set; }
 
