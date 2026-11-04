@@ -6,6 +6,7 @@ using VarManager.App.Sections;
 using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
 using VarManager.Core;
+using VarManager.Core.Archive;
 using VarManager.Core.Data;
 using VarManager.Core.Files;
 using VarManager.Core.Index;
@@ -50,6 +51,29 @@ public partial class App : Application
 
         // Totals follow the index; IndexChanged arrives on the refreshing thread.
         var libraryStatus = new LibraryStatusViewModel(LibraryTotals.From(library.Current));
+        var vam = new VamProcessDetector();
+        _vamIndicator = new VamIndicator(vam, libraryStatus);
+
+        // Every file change goes through the queue, and every file operation writes the action log.
+        var fileOps = new LoggingFileOps(
+            new FileOps(() => new FileOpsLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot), vam, new WindowsRecycleBin()),
+            actionLog);
+        QueueLocations QueueLocations() =>
+            new(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot, settingsSection.Validation.InboxFolder);
+        var queue = new PendingQueue(dataDirectory, fileOps, vam, QueueLocations);
+
+        // Archive (D4-2): plan off the UI thread (it may hash), then stage on it.
+        var planner = new ArchivePlanner(path => KnownHash(library.Current, path));
+        async Task<string> StageArchiveAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var root = settingsSection.Validation.ArchiveRoot;
+            if (string.IsNullOrEmpty(root))
+                return "Choose an archive folder in Settings first.";
+            var plan = await Task.Run(() => planner.Plan(records, root));
+            var staged = ArchivePlanner.Stage(queue, plan);
+            return ArchiveNotice.For(plan, staged);
+        }
+
         var thumbnails = new ThumbnailCache(Path.Combine(dataDirectory, "thumbs"));
         var thumbnailLoader = new ThumbnailLoader(thumbnails);
         var librarySection = new LibrarySectionViewModel(
@@ -57,7 +81,8 @@ public partial class App : Application
             () => settingsSection.Validation.Vam?.AddonPackages,
             Clipboard.SetText,
             ShowInExplorer,
-            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)));
+            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
+            StageArchiveAsync);
         librarySection.Load(library.Current);
         var missingSection = new MissingSectionViewModel(librarySection.Open);
         missingSection.Load(library.Current);
@@ -72,16 +97,7 @@ public partial class App : Application
                 missingSection.Load(library.Current);
             });
         };
-        var vam = new VamProcessDetector();
-        _vamIndicator = new VamIndicator(vam, libraryStatus);
 
-        // Every file change goes through the queue, and every file operation writes the action log.
-        var fileOps = new LoggingFileOps(
-            new FileOps(() => new FileOpsLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot), vam, new WindowsRecycleBin()),
-            actionLog);
-        QueueLocations QueueLocations() =>
-            new(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot, settingsSection.Validation.InboxFolder);
-        var queue = new PendingQueue(dataDirectory, fileOps, vam, QueueLocations);
         // Applied changes moved files: rescan so the Library matches the disk.
         var pendingSection = new PendingSectionViewModel(queue, () =>
         {
@@ -127,6 +143,18 @@ public partial class App : Application
             }
         }
         base.OnExit(e);
+    }
+
+    /// <summary>The hash the index already has for an unchanged file; otherwise it is computed now.</summary>
+    private static string KnownHash(PackageIndex index, string path)
+    {
+        if (index.ByPath(path) is { Sha256: { } hash } record)
+        {
+            var info = new FileInfo(path);
+            if (info.Exists && info.Length == record.Size && info.LastWriteTimeUtc == record.ModifiedUtc)
+                return hash;
+        }
+        return FileHash.Sha256(path);
     }
 
     private static ScanLocations LocationsFrom(FolderValidation folders) =>

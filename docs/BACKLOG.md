@@ -266,8 +266,8 @@ Acceptance criteria:
 Stage installed packages for archiving in the pending queue; on Apply, copy them to `<archive>/<Creator>/`, matching an existing creator folder case-insensitively or creating it, and verify the hash after copying. Single and bulk.
 
 Acceptance criteria:
-- [ ] Never overwrites an existing archive file
-- [ ] A different file with the same name is reported as a conflict, not copied
+- [x] Never overwrites an existing archive file
+- [x] A different file with the same name is reported as a conflict, not copied
 
 #### D4-3 Restore from archive
 

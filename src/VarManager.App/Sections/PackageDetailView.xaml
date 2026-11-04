@@ -48,6 +48,8 @@
             <WrapPanel Margin="0,12,0,0">
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Copy name" Command="{Binding CopyNameCommand}" />
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Archive" Command="{Binding Actions.ArchiveCommand}"
+                        ToolTip="Stage a copy to the archive. Nothing is copied until you apply it on the Pending screen." />
             </WrapPanel>
 
             <TextBlock Text="Location" Style="{StaticResource PaneHeader}" />
