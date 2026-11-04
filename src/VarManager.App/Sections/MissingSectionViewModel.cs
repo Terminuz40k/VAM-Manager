@@ -1,6 +1,7 @@
 using VarManager.App.Mvvm;
 using VarManager.App.Shell;
 using VarManager.Core.Index;
+using VarManager.Core.Strip;
 
 namespace VarManager.App.Sections;
 
@@ -15,6 +16,7 @@ public sealed class MissingSectionViewModel : SectionViewModel
 
     private readonly Action<IndexRecord> _openInLibrary;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _restore;
+    private readonly Func<MissingDependency, Task<string>>? _strip;
     private string? _notice;
     private bool _isStaging;
     private IReadOnlyList<MissingRowViewModel> _all = [];
@@ -24,11 +26,16 @@ public sealed class MissingSectionViewModel : SectionViewModel
 
     /// <param name="openInLibrary">Shows a package in the Library; the section switches there first.</param>
     /// <param name="restore">Stages archive copies into AddonPackages and returns what happened; null hides Restore.</param>
-    public MissingSectionViewModel(Action<IndexRecord> openInLibrary, Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null)
+    /// <param name="strip">Stages stripping the dependency from every package that lists it (D11-4); null hides it.</param>
+    public MissingSectionViewModel(
+        Action<IndexRecord> openInLibrary,
+        Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null,
+        Func<MissingDependency, Task<string>>? strip = null)
         : base(SectionKey, "Missing dependencies", "")
     {
         _openInLibrary = openInLibrary;
         _restore = restore;
+        _strip = strip;
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         RestoreAllCommand = new RelayCommand(() => _ = RestoreAsync(Restorable(_rows)), () => CanRestoreAll);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
@@ -78,6 +85,24 @@ public sealed class MissingSectionViewModel : SectionViewModel
         }
     }
 
+    /// <summary>Stages stripping a missing dependency from every package that lists it, and shows what happened.</summary>
+    public async Task StripAsync(MissingDependency missing)
+    {
+        if (_strip is null || _isStaging)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await _strip(missing);
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
     private static IReadOnlyList<IndexRecord> Restorable(IEnumerable<MissingRowViewModel> rows) =>
         rows.Select(r => r.Missing.AvailableElsewhere).OfType<IndexRecord>().Where(r => r.Location == PackageLocation.Archive)
             .DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
@@ -95,7 +120,8 @@ public sealed class MissingSectionViewModel : SectionViewModel
         set
         {
             if (SetProperty(ref _selected, value))
-                Detail = value is null ? null : new MissingDetailViewModel(value, Open, _restore is null ? null : copy => _ = RestoreAsync([copy]));
+                Detail = value is null ? null : new MissingDetailViewModel(value, Open, _restore is null ? null : copy => _ = RestoreAsync([copy]),
+                    _strip is null ? null : missing => _ = StripAsync(missing));
         }
     }
 
@@ -187,7 +213,7 @@ public sealed class MissingRowViewModel
 /// <summary>The detail pane for a missing dependency: where a copy is, and who needs it.</summary>
 public sealed class MissingDetailViewModel
 {
-    public MissingDetailViewModel(MissingRowViewModel row, Action<IndexRecord> open, Action<IndexRecord>? restore = null)
+    public MissingDetailViewModel(MissingRowViewModel row, Action<IndexRecord> open, Action<IndexRecord>? restore = null, Action<MissingDependency>? strip = null)
     {
         Row = row;
         NeededBy = row.Missing.NeededBy
@@ -199,6 +225,36 @@ public sealed class MissingDetailViewModel
             Copy = new PackageLinkViewModel(elsewhere.FullName ?? System.IO.Path.GetFileName(elsewhere.Path), row.Available, PackageLinkState.Elsewhere, new RelayCommand(() => open(elsewhere)));
         if (elsewhere is { Location: PackageLocation.Archive } && restore is not null)
             RestoreCommand = new RelayCommand(() => restore(elsewhere));
+        StrippableCount = row.Missing.NeededBy.Count(r => BulkStrip.TopLevelName(r, row.Name) is not null);
+        if (strip is not null && StrippableCount > 0)
+            StripCommand = new RelayCommand(() => strip(row.Missing));
+    }
+
+    /// <summary>Stages stripping it from every package that lists it (D11-4); null when none can be stripped.</summary>
+    public System.Windows.Input.ICommand? StripCommand { get; }
+
+    public bool CanStrip => StripCommand is not null;
+
+    /// <summary>How many of the packages that need it list it themselves (not only nested under another dependency).</summary>
+    public int StrippableCount { get; }
+
+    /// <summary>"Strip from 12 packages".</summary>
+    public string StripText => StrippableCount == 1 ? "Strip from 1 package" : $"Strip from {StrippableCount:N0} packages";
+
+    /// <summary>What stripping does, and how many packages only have it nested.</summary>
+    public string StripNote
+    {
+        get
+        {
+            var text = "Removes it from each package's meta.json so VaM stops reporting it, through the Pending screen. Your strip settings apply.";
+            var nested = NeededBy.Count - StrippableCount;
+            return nested switch
+            {
+                0 => text,
+                1 => $"{text} 1 more only has it nested under another dependency; strip that one from its detail pane.",
+                _ => $"{text} {nested:N0} more only have it nested under another dependency; strip that one from their detail pane.",
+            };
+        }
     }
 
     /// <summary>Stages the archive copy into AddonPackages; null when there is no archive copy.</summary>

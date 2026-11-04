@@ -478,7 +478,7 @@ Acceptance criteria:
 Strip one dependency from many packages at once, for example one missing dependency shared by 40 looks. Builds on D11-2 and D11-3.
 
 Acceptance criteria:
-- [ ] Choose a dependency, see every package that has it, stage the strip for all of them as one group
+- [x] Choose a dependency, see every package that has it, stage the strip for all of them as one group (Missing dependencies → Strip from N packages)
 
 ### D12: De-bloat looks
 

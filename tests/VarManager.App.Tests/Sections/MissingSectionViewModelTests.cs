@@ -109,4 +109,37 @@ public class MissingSectionViewModelTests
             AllDependencies = deps ?? [],
         };
     }
+    [Fact]
+    public async Task Strip_from_every_package_that_lists_it_reports_what_was_staged()
+    {
+        var stripped = new List<string>();
+        var vm = new MissingSectionViewModel(_ => { }, strip: missing =>
+        {
+            stripped.Add(missing.Reference);
+            return Task.FromResult("Staged 3 strips of Gone.Pkg.1");
+        });
+        vm.Load(Index());
+
+        vm.SelectedRow = vm.Rows[0];
+        var detail = Assert.IsType<MissingDetailViewModel>(vm.Detail);
+        Assert.True(detail.CanStrip);
+        Assert.Equal("Strip from 3 packages", detail.StripText);
+        Assert.DoesNotContain("nested", detail.StripNote);
+        detail.StripCommand!.Execute(null);
+        await Task.Yield();
+
+        Assert.Equal(["Gone.Pkg.1"], stripped);
+        Assert.Equal("Staged 3 strips of Gone.Pkg.1", vm.Notice);
+    }
+
+    [Fact]
+    public void Without_a_strip_action_there_is_no_strip_button()
+    {
+        var vm = new MissingSectionViewModel(_ => { });
+        vm.Load(Index());
+
+        vm.SelectedRow = vm.Rows[0];
+
+        Assert.False(Assert.IsType<MissingDetailViewModel>(vm.Detail).CanStrip);
+    }
 }

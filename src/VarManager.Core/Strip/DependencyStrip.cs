@@ -264,7 +264,8 @@ public sealed class StripPlanner
         new(package, names, null, null, false, null, warnings, problem);
 
     /// <summary>Stages the plan unless the package is queued for stripping already; returns whether it was staged.</summary>
-    public static bool Stage(PendingQueue queue, StripPlan plan)
+    /// <param name="group">The Pending group, for a bulk strip (D11-4); null for one package.</param>
+    public static bool Stage(PendingQueue queue, StripPlan plan, string? group = null)
     {
         if (!plan.CanStage)
             return false;
@@ -276,7 +277,7 @@ public sealed class StripPlanner
             : [PendingStep.RepackWith(path, plan.ArchiveCopy!, plan.Spec!)];
         var name = plan.Package.FullName ?? Path.GetFileNameWithoutExtension(path);
         var title = plan.Strip.Count == 1 ? $"Strip {plan.Strip[0]} from {name}" : $"Strip {plan.Strip.Count:N0} dependencies from {name}";
-        queue.Stage(Action, title, steps, plan.Warnings.ToList());
+        queue.Stage(Action, title, steps, plan.Warnings.ToList(), group);
         return true;
     }
 }
