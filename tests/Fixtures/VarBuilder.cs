@@ -115,18 +115,37 @@ public sealed class VarBuilder
     /// Each Person references <paramref name="references"/> (SELF:/… or Creator.Package.N:/…).
     /// Adds the scene's .jpg thumbnail too.
     /// </summary>
-    public VarBuilder AddScene(string name, int persons = 1, params string[] references)
+    public VarBuilder AddScene(string name, int persons = 1, params string[] references) =>
+        AddScene(name, persons, 0, references);
+
+    /// <summary>
+    /// A scene like a real one: <paramref name="persons"/> Person atoms, VaM's built-in atoms, three
+    /// lights and <paramref name="props"/> props (CustomUnityAsset atoms).
+    /// </summary>
+    public VarBuilder AddStagedScene(string name, int persons, int props) => AddScene(name, persons, props, [], staged: true);
+
+    private VarBuilder AddScene(string name, int persons, int props, string[] references, bool staged = false)
     {
         var atoms = new JsonArray();
         for (var i = 0; i < persons; i++)
             atoms.Add(PersonAtom(i == 0 ? "Person" : $"Person#{i + 1}", references));
-        atoms.Add(new JsonObject
+        var others = new List<(string Id, string Type)> { ("WindowCamera", "WindowCamera") };
+        if (staged)
         {
-            ["id"] = "WindowCamera",
-            ["type"] = "WindowCamera",
-            ["on"] = "true",
-            ["storables"] = new JsonArray(),
-        });
+            others.AddRange([("CoreControl", "CoreControl"), ("PlayerNavigationPanel", "PlayerNavigationPanel"), ("VRController", "VRController")]);
+            others.AddRange(Enumerable.Range(1, 3).Select(i => ($"InvisibleLight#{i}", "InvisibleLight")));
+        }
+        others.AddRange(Enumerable.Range(1, props).Select(i => ($"CustomUnityAsset#{i}", "CustomUnityAsset")));
+        foreach (var (id, type) in others)
+        {
+            atoms.Add(new JsonObject
+            {
+                ["id"] = id,
+                ["type"] = type,
+                ["on"] = "true",
+                ["storables"] = new JsonArray(),
+            });
+        }
         var scene = new JsonObject { ["version"] = "1.22.0.3", ["atoms"] = atoms };
 
         AddFile($"Saves/scene/{name}.json", scene.ToJsonString(Indented));

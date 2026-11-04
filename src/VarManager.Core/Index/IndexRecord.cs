@@ -13,8 +13,11 @@ public enum PackageLocation
     Inbox,
 }
 
-/// <summary>Scene path and Person atom count; null when the scene's JSON couldn't be read.</summary>
-public sealed record IndexScene(string Path, int? Persons);
+/// <summary>
+/// Scene path, Person atom count and props; null when the scene's JSON couldn't be read. Props is
+/// also null in records written before it was counted (see <see cref="IndexRecord.NeedsReread"/>).
+/// </summary>
+public sealed record IndexScene(string Path, int? Persons, int? Props = null);
 
 /// <summary>The content summary as stored in index.json.</summary>
 public sealed record IndexContent
@@ -38,7 +41,7 @@ public sealed record IndexContent
 
     public static IndexContent From(ContentSummary c) => new()
     {
-        Scenes = c.Scenes.Select(s => new IndexScene(s.Path, s.PersonAtoms)).ToList(),
+        Scenes = c.Scenes.Select(s => new IndexScene(s.Path, s.PersonAtoms, s.Props)).ToList(),
         AppearancePresets = c.AppearancePresets,
         Hair = c.Hair,
         Clothing = c.Clothing,
@@ -105,6 +108,13 @@ public sealed record IndexRecord
             .Any(s => string.Equals(s, ReuploadsFolder, StringComparison.OrdinalIgnoreCase)) == true;
 
     public const string ReuploadsFolder = "_reuploads";
+
+    /// <summary>
+    /// A record from an older version that lacks a scene's props count (a readable scene with no
+    /// Props). A refresh reads such a file again, once, even though it is unchanged.
+    /// </summary>
+    [JsonIgnore]
+    public bool NeedsReread => Content?.Scenes.Any(s => s.Persons is not null && s.Props is null) == true;
 
     /// <summary>Creator.Package, the key for user data (tags, ratings) across versions.</summary>
     [JsonIgnore]

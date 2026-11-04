@@ -79,20 +79,21 @@ public sealed class LibraryScanner
         var watch = Stopwatch.StartNew();
         var files = FindFiles(locations);
         var records = new ConcurrentBag<IndexRecord>();
-        var toRead = new List<(FoundFile File, bool IsNew)>();
+        var toRead = new List<(FoundFile File, bool IsNew, string? KnownHash)>();
         var unchanged = 0;
 
         foreach (var file in files)
         {
             var existing = current.ByPath(file.Path);
-            if (existing is not null && existing.Size == file.Size && existing.ModifiedUtc == file.ModifiedUtc)
+            var same = existing is not null && existing.Size == file.Size && existing.ModifiedUtc == file.ModifiedUtc;
+            if (same && !existing!.NeedsReread)
             {
                 records.Add(existing.Location == file.Location ? existing : existing with { Location = file.Location });
                 unchanged++;
             }
             else
             {
-                toRead.Add((file, existing is null));
+                toRead.Add((file, existing is null, same ? existing!.Sha256 : null));
             }
         }
 
@@ -107,7 +108,7 @@ public sealed class LibraryScanner
                 new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) },
                 item =>
                 {
-                    records.Add(IndexRecord.From(_read(item.File.Path), item.File.Location, item.File.Size, item.File.ModifiedUtc));
+                    records.Add(IndexRecord.From(_read(item.File.Path), item.File.Location, item.File.Size, item.File.ModifiedUtc, item.KnownHash));
                     var n = Interlocked.Increment(ref done);
                     if (progress is not null && (n == files.Count || lastReport.ElapsedMilliseconds >= 100))
                     {

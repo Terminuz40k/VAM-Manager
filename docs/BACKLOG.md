@@ -316,8 +316,8 @@ Know which packages are looks and give them their own section.
 A package is a look if it has appearance presets, or scenes with Person atoms and little else. Manual overrides stored in `user.json` win on every rescan.
 
 Acceptance criteria:
-- [ ] The rule is documented in code comments and tested on fixtures
-- [ ] Overrides survive a full rescan
+- [x] The rule is documented in code comments and tested on fixtures
+- [x] Overrides survive a full rescan
 
 #### D6-2 Looks section and badges
 

@@ -3,8 +3,11 @@ using System.Text.Json;
 
 namespace VarManager.Core.Packages;
 
-/// <summary>A scene in a package and how many Person atoms it has (null if its JSON couldn't be read).</summary>
-public sealed record SceneInfo(string Path, int? PersonAtoms);
+/// <summary>
+/// A scene in a package, its Person atoms and its props (atoms that are neither people nor staging);
+/// both null if its JSON couldn't be read.
+/// </summary>
+public sealed record SceneInfo(string Path, int? PersonAtoms, int? Props = null);
 
 /// <summary>What a package contains, from its file list and its scenes.</summary>
 public sealed record ContentSummary
@@ -60,7 +63,7 @@ public static class ContentSummarizer
             total += entry.Length;
 
             if (IsUnder(path, "Saves/scene/") && Has(path, ".json"))
-                scenes.Add(new SceneInfo(path, CountPersons(entry)));
+                scenes.Add(Scene(path, entry));
             else if ((IsUnder(path, "Custom/Atom/Person/Appearance/") && Has(path, ".vap"))
                      || (IsUnder(path, "Saves/Person/appearance/") && Has(path, ".json")))
                 presets++;
@@ -86,16 +89,17 @@ public static class ContentSummarizer
         };
     }
 
-    private static int? CountPersons(ZipArchiveEntry entry)
+    private static SceneInfo Scene(string path, ZipArchiveEntry entry)
     {
         try
         {
             using var stream = entry.Open();
-            return SceneScanner.CountPersonAtoms(stream);
+            var counts = SceneScanner.Count(stream);
+            return new SceneInfo(path, counts.Persons, counts.Props);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {
-            return null;
+            return new SceneInfo(path, null);
         }
     }
 
