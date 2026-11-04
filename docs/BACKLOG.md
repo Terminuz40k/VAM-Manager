@@ -231,8 +231,8 @@ Acceptance criteria:
 Sidebar entry `Pending (n)` and its screen over the D0-7 queue: entries grouped by action with warnings, remove and clear, Dry-run, Apply with progress and Cancel, and a result per entry.
 
 Acceptance criteria:
-- [ ] Badge count matches the queue
-- [ ] Apply results are shown per entry and written to the action log
+- [x] Badge count matches the queue
+- [x] Apply results are shown per entry and written to the action log
 
 #### D3-4 Missing dependency report
 
