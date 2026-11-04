@@ -2,8 +2,8 @@
 
 A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `.var` packages, plus an archive of every downloaded package sorted by creator.
 
-- **Desktop app** (current phase): a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
-- **VaM plugin** (later phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
+- **Desktop app**: a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
+- **VaM plugin** (current phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
 
 Full spec: `docs/SPEC.md`. Desktop UI: `docs/UI.md`. Work plan: `docs/BACKLOG.md`.
 
