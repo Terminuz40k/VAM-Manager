@@ -74,6 +74,16 @@ public partial class App : Application
             return ArchiveNotice.For(plan, staged);
         }
 
+        // Restore (D4-3): archive copies into the top of AddonPackages.
+        Task<string> StageRestoreAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var addon = settingsSection.Validation.Vam?.AddonPackages;
+            if (string.IsNullOrEmpty(addon))
+                return Task.FromResult("Choose your VaM folder in Settings first.");
+            var plan = RestorePlanner.Plan(records, addon, library.Current);
+            return Task.FromResult(RestorePlanner.Notice(plan, RestorePlanner.Stage(queue, plan)));
+        }
+
         var thumbnails = new ThumbnailCache(Path.Combine(dataDirectory, "thumbs"));
         var thumbnailLoader = new ThumbnailLoader(thumbnails);
         var librarySection = new LibrarySectionViewModel(
@@ -82,9 +92,10 @@ public partial class App : Application
             Clipboard.SetText,
             ShowInExplorer,
             record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
-            StageArchiveAsync);
+            StageArchiveAsync,
+            StageRestoreAsync);
         librarySection.Load(library.Current);
-        var missingSection = new MissingSectionViewModel(librarySection.Open);
+        var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync);
         missingSection.Load(library.Current);
         library.IndexChanged += (_, _) =>
         {

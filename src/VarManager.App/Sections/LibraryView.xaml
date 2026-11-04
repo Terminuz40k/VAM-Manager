@@ -40,6 +40,7 @@
             <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
             <Separator />
             <MenuItem Header="{Binding ArchiveButtonText}" Command="{Binding ArchiveCommand}" />
+            <MenuItem Header="{Binding RestoreButtonText}" Command="{Binding RestoreCommand}" />
             <Separator />
             <MenuItem Header="Select all" InputGestureText="Ctrl+A" Command="{Binding Selection.SelectAllCommand}" />
             <MenuItem Header="Clear selection" InputGestureText="Esc" Command="{Binding Selection.ClearCommand}" />

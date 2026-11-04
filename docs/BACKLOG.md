@@ -274,7 +274,7 @@ Acceptance criteria:
 Stage a copy from the archive into AddonPackages in the pending queue. Used by the missing dependency report's restore action.
 
 Acceptance criteria:
-- [ ] Restore from the missing dependency report fills the gap and updates the index
+- [x] Restore from the missing dependency report fills the gap and updates the index
 
 ### D5: Inbox
 

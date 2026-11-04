@@ -43,8 +43,12 @@
                     <StackPanel Visibility="{Binding HasCopy, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Margin="0,18,0,6" Text="Copy" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <ContentControl Content="{Binding Copy}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-                        <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
-                                   Text="Restoring it to AddonPackages comes with the Archive section." />
+                        <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Restore from archive"
+                                Command="{Binding RestoreCommand}"
+                                Visibility="{Binding CanRestore, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="Stage a copy into AddonPackages. Nothing is copied until you apply it on the Pending screen." />
+                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                   Text="{Binding CopyNote}" />
                     </StackPanel>
                     <TextBlock Margin="0,18,0,6" Text="{Binding NeededByHeader}" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -61,6 +65,8 @@
                     <Button Margin="0,0,8,8" Padding="10,4" Content="Copy names" Command="{Binding CopyNamesCommand}" />
                     <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.ArchiveButtonText}" Command="{Binding Actions.ArchiveCommand}"
                             ToolTip="Stage copies to the archive. Nothing is copied until you apply them on the Pending screen." />
+                    <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.RestoreButtonText}" Command="{Binding Actions.RestoreCommand}"
+                            ToolTip="Stage copies of archive-only packages into AddonPackages. Nothing is copied until you apply them." />
                 </WrapPanel>
             </StackPanel>
         </DataTemplate>

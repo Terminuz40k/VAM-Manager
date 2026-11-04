@@ -14,18 +14,74 @@ public sealed class MissingSectionViewModel : SectionViewModel
     public const string SectionKey = "missing";
 
     private readonly Action<IndexRecord> _openInLibrary;
+    private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _restore;
+    private string? _notice;
+    private bool _isStaging;
     private IReadOnlyList<MissingRowViewModel> _all = [];
     private IReadOnlyList<MissingRowViewModel> _rows = [];
     private MissingRowViewModel? _selected;
     private string _searchText = "";
 
     /// <param name="openInLibrary">Shows a package in the Library; the section switches there first.</param>
-    public MissingSectionViewModel(Action<IndexRecord> openInLibrary)
+    /// <param name="restore">Stages archive copies into AddonPackages and returns what happened; null hides Restore.</param>
+    public MissingSectionViewModel(Action<IndexRecord> openInLibrary, Func<IReadOnlyList<IndexRecord>, Task<string>>? restore = null)
         : base(SectionKey, "Missing dependencies", "")
     {
         _openInLibrary = openInLibrary;
+        _restore = restore;
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
+        RestoreAllCommand = new RelayCommand(() => _ = RestoreAsync(Restorable(_rows)), () => CanRestoreAll);
+        DismissNoticeCommand = new RelayCommand(() => Notice = null);
+        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
+
+    /// <summary>Restores every shown dependency that the archive holds.</summary>
+    public System.Windows.Input.ICommand RestoreAllCommand { get; }
+
+    public System.Windows.Input.ICommand DismissNoticeCommand { get; }
+
+    public System.Windows.Input.ICommand OpenPendingCommand { get; }
+
+    public bool CanRestoreAll => _restore is not null && !_isStaging && Restorable(_rows).Count > 0;
+
+    /// <summary>"Restore 37 from archive".</summary>
+    public string RestoreAllText => $"Restore {Restorable(_rows).Count:N0} from archive";
+
+    /// <summary>What the last restore staged, shown above the list until dismissed.</summary>
+    public string? Notice
+    {
+        get => _notice;
+        private set
+        {
+            if (SetProperty(ref _notice, value))
+                OnPropertyChanged(nameof(HasNotice));
+        }
+    }
+
+    public bool HasNotice => _notice is not null;
+
+    /// <summary>Stages archive copies of the given dependencies and shows what happened.</summary>
+    public async Task RestoreAsync(IReadOnlyList<IndexRecord> copies)
+    {
+        if (_restore is null || _isStaging || copies.Count == 0)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await _restore(copies);
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private static IReadOnlyList<IndexRecord> Restorable(IEnumerable<MissingRowViewModel> rows) =>
+        rows.Select(r => r.Missing.AvailableElsewhere).OfType<IndexRecord>().Where(r => r.Location == PackageLocation.Archive)
+            .DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public IReadOnlyList<MissingRowViewModel> Rows
     {
@@ -39,7 +95,7 @@ public sealed class MissingSectionViewModel : SectionViewModel
         set
         {
             if (SetProperty(ref _selected, value))
-                Detail = value is null ? null : new MissingDetailViewModel(value, Open);
+                Detail = value is null ? null : new MissingDetailViewModel(value, Open, _restore is null ? null : copy => _ = RestoreAsync([copy]));
         }
     }
 
@@ -96,6 +152,8 @@ public sealed class MissingSectionViewModel : SectionViewModel
         if (_selected is not null && !_rows.Contains(_selected))
             SelectedRow = null;
         OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(RestoreAllText));
+        RelayCommand.RaiseCanExecuteChanged();
     }
 }
 
@@ -129,7 +187,7 @@ public sealed class MissingRowViewModel
 /// <summary>The detail pane for a missing dependency: where a copy is, and who needs it.</summary>
 public sealed class MissingDetailViewModel
 {
-    public MissingDetailViewModel(MissingRowViewModel row, Action<IndexRecord> open)
+    public MissingDetailViewModel(MissingRowViewModel row, Action<IndexRecord> open, Action<IndexRecord>? restore = null)
     {
         Row = row;
         NeededBy = row.Missing.NeededBy
@@ -139,7 +197,19 @@ public sealed class MissingDetailViewModel
         var elsewhere = row.Missing.AvailableElsewhere;
         if (elsewhere is not null)
             Copy = new PackageLinkViewModel(elsewhere.FullName ?? System.IO.Path.GetFileName(elsewhere.Path), row.Available, PackageLinkState.Elsewhere, new RelayCommand(() => open(elsewhere)));
+        if (elsewhere is { Location: PackageLocation.Archive } && restore is not null)
+            RestoreCommand = new RelayCommand(() => restore(elsewhere));
     }
+
+    /// <summary>Stages the archive copy into AddonPackages; null when there is no archive copy.</summary>
+    public System.Windows.Input.ICommand? RestoreCommand { get; }
+
+    public bool CanRestore => RestoreCommand is not null;
+
+    /// <summary>What can be done with the copy.</summary>
+    public string CopyNote => Row.Missing.AvailableElsewhere?.Location == PackageLocation.Inbox
+        ? "It is in the inbox: import it from there."
+        : "Restoring copies it into AddonPackages; the archive keeps its copy.";
 
     public MissingRowViewModel Row { get; }
 
