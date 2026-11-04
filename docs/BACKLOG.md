@@ -448,8 +448,8 @@ Acceptance criteria:
 Replace one entry in a .var: write to temp, verify that the zip opens and meta.json parses, atomic replace. Requires an archive copy of the original first.
 
 Acceptance criteria:
-- [ ] Byte-identical for all other entries
-- [ ] Fails safely on a locked file
+- [x] Byte-identical for all other entries
+- [x] Fails safely on a locked file
 
 #### D11-2 Strip UI
 
