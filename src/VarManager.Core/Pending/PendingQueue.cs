@@ -59,7 +59,7 @@ public sealed class PendingQueue
     /// Adds an entry. Each step's source is snapshotted (size + modified time) so Apply can tell
     /// whether it changed. Conflicts with entries already queued are flagged, not rejected.
     /// </summary>
-    public PendingEntry Stage(string action, string title, IEnumerable<PendingStep> steps, IEnumerable<string>? warnings = null)
+    public PendingEntry Stage(string action, string title, IEnumerable<PendingStep> steps, IEnumerable<string>? warnings = null, string? group = null)
     {
         var snapshotted = steps.Select(Snapshot).ToList();
         if (snapshotted.Count == 0)
@@ -72,6 +72,7 @@ public sealed class PendingQueue
             StagedAt = _clock(),
             Steps = snapshotted,
             Warnings = warnings?.ToList() ?? [],
+            Group = group,
         };
         _entries.Add(entry);
         SaveAndNotify();
@@ -89,6 +90,13 @@ public sealed class PendingQueue
     public void RemoveAction(string action)
     {
         if (_entries.RemoveAll(e => e.Action == action) > 0)
+            SaveAndNotify();
+    }
+
+    /// <summary>Removes every entry shown under a group on the Pending screen (<see cref="PendingEntry.GroupName"/>).</summary>
+    public void RemoveGroup(string group)
+    {
+        if (_entries.RemoveAll(e => e.GroupName == group) > 0)
             SaveAndNotify();
     }
 

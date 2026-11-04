@@ -115,6 +115,42 @@ public partial class App : Application
             return Task.FromResult(EnablePlanner.Notice(plan, EnablePlanner.Stage(queue, plan)));
         }
 
+        // Bulk (D8-2): Disable or Enable everything by a creator, with a tag or in a collection,
+        // staged under one group on the Pending screen.
+        async Task<string> StageBulkAsync(BulkGroup group, bool disable)
+        {
+            var index = library.Current;
+            var pick = group.Kind switch
+            {
+                "tag" => BulkSelection.ByPackageIds(index.Records.Select(r => r.PackageId).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(id => user.Tags(id).Contains(group.Name, StringComparer.OrdinalIgnoreCase))),
+                "collection" => BulkSelection.ByPackageIds(index.Records.Select(r => r.PackageId).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(id => user.CollectionsOf(id).Contains(group.Name, StringComparer.OrdinalIgnoreCase))),
+                _ => BulkSelection.ByCreator(group.Name),
+            };
+            if (disable)
+            {
+                var root = settingsSection.Validation.ArchiveRoot;
+                if (string.IsNullOrEmpty(root))
+                    return "Choose an archive folder in Settings first: Disable keeps an archive copy of every package.";
+                var records = BulkSelection.Installed(index, pick);
+                if (records.Count == 0)
+                    return $"Nothing installed for {group.Kind} {group.Name}.";
+                var plan = await Task.Run(() => disabler.Plan(records, root, index));
+                return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, group: group.Label(disable: true)));
+            }
+            var addon = settingsSection.Validation.Vam?.AddonPackages;
+            if (string.IsNullOrEmpty(addon))
+                return "Choose your VaM folder in Settings first.";
+            var archived = BulkSelection.Enableable(index, pick);
+            if (archived.Count == 0)
+                return $"Nothing to enable for {group.Kind} {group.Name}: everything is installed or not archived.";
+            var enable = EnablePlanner.Plan(archived, addon, index, user.Disabled);
+            return EnablePlanner.Notice(enable, EnablePlanner.Stage(queue, enable, group.Label(disable: false)));
+        }
+        settingsSection.Tags!.SetBulk((name, disable) => StageBulkAsync(BulkGroup.Tag(name), disable));
+        settingsSection.Collections!.SetBulk((name, disable) => StageBulkAsync(BulkGroup.Collection(name), disable));
+
         var thumbnails = new ThumbnailCache(Path.Combine(dataDirectory, "thumbs"));
         var thumbnailLoader = new ThumbnailLoader(thumbnails);
 
@@ -146,7 +182,8 @@ public partial class App : Application
             SetLook,
             looksOnly,
             user,
-            StageDisableAsync);
+            StageDisableAsync,
+            StageBulkAsync);
         librarySection = Section(looksOnly: false);
         looksSection = Section(looksOnly: true);
         looksSection.OpenInLibrary = librarySection.Open;

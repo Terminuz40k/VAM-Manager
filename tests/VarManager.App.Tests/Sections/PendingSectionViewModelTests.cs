@@ -42,6 +42,22 @@ public sealed class PendingSectionViewModelTests : IDisposable
         _queue.Stage("Archive", $"Archive {name}", [PendingStep.Copy(Addon(name), Path.Combine(_archive, name))]);
 
     [Fact]
+    public void A_bulk_group_shows_its_count_and_total_size_and_removes_as_a_whole()
+    {
+        var vm = new PendingSectionViewModel(_queue);
+        foreach (var (name, size) in new[] { ("Kestrel.Hana.1.var", 1000), ("Kestrel.Mei.1.var", 2000) })
+            _queue.Stage("Disable", $"Disable {name}", [PendingStep.Recycle(Addon(name, size))], group: "Disable · creator Kestrel");
+        _queue.Stage("Disable", "Disable Velvet.Noor.1", [PendingStep.Recycle(Addon("Velvet.Noor.1.var", 500))]);
+
+        Assert.Equal(["Disable · creator Kestrel · 2 · 2,9 KB", "Disable · 1 · 500 B"],
+            vm.Groups.Select(g => g.Header.Replace('.', ',')));
+
+        vm.Groups[0].RemoveAllCommand.Execute(null);
+
+        Assert.Equal(["Disable Velvet.Noor.1"], _queue.Entries.Select(e => e.Title));
+    }
+
+    [Fact]
     public void Badge_follows_the_queue()
     {
         var vm = new PendingSectionViewModel(_queue);

@@ -21,6 +21,8 @@
                                     <ColumnDefinition Width="110" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBox Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}"
                                          AutomationProperties.Name="{Binding Name, StringFormat=New name for {0}}">
@@ -34,6 +36,14 @@
                                         AutomationProperties.Name="{Binding Name, StringFormat=Rename {0}}" />
                                 <Button Grid.Column="3" Margin="8,0,0,0" Padding="12,4" Content="Delete" Command="{Binding DeleteCommand}"
                                         AutomationProperties.Name="{Binding Name, StringFormat=Delete {0}}" />
+                                <Button Grid.Column="4" Margin="8,0,0,0" Padding="12,4" Content="Disable all" Command="{Binding DisableAllCommand}"
+                                        Visibility="{Binding HasBulk, Converter={StaticResource BoolToVisibility}}"
+                                        ToolTip="Stage disabling every installed package with this name. Nothing changes until you apply it."
+                                        AutomationProperties.Name="{Binding Name, StringFormat=Disable all {0}}" />
+                                <Button Grid.Column="5" Margin="8,0,0,0" Padding="12,4" Content="Enable all" Command="{Binding EnableAllCommand}"
+                                        Visibility="{Binding HasBulk, Converter={StaticResource BoolToVisibility}}"
+                                        ToolTip="Stage enabling every package with this name that is only in the archive."
+                                        AutomationProperties.Name="{Binding Name, StringFormat=Enable all {0}}" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -44,7 +54,7 @@
         </DataTemplate>
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
             <TextBlock Text="Folders" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,12"
