@@ -442,7 +442,7 @@ Remove unwanted dependencies from meta.json.
 The user checks whether the Package Manager has a per-package option to ignore missing-dependency errors that also clears the startup error report. If yes, implement setting it instead of D11-2 repacking.
 
 Acceptance criteria:
-- [ ] Decision recorded in docs/SPEC.md
+- [x] Decision recorded in docs/SPEC.md (no such option: strip from meta.json; strip choices recorded in SPEC §7)
 
 #### D11-1 Repack primitive
 
@@ -458,6 +458,9 @@ Tick dependencies in the detail pane, preview the new meta.json, and stage the s
 
 Acceptance criteria:
 - [ ] After the strip, a rescan no longer reports those dependencies as missing
+- [ ] Any top-level dependency can be ticked; missing ones are highlighted and ticked by default; nested ones go with their parent
+- [ ] Settings: *Keep plugin dependencies* (on by default) and *When a stripped dependency is used* (warn if it affects the character · warn · block · say nothing)
+- [ ] The file keeps its name; the original is archived before the first strip
 
 #### D11-3 Strip log, redo and restore
 
@@ -466,6 +469,16 @@ Log of strips per package; when a new version arrives, offer to redo the strip; 
 Acceptance criteria:
 - [ ] Redo applies the same removals to the new version
 - [ ] Restore returns the archive original
+- [ ] The detail pane shows what was stripped and when
+- [ ] Archive status shows **Stripped** instead of "different"
+- [ ] Restore replaces the stripped file (no copy left in the Recycle Bin) and marks the log entry restored
+
+#### D11-4 Bulk strip
+
+Strip one dependency from many packages at once, for example one missing dependency shared by 40 looks. Builds on D11-2 and D11-3.
+
+Acceptance criteria:
+- [ ] Choose a dependency, see every package that has it, stage the strip for all of them as one group
 
 ### D12: De-bloat looks
 

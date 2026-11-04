@@ -91,9 +91,23 @@ The window layout, the grid and list views and the pending changes queue are des
 
 ### 7. Strip dependencies
 
+VaM has no per-package option to ignore missing dependencies (checked by the user, D11-0). The only ways to clear a dependency error are to remove the package, install the dependencies, make dummy packages, or remove the dependency from the package's `meta.json`. Var Manager does the last.
+
 - From the plugin's queue or directly: tick dependencies in a package's `meta.json`, remove them and repack. A log records the package, the removed dependencies and the date.
+- **What can be ticked:** any top-level dependency. Missing ones are highlighted and ticked by default. Removing a top-level dependency removes its nested dependencies with it; nested ones can't be stripped on their own.
+- **Plugin dependencies:** a setting, *Keep plugin dependencies* (on by default), leaves dependencies the package only uses for plugins (`.cs`, `.cslist`, `.dll`) unticked and labelled. They can still be ticked by hand. A missing dependency the package doesn't reference can't be recognised as a plugin.
+- **When a stripped dependency is used by the package:** a setting with four choices:
+  - *Warn only if it affects the character* (default): warn when the package's appearance presets, or a Person atom in one of its scenes, use files from it (clothing, hair, morphs, skin textures, decals, overlays). Plugins, environments, other atoms and scene assets don't count, because most looks ship a promo scene with many dependencies of its own.
+  - *Warn*: warn for any use.
+  - *Block*: refuse to strip a dependency the package uses.
+  - *Say nothing*.
 - Content references stay in place. VaM may log errors when it tries to load them, but the package drops out of VaM's startup error report and is no longer highlighted red in the Package Manager.
-- A new version of the package arrives with the original `meta.json`, so the strip is redone from the log.
+- The file keeps its name: other packages and scenes refer to it by name. Its archive status becomes **Stripped**, because the archive holds the untouched original.
+- **No extra copies.** The repack replaces the installed file in place, and its archive original is the one the archive keeps anyway. The log stores only the removed `meta.json` text. Stripped files are never archived; the original plus the log rebuild them.
+- **Log** (in `user.json`, keyed by `Creator.Package`): the version, the date, each removed dependency with the exact `meta.json` block removed, the original's SHA-256 and the stripped file's SHA-256. The package's detail pane shows it.
+- **Restore** puts the archive copy whose SHA-256 matches the recorded original back over the stripped file (staged, atomic, and verified against that SHA-256). The stripped file is replaced, not recycled: the archive original and the log can rebuild it, so keeping it would only waste space. The log entry is marked restored, not deleted.
+- **A new version** of a stripped package arrives with the original `meta.json`. The app offers to redo the strip from the log; one click stages it.
+- One package at a time for now; stripping a dependency from many packages at once is a later item (D11-4).
 
 ### 8. De-bloat looks
 
