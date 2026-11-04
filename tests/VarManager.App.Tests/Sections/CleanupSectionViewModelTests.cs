@@ -72,7 +72,7 @@ public sealed class CleanupSectionViewModelTests
         Assert.Equal(["Moss.Empty.1"], vm.Duplicates.Select(d => d.FullName));
         Assert.StartsWith("Unused · 4 · ", vm.UnusedText);
         Assert.Equal("Duplicates · 1 · 100 B to free", vm.DuplicatesText);
-        Assert.Equal(["Keep · " + Path.Combine(Addon, "Moss.Empty.1.var"), "Remove · " + Path.Combine(Addon, @"Dup\Moss.Empty.1.var")],
+        Assert.Equal(["Keep · " + Path.Combine(Addon, @"Dup\Moss.Empty.1.var"), "Remove · " + Path.Combine(Addon, "Moss.Empty.1.var")],
             vm.Duplicates.Single().Copies.Select(c => c.Text));
     }
 
@@ -120,6 +120,35 @@ public sealed class CleanupSectionViewModelTests
         await Task.Yield();
 
         Assert.Equal("Moss.Empty.1", Assert.Single(Assert.Single(_removed)).FullName);
+    }
+
+    [Fact]
+    public async Task A_tie_is_skipped_until_you_pick_a_copy_and_the_pick_survives_a_reload()
+    {
+        _index = new PackageIndex([Rec(@"Kestrel\Kestrel.Hana.1", 100), Rec(@"Looks\Kestrel.Hana.1", 100), Rec("Kestrel.Hana.1", 100)]);
+        var vm = Create();
+        await vm.LoadAsync();
+        vm.IsDuplicates = true;
+        var row = vm.Duplicates.Single();
+
+        Assert.True(row.NeedsChoice);
+        Assert.Equal("3 copies in equally deep folders · pick the one to keep", row.Summary);
+        Assert.All(row.Copies, c => Assert.True(c.CanKeep));
+        vm.StageAllCommand.Execute(null);
+        await Task.Yield();
+        Assert.Empty(_removed);
+        Assert.Equal("1 skipped: pick the copy to keep first", vm.Notice);
+
+        row.Copies.Single(c => c.Path.Contains("Looks")).KeepCommand.Execute(null);
+        Assert.False(row.NeedsChoice);
+        Assert.Equal(["Remove", "Keep", "Remove"], row.Copies.Select(c => c.Text.Split(' ')[0]));
+        Assert.Equal("Duplicates · 1 · 200 B to free", vm.DuplicatesText);
+
+        await vm.LoadAsync();
+        Assert.EndsWith(@"Looks\Kestrel.Hana.1.var", vm.Duplicates.Single().Group.Keep!.Path);
+        vm.StageAllCommand.Execute(null);
+        await Task.Yield();
+        Assert.Equal(2, Assert.Single(Assert.Single(_removed)).Extras.Count);
     }
 
     [Fact]

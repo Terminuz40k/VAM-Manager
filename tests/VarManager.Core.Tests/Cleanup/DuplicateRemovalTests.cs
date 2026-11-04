@@ -44,12 +44,12 @@ public class DuplicateRemovalTests : IDisposable
     public async Task Extras_are_deleted_against_the_archive_or_recycled_and_the_kept_copy_stays()
     {
         var builder = new VarBuilder("Kestrel", "Hana", 1);
-        var keep = builder.Build(_addon);
-        var archivedExtra = Path.Combine(Directory.CreateDirectory(Path.Combine(_addon, "Looks")).FullName, "Kestrel.Hana.1.var");
+        var keep = builder.Build(Directory.CreateDirectory(Path.Combine(_addon, "Looks")).FullName);
+        var archivedExtra = Path.Combine(_addon, "Kestrel.Hana.1.var");
         File.Copy(keep, archivedExtra);
         File.Copy(keep, Path.Combine(Directory.CreateDirectory(Path.Combine(_archive, "Kestrel")).FullName, "Kestrel.Hana.1.var"));
-        var other = new VarBuilder("Gale", "Bob", 3).Build(_addon);
-        var otherExtra = new VarBuilder("Gale", "Bob", 3).WithDescription("a different copy").Build(Directory.CreateDirectory(Path.Combine(_addon, "Old")).FullName);
+        var other = new VarBuilder("Gale", "Bob", 3).Build(Directory.CreateDirectory(Path.Combine(_addon, "Kept")).FullName);
+        var otherExtra = new VarBuilder("Gale", "Bob", 3).WithDescription("a different copy").Build(_addon);
         var index = await Index();
         var groups = new CleanupAnalyzer(index).Duplicates();
         var queue = Queue();
@@ -58,7 +58,7 @@ public class DuplicateRemovalTests : IDisposable
         Assert.Equal(0, DuplicateRemoval.Stage(queue, groups, index, _addon));
 
         var hana = queue.Entries.Single(e => e.Title.Contains("Kestrel"));
-        Assert.Equal("Remove duplicate Kestrel.Hana.1 (Looks)", hana.Title);
+        Assert.Equal("Remove duplicate Kestrel.Hana.1 (top of AddonPackages)", hana.Title);
         Assert.Equal(PendingStepKind.Delete, Assert.Single(hana.Steps).Kind);
         var bob = queue.Entries.Single(e => e.Title.Contains("Gale"));
         Assert.Equal(PendingStepKind.Recycle, Assert.Single(bob.Steps).Kind);

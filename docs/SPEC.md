@@ -86,6 +86,7 @@ The window layout, the grid and list views and the pending changes queue are des
 - **Unused:** packages that aren't looks and that no enabled package, or scene or preset of your own in `Saves` and `Custom`, depends on.
 - **Old versions:** lower versions of a package where nothing pins that exact version. `.latest` and `.minN` references resolve to the newest version.
 - **Duplicates:** the same `Creator.Package.Version` present more than once in AddonPackages, for example in two subfolders.
+  - The copy kept is the one in the deepest folder: packages you sorted into subfolders are the ones you chose to keep, while new downloads land at the top of AddonPackages. When two or more copies share the deepest folder level, you pick the one to keep; nothing is removed from that group until you do. You can also keep any other copy instead.
 - Action for all three: disable or remove the extras in bulk, after reviewing the list.
 
 ### 7. Strip dependencies
