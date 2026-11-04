@@ -11,7 +11,7 @@ public sealed record CleanupItem(IndexRecord Record, string Reason)
 }
 
 /// <summary>
-/// What can leave AddonPackages (D9): packages nothing uses. Everything here only reads the index
+/// What can leave AddonPackages (D9): packages nothing uses, and old versions nothing pins. Everything here only reads the index
 /// and your own content; staging Disable for the results is the Cleanup section's job (D9-5).
 /// </summary>
 public sealed class CleanupAnalyzer
@@ -19,6 +19,7 @@ public sealed class CleanupAnalyzer
     private readonly PackageIndex _index;
     private readonly DependencyGraph _graph;
     private readonly HashSet<string> _used = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _pinned = new(StringComparer.OrdinalIgnoreCase);
 
     public CleanupAnalyzer(PackageIndex index, OwnContentIndex? own = null)
     {
@@ -28,6 +29,7 @@ public sealed class CleanupAnalyzer
         {
             foreach (var reference in user.AllDependencies)
             {
+                Pin(reference);
                 if (_graph.Resolve(reference) is { } target && !string.Equals(target.Path, user.Path, StringComparison.OrdinalIgnoreCase))
                     _used.Add(Key(target));
             }
@@ -36,6 +38,7 @@ public sealed class CleanupAnalyzer
         {
             foreach (var reference in file.References)
             {
+                Pin(reference);
                 if (_graph.Resolve(reference) is { } target)
                     _used.Add(Key(target));
             }
@@ -50,6 +53,36 @@ public sealed class CleanupAnalyzer
     public bool IsUsed(IndexRecord record) => _used.Contains(Key(record));
 
     private static string Key(IndexRecord record) => record.FullName ?? record.Path;
+
+    /// <summary>Remembers "Creator.Package.12" for an exact reference; latest and minN pin nothing.</summary>
+    private void Pin(string reference)
+    {
+        if (PackageReference.TryParse(reference, out var parsed, out _) && parsed.Kind == ReferenceKind.Exact)
+            _pinned.Add(parsed.ToString());
+    }
+
+    /// <summary>True when an installed package or one of your own files references exactly this version.</summary>
+    public bool IsPinned(IndexRecord record) => record.FullName is not null && _pinned.Contains(record.FullName);
+
+    /// <summary>
+    /// Old versions (D9-3): installed versions of a package with a newer version installed, that no
+    /// exact reference (from an installed package or your own content) pins. "latest" and "minN"
+    /// references are satisfied by the newer version, so they don't keep an old one.
+    /// </summary>
+    public IReadOnlyList<CleanupItem> OldVersions()
+    {
+        var items = new List<CleanupItem>();
+        foreach (var package in _graph.Installed.Where(r => r.PackageId is not null && r.Version is not null).GroupBy(r => r.PackageId!, StringComparer.OrdinalIgnoreCase))
+        {
+            var newest = package.Max(r => r.Version!.Value);
+            foreach (var old in package.Where(r => r.Version < newest && !IsPinned(r)))
+                items.Add(new CleanupItem(old, $"Version {old.Version} · version {newest} is installed and nothing references version {old.Version} exactly"));
+        }
+        return items
+            .OrderByDescending(i => i.Size)
+            .ThenBy(i => i.Record.FullName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
     /// <summary>
     /// Unused packages (D9-2): installed, readable, not a look (by the heuristic or your override),

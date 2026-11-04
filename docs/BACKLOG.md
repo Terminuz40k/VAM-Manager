@@ -402,7 +402,7 @@ Acceptance criteria:
 Lower versions of a package where nothing pins that exact version.
 
 Acceptance criteria:
-- [ ] A version pinned by an exact reference is never listed
+- [x] A version pinned by an exact reference is never listed
 
 #### D9-4 Duplicates
 
