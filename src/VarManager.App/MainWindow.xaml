@@ -59,19 +59,48 @@
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
-        <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
-            <StackPanel Margin="20">
-                <TextBlock Text="{Binding FileName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Margin="0,2,0,0" Text="{Binding SizeText}" Style="{StaticResource SecondaryText}" />
-                <TextBlock Margin="0,18,0,4" Text="{Binding ClassText}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
-                <TextBlock Margin="0,18,0,6" Text="Action" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Actions}" DisplayMemberPath="Name"
-                          SelectedItem="{Binding Action}" AutomationProperties.Name="Action" />
-                <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
-                           Text="Add it to the queue from the toolbar; nothing runs until you apply it on the Pending screen." />
-            </StackPanel>
+        <DataTemplate DataType="{x:Type sections:InboxFileDetailViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20">
+                    <TextBlock Text="{Binding Row.FileName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Row.SizeText}" Style="{StaticResource SecondaryText}" />
+                    <TextBlock Margin="0,18,0,4" Text="{Binding Row.ClassText}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="{Binding Row.Note}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <StackPanel Visibility="{Binding HasComparison, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="Compared with the same name" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ItemsControl ItemsSource="{Binding Copies}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type sections:InboxCopyViewModel}">
+                                    <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="4" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock x:Name="Same" DockPanel.Dock="Right" Text="identical" Visibility="Collapsed"
+                                                           Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                <TextBlock Text="{Binding Where}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding SizeText}" FontSize="12" Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Text="{Binding Modified, StringFormat=Modified {0}}" FontSize="12" Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Text="{Binding HashText, StringFormat=SHA-256 {0}}" ToolTip="{Binding HashToolTip}" FontSize="12"
+                                                       FontFamily="Consolas" Style="{StaticResource SecondaryText}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsIdentical}" Value="True">
+                                            <Setter TargetName="Same" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Margin="0,18,0,6" Text="Action" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Row.Actions}" DisplayMemberPath="Name"
+                              SelectedItem="{Binding Row.Action}" AutomationProperties.Name="Action" />
+                    <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                               Text="Keep both archives the re-upload under _reuploads; switching also puts it in place of the installed file. Nothing runs until you apply it on the Pending screen." />
+                </StackPanel>
+            </ScrollViewer>
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:InboxSelectionViewModel}">
             <StackPanel Margin="20">

@@ -164,9 +164,11 @@ public sealed class PendingQueue
         // In a dry-run nothing is created, so later steps that depend on an earlier step's output
         // (copy to the archive, then delete backed by that copy) are checked against these instead.
         var wouldCreate = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
+        // Likewise a file an earlier step removes (replacing an installed file) is gone for later steps.
+        var wouldRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var step in entry.Steps)
         {
-            var r = options.DryRun ? DryRunStep(step, options, wouldCreate) : Execute(step, options);
+            var r = options.DryRun ? DryRunStep(step, options, wouldCreate, wouldRemove) : Execute(step, options);
             stepResults.Add(r);
             if (r.Outcome == FileOpOutcome.Blocked)
                 return new EntryRunResult(entry, EntryRunStatus.Blocked, r.Message, stepResults);
@@ -174,12 +176,25 @@ public sealed class PendingQueue
                 return new EntryRunResult(entry, EntryRunStatus.Failed, r.Message, stepResults);
             if (step.Destination is not null)
                 wouldCreate[step.Destination] = r.Size;
+            if (step.RemovesSource)
+                wouldRemove.Add(step.Source);
         }
         return new EntryRunResult(entry, options.DryRun ? EntryRunStatus.WouldRun : EntryRunStatus.Done, null, stepResults);
     }
 
-    private FileOpResult DryRunStep(PendingStep step, FileOpOptions options, Dictionary<string, long?> wouldCreate)
+    private FileOpResult DryRunStep(PendingStep step, FileOpOptions options, Dictionary<string, long?> wouldCreate, HashSet<string> wouldRemove)
     {
+        // A copy onto a file an earlier step removes: check the source, the destination will be free.
+        if (step.Kind is PendingStepKind.Copy or PendingStepKind.Move && step.Destination is not null && wouldRemove.Contains(step.Destination)
+            && !wouldCreate.ContainsKey(step.Source))
+        {
+            var kind = step.Kind == PendingStepKind.Copy ? FileOpKind.Copy : FileOpKind.Move;
+            var source = new FileInfo(step.Source);
+            return source.Exists
+                ? new FileOpResult(kind, step.Source, step.Destination, FileOpOutcome.WouldRun, Size: source.Length, DryRun: true)
+                : new FileOpResult(kind, step.Source, step.Destination, FileOpOutcome.Failed, Message: "The source file doesn't exist.", DryRun: true);
+        }
+
         // Source produced by an earlier step of this entry: nothing to check on disk yet.
         if (wouldCreate.TryGetValue(step.Source, out var size))
         {

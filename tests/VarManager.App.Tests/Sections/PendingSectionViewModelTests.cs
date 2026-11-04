@@ -119,7 +119,11 @@ public sealed class PendingSectionViewModelTests : IDisposable
         var gone = StageArchive("B.Two.1.var");
         File.Delete(gone.Steps[0].Source);
         var applied = 0;
-        var vm = new PendingSectionViewModel(_queue, () => applied++);
+        var vm = new PendingSectionViewModel(_queue, _ =>
+        {
+            applied++;
+            return Task.FromResult<string?>("New imports need 2 missing dependencies");
+        });
 
         await vm.RunAsync(dryRun: false, allowWhileVamRunning: false);
 
@@ -132,6 +136,7 @@ public sealed class PendingSectionViewModelTests : IDisposable
         // The applied entry leaves the queue; the skipped one stays for review.
         Assert.Equal(1, vm.Badge);
         Assert.Equal(1, applied);
+        Assert.Equal("New imports need 2 missing dependencies", vm.LastRun.FollowUp);
 
         var logged = _log.ReadAll().Entries.Single();
         Assert.Equal(FileOpKind.Copy, logged.Action);

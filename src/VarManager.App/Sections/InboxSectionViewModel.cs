@@ -33,6 +33,8 @@ public sealed class InboxSectionViewModel : SectionViewModel
     private readonly Func<PackageIndex, IReadOnlyList<InboxItem>> _classify;
     private readonly Func<string?> _archiveRoot;
     private readonly Func<string?> _addonPackages;
+    private readonly Func<string, string>? _hash;
+    private PackageIndex _index = new();
     private readonly Dictionary<string, InboxAction> _chosen = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<InboxRowViewModel> _rows = [];
     private IReadOnlyList<InboxRowViewModel> _selected = [];
@@ -45,13 +47,15 @@ public sealed class InboxSectionViewModel : SectionViewModel
         PendingQueue queue,
         Func<PackageIndex, IReadOnlyList<InboxItem>> classify,
         Func<string?> archiveRoot,
-        Func<string?> addonPackages)
+        Func<string?> addonPackages,
+        Func<string, string>? hash = null)
         : base(SectionKey, "Inbox", "")
     {
         _queue = queue;
         _classify = classify;
         _archiveRoot = archiveRoot;
         _addonPackages = addonPackages;
+        _hash = hash;
         AddSelectedCommand = new RelayCommand(() => Notice = AddToQueue(_selected), () => _selected.Count > 0 && !_isLoading);
         AddAllCommand = new RelayCommand(() => Notice = AddToQueue(_rows), () => _rows.Count > 0 && !_isLoading);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
@@ -134,6 +138,7 @@ public sealed class InboxSectionViewModel : SectionViewModel
             var items = await Task.Run(() => _classify(index));
             if (version != _loadVersion)
                 return;
+            _index = index;
             foreach (var row in _rows)
                 _chosen[row.Path] = row.Action.Action;
             Rows = items.Select(i => new InboxRowViewModel(i, _chosen.GetValueOrDefault(i.Record.Path, InboxActions.Suggested(i.Class)), OnActionChosen)).ToList();
@@ -154,7 +159,7 @@ public sealed class InboxSectionViewModel : SectionViewModel
         Detail = rows.Count switch
         {
             0 => null,
-            1 => rows[0],
+            1 => new InboxFileDetailViewModel(rows[0], _hash),
             _ => new InboxSelectionViewModel(rows),
         };
         RelayCommand.RaiseCanExecuteChanged();
@@ -180,7 +185,7 @@ public sealed class InboxSectionViewModel : SectionViewModel
                 already++;
                 continue;
             }
-            var entry = InboxActions.Stage(_queue, row.Item, row.Action.Action, _archiveRoot(), _addonPackages(), out var problem);
+            var entry = InboxActions.Stage(_queue, row.Item, row.Action.Action, _archiveRoot(), _addonPackages(), out var problem, _index);
             if (entry is not null)
                 staged++;
             else if (problem is not null)
@@ -320,4 +325,85 @@ public sealed class InboxSelectionViewModel : ObservableObject
                 row.Action = value;
         }
     }
+}
+
+/// <summary>
+/// The detail pane for one inbox file. For a duplicate or re-upload it compares the file with each
+/// installed or archived copy of the same name: where, size, modified date and SHA-256. Hashes are
+/// computed off the UI thread when the pane opens.
+/// </summary>
+public sealed class InboxFileDetailViewModel : ObservableObject
+{
+    private IReadOnlyList<InboxCopyViewModel> _copies;
+
+    public InboxFileDetailViewModel(InboxRowViewModel row, Func<string, string>? hash)
+    {
+        Row = row;
+        var records = new[] { row.Record }.Concat(row.Item.SameName).ToList();
+        _copies = records.Select((r, i) => new InboxCopyViewModel(r, i == 0, null)).ToList();
+        if (hash is not null && row.Item.SameName.Count > 0)
+            _ = HashAsync(records, hash);
+    }
+
+    public InboxRowViewModel Row { get; }
+
+    public bool HasComparison => Row.Item.SameName.Count > 0;
+
+    /// <summary>This file first, then the copies with the same name.</summary>
+    public IReadOnlyList<InboxCopyViewModel> Copies
+    {
+        get => _copies;
+        private set => SetProperty(ref _copies, value);
+    }
+
+    private async Task HashAsync(IReadOnlyList<IndexRecord> records, Func<string, string> hash)
+    {
+        var hashes = await Task.Run(() => records.Select(r => TryHash(r.Path, hash)).ToList());
+        var inboxHash = hashes[0];
+        Copies = records.Select((r, i) => new InboxCopyViewModel(r, i == 0, hashes[i], i > 0 && hashes[i] is not null && hashes[i] == inboxHash)).ToList();
+    }
+
+    private static string? TryHash(string path, Func<string, string> hash)
+    {
+        try
+        {
+            return hash(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>One file in the comparison: this inbox file or a same-name copy.</summary>
+public sealed class InboxCopyViewModel
+{
+    public InboxCopyViewModel(IndexRecord record, bool isInbox, string? sha256, bool identical = false)
+    {
+        Record = record;
+        IsInbox = isInbox;
+        Sha256 = sha256;
+        IsIdentical = identical;
+    }
+
+    public IndexRecord Record { get; }
+
+    public bool IsInbox { get; }
+
+    public bool IsIdentical { get; }
+
+    public string? Sha256 { get; }
+
+    /// <summary>"This file", "AddonPackages", "Archive" or "Archive re-upload".</summary>
+    public string Where => IsInbox ? "This file" : Record.IsReupload ? "Archive re-upload" : PackageRowViewModel.LocationName(Record.Location);
+
+    public string SizeText => $"{Record.Size:N0} bytes";
+
+    public string Modified => Record.ModifiedUtc == default ? "" : Record.ModifiedUtc.ToLocalTime().ToString("g");
+
+    /// <summary>The first 12 characters of the SHA-256, "…" while it is being computed.</summary>
+    public string HashText => Sha256 is null ? "…" : Sha256[..Math.Min(12, Sha256.Length)].ToLowerInvariant();
+
+    public string? HashToolTip => Sha256;
 }

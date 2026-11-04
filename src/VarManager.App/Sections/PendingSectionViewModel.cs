@@ -17,7 +17,7 @@ public sealed class PendingSectionViewModel : SectionViewModel
     public const string SectionKey = "pending";
 
     private readonly PendingQueue _queue;
-    private readonly Action? _applied;
+    private readonly Func<QueueRunReport, Task<string?>>? _applied;
     private readonly Func<string, string> _shorten;
     private readonly RelayCommand _dryRunCommand;
     private readonly RelayCommand _applyCommand;
@@ -30,9 +30,12 @@ public sealed class PendingSectionViewModel : SectionViewModel
     private bool _isRunning;
     private QueueProgress? _progress;
 
-    /// <param name="applied">Called on the UI thread after an Apply that changed files, so the index can be refreshed.</param>
+    /// <param name="applied">
+    /// Called on the UI thread after an Apply that changed files: the app rescans, then returns a
+    /// follow-up for the results (missing dependencies of newly imported packages), or null.
+    /// </param>
     /// <param name="locations">The library folders, to show paths as "AddonPackages\..." and "Archive\...".</param>
-    public PendingSectionViewModel(PendingQueue queue, Action? applied = null, Func<QueueLocations>? locations = null)
+    public PendingSectionViewModel(PendingQueue queue, Func<QueueRunReport, Task<string?>>? applied = null, Func<QueueLocations>? locations = null)
         : base(SectionKey, "Pending", "\uE823")
     {
         _queue = queue;
@@ -44,6 +47,7 @@ public sealed class PendingSectionViewModel : SectionViewModel
         _cancelCommand = new RelayCommand(() => _cancellation?.Cancel(), () => IsRunning);
         _clearCommand = new RelayCommand(_queue.Clear, () => !IsRunning && _queue.Count > 0);
         DismissResultsCommand = new RelayCommand(() => LastRun = null);
+        OpenMissingCommand = new RelayCommand(() => Navigate(MissingSectionViewModel.SectionKey));
 
         // Apply saves the queue from its worker thread; the screen is rebuilt once the run is over.
         _queue.Changed += (_, _) =>
@@ -66,6 +70,8 @@ public sealed class PendingSectionViewModel : SectionViewModel
     public ICommand ClearCommand => _clearCommand;
 
     public ICommand DismissResultsCommand { get; }
+
+    public ICommand OpenMissingCommand { get; }
 
     public IReadOnlyList<PendingGroupViewModel> Groups
     {
@@ -132,9 +138,9 @@ public sealed class PendingSectionViewModel : SectionViewModel
                 var token = _cancellation.Token;
                 report = await Task.Run(() => _queue.Apply(allowWhileVamRunning, progress, token));
             }
-            LastRun = new PendingRunViewModel(report, _shorten);
-            if (!dryRun && report.Entries.Any(e => e.Status == EntryRunStatus.Done))
-                _applied?.Invoke();
+            var run = LastRun = new PendingRunViewModel(report, _shorten);
+            if (!dryRun && report.Entries.Any(e => e.Status == EntryRunStatus.Done) && _applied is not null)
+                run.FollowUp = await _applied(report);
         }
         finally
         {
@@ -245,7 +251,7 @@ public sealed class PendingEntryViewModel
 }
 
 /// <summary>The results of one Dry-run or Apply: a summary line and a row per entry.</summary>
-public sealed class PendingRunViewModel
+public sealed class PendingRunViewModel : ObservableObject
 {
     public PendingRunViewModel(QueueRunReport report, Func<string, string>? shorten = null)
     {
@@ -254,6 +260,21 @@ public sealed class PendingRunViewModel
     }
 
     public QueueRunReport Report { get; }
+
+    private string? _followUp;
+
+    /// <summary>Shown under the results once the rescan after Apply is done, e.g. what new imports miss.</summary>
+    public string? FollowUp
+    {
+        get => _followUp;
+        set
+        {
+            if (SetProperty(ref _followUp, value))
+                OnPropertyChanged(nameof(HasFollowUp));
+        }
+    }
+
+    public bool HasFollowUp => _followUp is not null;
 
     public bool DryRun => Report.DryRun;
 
