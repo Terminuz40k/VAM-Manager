@@ -395,7 +395,7 @@ Acceptance criteria:
 Packages that aren't looks and that nothing enabled, and none of your own content, depends on.
 
 Acceptance criteria:
-- [ ] List with size and reason
+- [x] List with size and reason
 
 #### D9-3 Old versions
 
