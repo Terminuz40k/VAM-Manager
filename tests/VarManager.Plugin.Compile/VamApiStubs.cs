@@ -294,3 +294,19 @@ public class MVRScript : JSONStorable
 
     public UIDynamicPopup CreateScrollablePopup(JSONStorableStringChooser jsc, bool rightSide = false) { return new UIDynamicPopup(); }
 }
+
+namespace MVR.Hub
+{
+    public class HubDownloader : JSONStorable
+    {
+        public delegate void SuccessCallback();
+
+        public delegate void ErrorCallback(string err);
+
+        public static HubDownloader singleton;
+
+        public bool HubDownloaderEnabled { get { return false; } }
+
+        public bool DownloadPackages(SuccessCallback successCallback, ErrorCallback errorCallback, string[] packagesList) { return false; }
+    }
+}
