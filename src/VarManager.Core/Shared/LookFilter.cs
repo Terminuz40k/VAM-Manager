@@ -4,16 +4,18 @@ using System.Linq;
 
 namespace VarManager.Core.Shared
 {
-    /// <summary>How the look browser orders looks.</summary>
-    public enum LookSort
+    /// <summary>How the look browser orders looks. Int constants, not an enum: VaM's plugin compiler crashes on enums.</summary>
+    public static class LookSort
     {
         /// <summary>Favorites first, then by rating, then by name.</summary>
-        Favorites,
-        Name,
-        Rating,
+        public const int Favorites = 0;
+
+        public const int Name = 1;
+
+        public const int Rating = 2;
 
         /// <summary>Largest first.</summary>
-        Size,
+        public const int Size = 3;
     }
 
     /// <summary>What the look browser shows: search words, filters and the order (P2-1). Empty means everything installed.</summary>
@@ -35,7 +37,8 @@ namespace VarManager.Core.Shared
         /// <summary>Also show looks that aren't installed (only in the archive, or disabled).</summary>
         public bool IncludeNotInstalled;
 
-        public LookSort Sort = LookSort.Favorites;
+        /// <summary>One of the <see cref="LookSort"/> constants.</summary>
+        public int Sort = LookSort.Favorites;
 
         public bool IsEmpty
         {
@@ -84,7 +87,7 @@ namespace VarManager.Core.Shared
             return shown == total ? total + " " + noun : shown + " of " + total + " " + noun;
         }
 
-        private static IEnumerable<PluginLook> Order(IEnumerable<PluginLook> looks, LookSort sort)
+        private static IEnumerable<PluginLook> Order(IEnumerable<PluginLook> looks, int sort)
         {
             switch (sort)
             {
