@@ -1,0 +1,101 @@
+using VarManager.Core.Shared;
+
+namespace VarManager.Core.Tests.Shared;
+
+/// <summary>P2-1: the look browser's search, filters, order and paging.</summary>
+public class LookFilterTests
+{
+    private static PluginLook Look(string fullName, bool favorite = false, int rating = 0, int presets = 1, int missing = 0, long size = 100,
+        bool installed = true, string[]? tags = null, string[]? collections = null)
+    {
+        var parts = fullName.Split('.');
+        return new PluginLook
+        {
+            FullName = fullName,
+            Creator = parts[0],
+            Package = parts[1],
+            Installed = installed,
+            Favorite = favorite,
+            Rating = rating,
+            AppearancePresets = presets,
+            MissingDependencies = Enumerable.Range(0, missing).Select(i => $"Gone.Dep{i}.1").ToList(),
+            Size = size,
+            Tags = [.. tags ?? []],
+            Collections = [.. collections ?? []],
+        };
+    }
+
+    private static readonly List<PluginLook> Looks =
+    [
+        Look("Kestrel.Hana.1", favorite: true, rating: 3, tags: ["blonde"], size: 300),
+        Look("Kestrel.Ivy.2", rating: 5, presets: 0, missing: 2, collections: ["Keepers"], size: 900),
+        Look("Gale.Hana.1", favorite: true, rating: 5, tags: ["Blonde ", "tall"], collections: ["keepers"]),
+        Look("Moss.Zed.1", presets: 0),
+        Look("Moss.Archived.1", installed: false, favorite: true),
+    ];
+
+    private static List<string> Names(LookQuery query) => LookFilter.Apply(Looks, query).Select(l => l.FullName).ToList();
+
+    [Fact]
+    public void By_default_installed_looks_with_favorites_first_then_rating_then_name()
+    {
+        Assert.Equal(["Gale.Hana.1", "Kestrel.Hana.1", "Kestrel.Ivy.2", "Moss.Zed.1"], Names(new LookQuery()));
+        Assert.True(new LookQuery().IsEmpty);
+    }
+
+    [Theory]
+    [InlineData("hana", "Gale.Hana.1,Kestrel.Hana.1")]
+    [InlineData("kestrel hana", "Kestrel.Hana.1")]
+    [InlineData("KESTREL", "Kestrel.Hana.1,Kestrel.Ivy.2")]
+    [InlineData("ivy.2", "Kestrel.Ivy.2")]
+    [InlineData("nobody", "")]
+    [InlineData("   ", "Gale.Hana.1,Kestrel.Hana.1,Kestrel.Ivy.2,Moss.Zed.1")]
+    public void Search_needs_every_word_in_creator_package_or_full_name(string search, string expected)
+    {
+        Assert.Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries), Names(new LookQuery { Search = search }));
+    }
+
+    [Fact]
+    public void Each_filter_narrows_and_they_combine()
+    {
+        Assert.Equal(["Gale.Hana.1", "Kestrel.Hana.1"], Names(new LookQuery { FavoritesOnly = true }));
+        Assert.Equal(["Kestrel.Ivy.2", "Moss.Zed.1"], Names(new LookQuery { NoPresetOnly = true }));
+        Assert.Equal(["Kestrel.Ivy.2"], Names(new LookQuery { MissingDependenciesOnly = true }));
+        Assert.Equal(["Gale.Hana.1", "Kestrel.Hana.1"], Names(new LookQuery { Tag = "BLONDE" }));
+        Assert.Equal(["Gale.Hana.1", "Kestrel.Ivy.2"], Names(new LookQuery { Collection = "Keepers" }));
+        Assert.Equal(["Gale.Hana.1"], Names(new LookQuery { Tag = "blonde", Collection = "keepers", Search = "gale" }));
+        Assert.Empty(Names(new LookQuery { FavoritesOnly = true, NoPresetOnly = true }));
+        Assert.Equal(["Gale.Hana.1", "Kestrel.Hana.1", "Moss.Archived.1"], Names(new LookQuery { FavoritesOnly = true, IncludeNotInstalled = true }));
+        Assert.False(new LookQuery { Tag = "x" }.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(LookSort.Name, "Gale.Hana.1,Kestrel.Hana.1,Kestrel.Ivy.2,Moss.Zed.1")]
+    [InlineData(LookSort.Rating, "Gale.Hana.1,Kestrel.Ivy.2,Kestrel.Hana.1,Moss.Zed.1")]
+    [InlineData(LookSort.Size, "Kestrel.Ivy.2,Kestrel.Hana.1,Gale.Hana.1,Moss.Zed.1")]
+    public void Other_orders_on_request(int sort, string expected)
+    {
+        Assert.Equal(expected.Split(','), Names(new LookQuery { Sort = sort }));
+    }
+
+    [Fact]
+    public void Pages_split_the_list_and_stay_in_range()
+    {
+        var all = LookFilter.Apply(Looks, new LookQuery());
+
+        Assert.Equal(["Gale.Hana.1", "Kestrel.Hana.1", "Kestrel.Ivy.2"], LookFilter.Page(all, 0, 3, out var pages).Select(l => l.FullName));
+        Assert.Equal(2, pages);
+        Assert.Equal(["Moss.Zed.1"], LookFilter.Page(all, 1, 3, out _).Select(l => l.FullName));
+        Assert.Equal(["Moss.Zed.1"], LookFilter.Page(all, 9, 3, out _).Select(l => l.FullName));
+        Assert.Empty(LookFilter.Page([], 0, 3, out pages));
+        Assert.Equal(1, pages);
+    }
+
+    [Fact]
+    public void Summary_counts_shown_of_total()
+    {
+        Assert.Equal("12 of 340 looks", LookFilter.Summary(12, 340));
+        Assert.Equal("340 looks", LookFilter.Summary(340, 340));
+        Assert.Equal("1 look", LookFilter.Summary(1, 1));
+    }
+}
