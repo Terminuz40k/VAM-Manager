@@ -59,6 +59,14 @@
                         <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                    Text="{Binding CopyNote}" />
                     </StackPanel>
+                    <!-- Bulk strip (D11-4): remove it from every package that lists it. -->
+                    <StackPanel Visibility="{Binding CanStrip, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="Strip" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Button Padding="10,4" HorizontalAlignment="Left" Content="{Binding StripText}" Command="{Binding StripCommand}"
+                                ToolTip="Stage removing it from these packages' meta.json, the originals archived first. Nothing changes until you apply it on the Pending screen." />
+                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                   Text="{Binding StripNote}" />
+                    </StackPanel>
                     <TextBlock Margin="0,18,0,6" Text="{Binding NeededByHeader}" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ItemsControl ItemsSource="{Binding NeededBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />

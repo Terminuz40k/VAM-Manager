@@ -253,6 +253,31 @@ public partial class App : Application
             RedoOffers = index => StripLog.RedoOffers(index, user),
             StageRedo = StageRedoAsync,
         };
+        // Bulk strip (D11-4): one dependency from every package that lists it, as one Pending group.
+        async Task<string> StageBulkStripAsync(MissingDependency missing)
+        {
+            var index = library.Current;
+            var root = settingsSection.Validation.ArchiveRoot;
+            var settings = _settings!.Strip;
+            var items = await Task.Run(() =>
+            {
+                var graph = new DependencyGraph(index);
+                return BulkStrip.Plan(missing.Reference, missing.NeededBy, (record, name) =>
+                {
+                    try
+                    {
+                        using var zip = System.IO.Compression.ZipFile.OpenRead(record.Path);
+                        var candidates = StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null);
+                        return stripper.Plan(record, candidates, [name], index, root, settings, user.ActiveStrip(record.FullName));
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                    {
+                        return new StripPlan(record, [name], null, null, false, null, [], $"it couldn't be read: {ex.Message}");
+                    }
+                });
+            });
+            return BulkStrip.Notice(missing.Reference, items, BulkStrip.Stage(queue, missing.Reference, items));
+        }
         // Redo (D11-3): the same dependencies, checked against the settings like any strip.
         async Task<string> StageRedoAsync(IReadOnlyList<RedoOffer> offers)
         {
@@ -289,7 +314,7 @@ public partial class App : Application
         looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);
         looksSection.Load(library.Current);
-        var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync);
+        var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync, StageBulkStripAsync);
         missingSection.Load(library.Current);
 
         // Cleanup (D9-5): unused and old versions are disabled through D8; duplicate extras removed.
