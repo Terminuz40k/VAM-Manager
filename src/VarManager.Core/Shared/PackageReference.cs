@@ -4,16 +4,17 @@ using System.Globalization;
 
 namespace VarManager.Core.Shared
 {
-    public enum ReferenceKind
+    /// <summary>The kinds of <see cref="PackageReference"/>. Int constants, not an enum: VaM's plugin compiler crashes on enums.</summary>
+    public static class ReferenceKind
     {
         /// <summary>Creator.Package.12: exactly version 12.</summary>
-        Exact,
+        public const int Exact = 0;
 
         /// <summary>Creator.Package.latest: the newest installed version.</summary>
-        Latest,
+        public const int Latest = 1;
 
         /// <summary>Creator.Package.min12: version 12 or newer; the newest one wins.</summary>
-        Minimum,
+        public const int Minimum = 2;
     }
 
     /// <summary>
@@ -26,7 +27,7 @@ namespace VarManager.Core.Shared
         private const string LatestText = "latest";
         private const string MinPrefix = "min";
 
-        public PackageReference(string creator, string package, ReferenceKind kind, int version)
+        public PackageReference(string creator, string package, int kind, int version)
         {
             Creator = creator;
             Package = package;
@@ -38,7 +39,8 @@ namespace VarManager.Core.Shared
 
         public string Package { get; private set; }
 
-        public ReferenceKind Kind { get; private set; }
+        /// <summary>One of the <see cref="ReferenceKind"/> constants.</summary>
+        public int Kind { get; private set; }
 
         /// <summary>The exact or minimum version. 0 for .latest.</summary>
         public int Version { get; private set; }
@@ -86,7 +88,7 @@ namespace VarManager.Core.Shared
             var head = trimmed.Substring(0, lastDot);
             var versionText = trimmed.Substring(lastDot + 1);
 
-            ReferenceKind kind;
+            int kind;
             int version;
             if (string.Equals(versionText, LatestText, StringComparison.OrdinalIgnoreCase))
             {
