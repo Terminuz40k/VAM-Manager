@@ -27,7 +27,7 @@ namespace VarManager.Core.Shared
             if (text == null)
                 throw new FormatException("There is no JSON to read.");
             var reader = new JsonLite(text);
-            if (reader._text.Length > 0 && reader._text[0] == '﻿')
+            if (reader._text.Length > 0 && reader._text[0] == '\uFEFF')
                 reader._at = 1;
             var value = reader.ReadValue();
             reader.SkipSpace();
