@@ -96,18 +96,22 @@ public sealed class DependencyGraph
     /// </summary>
     public IReadOnlyList<MissingDependency> MissingReport()
     {
-        var needed = new Dictionary<string, (string Display, List<IndexRecord> By)>(StringComparer.OrdinalIgnoreCase);
+        var needed = new Dictionary<string, (Dictionary<string, int> Spellings, List<IndexRecord> By)>(StringComparer.OrdinalIgnoreCase);
         foreach (var record in Installed)
         {
             foreach (var reference in MissingDependencies(record))
             {
                 var key = Canonical(reference);
                 if (!needed.TryGetValue(key, out var entry))
-                    needed[key] = entry = (key, []);
+                    needed[key] = entry = (new Dictionary<string, int>(StringComparer.Ordinal), []);
+                entry.Spellings[key] = entry.Spellings.GetValueOrDefault(key) + 1;
                 entry.By.Add(record);
             }
         }
+        // Packages spell a name in different cases; the report shows the most common spelling (ties
+        // alphabetically), so it doesn't change with the order the scan read the packages in.
         return needed.Values
+            .Select(e => (Display: e.Spellings.OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal).First().Key, e.By))
             .Select(e => new MissingDependency(e.Display, e.By, ResolveElsewhere(e.Display)))
             .OrderByDescending(m => m.NeededBy.Count)
             .ThenBy(m => m.Reference, StringComparer.OrdinalIgnoreCase)

@@ -101,6 +101,9 @@ public sealed class ListViewState
 
     /// <summary>Whether a chosen folder also shows the packages in its subfolders; null means yes.</summary>
     public bool? IncludeSubfolders { get; set; }
+
+    /// <summary>One row per file (every version) instead of one per package (D14-1); false by default.</summary>
+    public bool AllVersions { get; set; }
 }
 
 /// <summary>Restore bounds of the main window, in device-independent pixels.</summary>

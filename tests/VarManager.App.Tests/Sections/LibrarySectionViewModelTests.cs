@@ -9,7 +9,8 @@ public class LibrarySectionViewModelTests
 {
     private const string Addon = @"C:\VaM\AddonPackages";
 
-    private readonly ListViewState _state = new();
+    // These tests are about files, so every version is its own row (D14-1 groups them by default).
+    private readonly ListViewState _state = new() { AllVersions = true };
     private string? _copied;
 
     private LibrarySectionViewModel Create() => new(_state, () => Addon, text => _copied = text);

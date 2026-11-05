@@ -73,6 +73,13 @@ public sealed class PackageDetailViewModel
             .Take(MaxUsedBy)
             .Select(r => new PackageLinkViewModel(r.FullName ?? System.IO.Path.GetFileName(r.Path), "", PackageLinkState.Installed, new RelayCommand(() => open(r))))
             .ToList();
+        Versions = row.OtherVersions
+            .Select(r => new PackageLinkViewModel(
+                r.Version is { } v ? $"v{v}" : System.IO.Path.GetFileName(r.Path),
+                $"{PackageRowViewModel.LocationName(r.Record.Location)} \u00b7 {r.SizeText}",
+                r.IsInstalled ? PackageLinkState.Installed : PackageLinkState.Elsewhere,
+                actions is null ? null : new RelayCommand(() => actions.ShowVersion(r))))
+            .ToList();
         Contents = ContentsText(record.Content);
         if (actions?.Stripper is { } stripper && record.Location == PackageLocation.AddonPackages && !record.Unreadable)
         {
@@ -89,6 +96,14 @@ public sealed class PackageDetailViewModel
     public const int MaxUsedBy = 100;
 
     public PackageRowViewModel Row { get; }
+
+    /// <summary>The package's other files, newest first (D14-1); opening one shows every version and selects it.</summary>
+    public IReadOnlyList<PackageLinkViewModel> Versions { get; }
+
+    public bool HasVersions => Versions.Count > 0;
+
+    /// <summary>"Other versions (4)".</summary>
+    public string VersionsHeader => $"Other versions ({Versions.Count:N0})";
 
     public IndexRecord Record => Row.Record;
 

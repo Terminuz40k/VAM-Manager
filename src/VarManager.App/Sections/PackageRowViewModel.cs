@@ -60,6 +60,18 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public int? Version => Record.Version;
 
+    /// <summary>The other files of the same package (other versions, or the same version elsewhere), newest first (D14-1).</summary>
+    public IReadOnlyList<PackageRowViewModel> OtherVersions { get; set; } = [];
+
+    /// <summary>How many versions of the package there are, this one included.</summary>
+    public int VersionCount => OtherVersions.Select(r => r.Version).Append(Version).Distinct().Count();
+
+    /// <summary>"5 versions" for the tile and list; empty for a package with one version.</summary>
+    public string VersionsText => VersionCount > 1 ? $"{VersionCount:N0} versions" : "";
+
+    /// <summary>The list column: "3", or empty for one version.</summary>
+    public string VersionCountText => VersionCount > 1 ? $"{VersionCount:N0}" : "";
+
     public long Size => Record.Size;
 
     public string SizeText => Formatting.Bytes(Record.Size);

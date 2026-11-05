@@ -104,6 +104,14 @@
             <TextBlock Margin="0,2,0,0" Text="{Binding Modified, StringFormat=Modified {0}}" Style="{StaticResource PaneText}" FontSize="12" />
             <TextBlock Margin="0,2,0,0" Text="{Binding License, StringFormat=License: {0}}" Style="{StaticResource PaneText}" FontSize="12" />
 
+            <!-- D14-1: the Library shows one row per package; the other files are listed here. -->
+            <StackPanel Visibility="{Binding HasVersions, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="{Binding VersionsHeader}" Style="{StaticResource PaneHeader}" />
+                <ItemsControl ItemsSource="{Binding Versions}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource PaneText}"
+                           Text="Click one to show every version and select it, to disable, archive or delete that version." />
+            </StackPanel>
+
             <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
             <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource CollectionEditorTemplate}" Focusable="False" />
 
