@@ -612,7 +612,8 @@ Acceptance criteria:
 Packages added to AddonPackages since the index was exported show as a count, with a notice to press Refresh in Var Manager.
 
 Acceptance criteria:
-- [ ] Count compares the installed package list VaM reports with the index
+- [x] Count compares the installed package list VaM reports with the index (`NewPackages`; the index now lists `installedPackages`, docs/bridge.md)
+- [ ] **verify in VaM**: copy a package into AddonPackages without pressing Refresh; the plugin says 1 new package
 
 #### P2-5 One look per package
 

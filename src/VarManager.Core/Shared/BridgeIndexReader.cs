@@ -50,6 +50,12 @@ namespace VarManager.Core.Shared
         public List<string> Tags = new List<string>();
         public List<string> Collections = new List<string>();
 
+        /// <summary>Full names of every package in AddonPackages when the index was exported (P2-4).</summary>
+        public List<string> InstalledPackages = new List<string>();
+
+        /// <summary>False for an index from a desktop app too old to list <see cref="InstalledPackages"/>.</summary>
+        public bool ListsInstalledPackages;
+
         /// <summary>Null when the index was read; otherwise a reason to show the user.</summary>
         public string Error;
     }
@@ -92,6 +98,8 @@ namespace VarManager.Core.Shared
             index.ExportedAt = Text(root, "exportedAt");
             index.Tags = Strings(root, "tags");
             index.Collections = Strings(root, "collections");
+            index.ListsInstalledPackages = root.ContainsKey("installedPackages");
+            index.InstalledPackages = Strings(root, "installedPackages");
             foreach (var item in List(root, "looks"))
             {
                 var o = item as Dictionary<string, object>;

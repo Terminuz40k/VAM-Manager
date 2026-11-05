@@ -69,6 +69,7 @@ public class BridgeExportTests : IDisposable
         Assert.True(noor.Disabled);
         Assert.Equal(["blonde"], file.Tags);
         Assert.Equal(["Keepers"], file.Collections);
+        Assert.Equal(["Gale.Hair.1", "Kestrel.Hana.1"], file.InstalledPackages);
     }
 
     [Fact]

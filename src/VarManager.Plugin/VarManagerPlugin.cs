@@ -58,6 +58,7 @@ namespace VarManager.Plugin
         private bool _bulkRunning;
         private bool _cancel;
         private string _lastRun;
+        private string _newNotice = "";
         private JSONStorableStringChooser _reviewChooser;
         private readonly List<PresetTarget> _written = new List<PresetTarget>();
         private readonly List<string> _writtenFor = new List<string>();
@@ -231,6 +232,7 @@ namespace VarManager.Plugin
             }
             if (_index.Error == null)
             {
+                CheckNewPackages();
                 Choices(_tagFilter, _index.Tags);
                 Choices(_collectionFilter, _index.Collections);
                 // Keep the selection across a reload; the look object is a new one.
@@ -239,6 +241,58 @@ namespace VarManager.Plugin
                 LoadChoices();
             }
             Show();
+        }
+
+        /// <summary>
+        /// Counts packages VaM has that the index doesn't (P2-4): the .var files under AddonPackages, or,
+        /// if VaM won't list that folder to a plugin, the packages behind its Saves and Custom shortcuts.
+        /// </summary>
+        private void CheckNewPackages()
+        {
+            _newNotice = "";
+            if (!_index.ListsInstalledPackages)
+            {
+                _newNotice = "Update the Var Manager desktop app to see new packages here.";
+                return;
+            }
+            var names = new List<string>();
+            try
+            {
+                CollectPackages("AddonPackages", names, 0);
+            }
+            catch (Exception e)
+            {
+                SuperController.LogMessage("Var Manager: couldn't list AddonPackages (" + e.Message + "); using VaM's package shortcuts.");
+            }
+            if (names.Count == 0)
+            {
+                try
+                {
+                    foreach (var dir in new[] { "Saves", "Custom" })
+                    {
+                        foreach (var shortCut in FileManagerSecure.GetShortCutsForDirectory(dir))
+                        {
+                            if (!string.IsNullOrEmpty(shortCut.package))
+                                names.Add(shortCut.package);
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    SuperController.LogMessage("Var Manager: couldn't ask VaM for its packages: " + e.Message);
+                }
+            }
+            _newNotice = NewPackages.Notice(NewPackages.Find(names, _index).Count);
+        }
+
+        private static void CollectPackages(string dir, List<string> into, int depth)
+        {
+            if (depth > 8 || !FileManagerSecure.DirectoryExists(dir))
+                return;
+            foreach (var file in FileManagerSecure.GetFiles(dir, "*.var"))
+                into.Add(file);
+            foreach (var sub in FileManagerSecure.GetDirectories(dir))
+                CollectPackages(Child(dir, sub), into, depth + 1);
         }
 
         private static void Choices(JSONStorableStringChooser chooser, List<string> names)
@@ -276,7 +330,8 @@ namespace VarManager.Plugin
             _status.val = string.Format(
                 "{0} looks ({1} installed) from Var Manager, exported {2}.\n{3} have no appearance preset; {4} are missing dependencies.\nShowing {5}. {6}.",
                 packages.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(_shown.Count, installed), LookTile.PageText(_page, _pages))
-                + (_lastRun == null ? "" : "\nLast generation: " + _lastRun);
+                + (_lastRun == null ? "" : "\nLast generation: " + _lastRun)
+                + (_newNotice.Length == 0 ? "" : "\n" + _newNotice);
             ShowTiles();
             ShowDetail();
         }
