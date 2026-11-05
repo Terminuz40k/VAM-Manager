@@ -53,13 +53,13 @@ public class LookHeuristicTests
     [Fact]
     public void An_override_wins_both_ways()
     {
-        var look = LookHeuristic.Resolve(Facts(0), LookOverride.Look);
-        var notLook = LookHeuristic.Resolve(Facts(1), LookOverride.NotLook);
+        var look = LookHeuristic.Resolve(Facts(0), true);
+        var notLook = LookHeuristic.Resolve(Facts(1), false);
 
         Assert.True(look.IsLook);
         Assert.True(look.Overridden);
         Assert.False(notLook.IsLook);
         Assert.True(notLook.Overridden);
-        Assert.True(LookHeuristic.Resolve(Facts(1), LookOverride.None).IsLook);
+        Assert.True(LookHeuristic.Resolve(Facts(1), null).IsLook);
     }
 }

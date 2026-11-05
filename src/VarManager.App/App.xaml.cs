@@ -170,7 +170,7 @@ public partial class App : Application
 
         // Looks (D6): the heuristic with the user's overrides.
         LibrarySectionViewModel? librarySection = null, looksSection = null;
-        void SetLook(IReadOnlyList<IndexRecord> records, Core.Shared.LookOverride value)
+        void SetLook(IReadOnlyList<IndexRecord> records, Core.User.LookOverride value)
         {
             try
             {

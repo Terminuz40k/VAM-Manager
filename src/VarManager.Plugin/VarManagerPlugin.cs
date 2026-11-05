@@ -50,7 +50,7 @@ namespace VarManager.Plugin
                 CreatePopup(new JSONStorableStringChooser("Sort", SortNames, SortNames[0], "Sort", name =>
                 {
                     var at = SortNames.IndexOf(name);
-                    _query.Sort = at < 0 ? LookSort.Favorites : (LookSort)at;
+                    _query.Sort = at < 0 ? LookSort.Favorites : at;
                     Show();
                 }));
                 _looks = new JSONStorableString("Looks", "");
