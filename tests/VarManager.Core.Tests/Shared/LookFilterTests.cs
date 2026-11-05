@@ -14,6 +14,7 @@ public class LookFilterTests
             FullName = fullName,
             Creator = parts[0],
             Package = parts[1],
+            Version = int.Parse(parts[2]),
             Installed = installed,
             Favorite = favorite,
             Rating = rating,
@@ -35,6 +36,30 @@ public class LookFilterTests
     ];
 
     private static List<string> Names(LookQuery query) => LookFilter.Apply(Looks, query).Select(l => l.FullName).ToList();
+
+    [Fact]
+    public void Each_package_shows_once_as_its_newest_installed_version()
+    {
+        List<PluginLook> versions =
+        [
+            Look("Kestrel.Hana.1"),
+            Look("kestrel.hana.3"),
+            Look("Kestrel.Hana.5", installed: false),
+            Look("Gale.Old.1", installed: false),
+            Look("Gale.Old.2", installed: false),
+        ];
+
+        Assert.Equal(["kestrel.hana.3"], LookFilter.Apply(versions, new LookQuery()).Select(l => l.FullName));
+        Assert.Equal(["Gale.Old.2", "kestrel.hana.3"], LookFilter.Apply(versions, new LookQuery { IncludeNotInstalled = true }).Select(l => l.FullName));
+        Assert.Equal(2, LookFilter.OnePerPackage(versions).Count);
+    }
+
+    [Fact]
+    public void A_shortened_list_says_how_many_more_there_are()
+    {
+        Assert.Equal("\u2026 and 1,234 more", LookFilter.More(200, 1434));
+        Assert.Equal("", LookFilter.More(12, 12));
+    }
 
     [Fact]
     public void By_default_installed_looks_with_favorites_first_then_rating_then_name()

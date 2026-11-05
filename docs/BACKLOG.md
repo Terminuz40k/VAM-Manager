@@ -556,7 +556,7 @@ Session plugin that reads the exported index.
 - [x] Forgiving like VaM: strings for numbers and booleans, comments, trailing commas, BOM; a bad or newer index gives a reason instead of a crash
 - [x] The plugin and Shared sources compile against VaM API stubs at C# 7.3 / netstandard2.0 (`tests/VarManager.Plugin.Compile`)
 - [x] `tools/build-plugin.ps1` assembles the plugin folder and `VarManager.cslist`
-- [ ] **verify in VaM**: loads as a Session plugin and shows the look count and list
+- [x] **verify in VaM**: loads as a Session plugin and shows the look count and list
 
 #### P2-1 Look filters and search (Shared)
 
@@ -588,6 +588,15 @@ Packages added to AddonPackages since the index was exported show as a count, wi
 
 Acceptance criteria:
 - [ ] Count compares the installed package list VaM reports with the index
+
+#### P2-5 One look per package
+
+Found in use: the plugin listed every version of a look. Each package (Creator.Package) shows once, as its newest installed version, or its newest version when none is installed. Favorites, ratings and tags already belong to the package (user decision).
+
+Acceptance criteria:
+- [x] `LookFilter` lists each package once, newest installed version first, else the newest; the counts in the status line are per package
+- [x] A shortened list ends with "… and N more" instead of a bare "…"
+- [ ] **verify in VaM**: a look with several versions shows once
 
 #### P3-1 Apply a look — **verify in VaM**
 
