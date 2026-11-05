@@ -675,6 +675,8 @@ Acceptance criteria:
 Read the defaults from a live Person atom; show the diff per look and a "N changed" badge.
 
 Acceptance criteria:
+- [x] Defaults read from a Person atom's parameters (each parameter's own default) and kept in `Saves/PluginData/VarManager/physics-defaults.json` (`PhysicsDefaults`)
+- [x] The selected look shows its physics per Person atom in its scenes, with a badge per area and one line per change; its tile then shows "Physics: N changed"
 - [ ] **verify in VaM**: defaults match a fresh Person atom
 
 #### P6-1 Dependencies per look

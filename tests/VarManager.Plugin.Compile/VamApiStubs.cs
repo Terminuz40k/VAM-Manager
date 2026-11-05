@@ -173,6 +173,8 @@ public class JSONStorableBool
     public bool val { get; set; }
 
     public bool valNoCallback { get; set; }
+
+    public bool defaultVal { get; set; }
 }
 
 public class JSONStorableStringChooser
@@ -217,6 +219,19 @@ public class JSONStorable : UnityEngine.MonoBehaviour
     public bool IsPresetFilePathAction(string name) { return false; }
 
     public void CallPresetFileAction(string actionName, string path) { }
+
+    public System.Collections.Generic.List<string> GetFloatParamNames() { return null; }
+
+    public JSONStorableFloat GetFloatJSONParam(string name) { return null; }
+
+    public System.Collections.Generic.List<string> GetBoolParamNames() { return null; }
+
+    public JSONStorableBool GetBoolJSONParam(string name) { return null; }
+}
+
+public class JSONStorableFloat
+{
+    public float defaultVal { get; set; }
 }
 
 public class Atom : JSONStorable
