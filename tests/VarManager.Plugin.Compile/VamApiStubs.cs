@@ -245,6 +245,8 @@ public class SuperController : UnityEngine.MonoBehaviour
     public System.Collections.IEnumerator AddAtomByType(string type, string useuid = null, bool userInvoked = false, bool forceSelect = false, bool forceFocus = false) { return null; }
 
     public string NormalizePath(string path) { return path; }
+
+    public void Load(string saveName = "savefile") { }
 }
 
 public class MVRScript : JSONStorable
