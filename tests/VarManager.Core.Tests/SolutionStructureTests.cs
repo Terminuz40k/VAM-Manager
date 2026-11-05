@@ -73,19 +73,33 @@ public class SolutionStructureTests
     [Fact]
     public void Plugin_sources_keep_code_ASCII()
     {
-        var sources = new[] { Path.Combine("src", "VarManager.Core", "Shared"), Path.Combine("src", "VarManager.Plugin") }
-            .SelectMany(d => Directory.GetFiles(Path.Combine(RepoRoot, d), "*.cs", SearchOption.AllDirectories))
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
-
-        var hits = sources
-            .SelectMany(f => File.ReadLines(f).Select((line, i) => (File: Path.GetFileName(f), Line: i + 1, Text: line)))
-            .Where(l => !l.Text.TrimStart().StartsWith("//"))
+        var hits = PluginSourceLines()
             .Where(l => l.Text.Split("//")[0].Any(c => c > 0x7F))
             .Select(l => $"{l.File}:{l.Line}: {l.Text.Trim()}")
             .ToList();
 
         Assert.Empty(hits);
     }
+
+    // VaM's plugin compiler crashes VaM outright on any enum, even an unused one (verified in VaM
+    // with probe plugins); plugin code uses int constants in a static class instead.
+    [Fact]
+    public void Plugin_sources_declare_no_enums()
+    {
+        var hits = PluginSourceLines()
+            .Where(l => System.Text.RegularExpressions.Regex.IsMatch(l.Text.Split("//")[0], @"\benum\s+\w+"))
+            .Select(l => $"{l.File}:{l.Line}: {l.Text.Trim()}")
+            .ToList();
+
+        Assert.Empty(hits);
+    }
+
+    private static IEnumerable<(string File, int Line, string Text)> PluginSourceLines() =>
+        new[] { Path.Combine("src", "VarManager.Core", "Shared"), Path.Combine("src", "VarManager.Plugin") }
+            .SelectMany(d => Directory.GetFiles(Path.Combine(RepoRoot, d), "*.cs", SearchOption.AllDirectories))
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => File.ReadLines(f).Select((line, i) => (File: Path.GetFileName(f), Line: i + 1, Text: line)))
+            .Where(l => !l.Text.TrimStart().StartsWith("//"));
 
     [Fact]
     public void Core_project_does_not_compile_Shared_sources_itself()
