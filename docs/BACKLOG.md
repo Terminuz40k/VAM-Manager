@@ -595,7 +595,8 @@ Acceptance criteria:
 Thumbnail grid using the preset `.jpg`, or the scene `.jpg` when there is no preset. Tile: creator · package · version; preset badge (shipped / generated / none); dependency badge (OK / N missing). Search box and filter toggles from P2-1. Paged, so 2,000 looks stay fast.
 
 Acceptance criteria:
-- [ ] Unit-tested parts: which image a tile uses, badge texts, paging
+- [x] Unit-tested parts: which image a tile uses, badge texts, paging (`LookTile`)
+- [x] Favorite, rating and tag controls for the selected look write to the queue (P2-3)
 - [ ] **verify in VaM**: the grid shows thumbnails and scrolls smoothly with your library
 
 #### P2-3 Favorite and tag from VaM
