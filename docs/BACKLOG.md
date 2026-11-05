@@ -544,9 +544,9 @@ Acceptance criteria:
 
 ## M5: VaM plugin
 
-### P: VaM plugin (to be broken down)
+### P: VaM plugin
 
-Outline only. Break these into items when M4 is done.
+Broken down after M4 (docs/SPEC.md, "VaM plugin"). Pure logic goes in `VarManager.Core/Shared` with unit tests; anything that touches VaM's UI or scene needs the user in VaM. Items marked **verify in VaM** are done only after that check.
 
 #### P1 Plugin skeleton and index reader
 
@@ -558,22 +558,106 @@ Session plugin that reads the exported index.
 - [x] `tools/build-plugin.ps1` assembles the plugin folder and `VarManager.cslist`
 - [ ] **verify in VaM**: loads as a Session plugin and shows the look count and list
 
-#### P2 Look browser
+#### P2-1 Look filters and search (Shared)
 
-Thumbnail grid with tags, badges and filters.
+Search by creator and name; filters: tags, favorites, collections, no preset, missing dependencies, modified physics (once P5 exports it). Pure logic over `PluginIndex`.
 
-#### P3 Actions per look
+Acceptance criteria:
+- [ ] Every filter and search combination is unit-tested
+- [ ] Sort: favorites first, then rating, then name (and by name or newest on request)
 
-Apply, add as new Person, open scene.
+#### P2-2 Look browser UI — **verify in VaM**
 
-#### P4 Preset generation — **verify in VaM**
+Thumbnail grid using the preset `.jpg`, or the scene `.jpg` when there is no preset. Tile: creator · package · version; preset badge (shipped / generated / none); dependency badge (OK / N missing). Search box and filter toggles from P2-1. Paged, so 2,000 looks stay fast.
 
-JSON transform, per look and bulk; includes verifying against VaM's own presets.
+Acceptance criteria:
+- [ ] Unit-tested parts: which image a tile uses, badge texts, paging
+- [ ] **verify in VaM**: the grid shows thumbnails and scrolls smoothly with your library
 
-#### P5 Breast and glute physics
+#### P2-3 Favorite and tag from VaM
 
-Defaults from a live Person atom, diff view, physics presets.
+Favorite, rate or tag a look in the plugin; the change goes to the desktop app through the queue (D13-2).
 
-#### P6 Dependency status and queues — **verify in VaM**
+Acceptance criteria:
+- [ ] The queue file the plugin writes is read by `BridgeQueue` (contract test)
+- [ ] The look shows the change at once, before the desktop app applies it
 
-Fetch from archive or Hub, queue strip and de-bloat; includes verifying Hub downloader access.
+#### P2-4 New packages notice
+
+Packages added to AddonPackages since the index was exported show as a count, with a notice to press Refresh in Var Manager.
+
+Acceptance criteria:
+- [ ] Count compares the installed package list VaM reports with the index
+
+#### P3-1 Apply a look — **verify in VaM**
+
+Apply a look's appearance preset to the selected Person atom, or add it as a new Person atom.
+
+Acceptance criteria:
+- [ ] Works for a shipped preset and for a generated one (P4)
+- [ ] **verify in VaM**: hair, clothing, morphs and skin load as with VaM's own preset menu
+
+#### P3-2 Open the original scene — **verify in VaM**
+
+Acceptance criteria:
+- [ ] With several scenes, you pick which one
+
+#### P4-1 Preset transform (Shared)
+
+Turn a Person atom from a scene JSON into an appearance preset (`.vap`), and its breast and glute physics into physics presets. `SELF:/` becomes `<Creator>.<Package>.<Version>:/`. Name `<Scene>_<AtomName>`, folder `Custom/Atom/Person/Appearance/<Creator>/<Package>/`. Which storables count as appearance is an explicit list; anything else is reported, not guessed.
+
+Acceptance criteria:
+- [ ] Controllers, bones, triggers, animation, plugins and preset-manager storables are left out
+- [ ] Hair and clothing items keep their sim and material storables
+- [ ] Physics storables go to Breast and Glute physics presets, not the appearance preset
+- [ ] Output parses with the plugin's JSON reader and with System.Text.Json
+
+#### P4-2 Generate presets per look — **verify in VaM**
+
+A picker lists the Person atoms in the look's scenes; ticked ones are written with P4-1, with the scene's `.jpg` as thumbnail. Looks that have a preset are skipped unless forced.
+
+Acceptance criteria:
+- [ ] **verify in VaM**: generated presets load like VaM's own, on 10–20 looks, physics included (docs/SPEC.md, "Verify during build")
+
+#### P4-3 Bulk generation and review — **verify in VaM**
+
+One pass over every look without a preset: extract every Person atom, then a review list to delete the ones you don't want.
+
+Acceptance criteria:
+- [ ] Progress, cancel, and a summary of what was written
+
+#### P5-1 Physics diff (Shared)
+
+Compare a look's breast and glute physics values with defaults: parameter · default · the look's value. Scenes leave out defaults; presets write every value, so both are compared value by value.
+
+Acceptance criteria:
+- [ ] Unit-tested on scene-style (sparse) and preset-style (full) storables
+- [ ] VaM-style string numbers compare by value ("0.50" equals "0.5")
+
+#### P5-2 Defaults and diff view — **verify in VaM**
+
+Read the defaults from a live Person atom; show the diff per look and a "N changed" badge.
+
+Acceptance criteria:
+- [ ] **verify in VaM**: defaults match a fresh Person atom
+
+#### P6-1 Dependencies per look
+
+Installed or missing, from the index.
+
+Acceptance criteria:
+- [ ] Shown in the look's detail, with what the archive holds
+
+#### P6-2 Queue for the desktop app
+
+"Fetch missing" (restore from archive), "Strip" and "De-bloat" queue the look for the desktop app (D13-2).
+
+Acceptance criteria:
+- [ ] The queue entries are the ones `BridgeQueue` accepts (contract test)
+
+#### P6-3 Hub downloader — **verify in VaM**
+
+Hand the dependencies the archive doesn't have to VaM's Hub downloader; if a plugin can't, show the list to copy.
+
+Acceptance criteria:
+- [ ] **verify in VaM**: whether the downloader can be opened with a list (docs/SPEC.md, "Verify during build")

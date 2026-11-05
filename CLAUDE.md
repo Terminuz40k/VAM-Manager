@@ -2,8 +2,8 @@
 
 A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `.var` packages, plus an archive of every downloaded package sorted by creator.
 
-- **Desktop app** (current phase): a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
-- **VaM plugin** (later phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
+- **Desktop app**: a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
+- **VaM plugin** (current phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
 
 Full spec: `docs/SPEC.md`. Desktop UI: `docs/UI.md`. Work plan: `docs/BACKLOG.md`.
 
@@ -19,7 +19,7 @@ Jira issue summaries start with the backlog ID, for example `D2-3 Incremental re
 
 ## Current phase
 
-Build the desktop app, buckets **D0 → D13 in order**. Don't write plugin code yet (the P buckets). Keep the logic that the plugin will later need in `src/VarManager.Core/Shared`, and keep that folder plugin-compatible (see "Shared code constraints").
+The desktop app (buckets D0 → D13) is built; desktop work now comes as fixes and new items. The VaM plugin (the P items in `docs/BACKLOG.md`) is in progress: its code is in `src/VarManager.Plugin`, and the logic it shares with the desktop app stays in `src/VarManager.Core/Shared`, plugin-compatible (see "Shared code constraints"). `tools/build-plugin.ps1` assembles the plugin folder for VaM.
 
 Work on one backlog item at a time. Each item has an ID (for example `D2-3`) and acceptance criteria. An item is done when its acceptance criteria pass and its tests are green.
 
