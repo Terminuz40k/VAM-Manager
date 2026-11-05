@@ -73,7 +73,7 @@ public class LookFilterTests
     [InlineData(LookSort.Name, "Gale.Hana.1,Kestrel.Hana.1,Kestrel.Ivy.2,Moss.Zed.1")]
     [InlineData(LookSort.Rating, "Gale.Hana.1,Kestrel.Ivy.2,Kestrel.Hana.1,Moss.Zed.1")]
     [InlineData(LookSort.Size, "Kestrel.Ivy.2,Kestrel.Hana.1,Gale.Hana.1,Moss.Zed.1")]
-    public void Other_orders_on_request(LookSort sort, string expected)
+    public void Other_orders_on_request(int sort, string expected)
     {
         Assert.Equal(expected.Split(','), Names(new LookQuery { Sort = sort }));
     }

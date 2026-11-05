@@ -14,7 +14,7 @@ public class PackageReferenceTests
     [InlineData("a.b.Min3", "a", "b", ReferenceKind.Minimum, 3, "a.b.min3")]
     [InlineData("  a.b.0  ", "a", "b", ReferenceKind.Exact, 0, "a.b.0")]
     [InlineData("Some Creator.Pack Name.2", "Some Creator", "Pack Name", ReferenceKind.Exact, 2, "Some Creator.Pack Name.2")]
-    public void Valid_references_parse(string text, string creator, string package, ReferenceKind kind, int version, string canonical)
+    public void Valid_references_parse(string text, string creator, string package, int kind, int version, string canonical)
     {
         Assert.True(PackageReference.TryParse(text, out var r, out var error), error);
 

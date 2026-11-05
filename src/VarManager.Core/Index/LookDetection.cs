@@ -18,7 +18,7 @@ public static class LookDetection
     public static LookVerdict For(IndexRecord record, LookOverride manual = LookOverride.None) =>
         record.Unreadable && manual == LookOverride.None
             ? new LookVerdict(false, "The package couldn't be read", false)
-            : LookHeuristic.Resolve(Facts(record), manual);
+            : LookHeuristic.Resolve(Facts(record), manual.AsChoice());
 
     public static LookVerdict For(IndexRecord record, UserStore user) => For(record, user.LookOverride(record.PackageId));
 }
