@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -45,6 +46,8 @@ namespace VarManager.Plugin
         private JSONStorableStringChooser _tagFilter;
         private JSONStorableStringChooser _collectionFilter;
         private JSONStorableStringChooser _rating;
+        private JSONStorableStringChooser _presetChooser;
+        private List<LookChoice> _presets = new List<LookChoice>();
         private PluginIndex _index;
         private List<PluginLook> _shown = new List<PluginLook>();
         private PluginLook _selected;
@@ -112,6 +115,10 @@ namespace VarManager.Plugin
 
             _detail = new JSONStorableString("Look", "");
             CreateTextField(_detail).height = 420f;
+            _presetChooser = new JSONStorableStringChooser("Preset", new List<string>(), "", "Preset");
+            CreateScrollablePopup(_presetChooser);
+            CreateButton("Apply to selected Person").button.onClick.AddListener(ApplyToSelected);
+            CreateButton("Add as a new Person").button.onClick.AddListener(() => StartCoroutine(AddPerson()));
             CreateButton("Favorite / unfavorite").button.onClick.AddListener(ToggleFavorite);
             _rating = new JSONStorableStringChooser("Rating", RatingNames, RatingNames[0], "Rating", (string name) =>
             {
@@ -191,6 +198,7 @@ namespace VarManager.Plugin
                 // Keep the selection across a reload; the look object is a new one.
                 _selected = _selected == null ? null : LookFilter.OnePerPackage(_index.Looks)
                     .FirstOrDefault(l => string.Equals(l.PackageId, _selected.PackageId, StringComparison.OrdinalIgnoreCase));
+                LoadChoices();
             }
             Show();
         }
@@ -369,7 +377,113 @@ namespace VarManager.Plugin
             if (look == null)
                 return;
             _selected = look;
+            LoadChoices();
             ShowDetail();
+        }
+
+        /// <summary>The selected look's presets for the picker: shipped ones in the package, then generated ones (P4).</summary>
+        private void LoadChoices()
+        {
+            _presets = new List<LookChoice>();
+            if (_selected != null)
+            {
+                try
+                {
+                    var entries = new List<string>();
+                    Collect(_selected.FullName + ":/" + PresetTransform.AppearanceRoot, entries, 0);
+                    var generated = new List<string>();
+                    Collect(PresetTransform.Folder(PresetTransform.AppearanceRoot, _selected.Creator, _selected.Package), generated, 0);
+                    _presets = LookPresets.Presets(_selected, entries.Select(LookTile.Entry), generated);
+                }
+                catch (Exception e)
+                {
+                    SuperController.LogMessage("Var Manager: couldn't list the presets of " + _selected.FullName + ": " + e.Message);
+                }
+            }
+            var labels = LookPresets.Labels(_presets);
+            _presetChooser.choices = labels;
+            _presetChooser.valNoCallback = labels.Count > 0 ? labels[0] : "";
+        }
+
+        private LookChoice ChosenPreset()
+        {
+            var at = LookPresets.Labels(_presets).IndexOf(_presetChooser.val);
+            if (at >= 0)
+                return _presets[at];
+            SuperController.LogMessage(_selected == null
+                ? "Var Manager: click a look first."
+                : "Var Manager: " + _selected.FullName + " has no appearance preset to apply. Generate one first.");
+            return null;
+        }
+
+        private void ApplyToSelected()
+        {
+            var preset = ChosenPreset();
+            if (preset == null)
+                return;
+            var atom = TargetPerson();
+            if (atom == null)
+            {
+                SuperController.LogMessage("Var Manager: select the Person to apply the look to, or use Add as a new Person.");
+                return;
+            }
+            Apply(atom, preset);
+        }
+
+        /// <summary>The selected atom if it is a Person, else the scene's only Person; null when that's unclear.</summary>
+        private static Atom TargetPerson()
+        {
+            var selected = SuperController.singleton.GetSelectedAtom();
+            if (selected != null && selected.type == "Person")
+                return selected;
+            var persons = SuperController.singleton.GetAtoms().Where(a => a.type == "Person").ToList();
+            return persons.Count == 1 ? persons[0] : null;
+        }
+
+        private IEnumerator AddPerson()
+        {
+            var preset = ChosenPreset();
+            if (preset == null)
+                yield break;
+            var uid = "Person";
+            for (var n = 2; SuperController.singleton.GetAtomByUid(uid) != null; n++)
+                uid = "Person#" + n;
+            yield return SuperController.singleton.AddAtomByType("Person", uid, true, true, true);
+            var atom = SuperController.singleton.GetAtomByUid(uid);
+            if (atom == null)
+            {
+                SuperController.LogError("Var Manager: VaM didn't add the Person atom.");
+                yield break;
+            }
+            Apply(atom, preset);
+        }
+
+        /// <summary>Loads the preset with the Person's own appearance preset manager, as VaM's preset menu does.</summary>
+        private static void Apply(Atom atom, LookChoice preset)
+        {
+            try
+            {
+                var presets = atom.GetStorableByID("AppearancePresets");
+                if (presets == null)
+                {
+                    SuperController.LogError("Var Manager: " + atom.uid + " has no appearance presets.");
+                    return;
+                }
+                if (presets.IsPresetFilePathAction("LoadPresetWithPath"))
+                {
+                    presets.CallPresetFileAction("LoadPresetWithPath", preset.Path);
+                }
+                else
+                {
+                    presets.GetUrlJSONParam("presetBrowsePath").val = SuperController.singleton.NormalizePath(preset.Path);
+                    presets.CallAction("LoadPreset");
+                }
+                SuperController.LogMessage("Var Manager: applied " + preset.Label + " to " + atom.uid + ".");
+            }
+            catch (Exception e)
+            {
+                SuperController.LogError("Var Manager: couldn't apply " + preset.Path + ": " + e);
+            }
         }
 
         private void ShowDetail()

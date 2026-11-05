@@ -179,6 +179,8 @@ public class JSONStorableStringChooser
 {
     public delegate void SetStringCallback(string val);
 
+    public JSONStorableStringChooser(string paramName, System.Collections.Generic.List<string> choicesList, string startingValue, string displayName) { val = startingValue; }
+
     public JSONStorableStringChooser(string paramName, System.Collections.Generic.List<string> choicesList, string startingValue, string displayName, SetStringCallback callback) { val = startingValue; }
 
     public System.Collections.Generic.List<string> choices { get; set; }
@@ -201,14 +203,51 @@ public class JSONStorableString
     public UnityEngine.UI.InputField inputField { get; set; }
 }
 
-public class SuperController
+public class JSONStorableUrl : JSONStorableString
 {
+    public JSONStorableUrl(string name, string startingValue) : base(name, startingValue) { }
+}
+
+public class JSONStorable : UnityEngine.MonoBehaviour
+{
+    public JSONStorableUrl GetUrlJSONParam(string name) { return null; }
+
+    public void CallAction(string actionName) { }
+
+    public bool IsPresetFilePathAction(string name) { return false; }
+
+    public void CallPresetFileAction(string actionName, string path) { }
+}
+
+public class Atom : JSONStorable
+{
+    public string type;
+
+    public string uid { get { return ""; } }
+
+    public JSONStorable GetStorableByID(string storeid) { return null; }
+}
+
+public class SuperController : UnityEngine.MonoBehaviour
+{
+    public static SuperController singleton { get { return null; } }
+
     public static void LogError(string message) { }
 
     public static void LogMessage(string message) { }
+
+    public Atom GetSelectedAtom() { return null; }
+
+    public System.Collections.Generic.List<Atom> GetAtoms() { return null; }
+
+    public Atom GetAtomByUid(string uid) { return null; }
+
+    public System.Collections.IEnumerator AddAtomByType(string type, string useuid = null, bool userInvoked = false, bool forceSelect = false, bool forceFocus = false) { return null; }
+
+    public string NormalizePath(string path) { return path; }
 }
 
-public class MVRScript : UnityEngine.MonoBehaviour
+public class MVRScript : JSONStorable
 {
     public virtual void Init() { }
 
