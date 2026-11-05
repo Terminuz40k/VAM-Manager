@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Compile check for the VaM plugin (P1). VaM compiles the plugin itself, from source, with an old
+    C# compiler; this builds the same sources with the same language version against small stubs
+    of the VaM API they use (VamApiStubs.cs), so a syntax or language-version mistake fails here
+    instead of in VaM. It checks nothing about VaM's behaviour.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="VamApiStubs.cs" />
+    <Compile Include="..\..\src\VarManager.Plugin\**\*.cs" Link="Plugin\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\VarManager.Core\Shared\**\*.cs" Exclude="..\..\src\VarManager.Core\Shared\obj\**;..\..\src\VarManager.Core\Shared\bin\**" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

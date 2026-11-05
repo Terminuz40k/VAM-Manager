@@ -74,8 +74,8 @@ public class BridgeExportTests : IDisposable
     [Fact]
     public void Overrides_decide_and_are_named()
     {
-        _user.SetLookOverride("Gale.Hair", VarManager.Core.Shared.LookOverride.Look);
-        _user.SetLookOverride("Kestrel.Hana", VarManager.Core.Shared.LookOverride.NotLook);
+        _user.SetLookOverride("Gale.Hair", VarManager.Core.User.LookOverride.Look);
+        _user.SetLookOverride("Kestrel.Hana", VarManager.Core.User.LookOverride.NotLook);
 
         var file = BridgeExporter.Build(Index(), _user, r => LookDetection.For(r, _user));
 

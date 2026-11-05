@@ -111,6 +111,8 @@ Never commit real third-party `.var` files, real user paths or screenshots of co
 - Pure functions over strings, streams or simple DTOs passed in by the caller.
 - Conservative language features: classes, generics, LINQ, basic string interpolation. No records, `init`, file-scoped namespaces, nullable annotations, switch expressions or newer pattern matching. The plugin phase will confirm the exact limit; until then, err old.
 - Exclude the folder from `<Nullable>enable</Nullable>`.
+- **No enums.** VaM's compiler crashes VaM outright on any enum, even an unused one. Use `int` constants in a static class (see `ReferenceKind`). A desktop-only enum lives outside `Shared`.
+- **ASCII only in code.** Write other characters as `\u` escapes; comments may use them.
 
 ## Performance targets
 

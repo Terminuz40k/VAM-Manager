@@ -552,6 +552,12 @@ Outline only. Break these into items when M4 is done.
 
 Session plugin that reads the exported index.
 
+- [x] `BridgeIndexReader` (Shared, C# 7.3) reads exactly what `BridgeExporter` writes — contract test
+- [x] Forgiving like VaM: strings for numbers and booleans, comments, trailing commas, BOM; a bad or newer index gives a reason instead of a crash
+- [x] The plugin and Shared sources compile against VaM API stubs at C# 7.3 / netstandard2.0 (`tests/VarManager.Plugin.Compile`)
+- [x] `tools/build-plugin.ps1` assembles the plugin folder and `VarManager.cslist`
+- [ ] **verify in VaM**: loads as a Session plugin and shows the look count and list
+
 #### P2 Look browser
 
 Thumbnail grid with tags, badges and filters.

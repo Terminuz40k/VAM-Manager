@@ -91,7 +91,7 @@ public class UnusedTests
             Rec("Moss.Archived.1") with { Location = PackageLocation.Archive, Path = @"D:\Archive\Moss\Moss.Archived.1.var" },
         ]);
 
-        var unused = new CleanupAnalyzer(index).Unused(r => LookHeuristic.Resolve(LookDetection.Facts(r), r == marked ? LookOverride.Look : LookOverride.None));
+        var unused = new CleanupAnalyzer(index).Unused(r => LookHeuristic.Resolve(LookDetection.Facts(r), r == marked ? true : (bool?)null));
 
         Assert.Empty(unused);
     }
