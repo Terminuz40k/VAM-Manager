@@ -160,6 +160,7 @@ Apply to the selected Person atom · add as a new Person atom · open the origin
 - Scenes normally leave out parameters at their default value; presets write all values. Both paths compare each value against its default.
 - Diff view per look: parameter · default · the look's value.
 - When physics are modified, preset generation also writes Breast Physics and Glute Physics presets next to the `.vap`.
+- The appearance preset also carries the breast or glute physics the look changes from the defaults, area by area, so applying it gives the look's physics. Physics at their defaults stay out of it, so applying a look doesn't reset physics the user set. (User decision.)
 
 ### 5. Dependency status per look
 
