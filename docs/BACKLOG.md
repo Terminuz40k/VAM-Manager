@@ -680,7 +680,7 @@ Acceptance criteria:
 Installed or missing, from the index.
 
 Acceptance criteria:
-- [ ] Shown in the look's detail, with what the archive holds
+- [x] Shown in the look's detail, with what the archive holds (`LookDependencies`): installed, missing but in the archive, or missing and not in the archive; ones needed by a dependency are marked
 
 #### P6-2 Queue for the desktop app
 
@@ -688,6 +688,7 @@ Acceptance criteria:
 
 Acceptance criteria:
 - [x] The queue entries are the ones `BridgeQueue` accepts (contract test), and the desktop app now accepts `strip` requests (D11-2)
+- [x] Buttons on the selected look: Fetch missing from archive, Strip missing dependencies (only the ones it lists itself), De-bloat
 
 #### P6-3 Hub downloader — **verify in VaM**
 

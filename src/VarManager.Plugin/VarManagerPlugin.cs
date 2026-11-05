@@ -127,6 +127,15 @@ namespace VarManager.Plugin
             InputFor(_tagInput, "Tag to add or remove");
             CreateButton("Add tag").button.onClick.AddListener(() => QueueTag(PluginQueue.AddTag));
             CreateButton("Remove tag").button.onClick.AddListener(() => QueueTag(PluginQueue.RemoveTag));
+
+            // Handed to the desktop app, which stages them on its Pending screen (P6-2).
+            CreateButton("Fetch missing from archive").button.onClick.AddListener(FetchMissing);
+            CreateButton("Strip missing dependencies").button.onClick.AddListener(StripMissing);
+            CreateButton("De-bloat").button.onClick.AddListener(() =>
+            {
+                if (_selected != null)
+                    Queue(PluginQueue.NewRequest(PluginQueue.Debloat, _selected.FullName, DateTimeOffset.Now));
+            });
         }
 
         /// <summary>A one-line text field you can type in.</summary>
@@ -383,6 +392,7 @@ namespace VarManager.Plugin
                 text.Append("Tags: ").Append(string.Join(", ", look.Tags.ToArray())).Append('\n');
             if (look.Collections.Count > 0)
                 text.Append("Collections: ").Append(string.Join(", ", look.Collections.ToArray())).Append('\n');
+            text.Append('\n').Append(LookDependencies.Text(look)).Append('\n');
             _detail.val = text.ToString();
             _rating.valNoCallback = RatingNames[Math.Min(5, Math.Max(0, look.Rating))];
         }
@@ -407,13 +417,45 @@ namespace VarManager.Plugin
             _tagInput.val = "";
         }
 
-        /// <summary>Adds a request to queue.json for the desktop app, then shows it on the look at once.</summary>
-        private void Queue(PluginRequest request)
+        /// <summary>One restore request per missing dependency the archive holds.</summary>
+        private void FetchMissing()
+        {
+            if (_selected == null)
+                return;
+            var requests = _selected.RestorableFromArchive
+                .Select(r => PluginQueue.NewRequest(PluginQueue.RestoreFromArchive, r, DateTimeOffset.Now)).ToList();
+            if (requests.Count == 0)
+            {
+                SuperController.LogMessage("Var Manager: the archive holds none of " + _selected.FullName + "'s missing dependencies.");
+                return;
+            }
+            Queue(requests.ToArray());
+        }
+
+        private void StripMissing()
+        {
+            if (_selected == null)
+                return;
+            var strippable = LookDependencies.Strippable(_selected);
+            if (strippable.Count == 0)
+            {
+                SuperController.LogMessage("Var Manager: " + _selected.FullName + " lists no missing dependencies of its own.");
+                return;
+            }
+            var request = PluginQueue.NewRequest(PluginQueue.Strip, _selected.FullName, DateTimeOffset.Now);
+            request.Dependencies = strippable;
+            Queue(request);
+        }
+
+        /// <summary>Adds requests to queue.json for the desktop app, then shows them on the look at once.</summary>
+        private void Queue(params PluginRequest[] requests)
         {
             try
             {
-                var existing = FileManagerSecure.FileExists(PluginQueue.QueuePath) ? FileManagerSecure.ReadAllText(PluginQueue.QueuePath) : null;
-                FileManagerSecure.WriteAllText(PluginQueue.QueuePath, PluginQueue.Append(existing, request));
+                var queue = FileManagerSecure.FileExists(PluginQueue.QueuePath) ? FileManagerSecure.ReadAllText(PluginQueue.QueuePath) : null;
+                foreach (var request in requests)
+                    queue = PluginQueue.Append(queue, request);
+                FileManagerSecure.WriteAllText(PluginQueue.QueuePath, queue);
             }
             catch (Exception e)
             {
