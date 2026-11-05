@@ -10,7 +10,8 @@ public class LibraryLocationTests
     private const string Archive = @"D:\VAM backup";
     private const string Inbox = @"C:\Downloads";
 
-    private readonly ListViewState _state = new();
+    // These tests are about files, so every version is its own row (D14-1 groups them by default).
+    private readonly ListViewState _state = new() { AllVersions = true };
 
     private LibrarySectionViewModel Create()
     {

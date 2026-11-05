@@ -902,7 +902,58 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         private set => SetProperty(ref _rows, value);
     }
 
-    public int TotalCount => _all.Count;
+    /// <summary>Packages, or files when every version is shown.</summary>
+    public int TotalCount => AllVersions ? _all.Count : _packageCount;
+
+    private int _packageCount;
+
+    /// <summary>
+    /// Every version as its own row, instead of one row per package (D14-1): the newest installed
+    /// version, else the newest. Off by default; remembered for the section.
+    /// </summary>
+    public bool AllVersions
+    {
+        get => _state.AllVersions;
+        set
+        {
+            if (value == _state.AllVersions)
+                return;
+            _state.AllVersions = value;
+            OnPropertyChanged();
+            ApplyFilter();
+        }
+    }
+
+    /// <summary>Shows every version and selects this file, for acting on one that isn't the newest.</summary>
+    public void ShowVersion(PackageRowViewModel row)
+    {
+        AllVersions = true;
+        Open(row.Record);
+    }
+
+    /// <summary>Creator.Package, the key favorites and tags use; the path for a file without a name.</summary>
+    private static string PackageKey(PackageRowViewModel row) => row.Record.PackageId ?? row.Path;
+
+    /// <summary>
+    /// One row per package from the rows that match: the newest installed, else the newest, in their
+    /// sorted place. Only packages with several files need choosing, so the rest cost one check each.
+    /// </summary>
+    private static List<PackageRowViewModel> OnePerPackage(IReadOnlyList<PackageRowViewModel> rows)
+    {
+        var best = new Dictionary<string, PackageRowViewModel>(Text);
+        foreach (var row in rows)
+        {
+            if (row.OtherVersions.Count == 0)
+                continue;
+            var key = PackageKey(row);
+            if (!best.TryGetValue(key, out var shown) || Better(row, shown))
+                best[key] = row;
+        }
+        return best.Count == 0 ? rows.ToList() : rows.Where(r => r.OtherVersions.Count == 0 || best[PackageKey(r)] == r).ToList();
+    }
+
+    private static bool Better(PackageRowViewModel a, PackageRowViewModel b) =>
+        a.IsInstalled != b.IsInstalled ? a.IsInstalled : (a.Version ?? -1) > (b.Version ?? -1);
 
     /// <summary>Grid (the default) or list; remembered for the section.</summary>
     public bool IsGridMode
@@ -1020,6 +1071,16 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 _all.Add(row);
             }
         }
+        _packageCount = 0;
+        foreach (var package in _all.GroupBy(PackageKey, Text))
+        {
+            _packageCount++;
+            var files = package.OrderByDescending(r => r.Version ?? -1).ToList();
+            if (files.Count == 1)
+                continue;
+            foreach (var row in files)
+                row.OtherVersions = files.Where(r => r != row).ToList();
+        }
         BuildFolderTree();
         Apply();
         UpdateRedoOffers(index);
@@ -1057,7 +1118,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (!Rows.Contains(row))
         {
             ClearAll();
+            // One row per package: an older version opens as its package's row.
             if (!Rows.Contains(row))
+                row = Rows.FirstOrDefault(r => Text.Equals(PackageKey(r), PackageKey(row)));
+            if (row is null)
                 return;
         }
         Selection.Click(row, ctrl: false, shift: false);
@@ -1121,7 +1185,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     {
         var terms = _searchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null && !IsFolderFiltered;
-        Rows = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
+        var matching = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
+        Rows = AllVersions ? matching : OnePerPackage(matching);
         TileRows = TileRow.Chunk(Rows, _gridColumns);
         Selection.SetItems(Rows);
         Summary = TotalCount == 0 ? $"No {_noun} yet"

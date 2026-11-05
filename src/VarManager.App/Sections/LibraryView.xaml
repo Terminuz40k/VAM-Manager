@@ -159,6 +159,8 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <Grid Height="16" Margin="0,2,0,0">
                             <TextBlock Text="{Binding RatingText}" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding VersionsText}" FontSize="11" HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.Name="Versions" />
                             <TextBlock Text="{Binding FavoriteText}" FontSize="13" HorizontalAlignment="Right"
                                        Foreground="{DynamicResource SystemFillColorCriticalBrush}" AutomationProperties.Name="Favorite" />
                         </Grid>
@@ -249,6 +251,9 @@
                             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                             BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
                         <StackPanel>
+                            <TextBlock Text="Versions" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <CheckBox Margin="0,4,0,12" Content="Show every version" IsChecked="{Binding AllVersions}"
+                                      ToolTip="Off: one tile per package, its newest installed version. On: one tile per file." />
                             <TextBlock Text="Location" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="AddonPackages" IsChecked="{Binding ShowAddonPackages}" />
                             <CheckBox Margin="0,4,0,0" Content="Archive" IsChecked="{Binding ShowArchive}" />
@@ -514,6 +519,8 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Ver" Binding="{Binding Version}" SortMemberPath="version" Width="60" MinWidth="50"
+                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTextColumn Header="Versions" Binding="{Binding VersionCountText}" CanUserSort="False" Width="100" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="90" MinWidth="70"
                                     ElementStyle="{StaticResource GridCellText}" />

@@ -521,6 +521,22 @@ The user loads 5 de-bloated looks in VaM and compares them with the originals: h
 Acceptance criteria:
 - [ ] All 5 load identically, or the differences are logged as bugs
 
+### D14: Follow-ups from use
+
+Found while using the app. Each is its own item.
+
+#### D14-1 One tile per package
+
+The Library and Looks showed one tile per file, so five versions of a package were five tiles, and favoriting one marked all five (favorites, ratings and tags belong to the package). Now each package (Creator.Package) is one tile, and a filter brings back one per file (user decision).
+
+Acceptance criteria:
+- [x] One row or tile per package: its newest installed version, else its newest. Filters and search pick from the versions that match, so with only Archive ticked a package shows as its archive copy
+- [x] A "N versions" badge on the tile and a Versions column in the list
+- [x] The detail pane lists the other versions with location and size; clicking one shows every version and selects it, so per-version actions work on it
+- [x] Filters → "Show every version" brings back one row per file; remembered per section
+- [x] Favorites, ratings and tags stay per package (user decision)
+- [x] Typing in search over 10,000 packages stays under 100 ms per keystroke
+
 ## M4: Plugin bridge
 
 ### D13: Plugin bridge (desktop side)

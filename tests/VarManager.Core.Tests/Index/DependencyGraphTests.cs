@@ -122,6 +122,24 @@ public class DependencyGraphTests
     }
 
     [Fact]
+    public void Missing_report_names_a_dependency_by_its_most_common_spelling_whatever_the_order()
+    {
+        IndexRecord[] looks =
+        [
+            Rec(Addon, "Look", "Q", 1, deps: ["gone.skin.1"]),
+            Rec(Addon, "Look", "R", 1, deps: ["Gone.Skin.1"]),
+            Rec(Addon, "Look", "S", 1, deps: ["Gone.Skin.1"]),
+        ];
+
+        foreach (var order in new[] { looks, looks.Reverse().ToArray() })
+        {
+            var missing = Assert.Single(new DependencyGraph(new PackageIndex(order)).MissingReport());
+            Assert.Equal("Gone.Skin.1", missing.Reference);
+            Assert.Equal(3, missing.NeededBy.Count);
+        }
+    }
+
+    [Fact]
     public void Missing_report_is_sorted_by_need_and_points_at_archive_copies()
     {
         var index = new PackageIndex(_index.Records.Append(
