@@ -653,7 +653,7 @@ Acceptance criteria:
 "Fetch missing" (restore from archive), "Strip" and "De-bloat" queue the look for the desktop app (D13-2).
 
 Acceptance criteria:
-- [ ] The queue entries are the ones `BridgeQueue` accepts (contract test)
+- [x] The queue entries are the ones `BridgeQueue` accepts (contract test), and the desktop app now accepts `strip` requests (D11-2)
 
 #### P6-3 Hub downloader — **verify in VaM**
 
