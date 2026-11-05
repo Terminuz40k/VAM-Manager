@@ -116,8 +116,8 @@ public static class BridgeExporter
                 LookReason = verdict.Reason,
                 LookOverride = manual switch
                 {
-                    Shared.LookOverride.Look => "look",
-                    Shared.LookOverride.NotLook => "notLook",
+                    User.LookOverride.Look => "look",
+                    User.LookOverride.NotLook => "notLook",
                     _ => null,
                 },
                 AppearancePresets = record.Content?.AppearancePresets ?? 0,

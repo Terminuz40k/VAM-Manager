@@ -2,14 +2,6 @@ using System.Collections.Generic;
 
 namespace VarManager.Core.Shared
 {
-    /// <summary>A manual "look" / "not a look" choice, which wins over the heuristic on every rescan.</summary>
-    public enum LookOverride
-    {
-        None,
-        Look,
-        NotLook,
-    }
-
     /// <summary>One scene in a package: its Person atoms and its props (null when not known).</summary>
     public sealed class LookScene
     {
@@ -110,12 +102,15 @@ namespace VarManager.Core.Shared
             return Yes(facts.Scenes.Count == 1 ? "A scene with people and little else" : "Scenes with people and little else");
         }
 
-        /// <summary>The verdict with a manual override applied: the override wins.</summary>
-        public static LookVerdict Resolve(LookFacts facts, LookOverride manual)
+        /// <summary>
+        /// The verdict with a manual override applied: the override wins. <paramref name="manual"/> is
+        /// true for "marked as a look", false for "marked as not a look" and null for no override.
+        /// </summary>
+        public static LookVerdict Resolve(LookFacts facts, bool? manual)
         {
-            if (manual == LookOverride.Look)
+            if (manual == true)
                 return new LookVerdict(true, "Marked as a look", true);
-            if (manual == LookOverride.NotLook)
+            if (manual == false)
                 return new LookVerdict(false, "Marked as not a look", true);
             return Detect(facts);
         }

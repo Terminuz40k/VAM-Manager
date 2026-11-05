@@ -5,17 +5,19 @@ using System.Linq;
 
 namespace VarManager.Core.Shared
 {
-    /// <summary>Breast or glute physics.</summary>
-    public enum PhysicsArea
+    /// <summary>Breast or glute physics. Int constants, not an enum: VaM's plugin compiler crashes on enums.</summary>
+    public static class PhysicsArea
     {
-        Breast,
-        Glute,
+        public const int Breast = 0;
+
+        public const int Glute = 1;
     }
 
     /// <summary>One physics parameter a look sets away from its default: parameter · default · the look's value.</summary>
     public sealed class PhysicsChange
     {
-        public PhysicsArea Area;
+        /// <summary>One of the <see cref="PhysicsArea"/> constants.</summary>
+        public int Area;
         public string Storable;
         public string Parameter;
 
@@ -64,7 +66,7 @@ namespace VarManager.Core.Shared
             foreach (var storable in storables)
             {
                 var id = Text(storable, "id") ?? "";
-                PhysicsArea area;
+                int area;
                 if (BreastStorables.Contains(id, StringComparer.OrdinalIgnoreCase))
                     area = PhysicsArea.Breast;
                 else if (GluteStorables.Contains(id, StringComparer.OrdinalIgnoreCase))
@@ -95,7 +97,7 @@ namespace VarManager.Core.Shared
         }
 
         /// <summary>"3 changed" or "default", for a badge.</summary>
-        public static string Badge(IEnumerable<PhysicsChange> changes, PhysicsArea area)
+        public static string Badge(IEnumerable<PhysicsChange> changes, int area)
         {
             var count = changes.Count(c => c.Area == area);
             return count == 0 ? "default" : count.ToString(CultureInfo.InvariantCulture) + " changed";
