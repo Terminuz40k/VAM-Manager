@@ -607,10 +607,10 @@ Acceptance criteria:
 Turn a Person atom from a scene JSON into an appearance preset (`.vap`), and its breast and glute physics into physics presets. `SELF:/` becomes `<Creator>.<Package>.<Version>:/`. Name `<Scene>_<AtomName>`, folder `Custom/Atom/Person/Appearance/<Creator>/<Package>/`. Which storables count as appearance is an explicit list; anything else is reported, not guessed.
 
 Acceptance criteria:
-- [ ] Controllers, bones, triggers, animation, plugins and preset-manager storables are left out
-- [ ] Hair and clothing items keep their sim and material storables
-- [ ] Physics storables go to Breast and Glute physics presets, not the appearance preset
-- [ ] Output parses with the plugin's JSON reader and with System.Text.Json
+- [x] Controllers, bones, triggers, animation, plugins and preset-manager storables are left out
+- [x] Hair and clothing items keep their sim and material storables
+- [x] Physics storables go to Breast and Glute physics presets, not the appearance preset (a switch also keeps them in the appearance preset)
+- [x] Output parses with the plugin's JSON reader and with System.Text.Json
 
 #### P4-2 Generate presets per look — **verify in VaM**
 
