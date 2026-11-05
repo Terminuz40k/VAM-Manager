@@ -80,8 +80,12 @@ namespace VarManager.Core.Shared
         /// Throws <see cref="FormatException"/> when the scene isn't JSON.
         /// </summary>
         /// <param name="package">The package's full name, <c>Creator.Package.Version</c>, for <c>SELF:/</c> references.</param>
-        /// <param name="physicsInAppearance">Also keep the physics storables in the appearance preset, as some presets VaM saves do.</param>
-        public static PersonPresets Extract(string sceneJson, string atomId, string package, bool physicsInAppearance = false)
+        /// <param name="physicsDefaults">
+        /// Default physics values as a fresh Person atom has them (see <see cref="PhysicsDiff"/>). Breast or glute
+        /// physics the look changes from these also go into the appearance preset, so it applies the look's
+        /// physics too; physics at their defaults stay out of it. Null keeps all physics out.
+        /// </param>
+        public static PersonPresets Extract(string sceneJson, string atomId, string package, IDictionary<string, IDictionary<string, object>> physicsDefaults = null)
         {
             var atom = Atoms(sceneJson).FirstOrDefault(a => string.Equals(Text(a, "id"), atomId, StringComparison.Ordinal));
             if (atom == null)
@@ -102,8 +106,6 @@ namespace VarManager.Core.Shared
                 if (BreastIds.Contains(id) || GluteIds.Contains(id))
                 {
                     (BreastIds.Contains(id) ? breast : glute).Add(storable);
-                    if (physicsInAppearance)
-                        appearance.Add(storable);
                 }
                 else if (AppearanceIds.Contains(id) || id.IndexOf(':') >= 0 || items.Any(i => id.StartsWith(i, StringComparison.Ordinal)))
                 {
@@ -112,6 +114,16 @@ namespace VarManager.Core.Shared
                 else if (!IsKnownNonAppearance(id, storable))
                 {
                     result.LeftOut.Add(id);
+                }
+            }
+
+            // Changed physics, area by area, join the appearance preset (user decision, P4-1).
+            if (physicsDefaults != null)
+            {
+                foreach (var area in new[] { breast, glute })
+                {
+                    if (PhysicsDiff.ForStorables(area.Cast<Dictionary<string, object>>(), physicsDefaults).Count > 0)
+                        appearance.AddRange(area);
                 }
             }
 

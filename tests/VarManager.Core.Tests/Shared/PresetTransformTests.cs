@@ -96,13 +96,42 @@ public class PresetTransformTests
     }
 
     [Fact]
-    public void Physics_can_also_stay_in_the_appearance_preset()
+    public void Changed_physics_join_the_appearance_preset_and_default_physics_stay_out()
     {
-        var presets = PresetTransform.Extract(Scene(), "Person", "Kestrel.Hana.3", physicsInAppearance: true)!;
+        // The scene's breast mass (0.5) differs from the default; its glute values are the defaults.
+        var defaults = new Dictionary<string, IDictionary<string, object>>
+        {
+            ["BreastControl"] = new Dictionary<string, object> { ["mass"] = "0.35", ["spring"] = "45" },
+            ["BreastPhysicsMesh"] = new Dictionary<string, object> { ["softVerticesColliderRadius"] = "0.03" },
+            ["GluteControl"] = new Dictionary<string, object> { ["mass"] = "0.30" },
+            ["LowerPhysicsMesh"] = new Dictionary<string, object> { ["on"] = "true" },
+        };
+
+        var presets = PresetTransform.Extract(Scene(), "Person", "Kestrel.Hana.3", defaults)!;
 
         Assert.Contains("BreastControl", Ids(presets.Appearance));
-        Assert.Contains("LowerPhysicsMesh", Ids(presets.Appearance));
+        Assert.Contains("BreastPhysicsMesh", Ids(presets.Appearance));
+        Assert.DoesNotContain("GluteControl", Ids(presets.Appearance));
+        Assert.DoesNotContain("LowerPhysicsMesh", Ids(presets.Appearance));
         Assert.NotNull(presets.BreastPhysics);
+        Assert.NotNull(presets.GlutePhysics);
+    }
+
+    [Fact]
+    public void Physics_all_at_their_defaults_stay_out_of_the_appearance_preset()
+    {
+        var defaults = new Dictionary<string, IDictionary<string, object>>
+        {
+            ["BreastControl"] = new Dictionary<string, object> { ["mass"] = "0.5", ["spring"] = "45" },
+            ["BreastPhysicsMesh"] = new Dictionary<string, object> { ["softVerticesColliderRadius"] = "0.03" },
+            ["GluteControl"] = new Dictionary<string, object> { ["mass"] = "0.3" },
+            ["LowerPhysicsMesh"] = new Dictionary<string, object> { ["on"] = "true" },
+        };
+
+        var presets = PresetTransform.Extract(Scene(), "Person", "Kestrel.Hana.3", defaults)!;
+
+        Assert.DoesNotContain("BreastControl", presets.Appearance);
+        Assert.DoesNotContain("GluteControl", presets.Appearance);
     }
 
     [Fact]
