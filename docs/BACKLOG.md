@@ -631,8 +631,8 @@ Acceptance criteria:
 Compare a look's breast and glute physics values with defaults: parameter · default · the look's value. Scenes leave out defaults; presets write every value, so both are compared value by value.
 
 Acceptance criteria:
-- [ ] Unit-tested on scene-style (sparse) and preset-style (full) storables
-- [ ] VaM-style string numbers compare by value ("0.50" equals "0.5")
+- [x] Unit-tested on scene-style (sparse) and preset-style (full) storables
+- [x] VaM-style string numbers compare by value ("0.50" equals "0.5")
 
 #### P5-2 Defaults and diff view — **verify in VaM**
 

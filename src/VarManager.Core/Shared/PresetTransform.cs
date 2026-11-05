@@ -51,9 +51,9 @@ namespace VarManager.Core.Shared
             "rescaleObject", "SoftBodyPhysicsEnabler",
         };
 
-        private static readonly HashSet<string> BreastIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "BreastControl", "BreastPhysicsMesh" };
+        private static readonly HashSet<string> BreastIds = new HashSet<string>(PhysicsDiff.BreastStorables, StringComparer.OrdinalIgnoreCase);
 
-        private static readonly HashSet<string> GluteIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GluteControl", "LowerPhysicsMesh" };
+        private static readonly HashSet<string> GluteIds = new HashSet<string>(PhysicsDiff.GluteStorables, StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Behaviour storables a Person atom has that aren't appearance.</summary>
         private static readonly HashSet<string> BehaviourIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "HeadAudioSource", "Eyes", "PluginManager", "Preset" };
