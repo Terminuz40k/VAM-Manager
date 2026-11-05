@@ -36,14 +36,18 @@ jobs:
           $extra = Get-ChildItem publish -File | Where-Object { $_.Extension -in '.dll', '.exe' -and $_.Name -ne 'VarManager.exe' }
           if ($extra) { throw "Publish output is not a single exe: $($extra.Name -join ', ')" }
 
+      # The exe is ~65 MB: keep it only for main, and briefly, to stay under the artifact storage quota.
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           name: VarManager-win-x64
           path: publish/VarManager.exe
           if-no-files-found: error
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-results
           path: TestResults
+          retention-days: 7
