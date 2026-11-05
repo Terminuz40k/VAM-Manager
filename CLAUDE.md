@@ -19,7 +19,7 @@ Jira issue summaries start with the backlog ID, for example `D2-3 Incremental re
 
 ## Current phase
 
-The desktop app (buckets D0 → D13) is built; desktop work now comes as fixes and new items. The VaM plugin (the P items in `docs/BACKLOG.md`) is in progress: its code is in `src/VarManager.Plugin`, and the logic it shares with the desktop app stays in `src/VarManager.Core/Shared`, plugin-compatible (see "Shared code constraints"). `tools/build-plugin.ps1` assembles the plugin folder for VaM.
+The desktop app (buckets D0 → D13) is built; desktop work now comes as fixes and new items. The VaM plugin (the P items in `docs/BACKLOG.md`) is in progress: its code is in `src/VarManager.Plugin`, and the logic it shares with the desktop app stays in `src/VarManager.Core/Shared`, plugin-compatible (see "Shared code constraints"). `tools/build-plugin.ps1` assembles the plugin folder for VaM; `tools/check-plugin.ps1 -Vam <folder>` compiles it against the VaM installed on the machine (run it after changing plugin code that calls VaM).
 
 Work on one backlog item at a time. Each item has an ID (for example `D2-3`) and acceptance criteria. An item is done when its acceptance criteria pass and its tests are green.
 

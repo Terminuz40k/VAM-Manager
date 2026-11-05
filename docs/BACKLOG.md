@@ -574,6 +574,14 @@ Session plugin that reads the exported index.
 - [x] `tools/build-plugin.ps1` assembles the plugin folder and `VarManager.cslist`
 - [x] **verify in VaM**: loads as a Session plugin and shows the look count and list
 
+#### P1-2 Compile against your VaM
+
+The compile check builds against stand-ins for VaM's API, so a call to a VaM method that doesn't exist only fails in VaM. `tools/check-plugin.ps1 -Vam <folder>` builds the same sources against the VaM installed on the machine; it only reads VaM's .dll files.
+
+Acceptance criteria:
+- [x] Fails with the compiler error when the plugin calls a VaM method that doesn't exist
+- [x] Passes on the current plugin; nothing in the VaM folder is written
+
 #### P2-1 Look filters and search (Shared)
 
 Search by creator and name; filters: tags, favorites, collections, no preset, missing dependencies, modified physics (once P5 exports it). Pure logic over `PluginIndex`.
