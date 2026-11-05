@@ -662,7 +662,9 @@ Acceptance criteria:
 One pass over every look without a preset: extract every Person atom, then a review list to delete the ones you don't want.
 
 Acceptance criteria:
-- [ ] Progress, cancel, and a summary of what was written
+- [x] Progress, cancel, and a summary of what was written (`PresetGeneration.Progress` / `Summary`; one look per frame, Cancel stops after the current look)
+- [x] Review list of everything generated this session; deleting one removes its appearance preset, thumbnail and physics presets
+- [ ] **verify in VaM**: a run over your library finishes without stalling VaM, and Cancel stops it
 
 #### P5-1 Physics diff (Shared)
 
