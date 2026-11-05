@@ -89,9 +89,9 @@ namespace VarManager.Plugin
                     continue;
                 text.Append(look.FullName);
                 if (look.Favorite)
-                    text.Append("  ♥");
+                    text.Append("  \u2665");
                 if (look.Rating > 0)
-                    text.Append("  ").Append(new string('★', look.Rating));
+                    text.Append("  ").Append(new string('\u2605', look.Rating));
                 if (look.NeedsPreset)
                     text.Append("  (no preset)");
                 if (look.MissingDependencies.Count > 0)
@@ -99,7 +99,7 @@ namespace VarManager.Plugin
                 text.Append('\n');
                 if (++shown >= 200)
                 {
-                    text.Append("…\n");
+                    text.Append("\u2026\n");
                     break;
                 }
             }
