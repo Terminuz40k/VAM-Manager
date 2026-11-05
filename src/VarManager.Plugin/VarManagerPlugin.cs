@@ -98,10 +98,12 @@ namespace VarManager.Plugin
                 return;
             }
 
+            // Counted per package, as the list shows them (P2-5).
+            var packages = LookFilter.OnePerPackage(_index.Looks);
             var installed = 0;
             var withoutPreset = 0;
             var missing = 0;
-            foreach (var look in _index.Looks)
+            foreach (var look in packages)
             {
                 if (look.Installed)
                     installed++;
@@ -113,11 +115,12 @@ namespace VarManager.Plugin
             var shown = LookFilter.Apply(_index.Looks, _query);
             _status.val = string.Format(
                 "{0} looks ({1} installed) from Var Manager, exported {2}.\n{3} have no appearance preset; {4} are missing dependencies.\nShowing {5}.",
-                _index.Looks.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(shown.Count, installed));
+                packages.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(shown.Count, installed));
 
             var text = new StringBuilder();
             int pages;
-            foreach (var look in LookFilter.Page(shown, 0, MaxListed, out pages))
+            var listed = LookFilter.Page(shown, 0, MaxListed, out pages);
+            foreach (var look in listed)
             {
                 text.Append(look.FullName);
                 if (look.Favorite)
@@ -130,8 +133,7 @@ namespace VarManager.Plugin
                     text.Append("  (").Append(look.MissingDependencies.Count).Append(" missing)");
                 text.Append('\n');
             }
-            if (pages > 1)
-                text.Append("\u2026\n");
+            text.Append(LookFilter.More(listed.Count, shown.Count));
             _looks.val = text.ToString();
         }
     }

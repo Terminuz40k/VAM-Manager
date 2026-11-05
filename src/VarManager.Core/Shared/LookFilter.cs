@@ -57,10 +57,11 @@ namespace VarManager.Core.Shared
     /// <remarks>Plugin-compatible: pure logic over <see cref="PluginLook"/>, C# 7.3.</remarks>
     public static class LookFilter
     {
+        /// <summary>One look per package (P2-5): the filters and order apply to what <see cref="OnePerPackage"/> picks.</summary>
         public static List<PluginLook> Apply(IEnumerable<PluginLook> looks, LookQuery query)
         {
             var words = (query.Search ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-            var shown = (looks ?? Enumerable.Empty<PluginLook>()).Where(look =>
+            var shown = OnePerPackage(looks).Where(look =>
                 (query.IncludeNotInstalled || look.Installed)
                 && words.All(w => Contains(look.Creator, w) || Contains(look.Package, w) || Contains(look.FullName, w))
                 && (!query.FavoritesOnly || look.Favorite)
@@ -69,6 +70,31 @@ namespace VarManager.Core.Shared
                 && (string.IsNullOrEmpty(query.Tag) || look.Tags.Any(t => Same(t, query.Tag)))
                 && (string.IsNullOrEmpty(query.Collection) || look.Collections.Any(c => Same(c, query.Collection))));
             return Order(shown, query.Sort).ToList();
+        }
+
+        /// <summary>
+        /// Each package (Creator.Package, ignoring case) once: its newest installed version, or its
+        /// newest version when none is installed. Favorites, ratings and tags belong to the package,
+        /// so every version carries the same ones.
+        /// </summary>
+        public static List<PluginLook> OnePerPackage(IEnumerable<PluginLook> looks)
+        {
+            return (looks ?? Enumerable.Empty<PluginLook>())
+                .Where(l => l != null)
+                .GroupBy(Id, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderByDescending(l => l.Installed).ThenByDescending(l => l.Version).First())
+                .ToList();
+        }
+
+        /// <summary>"… and 1,234 more" under a shortened list; empty when nothing is left out.</summary>
+        public static string More(int shown, int total)
+        {
+            return total > shown ? "\u2026 and " + (total - shown).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " more" : "";
+        }
+
+        private static string Id(PluginLook look)
+        {
+            return !string.IsNullOrEmpty(look.PackageId) ? look.PackageId : (look.Creator ?? "") + "." + (look.Package ?? "");
         }
 
         /// <summary>The page of <paramref name="looks"/> to show, and how many pages there are, for a grid of <paramref name="pageSize"/> tiles.</summary>
