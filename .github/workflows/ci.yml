@@ -37,16 +37,20 @@ jobs:
           if ($extra) { throw "Publish output is not a single exe: $($extra.Name -join ', ')" }
 
       # The exe is ~65 MB: keep it only for main, and briefly, to stay under the artifact storage quota.
+      # Uploads are extras: a full quota must never fail a build whose tests passed.
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
+        continue-on-error: true
         with:
           name: VarManager-win-x64
           path: publish/VarManager.exe
           if-no-files-found: error
           retention-days: 7
 
+      # Test results are only needed to read a failure.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
+        continue-on-error: true
         with:
           name: test-results
           path: TestResults
