@@ -157,7 +157,8 @@ public class ArchiveStatusTests : IDisposable
 
         var checks = reports.Where(r => r.Phase == ScanPhase.CheckingArchive).ToList();
         Assert.Equal(new ScanProgress(0, 2, null, ScanPhase.CheckingArchive), checks[0]);
-        Assert.Equal(2, checks[^1].Done);
+        // Files are hashed in parallel; the reports still count up, so the last says all done.
+        Assert.Equal([0, 1, 2], checks.Select(c => c.Done));
     }
 
     [Fact]
