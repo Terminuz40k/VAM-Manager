@@ -305,8 +305,11 @@ public partial class App : Application
                 parts.Add($"{refused.Count:N0} not staged: {refused[0].Package.FullName}: {refused[0].Problem}");
             return string.Join(" · ", parts);
         }
+        // Presets the plugin generated (P4-4), from the own-content scan of the same Refresh.
+        var generatedPresets = new GeneratedPresets(ownContent.Current, settingsSection.Validation.Vam?.Root);
         foreach (var section in new[] { librarySection, looksSection })
         {
+            section.GeneratedPreset = record => generatedPresets.For(record);
             section.DebloatStager = StageDebloatAsync;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;
@@ -324,7 +327,16 @@ public partial class App : Application
             groups => Task.FromResult(DuplicateRemoval.Notice(
                 groups.Sum(g => g.Extras.Count),
                 DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages))));
-        ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(cleanupSection.Invalidate);
+        ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            cleanupSection.Invalidate();
+            var found = new GeneratedPresets(ownContent.Current, settingsSection.Validation.Vam?.Root);
+            if (found.SameAs(generatedPresets))
+                return;
+            generatedPresets = found;
+            librarySection.Load(library.Current);
+            looksSection.Load(library.Current);
+        });
         user.Changed += (_, _) => cleanupSection.Invalidate();
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.

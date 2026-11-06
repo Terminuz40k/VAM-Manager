@@ -46,6 +46,25 @@ public class OwnContentTests : IDisposable
     }
 
     [Fact]
+    public void Generated_presets_are_found_by_their_package_folder()
+    {
+        Write(@"Custom\Atom\Person\Appearance\Velvet\Noor\Preset_Noor_Person.vap", "{}");
+        Write(@"Custom\Atom\Person\Appearance\Me\Look.vap", "{}");
+        Write(@"Custom\Atom\Person\BreastPhysics\Kestrel\Hana\Preset_Hana_Person.vap", "{}");
+        var index = OwnContentScanner.Refresh(new OwnContentIndex(), Roots);
+
+        var generated = new GeneratedPresets(index, _vam);
+
+        static IndexRecord Rec(string creator, string package) => new() { Path = "x.var", Location = PackageLocation.AddonPackages, Creator = creator, Package = package };
+        Assert.True(generated.For(Rec("velvet", "NOOR")));
+        Assert.False(generated.For(Rec("Kestrel", "Hana")));
+        Assert.False(generated.For(Rec("Me", "Look")));
+        Assert.False(new GeneratedPresets(index, null).For(Rec("Velvet", "Noor")));
+        Assert.True(generated.SameAs(new GeneratedPresets(index, _vam)));
+        Assert.False(generated.SameAs(GeneratedPresets.None));
+    }
+
+    [Fact]
     public void A_refresh_only_reads_files_that_changed()
     {
         var scene = Write(@"Saves\scene\Evening.json", """{ "a" : "Gale.Bob.3:/x" }""");

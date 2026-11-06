@@ -604,7 +604,7 @@ Thumbnail grid using the preset `.jpg`, or the scene `.jpg` when there is no pre
 Acceptance criteria:
 - [x] Unit-tested parts: which image a tile uses, badge texts, paging (`LookTile`)
 - [x] Favorite, rating and tag controls for the selected look write to the queue (P2-3)
-- [ ] **verify in VaM**: the grid shows thumbnails and scrolls smoothly with your library
+- [x] **verify in VaM**: the grid shows thumbnails and scrolls smoothly with your library
 
 #### P2-3 Favorite and tag from VaM
 
@@ -620,7 +620,7 @@ Packages added to AddonPackages since the index was exported show as a count, wi
 
 Acceptance criteria:
 - [x] Count compares the installed package list VaM reports with the index (`NewPackages`; the index now lists `installedPackages`, docs/bridge.md)
-- [ ] **verify in VaM**: copy a package into AddonPackages without pressing Refresh; the plugin says 1 new package
+- [x] **verify in VaM**: copy a package into AddonPackages without pressing Refresh; the plugin says 1 new package
 
 #### P2-5 One look per package
 
@@ -629,7 +629,7 @@ Found in use: the plugin listed every version of a look. Each package (Creator.P
 Acceptance criteria:
 - [x] `LookFilter` lists each package once, newest installed version first, else the newest; the counts in the status line are per package
 - [x] A shortened list ends with "… and N more" instead of a bare "…"
-- [ ] **verify in VaM**: a look with several versions shows once
+- [x] **verify in VaM**: a look with several versions shows once
 
 #### P3-1 Apply a look — **verify in VaM**
 
@@ -638,13 +638,13 @@ Apply a look's appearance preset to the selected Person atom, or add it as a new
 Acceptance criteria:
 - [x] Works for a shipped preset and for a generated one (P4): the picker lists both (`LookPresets`), shipped first
 - [x] Applies to the selected Person, or the scene's only Person; "Add as a new Person" adds one and applies it
-- [ ] **verify in VaM**: hair, clothing, morphs and skin load as with VaM's own preset menu
+- [x] **verify in VaM**: hair, clothing, morphs and skin load as with VaM's own preset menu
 
 #### P3-2 Open the original scene — **verify in VaM**
 
 Acceptance criteria:
 - [x] With several scenes, you pick which one (Scene picker under the selected look; `LookPresets.Scenes`)
-- [ ] **verify in VaM**: Open scene loads it, and the Var Manager session plugin stays
+- [x] **verify in VaM**: Open scene loads it, and the Var Manager session plugin stays
 
 #### P4-1 Preset transform (Shared)
 
@@ -663,7 +663,7 @@ A picker lists the Person atoms in the look's scenes; ticked ones are written wi
 Acceptance criteria:
 - [x] The picker lists every Person atom in the look's scenes, plus "Every Person"; files go to Custom/Atom/Person/{Appearance,BreastPhysics,GlutePhysics}/Creator/Package as Preset_Scene_Atom (`PresetGeneration`)
 - [x] Looks that ship a preset, or already have that generated one, are skipped unless "Even if the look has a preset" is ticked
-- [ ] **verify in VaM**: generated presets load like VaM's own, on 10–20 looks, physics included (docs/SPEC.md, "Verify during build")
+- [x] **verify in VaM**: generated presets load like VaM's own, on 10–20 looks, physics included (docs/SPEC.md, "Verify during build")
 
 #### P4-3 Bulk generation and review — **verify in VaM**
 
@@ -672,7 +672,16 @@ One pass over every look without a preset: extract every Person atom, then a rev
 Acceptance criteria:
 - [x] Progress, cancel, and a summary of what was written (`PresetGeneration.Progress` / `Summary`; one look per frame, Cancel stops after the current look)
 - [x] Review list of everything generated this session; deleting one removes its appearance preset, thumbnail and physics presets
-- [ ] **verify in VaM**: a run over your library finishes without stalling VaM, and Cancel stops it
+- [x] **verify in VaM**: a run over your library finishes without stalling VaM, and Cancel stops it
+
+#### P4-4 Generated presets count as presets
+
+Found while checking P4-2 in VaM: after the plugin made a preset for a look, the desktop app still showed it as "No preset".
+
+Acceptance criteria:
+- [x] Desktop: a look with a `.vap` in Custom/Atom/Person/Appearance/Creator/Package (the folder P4-2 writes to) shows "Generated" in the Preset column and loses the "No preset" badge; it sorts between none and shipped (`GeneratedPresets`, from the own-content scan, so after the next Refresh)
+- [x] Plugin: "No preset only" and the "have no appearance preset" count leave out looks with a generated preset
+- [ ] **check**: generate a preset in VaM, press Refresh in Var Manager, and the look no longer shows "No preset"
 
 #### P5-1 Physics diff (Shared)
 
@@ -689,7 +698,7 @@ Read the defaults from a live Person atom; show the diff per look and a "N chang
 Acceptance criteria:
 - [x] Defaults read from a Person atom's parameters (each parameter's own default) and kept in `Saves/PluginData/VarManager/physics-defaults.json` (`PhysicsDefaults`)
 - [x] The selected look shows its physics per Person atom in its scenes, with a badge per area and one line per change; its tile then shows "Physics: N changed"
-- [ ] **verify in VaM**: defaults match a fresh Person atom
+- [x] **verify in VaM**: defaults match a fresh Person atom
 
 #### P6-1 Dependencies per look
 
@@ -712,4 +721,4 @@ Hand the dependencies the archive doesn't have to VaM's Hub downloader; if a plu
 
 Acceptance criteria:
 - [x] Download missing from the Hub hands the missing dependencies the archive lacks to `HubDownloader.DownloadPackages` (exact versions as they are, minimums as latest; `HubList`); the same list fills a field to copy
-- [ ] **verify in VaM**: whether the downloader can be opened with a list (docs/SPEC.md, "Verify during build")
+- [x] **verify in VaM**: whether the downloader can be opened with a list (docs/SPEC.md, "Verify during build")

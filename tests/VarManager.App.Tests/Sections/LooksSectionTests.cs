@@ -99,6 +99,17 @@ public sealed class LooksSectionTests : IDisposable
     }
 
     [Fact]
+    public void A_look_with_a_generated_preset_loses_the_badge()
+    {
+        _looks.GeneratedPreset = r => r.Package == "Noor";
+        _looks.Load(_index);
+
+        Assert.False(Row(_looks, "Noor").ShowsNoPresetBadge);
+        Assert.Equal("Generated", Row(_looks, "Noor").PresetText);
+        Assert.True(Row(_looks, "Noor").PresetRank < Row(_looks, "Hana").PresetRank);
+    }
+
+    [Fact]
     public void Marking_a_package_takes_effect_at_once_in_both_sections()
     {
         Select(_library, "Room");

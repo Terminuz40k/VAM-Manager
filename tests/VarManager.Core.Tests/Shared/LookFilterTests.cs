@@ -94,8 +94,15 @@ public class LookFilterTests
         Assert.False(new LookQuery { Tag = "x" }.IsEmpty);
     }
 
+    [Fact]
+    public void No_preset_only_leaves_out_looks_with_a_generated_preset()
+    {
+        var shown = LookFilter.Apply(Looks, new LookQuery { NoPresetOnly = true }, look => look.Package == "Zed");
+        Assert.Equal(["Kestrel.Ivy.2"], shown.Select(l => l.FullName));
+    }
+
     [Theory]
-    [InlineData(LookSort.Name, "Gale.Hana.1,Kestrel.Hana.1,Kestrel.Ivy.2,Moss.Zed.1")]
+    [InlineData(LookSort.Name,"Gale.Hana.1,Kestrel.Hana.1,Kestrel.Ivy.2,Moss.Zed.1")]
     [InlineData(LookSort.Rating, "Gale.Hana.1,Kestrel.Ivy.2,Kestrel.Hana.1,Moss.Zed.1")]
     [InlineData(LookSort.Size, "Kestrel.Ivy.2,Kestrel.Hana.1,Gale.Hana.1,Moss.Zed.1")]
     public void Other_orders_on_request(int sort, string expected)
