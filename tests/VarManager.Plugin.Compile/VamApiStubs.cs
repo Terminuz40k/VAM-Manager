@@ -101,8 +101,16 @@ namespace UnityEngine.UI
 
 namespace MVR.FileManagementSecure
 {
+    public class ShortCut
+    {
+        public string path;
+        public string package;
+    }
+
     public static class FileManagerSecure
     {
+        public static System.Collections.Generic.List<ShortCut> GetShortCutsForDirectory(string dir, bool allowNavigationAboveRegularDirectories = false, bool useFullPaths = false, bool generateAllFlattenedShortcut = false, bool includeRegularDirsInFlattenedShortcut = false) { return null; }
+
         public static bool FileExists(string path, bool onlySystemFiles = false) { return false; }
 
         public static bool DirectoryExists(string path, bool onlySystemDirectories = false) { return false; }

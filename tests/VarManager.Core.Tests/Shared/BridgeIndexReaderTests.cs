@@ -52,6 +52,8 @@ public class BridgeIndexReaderTests : IDisposable
         Assert.Equal(5, look.Rating);
         Assert.Equal(["Bobs & \"quotes\""], look.Tags);
         Assert.Equal(["Bobs & \"quotes\""], read.Tags);
+        Assert.True(read.ListsInstalledPackages);
+        Assert.Equal(["Kestrel.Hana.1"], read.InstalledPackages);
     }
 
     [Fact]

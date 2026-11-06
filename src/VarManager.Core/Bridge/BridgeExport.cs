@@ -79,6 +79,9 @@ public sealed class BridgeIndexFile : IVersionedData
 
     /// <summary>Every collection, sorted.</summary>
     public List<string> Collections { get; set; } = [];
+
+    /// <summary>Full name of every package in AddonPackages, sorted, so the plugin can tell which ones are new (P2-4).</summary>
+    public List<string> InstalledPackages { get; set; } = [];
 }
 
 /// <summary>Builds and writes the plugin's index (D13-1): looks only, with dependency status and your marks.</summary>
@@ -137,6 +140,7 @@ public static class BridgeExporter
             Looks = [.. looks.OrderBy(l => l.FullName, StringComparer.OrdinalIgnoreCase)],
             Tags = [.. user.AllTags().Select(t => t.Tag)],
             Collections = [.. user.AllCollections().Select(c => c.Name)],
+            InstalledPackages = [.. installed.Order(StringComparer.OrdinalIgnoreCase)],
         };
     }
 

@@ -43,7 +43,8 @@ Written after every Refresh and whenever your tags, favorites, ratings, collecti
     }
   ],
   "tags": [ "blonde" ],
-  "collections": [ "Keepers" ]
+  "collections": [ "Keepers" ],
+  "installedPackages": [ "Gale.Bob.3", "Kestrel.Hana.1" ]
 }
 ```
 
@@ -58,6 +59,7 @@ Written after every Refresh and whenever your tags, favorites, ratings, collecti
 | `missingDependencies` | References at any depth that nothing in AddonPackages satisfies (VaM shows the package red for these). |
 | `restorableFromArchive` | Missing references the archive holds a package for; the plugin can ask for a restore. |
 | `rating` | 1 to 5; 0 for no rating. |
+| `installedPackages` | Full name of every package in AddonPackages at export, looks or not. The plugin compares it with the packages VaM has to count new ones (P2-4). Added without a schema change: older indexes lack it, and the plugin then asks for a newer desktop app. |
 
 ## queue.json (plugin → desktop)
 
