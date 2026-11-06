@@ -1,35 +1,55 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text;
 using MVR.FileManagementSecure;
 using UnityEngine;
+using UnityEngine.UI;
 using VarManager.Core.Shared;
 
 namespace VarManager.Plugin
 {
     /// <summary>
-    /// Var Manager inside VaM (P1): a session plugin that reads the index the desktop app writes to
-    /// Saves/PluginData/VarManager/index.json (docs/bridge.md) and shows what it found. The list can
-    /// be narrowed and ordered with the look browser's filters (P2-1); the thumbnail grid (P2-2) and
-    /// actions (P3) build on this.
+    /// Var Manager inside VaM: a session plugin that reads the index the desktop app writes to
+    /// Saves/PluginData/VarManager/index.json (docs/bridge.md) and shows the looks as a paged grid of
+    /// thumbnails (P2-2), narrowed and ordered with the look browser's filters (P2-1). Favorites,
+    /// ratings and tags go to the desktop app through the queue (P2-3).
     /// </summary>
     /// <remarks>
     /// Compiled by VaM's plugin compiler together with the plugin-compatible sources in Shared/, so
-    /// it sticks to the same old C# (see CLAUDE.md, "Shared code constraints").
+    /// it sticks to the same old C# (see CLAUDE.md, "Shared code constraints"). The left column holds
+    /// the controls and the selected look; the right column holds the tiles.
     /// </remarks>
     public class VarManagerPlugin : MVRScript
     {
         public const string IndexPath = "Saves/PluginData/VarManager/index.json";
 
-        /// <summary>Looks listed at once; the grid (P2-2) pages instead.</summary>
-        public const int MaxListed = 200;
+        private const string Any = "(any)";
+        private const float TileHeight = 300f;
 
         private static readonly List<string> SortNames = new List<string> { "Favorites first", "Name", "Rating", "Size" };
+        private static readonly List<string> RatingNames = new List<string> { "No rating", "1", "2", "3", "4", "5" };
 
         private readonly LookQuery _query = new LookQuery();
+        private readonly List<UIDynamicButton> _tiles = new List<UIDynamicButton>();
+        private readonly PluginLook[] _tileLooks = new PluginLook[LookTile.PageSize];
+        private readonly Dictionary<string, string> _images = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Texture2D> _textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, bool> _generated = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
         private JSONStorableString _status;
-        private JSONStorableString _looks;
+        private JSONStorableString _detail;
+        private JSONStorableString _search;
+        private JSONStorableString _tagInput;
+        private JSONStorableStringChooser _tagFilter;
+        private JSONStorableStringChooser _collectionFilter;
+        private JSONStorableStringChooser _rating;
         private PluginIndex _index;
+        private List<PluginLook> _shown = new List<PluginLook>();
+        private PluginLook _selected;
+        private int _page;
+        private int _pages = 1;
 
         public PluginIndex Index
         {
@@ -40,21 +60,8 @@ namespace VarManager.Plugin
         {
             try
             {
-                _status = new JSONStorableString("Status", "");
-                CreateTextField(_status).height = 120f;
-                var reload = CreateButton("Reload Var Manager's index");
-                reload.button.onClick.AddListener(Reload);
-                CreateToggle(new JSONStorableBool("Favorites only", false, on => { _query.FavoritesOnly = on; Show(); }));
-                CreateToggle(new JSONStorableBool("No preset only", false, on => { _query.NoPresetOnly = on; Show(); }));
-                CreateToggle(new JSONStorableBool("Missing dependencies only", false, on => { _query.MissingDependenciesOnly = on; Show(); }));
-                CreatePopup(new JSONStorableStringChooser("Sort", SortNames, SortNames[0], "Sort", name =>
-                {
-                    var at = SortNames.IndexOf(name);
-                    _query.Sort = at < 0 ? LookSort.Favorites : at;
-                    Show();
-                }));
-                _looks = new JSONStorableString("Looks", "");
-                CreateTextField(_looks, true).height = 1100f;
+                BuildControls();
+                BuildTiles();
                 Reload();
             }
             catch (Exception e)
@@ -63,14 +70,101 @@ namespace VarManager.Plugin
             }
         }
 
+        private void BuildControls()
+        {
+            _status = new JSONStorableString("Status", "");
+            CreateTextField(_status).height = 150f;
+            _search = new JSONStorableString("Search", "", (string text) =>
+            {
+                _query.Search = text ?? "";
+                _page = 0;
+                Show();
+            });
+            InputFor(_search, "Search");
+            CreateToggle(new JSONStorableBool("Favorites only", false, (bool on) => { _query.FavoritesOnly = on; _page = 0; Show(); }));
+            CreateToggle(new JSONStorableBool("No preset only", false, (bool on) => { _query.NoPresetOnly = on; _page = 0; Show(); }));
+            CreateToggle(new JSONStorableBool("Missing dependencies only", false, (bool on) => { _query.MissingDependenciesOnly = on; _page = 0; Show(); }));
+            CreateToggle(new JSONStorableBool("Include looks that aren't installed", false, (bool on) => { _query.IncludeNotInstalled = on; _page = 0; Show(); }));
+            CreatePopup(new JSONStorableStringChooser("Sort", SortNames, SortNames[0], "Sort", (string name) =>
+            {
+                var at = SortNames.IndexOf(name);
+                _query.Sort = at < 0 ? LookSort.Favorites : at;
+                _page = 0;
+                Show();
+            }));
+            _tagFilter = new JSONStorableStringChooser("Tag", new List<string> { Any }, Any, "Tag", (string tag) =>
+            {
+                _query.Tag = tag == Any ? null : tag;
+                _page = 0;
+                Show();
+            });
+            CreateScrollablePopup(_tagFilter);
+            _collectionFilter = new JSONStorableStringChooser("Collection", new List<string> { Any }, Any, "Collection", (string name) =>
+            {
+                _query.Collection = name == Any ? null : name;
+                _page = 0;
+                Show();
+            });
+            CreateScrollablePopup(_collectionFilter);
+            CreateButton("Previous page").button.onClick.AddListener(() => Turn(-1));
+            CreateButton("Next page").button.onClick.AddListener(() => Turn(1));
+            CreateButton("Reload Var Manager's index").button.onClick.AddListener(Reload);
+
+            _detail = new JSONStorableString("Look", "");
+            CreateTextField(_detail).height = 420f;
+            CreateButton("Favorite / unfavorite").button.onClick.AddListener(ToggleFavorite);
+            _rating = new JSONStorableStringChooser("Rating", RatingNames, RatingNames[0], "Rating", (string name) =>
+            {
+                var rating = RatingNames.IndexOf(name);
+                if (_selected == null || rating < 0 || rating == _selected.Rating)
+                    return;
+                var request = PluginQueue.NewRequest(PluginQueue.RatingType, _selected.PackageId, DateTimeOffset.Now);
+                request.Rating = rating;
+                Queue(request);
+            });
+            CreatePopup(_rating);
+            _tagInput = new JSONStorableString("Tag to add or remove", "");
+            InputFor(_tagInput, "Tag to add or remove");
+            CreateButton("Add tag").button.onClick.AddListener(() => QueueTag(PluginQueue.AddTag));
+            CreateButton("Remove tag").button.onClick.AddListener(() => QueueTag(PluginQueue.RemoveTag));
+        }
+
+        /// <summary>A one-line text field you can type in.</summary>
+        private void InputFor(JSONStorableString storable, string label)
+        {
+            CreateTextField(new JSONStorableString(label + " label", label)).height = 40f;
+            var field = CreateTextField(storable);
+            field.height = 50f;
+            field.backgroundColor = Color.white;
+            var input = field.gameObject.AddComponent<InputField>();
+            input.textComponent = field.UItext;
+            storable.inputField = input;
+        }
+
+        private void BuildTiles()
+        {
+            for (var i = 0; i < LookTile.PageSize; i++)
+            {
+                var tile = CreateButton("", true);
+                tile.height = TileHeight;
+                tile.buttonImage.preserveAspect = true;
+                tile.buttonText.alignment = TextAnchor.LowerCenter;
+                var slot = i;
+                tile.button.onClick.AddListener(() => Select(_tileLooks[slot]));
+                _tiles.Add(tile);
+            }
+        }
+
         /// <summary>Reads index.json again; the desktop app rewrites it after every Refresh.</summary>
         public void Reload()
         {
+            _images.Clear();
+            _generated.Clear();
             if (!FileManagerSecure.FileExists(IndexPath))
             {
                 _index = null;
                 _status.val = "No index from Var Manager yet.\nStart the Var Manager desktop app and press Refresh; it writes " + IndexPath + ".";
-                _looks.val = "";
+                Show();
                 return;
             }
 
@@ -81,60 +175,252 @@ namespace VarManager.Plugin
                 var done = FileManagerSecure.FileExists(PluginQueue.DonePath) ? FileManagerSecure.ReadAllText(PluginQueue.DonePath) : "";
                 PluginQueue.ShowPending(_index, PluginQueue.Pending(FileManagerSecure.ReadAllText(PluginQueue.QueuePath), done));
             }
+            if (_index.Error == null)
+            {
+                Choices(_tagFilter, _index.Tags);
+                Choices(_collectionFilter, _index.Collections);
+                // Keep the selection across a reload; the look object is a new one.
+                _selected = _selected == null ? null : LookFilter.OnePerPackage(_index.Looks)
+                    .FirstOrDefault(l => string.Equals(l.PackageId, _selected.PackageId, StringComparison.OrdinalIgnoreCase));
+            }
             Show();
         }
 
-        /// <summary>Shows the counts and the looks the filters let through.</summary>
+        private static void Choices(JSONStorableStringChooser chooser, List<string> names)
+        {
+            var choices = new List<string> { Any };
+            choices.AddRange(names);
+            chooser.choices = choices;
+            if (!choices.Contains(chooser.val))
+                chooser.val = Any;
+        }
+
+        /// <summary>Shows the counts, the current page of tiles and the selected look.</summary>
         private void Show()
         {
-            if (_status == null || _looks == null)
+            if (_status == null || _tiles.Count == 0)
                 return;
-            if (_index == null)
-                return;
-            if (_index.Error != null)
+            if (_index == null || _index.Error != null)
             {
-                _status.val = _index.Error;
-                _looks.val = "";
+                if (_index != null)
+                    _status.val = _index.Error;
+                _shown = new List<PluginLook>();
+                ShowTiles();
+                ShowDetail();
                 return;
             }
 
-            // Counted per package, as the list shows them (P2-5).
+            // Counted per package, as the grid shows them (P2-5).
             var packages = LookFilter.OnePerPackage(_index.Looks);
-            var installed = 0;
-            var withoutPreset = 0;
-            var missing = 0;
-            foreach (var look in packages)
-            {
-                if (look.Installed)
-                    installed++;
-                if (look.NeedsPreset)
-                    withoutPreset++;
-                if (look.MissingDependencies.Count > 0)
-                    missing++;
-            }
-            var shown = LookFilter.Apply(_index.Looks, _query);
+            var installed = packages.Count(l => l.Installed);
+            var withoutPreset = packages.Count(l => l.NeedsPreset);
+            var missing = packages.Count(l => l.MissingDependencies.Count > 0);
+            _shown = LookFilter.Apply(_index.Looks, _query);
+            LookFilter.Page(_shown, _page, LookTile.PageSize, out _pages);
+            _page = Math.Min(Math.Max(0, _page), _pages - 1);
             _status.val = string.Format(
-                "{0} looks ({1} installed) from Var Manager, exported {2}.\n{3} have no appearance preset; {4} are missing dependencies.\nShowing {5}.",
-                packages.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(shown.Count, installed));
+                "{0} looks ({1} installed) from Var Manager, exported {2}.\n{3} have no appearance preset; {4} are missing dependencies.\nShowing {5}. {6}.",
+                packages.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(_shown.Count, installed), LookTile.PageText(_page, _pages));
+            ShowTiles();
+            ShowDetail();
+        }
 
-            var text = new StringBuilder();
+        private void Turn(int by)
+        {
+            _page = Math.Min(Math.Max(0, _page + by), _pages - 1);
+            Show();
+        }
+
+        private void ShowTiles()
+        {
             int pages;
-            var listed = LookFilter.Page(shown, 0, MaxListed, out pages);
-            foreach (var look in listed)
+            var page = LookFilter.Page(_shown, _page, LookTile.PageSize, out pages);
+            for (var i = 0; i < _tiles.Count; i++)
             {
-                text.Append(look.FullName);
-                if (look.Favorite)
-                    text.Append("  \u2665");
-                if (look.Rating > 0)
-                    text.Append("  ").Append(new string('\u2605', look.Rating));
-                if (look.NeedsPreset)
-                    text.Append("  (no preset)");
-                if (look.MissingDependencies.Count > 0)
-                    text.Append("  (").Append(look.MissingDependencies.Count).Append(" missing)");
-                text.Append('\n');
+                var tile = _tiles[i];
+                var look = i < page.Count ? page[i] : null;
+                _tileLooks[i] = look;
+                tile.gameObject.SetActive(look != null);
+                if (look == null)
+                    continue;
+                tile.label = LookTile.Text(look, PresetOf(look));
+                tile.buttonImage.sprite = null;
+                tile.buttonColor = Color.gray;
+                tile.textColor = Color.white;
+                LoadImage(i, look);
             }
-            text.Append(LookFilter.More(listed.Count, shown.Count));
-            _looks.val = text.ToString();
+        }
+
+        private int PresetOf(PluginLook look)
+        {
+            return LookTile.Preset(look, HasGenerated(look));
+        }
+
+        /// <summary>True when P4 wrote presets for the look into Custom/Atom/Person/Appearance/Creator/Package.</summary>
+        private bool HasGenerated(PluginLook look)
+        {
+            if (look.AppearancePresets > 0)
+                return false;
+            bool found;
+            if (_generated.TryGetValue(look.PackageId ?? "", out found))
+                return found;
+            found = false;
+            try
+            {
+                var folder = PresetTransform.Folder(PresetTransform.AppearanceRoot, look.Creator, look.Package);
+                found = FileManagerSecure.DirectoryExists(folder) && FileManagerSecure.GetFiles(folder, "*.vap").Length > 0;
+            }
+            catch (Exception e)
+            {
+                SuperController.LogMessage("Var Manager: couldn't look for generated presets of " + look.FullName + ": " + e.Message);
+            }
+            _generated[look.PackageId ?? ""] = found;
+            return found;
+        }
+
+        /// <summary>Loads the tile's thumbnail through VaM's image loader, which caches thumbnails itself.</summary>
+        private void LoadImage(int slot, PluginLook look)
+        {
+            var path = ImageOf(look);
+            if (path == null)
+                return;
+            Texture2D texture;
+            if (_textures.TryGetValue(path, out texture) && texture != null)
+            {
+                ShowImage(_tiles[slot], texture);
+                return;
+            }
+            if (_textures.Count > 4 * LookTile.PageSize)
+                _textures.Clear();
+            var queued = new ImageLoaderThreaded.QueuedImage();
+            queued.imgPath = path;
+            queued.isThumbnail = true;
+            queued.callback = (ImageLoaderThreaded.QueuedImage done) =>
+            {
+                if (done.hadError || done.tex == null)
+                    return;
+                _textures[path] = done.tex;
+                // The tile may show another look by now.
+                if (_tileLooks[slot] == look)
+                    ShowImage(_tiles[slot], done.tex);
+            };
+            ImageLoaderThreaded.singleton.QueueThumbnail(queued);
+        }
+
+        private static void ShowImage(UIDynamicButton tile, Texture2D texture)
+        {
+            tile.buttonImage.sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+            tile.buttonColor = Color.white;
+        }
+
+        /// <summary>The look's image path, from the files in its preset and scene folders; null when it has none.</summary>
+        private string ImageOf(PluginLook look)
+        {
+            string path;
+            if (_images.TryGetValue(look.FullName, out path))
+                return path;
+            path = null;
+            try
+            {
+                var entries = new List<string>();
+                foreach (var folder in LookTile.ImageFolders)
+                    Collect(look.FullName + ":/" + folder, entries, 0);
+                path = LookTile.Images(look, entries.Select(LookTile.Entry)).FirstOrDefault(p => FileManagerSecure.FileExists(p));
+            }
+            catch (Exception e)
+            {
+                SuperController.LogMessage("Var Manager: couldn't find an image for " + look.FullName + ": " + e.Message);
+            }
+            _images[look.FullName] = path;
+            return path;
+        }
+
+        /// <summary>Every file under <paramref name="dir"/>, a few folders deep.</summary>
+        private static void Collect(string dir, List<string> into, int depth)
+        {
+            if (depth > 6 || !FileManagerSecure.DirectoryExists(dir))
+                return;
+            foreach (var file in FileManagerSecure.GetFiles(dir))
+                into.Add(Child(dir, file));
+            foreach (var sub in FileManagerSecure.GetDirectories(dir))
+                Collect(Child(dir, sub), into, depth + 1);
+        }
+
+        /// <summary>A listed name as a full path, whether VaM returned the full path or only the name.</summary>
+        private static string Child(string dir, string name)
+        {
+            var normalized = name.Replace('\\', '/');
+            if (normalized.IndexOf(":/", StringComparison.Ordinal) >= 0 || normalized.StartsWith(dir, StringComparison.OrdinalIgnoreCase))
+                return normalized;
+            return dir.TrimEnd('/') + "/" + normalized.TrimStart('/');
+        }
+
+        private void Select(PluginLook look)
+        {
+            if (look == null)
+                return;
+            _selected = look;
+            ShowDetail();
+        }
+
+        private void ShowDetail()
+        {
+            if (_selected == null)
+            {
+                _detail.val = "Click a look to see it here.";
+                _rating.valNoCallback = RatingNames[0];
+                return;
+            }
+            var look = _selected;
+            var text = new StringBuilder();
+            text.Append(look.FullName).Append('\n');
+            text.Append(LookTile.Text(look, PresetOf(look))).Append("\n\n");
+            text.Append("Why it's a look: ").Append(look.LookReason).Append('\n');
+            text.Append("Size: ").Append((look.Size / 1048576.0).ToString("N1", CultureInfo.InvariantCulture)).Append(" MB\n");
+            text.Append("Appearance presets: ").Append(look.AppearancePresets).Append('\n');
+            text.Append("Scenes: ").Append(look.Scenes.Count).Append('\n');
+            if (look.Tags.Count > 0)
+                text.Append("Tags: ").Append(string.Join(", ", look.Tags.ToArray())).Append('\n');
+            if (look.Collections.Count > 0)
+                text.Append("Collections: ").Append(string.Join(", ", look.Collections.ToArray())).Append('\n');
+            _detail.val = text.ToString();
+            _rating.valNoCallback = RatingNames[Math.Min(5, Math.Max(0, look.Rating))];
+        }
+
+        private void ToggleFavorite()
+        {
+            if (_selected == null)
+                return;
+            var request = PluginQueue.NewRequest(PluginQueue.FavoriteType, _selected.PackageId, DateTimeOffset.Now);
+            request.Favorite = !_selected.Favorite;
+            Queue(request);
+        }
+
+        private void QueueTag(string type)
+        {
+            var tag = (_tagInput.val ?? "").Trim();
+            if (_selected == null || tag.Length == 0)
+                return;
+            var request = PluginQueue.NewRequest(type, _selected.PackageId, DateTimeOffset.Now);
+            request.Tag = tag;
+            Queue(request);
+            _tagInput.val = "";
+        }
+
+        /// <summary>Adds a request to queue.json for the desktop app, then shows it on the look at once.</summary>
+        private void Queue(PluginRequest request)
+        {
+            try
+            {
+                var existing = FileManagerSecure.FileExists(PluginQueue.QueuePath) ? FileManagerSecure.ReadAllText(PluginQueue.QueuePath) : null;
+                FileManagerSecure.WriteAllText(PluginQueue.QueuePath, PluginQueue.Append(existing, request));
+            }
+            catch (Exception e)
+            {
+                SuperController.LogError("Var Manager: couldn't write " + PluginQueue.QueuePath + ": " + e.Message);
+                return;
+            }
+            Reload();
         }
     }
 }

@@ -1,24 +1,102 @@
 // Stand-ins for the parts of VaM's API the plugin uses, with the same names and shapes, so the
-// plugin sources compile outside VaM. Only signatures matter; nothing here runs.
+// plugin sources compile outside VaM. Only signatures matter; nothing here runs. On a machine with
+// VaM, tools/check-plugin.ps1 compiles against the real assemblies instead.
 namespace UnityEngine.Events
 {
+    public delegate void UnityAction();
+
     public class UnityEvent
     {
-        public void AddListener(System.Action call) { }
-    }
-}
-
-namespace UnityEngine.UI
-{
-    public class Button
-    {
-        public UnityEngine.Events.UnityEvent onClick = new UnityEngine.Events.UnityEvent();
+        public void AddListener(UnityAction call) { }
     }
 }
 
 namespace UnityEngine
 {
-    public class MonoBehaviour { }
+    public enum TextAnchor { UpperLeft, UpperCenter, UpperRight, MiddleLeft, MiddleCenter, MiddleRight, LowerLeft, LowerCenter, LowerRight }
+
+    public class Object { }
+
+    public class Component : Object
+    {
+        public GameObject gameObject { get { return null; } }
+    }
+
+    public class Behaviour : Component { }
+
+    public class MonoBehaviour : Behaviour
+    {
+        public Coroutine StartCoroutine(System.Collections.IEnumerator routine) { return null; }
+
+        public void StopCoroutine(Coroutine routine) { }
+    }
+
+    public class Coroutine { }
+
+    public class GameObject : Object
+    {
+        public T AddComponent<T>() where T : Component { return null; }
+
+        public void SetActive(bool value) { }
+    }
+
+    public struct Color
+    {
+        public static Color white { get { return new Color(); } }
+
+        public static Color gray { get { return new Color(); } }
+    }
+
+    public struct Vector2
+    {
+        public Vector2(float x, float y) { }
+    }
+
+    public struct Rect
+    {
+        public Rect(float x, float y, float width, float height) { }
+    }
+
+    public class Texture : Object
+    {
+        public int width { get { return 0; } }
+
+        public int height { get { return 0; } }
+    }
+
+    public class Texture2D : Texture { }
+
+    public class Sprite : Object
+    {
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) { return null; }
+    }
+}
+
+namespace UnityEngine.UI
+{
+    public class Graphic : MonoBehaviour { }
+
+    public class Text : Graphic
+    {
+        public TextAnchor alignment { get; set; }
+    }
+
+    public class Image : Graphic
+    {
+        public Sprite sprite { get; set; }
+
+        public bool preserveAspect { get; set; }
+    }
+
+    public class Button : MonoBehaviour
+    {
+        public UnityEngine.Events.UnityEvent onClick = new UnityEngine.Events.UnityEvent();
+    }
+
+    public class InputField : MonoBehaviour
+    {
+        public Text textComponent { get; set; }
+    }
 }
 
 namespace MVR.FileManagementSecure
@@ -27,7 +105,33 @@ namespace MVR.FileManagementSecure
     {
         public static bool FileExists(string path, bool onlySystemFiles = false) { return false; }
 
+        public static bool DirectoryExists(string path, bool onlySystemDirectories = false) { return false; }
+
+        public static string[] GetFiles(string dir, string pattern = null) { return new string[0]; }
+
+        public static string[] GetDirectories(string dir, string pattern = null) { return new string[0]; }
+
         public static string ReadAllText(string path) { return ""; }
+
+        public static void WriteAllText(string path, string text) { }
+    }
+}
+
+public class ImageLoaderThreaded : UnityEngine.MonoBehaviour
+{
+    public delegate void ImageLoaderCallback(QueuedImage qi);
+
+    public static ImageLoaderThreaded singleton;
+
+    public void QueueThumbnail(QueuedImage qi) { }
+
+    public class QueuedImage
+    {
+        public string imgPath;
+        public bool isThumbnail;
+        public bool hadError;
+        public UnityEngine.Texture2D tex;
+        public ImageLoaderCallback callback;
     }
 }
 
@@ -39,9 +143,22 @@ public class UIDynamic : UnityEngine.MonoBehaviour
 public class UIDynamicButton : UIDynamic
 {
     public UnityEngine.UI.Button button = new UnityEngine.UI.Button();
+    public UnityEngine.UI.Text buttonText;
+    public UnityEngine.UI.Image buttonImage;
+
+    public string label { get; set; }
+
+    public UnityEngine.Color buttonColor { get; set; }
+
+    public UnityEngine.Color textColor { get; set; }
 }
 
-public class UIDynamicTextField : UIDynamic { }
+public class UIDynamicTextField : UIDynamic
+{
+    public UnityEngine.UI.Text UItext;
+
+    public UnityEngine.Color backgroundColor { get; set; }
+}
 
 public class UIDynamicToggle : UIDynamic { }
 
@@ -54,6 +171,8 @@ public class JSONStorableBool
     public JSONStorableBool(string paramName, bool startingValue, SetBoolCallback callback) { val = startingValue; }
 
     public bool val { get; set; }
+
+    public bool valNoCallback { get; set; }
 }
 
 public class JSONStorableStringChooser
@@ -62,14 +181,24 @@ public class JSONStorableStringChooser
 
     public JSONStorableStringChooser(string paramName, System.Collections.Generic.List<string> choicesList, string startingValue, string displayName, SetStringCallback callback) { val = startingValue; }
 
+    public System.Collections.Generic.List<string> choices { get; set; }
+
     public string val { get; set; }
+
+    public string valNoCallback { get; set; }
 }
 
 public class JSONStorableString
 {
+    public delegate void SetStringCallback(string val);
+
     public JSONStorableString(string name, string startingValue) { val = startingValue; }
 
+    public JSONStorableString(string name, string startingValue, SetStringCallback callback) { val = startingValue; }
+
     public string val { get; set; }
+
+    public UnityEngine.UI.InputField inputField { get; set; }
 }
 
 public class SuperController
@@ -90,4 +219,6 @@ public class MVRScript : UnityEngine.MonoBehaviour
     public UIDynamicToggle CreateToggle(JSONStorableBool jsb, bool rightSide = false) { return new UIDynamicToggle(); }
 
     public UIDynamicPopup CreatePopup(JSONStorableStringChooser jsc, bool rightSide = false) { return new UIDynamicPopup(); }
+
+    public UIDynamicPopup CreateScrollablePopup(JSONStorableStringChooser jsc, bool rightSide = false) { return new UIDynamicPopup(); }
 }
