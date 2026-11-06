@@ -6,6 +6,89 @@
              xmlns:sections="clr-namespace:VarManager.App.Sections"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance sections:InboxSectionViewModel}">
+    <UserControl.Resources>
+        <Style x:Key="InboxBadgeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorInverseBrush}" />
+        </Style>
+
+        <!--
+            An inbox tile (D14-4): thumbnail or the creator's initials, the class and a queued mark
+            top left, the selection checkbox top right, then creator, package and version, and the
+            chosen action. The action is changed in the detail pane or the list.
+        -->
+        <DataTemplate x:Key="InboxTileTemplate" DataType="{x:Type sections:InboxRowViewModel}">
+            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="6" BorderThickness="2"
+                    Width="{x:Static sections:InboxSectionViewModel.TileSize}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    ToolTip="{Binding Note}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="{Binding DataContext.TileImageHeight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border CornerRadius="4,4,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
+                        <Grid>
+                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="34" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top">
+                        <Border x:Name="ClassBadge" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left"
+                                Background="{DynamicResource SystemFillColorNeutralBrush}">
+                            <TextBlock Style="{StaticResource InboxBadgeText}" Text="{Binding ClassText}" />
+                        </Border>
+                        <Border Margin="0,4,0,0" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left"
+                                Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                Visibility="{Binding IsQueued, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource InboxBadgeText}" Text="Queued"
+                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                        </Border>
+                    </StackPanel>
+
+                    <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False" Visibility="Collapsed"
+                              HorizontalAlignment="Right" VerticalAlignment="Top"
+                              IsChecked="{Binding IsSelected, Mode=OneWay}"
+                              Command="{Binding DataContext.Selection.ToggleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                              CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding FileName, StringFormat=Select {0}}" />
+
+                    <StackPanel Grid.Row="1" Margin="10,6,10,8">
+                        <TextBlock Text="{Binding Creator}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Margin="0,2,0,0" Text="{Binding ActionText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
+                    <Setter TargetName="Initials" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Class}" Value="Reupload">
+                    <Setter TargetName="ClassBadge" Property="Background" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Class}" Value="Unrecognised">
+                    <Setter TargetName="ClassBadge" Property="Background" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+                <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                </Trigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
     <DockPanel>
         <!-- What the last add staged, with a way to the Pending screen. -->
         <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
@@ -30,6 +113,12 @@
             </Grid.ColumnDefinitions>
             <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <ToggleButton Padding="8,6" IsChecked="{Binding IsGridMode, Mode=TwoWay}" ToolTip="Tiles" AutomationProperties.Name="Grid view">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xF0E2;" />
+                </ToggleButton>
+                <ToggleButton Margin="4,0,16,0" Padding="8,6" IsChecked="{Binding IsListMode, Mode=TwoWay}" ToolTip="List" AutomationProperties.Name="List view">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE8FD;" />
+                </ToggleButton>
                 <Button Padding="12,5" Content="Add selected to queue" Command="{Binding AddSelectedCommand}" />
                 <Button Margin="8,0,0,0" Padding="12,5" Content="Add all to queue" Command="{Binding AddAllCommand}"
                         Style="{DynamicResource AccentButtonStyle}"
@@ -38,7 +127,47 @@
         </Grid>
 
         <Grid>
-            <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+            <!-- Tiles (D14-4): a VirtualizingStackPanel over rows of tiles, as in the Library. -->
+            <ItemsControl x:Name="TileGrid" ItemsSource="{Binding TileRows}" Focusable="True" FocusVisualStyle="{x:Null}"
+                          Visibility="{Binding IsGridMode, Converter={StaticResource BoolToVisibility}}"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
+                          VirtualizingStackPanel.CleanUpVirtualizedItem="OnTileRowCleanUp"
+                          AutomationProperties.Name="Inbox tiles"
+                          SizeChanged="OnTileGridSizeChanged"
+                          PreviewMouseLeftButtonDown="OnTilePreviewMouseLeftButtonDown">
+                <ItemsControl.InputBindings>
+                    <KeyBinding Key="A" Modifiers="Control" Command="{Binding Selection.SelectAllCommand}" />
+                    <KeyBinding Key="Escape" Command="{Binding Selection.ClearCommand}" />
+                </ItemsControl.InputBindings>
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer CanContentScroll="True" Focusable="False" HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type sections:InboxTileRow}">
+                        <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource InboxTileTemplate}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}"
+                      Visibility="{Binding IsListMode, Converter={StaticResource BoolToVisibility}}" AutoGenerateColumns="False" IsReadOnly="True"
                       HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Extended" SelectionUnit="FullRow"
                       CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="38"
                       EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"

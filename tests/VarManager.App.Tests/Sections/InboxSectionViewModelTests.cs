@@ -75,6 +75,45 @@ public sealed class InboxSectionViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Tiles_share_the_selection_and_the_view_mode_is_remembered()
+    {
+        var state = new VarManager.Core.Settings.ListViewState();
+        _items = [Item("Dup.A.1", InboxClass.Duplicate), Item("Re.B.1", InboxClass.Reupload), Item("New.D.1", InboxClass.New)];
+        var vm = new InboxSectionViewModel(_queue, _ => _items, () => _archive, () => _addon, state: state);
+        await vm.LoadAsync(new PackageIndex());
+
+        Assert.True(vm.IsListMode);
+        vm.IsGridMode = true;
+        Assert.Equal("grid", state.ViewMode);
+
+        vm.GridWidth = 2 * InboxSectionViewModel.TileSize + 20;
+        Assert.Equal([2, 1], vm.TileRows.Select(r => r.Items.Count));
+
+        vm.Selection.Click(Row(vm, "Re.B.1"), ctrl: false, shift: false);
+        Assert.Same(Row(vm, "Re.B.1"), Assert.IsType<InboxFileDetailViewModel>(vm.Detail).Row);
+        vm.Selection.Click(Row(vm, "New.D.1"), ctrl: true, shift: false);
+        Assert.Equal(2, Assert.IsType<InboxSelectionViewModel>(vm.Detail).Rows.Count);
+        Assert.True(Row(vm, "New.D.1").IsSelected);
+
+        vm.SetSelection([Row(vm, "Dup.A.1")]);
+        Assert.False(Row(vm, "New.D.1").IsSelected);
+        Assert.True(Row(vm, "Dup.A.1").IsSelected);
+    }
+
+    [Fact]
+    public async Task A_tile_shows_package_version_and_action()
+    {
+        var vm = await Loaded();
+        var row = Row(vm, "New.D.1");
+
+        Assert.Equal("New", row.Creator);
+        Assert.Equal("D v1", row.Title);
+        Assert.Equal("Action: Import", row.ActionText);
+        row.Action = row.Actions.Single(a => a.Action == InboxAction.Skip);
+        Assert.Equal("Action: Skip", row.ActionText);
+    }
+
+    [Fact]
     public async Task An_action_for_a_multi_selection_updates_every_selected_row()
     {
         var vm = await Loaded();
