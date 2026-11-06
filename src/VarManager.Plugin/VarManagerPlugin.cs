@@ -48,6 +48,8 @@ namespace VarManager.Plugin
         private JSONStorableStringChooser _rating;
         private JSONStorableStringChooser _presetChooser;
         private List<LookChoice> _presets = new List<LookChoice>();
+        private JSONStorableStringChooser _sceneChooser;
+        private List<LookChoice> _scenes = new List<LookChoice>();
         private PluginIndex _index;
         private List<PluginLook> _shown = new List<PluginLook>();
         private PluginLook _selected;
@@ -119,6 +121,9 @@ namespace VarManager.Plugin
             CreateScrollablePopup(_presetChooser);
             CreateButton("Apply to selected Person").button.onClick.AddListener(ApplyToSelected);
             CreateButton("Add as a new Person").button.onClick.AddListener(() => StartCoroutine(AddPerson()));
+            _sceneChooser = new JSONStorableStringChooser("Scene", new List<string>(), "", "Scene");
+            CreateScrollablePopup(_sceneChooser);
+            CreateButton("Open scene").button.onClick.AddListener(OpenScene);
             CreateButton("Favorite / unfavorite").button.onClick.AddListener(ToggleFavorite);
             _rating = new JSONStorableStringChooser("Rating", RatingNames, RatingNames[0], "Rating", (string name) =>
             {
@@ -403,6 +408,28 @@ namespace VarManager.Plugin
             var labels = LookPresets.Labels(_presets);
             _presetChooser.choices = labels;
             _presetChooser.valNoCallback = labels.Count > 0 ? labels[0] : "";
+
+            _scenes = _selected == null ? new List<LookChoice>() : LookPresets.Scenes(_selected);
+            var scenes = LookPresets.Labels(_scenes);
+            _sceneChooser.choices = scenes;
+            _sceneChooser.valNoCallback = scenes.Count > 0 ? scenes[0] : "";
+        }
+
+        /// <summary>Loads the picked scene from inside the look's package, replacing the current scene (P3-2).</summary>
+        private void OpenScene()
+        {
+            var at = LookPresets.Labels(_scenes).IndexOf(_sceneChooser.val);
+            if (at < 0)
+            {
+                SuperController.LogMessage(_selected == null ? "Var Manager: click a look first." : "Var Manager: " + _selected.FullName + " has no scene.");
+                return;
+            }
+            if (!_selected.Installed)
+            {
+                SuperController.LogMessage("Var Manager: " + _selected.FullName + " isn't installed, so VaM can't open its scene. Enable it in Var Manager first.");
+                return;
+            }
+            SuperController.singleton.Load(_scenes[at].Path);
         }
 
         private LookChoice ChosenPreset()

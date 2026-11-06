@@ -635,7 +635,8 @@ Acceptance criteria:
 #### P3-2 Open the original scene — **verify in VaM**
 
 Acceptance criteria:
-- [ ] With several scenes, you pick which one
+- [x] With several scenes, you pick which one (Scene picker under the selected look; `LookPresets.Scenes`)
+- [ ] **verify in VaM**: Open scene loads it, and the Var Manager session plugin stays
 
 #### P4-1 Preset transform (Shared)
 
