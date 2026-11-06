@@ -537,6 +537,13 @@ Acceptance criteria:
 - [x] Favorites, ratings and tags stay per package (user decision)
 - [x] Typing in search over 10,000 packages stays under 100 ms per keystroke
 
+#### D14-2 Archive check progress ends on the right count
+
+Files are hashed in parallel during the archive check, and their progress reports could arrive out of order, so the status could end on "1 of 2"; a test failed now and then in CI.
+
+Acceptance criteria:
+- [x] Progress reports count up in order and the last one says all done
+
 ## M4: Plugin bridge
 
 ### D13: Plugin bridge (desktop side)

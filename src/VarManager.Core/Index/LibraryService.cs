@@ -100,6 +100,8 @@ public sealed class LibraryService
     {
         var hashed = new ConcurrentBag<IndexRecord>();
         var done = 0;
+        // Counting and reporting together keeps the reports in order, so the last one says all done.
+        var gate = new object();
         progress?.Report(new ScanProgress(0, records.Count, null, ScanPhase.CheckingArchive));
         cancelled = false;
         try
@@ -121,8 +123,8 @@ public sealed class LibraryService
                     {
                         // Locked or gone: its archive status stays unverified until a later scan.
                     }
-                    var n = Interlocked.Increment(ref done);
-                    progress?.Report(new ScanProgress(n, records.Count, Path.GetFileName(record.Path), ScanPhase.CheckingArchive));
+                    lock (gate)
+                        progress?.Report(new ScanProgress(++done, records.Count, Path.GetFileName(record.Path), ScanPhase.CheckingArchive));
                 });
         }
         catch (OperationCanceledException)
