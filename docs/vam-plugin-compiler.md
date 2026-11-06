@@ -84,6 +84,11 @@ namespace MyPluginProbe03
   stubs of the VaM API they use (`MVRScript`, `JSONStorable*`, `SuperController`,
   `FileManagerSecure`). That catches syntax and language-version mistakes without starting VaM. It
   can't catch these crashes, because a real compiler accepts the code.
+- On a machine with VaM installed, also build the same sources against VaM's own assemblies
+  (`<VaM>\VaM_Data\Managed\*.dll`, with `NoStdLib` so VaM's mscorlib replaces .NET's). Then a
+  call to a VaM method that doesn't exist, or with the wrong arguments, fails before you load the
+  plugin. Never commit those assemblies; reference them from the install. To see what VaM offers,
+  list the public types and members of `Assembly-CSharp.dll` with `System.Reflection.MetadataLoadContext`.
 - Add a test that fails when plugin sources contain `enum` declarations or non-ASCII characters in code.
 - Keep logic that is shared with a desktop app in plain classes. Where the desktop side needs a real
   enum, for example for JSON serialisation, define it outside the shared folder and convert it at
