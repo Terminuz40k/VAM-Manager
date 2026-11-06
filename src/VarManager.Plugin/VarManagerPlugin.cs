@@ -50,6 +50,9 @@ namespace VarManager.Plugin
         private List<LookChoice> _presets = new List<LookChoice>();
         private JSONStorableStringChooser _sceneChooser;
         private List<LookChoice> _scenes = new List<LookChoice>();
+        private IDictionary<string, IDictionary<string, object>> _physicsDefaults;
+        private readonly Dictionary<string, string> _physicsText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _physicsBadge = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private PluginIndex _index;
         private List<PluginLook> _shown = new List<PluginLook>();
         private PluginLook _selected;
@@ -67,6 +70,7 @@ namespace VarManager.Plugin
             {
                 BuildControls();
                 BuildTiles();
+                LoadPhysicsDefaults();
                 Reload();
             }
             catch (Exception e)
@@ -124,6 +128,7 @@ namespace VarManager.Plugin
             _sceneChooser = new JSONStorableStringChooser("Scene", new List<string>(), "", "Scene");
             CreateScrollablePopup(_sceneChooser);
             CreateButton("Open scene").button.onClick.AddListener(OpenScene);
+            CreateButton("Read physics defaults from a Person").button.onClick.AddListener(() => ReadPhysicsDefaults(true));
             CreateButton("Favorite / unfavorite").button.onClick.AddListener(ToggleFavorite);
             _rating = new JSONStorableStringChooser("Rating", RatingNames, RatingNames[0], "Rating", (string name) =>
             {
@@ -265,7 +270,8 @@ namespace VarManager.Plugin
                 tile.gameObject.SetActive(look != null);
                 if (look == null)
                     continue;
-                tile.label = LookTile.Text(look, PresetOf(look));
+                string physics;
+                tile.label = LookTile.Text(look, PresetOf(look)) + (_physicsBadge.TryGetValue(look.FullName, out physics) ? " \u00b7 " + physics : "");
                 tile.buttonImage.sprite = null;
                 tile.buttonColor = Color.gray;
                 tile.textColor = Color.white;
@@ -415,6 +421,108 @@ namespace VarManager.Plugin
             _sceneChooser.valNoCallback = scenes.Count > 0 ? scenes[0] : "";
         }
 
+        /// <summary>The defaults kept from an earlier session, or read now from a Person in the scene.</summary>
+        private void LoadPhysicsDefaults()
+        {
+            try
+            {
+                if (FileManagerSecure.FileExists(PhysicsDefaults.Path))
+                    _physicsDefaults = PhysicsDefaults.FromJson(FileManagerSecure.ReadAllText(PhysicsDefaults.Path));
+            }
+            catch (Exception e)
+            {
+                SuperController.LogMessage("Var Manager: couldn't read " + PhysicsDefaults.Path + ": " + e.Message);
+            }
+            if (_physicsDefaults == null)
+                ReadPhysicsDefaults(false);
+        }
+
+        /// <summary>
+        /// Reads each breast and glute parameter's default from a Person atom (P5-2). A parameter's
+        /// default doesn't change when its value does, so any Person will do.
+        /// </summary>
+        private void ReadPhysicsDefaults(bool asked)
+        {
+            var atom = TargetPerson() ?? SuperController.singleton.GetAtoms().FirstOrDefault(a => a.type == "Person");
+            if (atom == null)
+            {
+                if (asked)
+                    SuperController.LogMessage("Var Manager: add a Person atom to the scene, then read the physics defaults again.");
+                return;
+            }
+            var defaults = new Dictionary<string, IDictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var id in PhysicsDefaults.Storables)
+                {
+                    var storable = atom.GetStorableByID(id);
+                    if (storable == null)
+                        continue;
+                    var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var name in storable.GetFloatParamNames())
+                        values[name] = (double)storable.GetFloatJSONParam(name).defaultVal;
+                    foreach (var name in storable.GetBoolParamNames())
+                        values[name] = storable.GetBoolJSONParam(name).defaultVal;
+                    if (values.Count > 0)
+                        defaults[id] = values;
+                }
+                if (defaults.Count == 0)
+                {
+                    SuperController.LogError("Var Manager: " + atom.uid + " has none of the breast and glute physics storables.");
+                    return;
+                }
+                FileManagerSecure.WriteAllText(PhysicsDefaults.Path, PhysicsDefaults.ToJson(defaults, atom.uid, DateTimeOffset.Now));
+            }
+            catch (Exception e)
+            {
+                SuperController.LogError("Var Manager: couldn't read the physics defaults from " + atom.uid + ": " + e);
+                return;
+            }
+            _physicsDefaults = defaults;
+            _physicsText.Clear();
+            _physicsBadge.Clear();
+            if (asked)
+                SuperController.LogMessage("Var Manager: read the physics defaults from " + atom.uid + ".");
+            Show();
+        }
+
+        /// <summary>The look's physics against the defaults, per Person atom in its scenes; worked out once per look.</summary>
+        private string PhysicsOf(PluginLook look)
+        {
+            if (_physicsDefaults == null)
+                return "Physics: add a Person to the scene and press Read physics defaults to compare.";
+            if (!look.Installed)
+                return "Physics: install the look to compare its physics.";
+            string text;
+            if (_physicsText.TryGetValue(look.FullName, out text))
+                return text;
+            var atoms = new List<List<PhysicsChange>>();
+            var lines = new StringBuilder();
+            foreach (var scene in LookPresets.Scenes(look))
+            {
+                try
+                {
+                    var json = FileManagerSecure.ReadAllText(scene.Path);
+                    foreach (var person in PresetTransform.PersonAtoms(json))
+                    {
+                        var changes = PhysicsDiff.ForAtom(json, person, _physicsDefaults);
+                        atoms.Add(changes);
+                        lines.Append('\n').Append(PhysicsDefaults.Text(scene.Label + " / " + person, changes));
+                    }
+                }
+                catch (Exception e)
+                {
+                    lines.Append('\n').Append(scene.Label).Append(": couldn't be read (").Append(e.Message).Append(')');
+                }
+            }
+            var badge = atoms.Count == 0 ? "Physics: no Person in its scenes" : PhysicsDefaults.Badge(atoms);
+            text = badge + lines;
+            _physicsText[look.FullName] = text;
+            if (atoms.Count > 0)
+                _physicsBadge[look.FullName] = badge;
+            return text;
+        }
+
         /// <summary>Loads the picked scene from inside the look's package, replacing the current scene (P3-2).</summary>
         private void OpenScene()
         {
@@ -534,6 +642,7 @@ namespace VarManager.Plugin
             if (look.Collections.Count > 0)
                 text.Append("Collections: ").Append(string.Join(", ", look.Collections.ToArray())).Append('\n');
             text.Append('\n').Append(LookDependencies.Text(look)).Append('\n');
+            text.Append('\n').Append(PhysicsOf(look)).Append('\n');
             _detail.val = text.ToString();
             _rating.valNoCallback = RatingNames[Math.Min(5, Math.Max(0, look.Rating))];
         }
