@@ -101,12 +101,34 @@ public sealed class LooksSectionTests : IDisposable
     [Fact]
     public void A_look_with_a_generated_preset_loses_the_badge()
     {
-        _looks.GeneratedPreset = r => r.Package == "Noor";
+        _looks.GeneratedPresets = r => r.Package == "Noor" ? [@"C:\VaM\Custom\Atom\Person\Appearance\Velvet\Noor\Preset_Noor_Person.vap"] : [];
         _looks.Load(_index);
 
         Assert.False(Row(_looks, "Noor").ShowsNoPresetBadge);
         Assert.Equal("Generated", Row(_looks, "Noor").PresetText);
         Assert.True(Row(_looks, "Noor").PresetRank < Row(_looks, "Hana").PresetRank);
+    }
+
+    [Fact]
+    public void The_detail_pane_lists_shipped_and_generated_presets()
+    {
+        _looks.GeneratedPresets = r => r.Package == "Noor" ? [@"C:\VaM\Custom\Atom\Person\Appearance\Velvet\Noor\Preset_Noor_Person.vap"] : [];
+        _looks.Load(_index);
+
+        Select(_looks, "Noor");
+        var noor = Assert.IsType<PackageDetailViewModel>(_looks.Detail);
+        Assert.Equal("Presets · 1 generated", noor.PresetsHeader);
+        Assert.Equal("Preset_Noor_Person.vap", Assert.Single(noor.GeneratedPresets).Name);
+        Assert.Contains(@"C:\VaM\Custom\Atom\Person\Appearance\Velvet\Noor", noor.GeneratedPresetsFolder);
+
+        Select(_looks, "Hana");
+        var hana = Assert.IsType<PackageDetailViewModel>(_looks.Detail);
+        Assert.Equal("Presets · 1 shipped", hana.PresetsHeader);
+        Assert.Equal("The package ships an appearance preset.", hana.PresetsText);
+        Assert.False(hana.HasGeneratedPresets);
+
+        Select(_library, "Bob");
+        Assert.False(Assert.IsType<PackageDetailViewModel>(_library.Detail).IsLook);
     }
 
     [Fact]

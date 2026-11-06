@@ -309,7 +309,7 @@ public partial class App : Application
         var generatedPresets = new GeneratedPresets(ownContent.Current, settingsSection.Validation.Vam?.Root);
         foreach (var section in new[] { librarySection, looksSection })
         {
-            section.GeneratedPreset = record => generatedPresets.For(record);
+            section.GeneratedPresets = record => generatedPresets.Files(record);
             section.DebloatStager = StageDebloatAsync;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;

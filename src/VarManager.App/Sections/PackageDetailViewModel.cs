@@ -81,6 +81,9 @@ public sealed class PackageDetailViewModel
                 actions is null ? null : new RelayCommand(() => actions.ShowVersion(r))))
             .ToList();
         Contents = ContentsText(record.Content);
+        GeneratedPresets = row.GeneratedPresets
+            .Select(p => new PackageLinkViewModel(System.IO.Path.GetFileName(p), "Generated", PackageLinkState.Installed, actions?.ShowFileCommand(p)))
+            .ToList();
         if (actions?.Stripper is { } stripper && record.Location == PackageLocation.AddonPackages && !record.Unreadable)
         {
             if (record.Dependencies.Count > 0)
@@ -192,6 +195,38 @@ public sealed class PackageDetailViewModel
 
     /// <summary>"2 scenes (3 people) · 1 look · 4 hair"; null when the contents weren't read.</summary>
     public string? Contents { get; }
+
+    /// <summary>The Presets section is shown for looks only (D14-3).</summary>
+    public bool IsLook => Row.IsLook;
+
+    /// <summary>"Presets · 1 shipped, 2 generated", "Presets · none".</summary>
+    public string PresetsHeader
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Row.HasPreset)
+                parts.Add($"{Record.Content!.AppearancePresets:N0} shipped");
+            if (GeneratedPresets.Count > 0)
+                parts.Add($"{GeneratedPresets.Count:N0} generated");
+            return "Presets · " + (parts.Count == 0 ? "none" : string.Join(", ", parts));
+        }
+    }
+
+    /// <summary>What the shipped presets are, or how to get one when there is none.</summary>
+    public string PresetsText => Row.HasPreset
+        ? Record.Content!.AppearancePresets == 1 ? "The package ships an appearance preset." : $"The package ships {Record.Content!.AppearancePresets:N0} appearance presets."
+        : GeneratedPresets.Count > 0 ? "The package ships no preset."
+        : "No preset yet. The Var Manager plugin in VaM can make one from the look's scene.";
+
+    /// <summary>Presets the plugin made for the look (P4); clicking one shows it in Explorer.</summary>
+    public IReadOnlyList<PackageLinkViewModel> GeneratedPresets { get; }
+
+    public bool HasGeneratedPresets => GeneratedPresets.Count > 0;
+
+    /// <summary>Where the generated presets are.</summary>
+    public string? GeneratedPresetsFolder => Row.GeneratedPresets.Count == 0 ? null
+        : $"Made by the Var Manager plugin, in {System.IO.Path.GetDirectoryName(Row.GeneratedPresets[0])}. Click one to show it in Explorer.";
 
     /// <summary>The Library, for the actions that apply to the selection (Archive); null in tests without one.</summary>
     public LibrarySectionViewModel? Actions { get; }

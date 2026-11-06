@@ -51,6 +51,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     private readonly ListViewState _state;
     private readonly Func<string?> _addonPackagesRoot;
+    private readonly Action<string>? _showInExplorer;
     private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _archive;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _enable;
@@ -119,6 +120,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             RefreshTags();
         }
         _state = state;
+        _showInExplorer = showInExplorer;
         _addonPackagesRoot = addonPackagesRoot;
         _thumbnails = thumbnails;
         _archive = archive;
@@ -515,8 +517,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>Stages putting the archive original back over selected packages that were changed. Set by the app.</summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? RestoreOriginalStager { get; set; }
 
-    /// <summary>True for a package the plugin made a preset for (P4-4); read when the rows are built. Set by the app.</summary>
-    public Func<IndexRecord, bool>? GeneratedPreset { get; set; }
+    /// <summary>The presets the plugin made for a package (P4-4), as full paths; read when the rows are built. Set by the app.</summary>
+    public Func<IndexRecord, IReadOnlyList<string>>? GeneratedPresets { get; set; }
 
     public ICommand DebloatCommand { get; }
 
@@ -1038,6 +1040,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     public ICommand ShowInExplorerCommand { get; }
 
+    /// <summary>Shows any file in Explorer, such as a generated preset (D14-3); null without Explorer.</summary>
+    public ICommand? ShowFileCommand(string path) =>
+        _showInExplorer is { } show ? new RelayCommand(() => show(path)) : null;
+
     public int SelectedCount => Selection.Count;
 
     public long SelectedSize => Selection.SelectedItems.Sum(r => r.Size);
@@ -1067,7 +1073,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 var archive = _user is null ? ArchiveStatusResolver.For(record, index) : StripLog.Status(record, index, _user);
                 var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, archive, look)
                 {
-                    HasGeneratedPreset = look?.IsLook == true && GeneratedPreset?.Invoke(record) == true,
+                    GeneratedPresets = look?.IsLook == true ? GeneratedPresets?.Invoke(record) ?? [] : [],
                 };
                 if (_user is not null)
                     row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId), _user.Tags(record.PackageId),
