@@ -704,4 +704,5 @@ Acceptance criteria:
 Hand the dependencies the archive doesn't have to VaM's Hub downloader; if a plugin can't, show the list to copy.
 
 Acceptance criteria:
+- [x] Download missing from the Hub hands the missing dependencies the archive lacks to `HubDownloader.DownloadPackages` (exact versions as they are, minimums as latest; `HubList`); the same list fills a field to copy
 - [ ] **verify in VaM**: whether the downloader can be opened with a list (docs/SPEC.md, "Verify during build")

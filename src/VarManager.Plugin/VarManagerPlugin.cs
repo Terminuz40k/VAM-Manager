@@ -59,6 +59,7 @@ namespace VarManager.Plugin
         private bool _cancel;
         private string _lastRun;
         private string _newNotice = "";
+        private JSONStorableString _hubList;
         private JSONStorableStringChooser _reviewChooser;
         private readonly List<PresetTarget> _written = new List<PresetTarget>();
         private readonly List<string> _writtenFor = new List<string>();
@@ -182,6 +183,11 @@ namespace VarManager.Plugin
                 if (_selected != null)
                     Queue(PluginQueue.NewRequest(PluginQueue.Debloat, _selected.FullName, DateTimeOffset.Now));
             });
+
+            // What the archive can't supply goes to VaM's Hub downloader, or into a list to copy (P6-3).
+            CreateButton("Download missing from the Hub").button.onClick.AddListener(DownloadFromHub);
+            _hubList = new JSONStorableString("Not in the archive", "");
+            InputFor(_hubList, "Not in the archive (to copy)");
         }
 
         /// <summary>A one-line text field you can type in.</summary>
@@ -973,6 +979,46 @@ namespace VarManager.Plugin
             request.Tag = tag;
             Queue(request);
             _tagInput.val = "";
+        }
+
+        /// <summary>
+        /// Hands the missing dependencies the archive doesn't hold to VaM's Hub downloader. The list also
+        /// goes into the copy field, which is all that's left when the Hub is off or refuses.
+        /// </summary>
+        private void DownloadFromHub()
+        {
+            if (_selected == null)
+            {
+                SuperController.LogMessage("Var Manager: click a look first.");
+                return;
+            }
+            var names = HubList.Names(LookDependencies.NotInArchive(_selected));
+            _hubList.val = HubList.Text(names);
+            if (names.Count == 0)
+            {
+                SuperController.LogMessage("Var Manager: everything " + _selected.FullName + " is missing is in the archive. Use Fetch missing from archive.");
+                return;
+            }
+            try
+            {
+                var downloader = MVR.Hub.HubDownloader.singleton;
+                if (downloader == null || !downloader.HubDownloaderEnabled)
+                {
+                    SuperController.LogMessage("Var Manager: VaM's Hub is off (User Preferences, Security). The list to copy is under Not in the archive.");
+                    return;
+                }
+                var started = downloader.DownloadPackages(
+                    () => SuperController.LogMessage("Var Manager: the Hub finished downloading " + names.Count + " package(s). Press Refresh in Var Manager afterwards."),
+                    (string error) => SuperController.LogError("Var Manager: the Hub couldn't download them: " + error),
+                    names.ToArray());
+                SuperController.LogMessage(started
+                    ? "Var Manager: asked the Hub for " + string.Join(", ", names.ToArray()) + "."
+                    : "Var Manager: the Hub didn't take the list. Copy it from Not in the archive.");
+            }
+            catch (Exception e)
+            {
+                SuperController.LogError("Var Manager: couldn't use the Hub downloader: " + e.Message + ". Copy the list from Not in the archive.");
+            }
         }
 
         /// <summary>One restore request per missing dependency the archive holds.</summary>
