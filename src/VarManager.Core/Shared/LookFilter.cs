@@ -60,12 +60,18 @@ namespace VarManager.Core.Shared
         /// <summary>One look per package (P2-5): the filters and order apply to what <see cref="OnePerPackage"/> picks.</summary>
         public static List<PluginLook> Apply(IEnumerable<PluginLook> looks, LookQuery query)
         {
+            return Apply(looks, query, null);
+        }
+
+        /// <param name="hasGenerated">True for a look the plugin made a preset for (P4); "No preset only" leaves those out. Null for none.</param>
+        public static List<PluginLook> Apply(IEnumerable<PluginLook> looks, LookQuery query, Func<PluginLook, bool> hasGenerated)
+        {
             var words = (query.Search ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             var shown = OnePerPackage(looks).Where(look =>
                 (query.IncludeNotInstalled || look.Installed)
                 && words.All(w => Contains(look.Creator, w) || Contains(look.Package, w) || Contains(look.FullName, w))
                 && (!query.FavoritesOnly || look.Favorite)
-                && (!query.NoPresetOnly || look.NeedsPreset)
+                && (!query.NoPresetOnly || (look.NeedsPreset && (hasGenerated == null || !hasGenerated(look))))
                 && (!query.MissingDependenciesOnly || look.MissingDependencies.Count > 0)
                 && (string.IsNullOrEmpty(query.Tag) || look.Tags.Any(t => Same(t, query.Tag)))
                 && (string.IsNullOrEmpty(query.Collection) || look.Collections.Any(c => Same(c, query.Collection))));

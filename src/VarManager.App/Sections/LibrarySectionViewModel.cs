@@ -515,6 +515,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>Stages putting the archive original back over selected packages that were changed. Set by the app.</summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? RestoreOriginalStager { get; set; }
 
+    /// <summary>True for a package the plugin made a preset for (P4-4); read when the rows are built. Set by the app.</summary>
+    public Func<IndexRecord, bool>? GeneratedPreset { get; set; }
+
     public ICommand DebloatCommand { get; }
 
     public ICommand RestoreOriginalCommand { get; }
@@ -1062,7 +1065,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                     continue;
                 var folder = record.Location == PackageLocation.AddonPackages ? FolderOf(record.Path, root) : "";
                 var archive = _user is null ? ArchiveStatusResolver.For(record, index) : StripLog.Status(record, index, _user);
-                var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, archive, look);
+                var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, archive, look)
+                {
+                    HasGeneratedPreset = look?.IsLook == true && GeneratedPreset?.Invoke(record) == true,
+                };
                 if (_user is not null)
                     row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId), _user.Tags(record.PackageId),
                         record.PackageId is { } id && collections!.TryGetValue(id, out var inCollections) ? inCollections : null);

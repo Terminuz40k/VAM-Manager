@@ -667,6 +667,15 @@ Acceptance criteria:
 - [x] Review list of everything generated this session; deleting one removes its appearance preset, thumbnail and physics presets
 - [ ] **verify in VaM**: a run over your library finishes without stalling VaM, and Cancel stops it
 
+#### P4-4 Generated presets count as presets
+
+Found while checking P4-2 in VaM: after the plugin made a preset for a look, the desktop app still showed it as "No preset".
+
+Acceptance criteria:
+- [x] Desktop: a look with a `.vap` in Custom/Atom/Person/Appearance/Creator/Package (the folder P4-2 writes to) shows "Generated" in the Preset column and loses the "No preset" badge; it sorts between none and shipped (`GeneratedPresets`, from the own-content scan, so after the next Refresh)
+- [x] Plugin: "No preset only" and the "have no appearance preset" count leave out looks with a generated preset
+- [ ] **check**: generate a preset in VaM, press Refresh in Var Manager, and the look no longer shows "No preset"
+
 #### P5-1 Physics diff (Shared)
 
 Compare a look's breast and glute physics values with defaults: parameter · default · the look's value. Scenes leave out defaults; presets write every value, so both are compared value by value.

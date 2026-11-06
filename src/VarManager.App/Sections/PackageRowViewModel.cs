@@ -145,14 +145,17 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>The package ships an appearance preset.</summary>
     public bool HasPreset => Record.Content?.AppearancePresets > 0;
 
-    /// <summary>Tile badge on a look that ships no appearance preset (docs/UI.md, "Grid tiles").</summary>
-    public bool ShowsNoPresetBadge => IsLook && !HasPreset;
+    /// <summary>The plugin made a preset for the package (P4-4); set when the rows are built.</summary>
+    public bool HasGeneratedPreset { get; set; }
 
-    /// <summary>The Preset column: "Shipped" or "None" for a look, empty for anything else.</summary>
-    public string PresetText => !IsLook ? "" : HasPreset ? "Shipped" : "None";
+    /// <summary>Tile badge on a look with no appearance preset, shipped or generated (docs/UI.md, "Grid tiles").</summary>
+    public bool ShowsNoPresetBadge => IsLook && !HasPreset && !HasGeneratedPreset;
 
-    /// <summary>Sort key: looks without a preset first, then looks with one, then the rest.</summary>
-    public int PresetRank => !IsLook ? 2 : HasPreset ? 1 : 0;
+    /// <summary>The Preset column: "Shipped", "Generated" or "None" for a look, empty for anything else.</summary>
+    public string PresetText => !IsLook ? "" : HasPreset ? "Shipped" : HasGeneratedPreset ? "Generated" : "None";
+
+    /// <summary>Sort key: looks without a preset first, then generated, then shipped, then the rest.</summary>
+    public int PresetRank => !IsLook ? 3 : HasPreset ? 2 : HasGeneratedPreset ? 1 : 0;
 
     /// <summary>"Look · Ships an appearance preset", or "Not a look · Marked by you".</summary>
     public string LookText => Look is null ? ""

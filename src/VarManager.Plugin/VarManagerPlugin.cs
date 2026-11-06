@@ -328,9 +328,9 @@ namespace VarManager.Plugin
             // Counted per package, as the grid shows them (P2-5).
             var packages = LookFilter.OnePerPackage(_index.Looks);
             var installed = packages.Count(l => l.Installed);
-            var withoutPreset = packages.Count(l => l.NeedsPreset);
+            var withoutPreset = packages.Count(l => l.NeedsPreset && !HasGenerated(l));
             var missing = packages.Count(l => l.MissingDependencies.Count > 0);
-            _shown = LookFilter.Apply(_index.Looks, _query);
+            _shown = LookFilter.Apply(_index.Looks, _query, HasGenerated);
             LookFilter.Page(_shown, _page, LookTile.PageSize, out _pages);
             _page = Math.Min(Math.Max(0, _page), _pages - 1);
             _status.val = string.Format(
