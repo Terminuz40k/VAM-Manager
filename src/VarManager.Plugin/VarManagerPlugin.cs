@@ -55,6 +55,12 @@ namespace VarManager.Plugin
         private List<PresetTarget> _targets = new List<PresetTarget>();
         private readonly Dictionary<string, List<PresetTarget>> _targetCache = new Dictionary<string, List<PresetTarget>>(StringComparer.OrdinalIgnoreCase);
         private bool _force;
+        private bool _bulkRunning;
+        private bool _cancel;
+        private string _lastRun;
+        private JSONStorableStringChooser _reviewChooser;
+        private readonly List<PresetTarget> _written = new List<PresetTarget>();
+        private readonly List<string> _writtenFor = new List<string>();
         private IDictionary<string, IDictionary<string, object>> _physicsDefaults;
         private readonly Dictionary<string, string> _physicsText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _physicsBadge = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -140,6 +146,17 @@ namespace VarManager.Plugin
             CreateScrollablePopup(_personChooser);
             CreateToggle(new JSONStorableBool("Even if the look has a preset", false, (bool on) => { _force = on; }));
             CreateButton("Generate preset").button.onClick.AddListener(GenerateForSelected);
+
+            // Bulk generation and review (P4-3).
+            CreateButton("Generate presets for every look without one").button.onClick.AddListener(() =>
+            {
+                if (!_bulkRunning)
+                    StartCoroutine(GenerateAll());
+            });
+            CreateButton("Cancel generation").button.onClick.AddListener(() => { _cancel = true; });
+            _reviewChooser = new JSONStorableStringChooser("Generated this session", new List<string>(), "", "Generated this session");
+            CreateScrollablePopup(_reviewChooser);
+            CreateButton("Delete the picked generated preset").button.onClick.AddListener(DeleteGenerated);
             CreateButton("Favorite / unfavorite").button.onClick.AddListener(ToggleFavorite);
             _rating = new JSONStorableStringChooser("Rating", RatingNames, RatingNames[0], "Rating", (string name) =>
             {
@@ -258,7 +275,8 @@ namespace VarManager.Plugin
             _page = Math.Min(Math.Max(0, _page), _pages - 1);
             _status.val = string.Format(
                 "{0} looks ({1} installed) from Var Manager, exported {2}.\n{3} have no appearance preset; {4} are missing dependencies.\nShowing {5}. {6}.",
-                packages.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(_shown.Count, installed), LookTile.PageText(_page, _pages));
+                packages.Count, installed, _index.ExportedAt, withoutPreset, missing, LookFilter.Summary(_shown.Count, installed), LookTile.PageText(_page, _pages))
+                + (_lastRun == null ? "" : "\nLast generation: " + _lastRun);
             ShowTiles();
             ShowDetail();
         }
@@ -491,6 +509,8 @@ namespace VarManager.Plugin
                 else
                     failed++;
             }
+            if (written > 0)
+                ShowReview();
             SuperController.LogMessage("Var Manager: " + PresetGeneration.Summary(written, written > 0 ? 1 : 0, skipped, failed, false)
                 + (skipped > 0 && !_force ? " Tick \"Even if the look has a preset\" to write it anyway." : ""));
             Generated(_selected);
@@ -519,6 +539,11 @@ namespace VarManager.Plugin
                 }
                 if (presets.LeftOut.Count > 0)
                     SuperController.LogMessage("Var Manager: " + target.Label + " of " + look.FullName + ": left out storables it doesn't know: " + string.Join(", ", presets.LeftOut.ToArray()));
+                if (!_written.Contains(target))
+                {
+                    _written.Add(target);
+                    _writtenFor.Add(look.FullName);
+                }
                 return true;
             }
             catch (Exception e)
@@ -526,6 +551,112 @@ namespace VarManager.Plugin
                 SuperController.LogError("Var Manager: couldn't make a preset from " + target.Label + " of " + look.FullName + ": " + e.Message);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// One pass over every installed look without a preset (P4-3): a preset from every Person atom in
+        /// its scenes. One look per frame, so VaM stays responsive and Cancel works between looks.
+        /// </summary>
+        private IEnumerator GenerateAll()
+        {
+            if (_index == null || _index.Error != null)
+                yield break;
+            _bulkRunning = true;
+            _cancel = false;
+            var looks = LookFilter.OnePerPackage(_index.Looks).Where(l => l.Installed && l.NeedsPreset).ToList();
+            int done = 0, presets = 0, lookCount = 0, skipped = 0, failed = 0;
+            foreach (var look in looks)
+            {
+                if (_cancel)
+                    break;
+                _status.val = PresetGeneration.Progress(done, looks.Count) + "\nPress Cancel generation to stop after this look.";
+                if (HasGenerated(look))
+                {
+                    skipped++;
+                }
+                else
+                {
+                    var wrote = false;
+                    foreach (var target in TargetsOf(look))
+                    {
+                        if (WritePresets(look, target))
+                        {
+                            presets++;
+                            wrote = true;
+                        }
+                        else
+                        {
+                            failed++;
+                        }
+                    }
+                    if (wrote)
+                    {
+                        lookCount++;
+                        _generated.Remove(look.PackageId ?? "");
+                        _images.Remove(look.FullName);
+                    }
+                }
+                done++;
+                yield return null;
+            }
+            _bulkRunning = false;
+            _lastRun = PresetGeneration.Summary(presets, lookCount, skipped, failed, _cancel);
+            SuperController.LogMessage("Var Manager: " + _lastRun);
+            ShowReview();
+            LoadChoices();
+            Show();
+        }
+
+        /// <summary>The review list: every preset written this session, newest first, to delete the ones you don't want.</summary>
+        private void ShowReview()
+        {
+            var labels = new List<string>();
+            for (var i = _written.Count - 1; i >= 0; i--)
+                labels.Add(ReviewLabel(i));
+            _reviewChooser.choices = labels;
+            _reviewChooser.valNoCallback = labels.Count > 0 ? labels[0] : "";
+        }
+
+        private string ReviewLabel(int at)
+        {
+            return _writtenFor[at] + ": " + _written[at].Label;
+        }
+
+        /// <summary>Deletes the picked generated preset: its appearance preset, thumbnail and physics presets.</summary>
+        private void DeleteGenerated()
+        {
+            var at = -1;
+            for (var i = 0; i < _written.Count; i++)
+            {
+                if (ReviewLabel(i) == _reviewChooser.val)
+                    at = i;
+            }
+            if (at < 0)
+            {
+                SuperController.LogMessage("Var Manager: pick a generated preset first.");
+                return;
+            }
+            try
+            {
+                foreach (var file in _written[at].Files)
+                {
+                    if (FileManagerSecure.FileExists(file))
+                        FileManagerSecure.DeleteFile(file);
+                }
+            }
+            catch (Exception e)
+            {
+                SuperController.LogError("Var Manager: couldn't delete " + _written[at].Appearance + ": " + e.Message);
+                return;
+            }
+            SuperController.LogMessage("Var Manager: deleted the generated preset " + ReviewLabel(at) + ".");
+            _written.RemoveAt(at);
+            _writtenFor.RemoveAt(at);
+            _generated.Clear();
+            _images.Clear();
+            ShowReview();
+            LoadChoices();
+            Show();
         }
 
         private static void WriteText(string path, string text)
