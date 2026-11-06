@@ -114,6 +114,14 @@ namespace MVR.FileManagementSecure
         public static string ReadAllText(string path) { return ""; }
 
         public static void WriteAllText(string path, string text) { }
+
+        public static byte[] ReadAllBytes(string path) { return new byte[0]; }
+
+        public static void WriteAllBytes(string path, byte[] bytes) { }
+
+        public static void CreateDirectory(string path) { }
+
+        public static void DeleteFile(string path) { }
     }
 }
 

@@ -50,6 +50,11 @@ namespace VarManager.Plugin
         private List<LookChoice> _presets = new List<LookChoice>();
         private JSONStorableStringChooser _sceneChooser;
         private List<LookChoice> _scenes = new List<LookChoice>();
+        private const string EveryPerson = "Every Person";
+        private JSONStorableStringChooser _personChooser;
+        private List<PresetTarget> _targets = new List<PresetTarget>();
+        private readonly Dictionary<string, List<PresetTarget>> _targetCache = new Dictionary<string, List<PresetTarget>>(StringComparer.OrdinalIgnoreCase);
+        private bool _force;
         private IDictionary<string, IDictionary<string, object>> _physicsDefaults;
         private readonly Dictionary<string, string> _physicsText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _physicsBadge = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -129,6 +134,12 @@ namespace VarManager.Plugin
             CreateScrollablePopup(_sceneChooser);
             CreateButton("Open scene").button.onClick.AddListener(OpenScene);
             CreateButton("Read physics defaults from a Person").button.onClick.AddListener(() => ReadPhysicsDefaults(true));
+
+            // Preset generation (P4-2): from a Person atom in one of the look's scenes.
+            _personChooser = new JSONStorableStringChooser("Make a preset from", new List<string>(), "", "Make a preset from");
+            CreateScrollablePopup(_personChooser);
+            CreateToggle(new JSONStorableBool("Even if the look has a preset", false, (bool on) => { _force = on; }));
+            CreateButton("Generate preset").button.onClick.AddListener(GenerateForSelected);
             CreateButton("Favorite / unfavorite").button.onClick.AddListener(ToggleFavorite);
             _rating = new JSONStorableStringChooser("Rating", RatingNames, RatingNames[0], "Rating", (string name) =>
             {
@@ -419,6 +430,117 @@ namespace VarManager.Plugin
             var scenes = LookPresets.Labels(_scenes);
             _sceneChooser.choices = scenes;
             _sceneChooser.valNoCallback = scenes.Count > 0 ? scenes[0] : "";
+
+            _targets = _selected == null || !_selected.Installed ? new List<PresetTarget>() : TargetsOf(_selected);
+            var persons = _targets.Select(t => t.Label).ToList();
+            if (persons.Count > 1)
+                persons.Insert(0, EveryPerson);
+            _personChooser.choices = persons;
+            _personChooser.valNoCallback = persons.Count > 0 ? persons[0] : "";
+        }
+
+        /// <summary>One target per Person atom in each of the look's scenes, read once per look.</summary>
+        private List<PresetTarget> TargetsOf(PluginLook look)
+        {
+            List<PresetTarget> targets;
+            if (_targetCache.TryGetValue(look.FullName, out targets))
+                return targets;
+            targets = new List<PresetTarget>();
+            foreach (var scene in look.Scenes)
+            {
+                if (string.IsNullOrEmpty(scene.Path) || scene.Persons == 0)
+                    continue;
+                try
+                {
+                    var json = FileManagerSecure.ReadAllText(look.FullName + ":/" + scene.Path);
+                    foreach (var atom in PresetTransform.PersonAtoms(json))
+                        targets.Add(PresetGeneration.Target(look, scene.Path, atom));
+                }
+                catch (Exception e)
+                {
+                    SuperController.LogMessage("Var Manager: couldn't read " + look.FullName + ":/" + scene.Path + ": " + e.Message);
+                }
+            }
+            _targetCache[look.FullName] = targets;
+            return targets;
+        }
+
+        private void GenerateForSelected()
+        {
+            if (_selected == null)
+            {
+                SuperController.LogMessage("Var Manager: click a look first.");
+                return;
+            }
+            if (_targets.Count == 0)
+            {
+                SuperController.LogMessage("Var Manager: " + _selected.FullName + (_selected.Installed ? " has no Person atom in its scenes." : " isn't installed, so VaM can't read its scenes."));
+                return;
+            }
+            var picked = _personChooser.val == EveryPerson ? _targets : _targets.Where(t => t.Label == _personChooser.val).ToList();
+            int written = 0, skipped = 0, failed = 0;
+            foreach (var target in picked)
+            {
+                if (PresetGeneration.Skip(_selected, FileManagerSecure.FileExists(target.Appearance), _force))
+                {
+                    skipped++;
+                    continue;
+                }
+                if (WritePresets(_selected, target))
+                    written++;
+                else
+                    failed++;
+            }
+            SuperController.LogMessage("Var Manager: " + PresetGeneration.Summary(written, written > 0 ? 1 : 0, skipped, failed, false)
+                + (skipped > 0 && !_force ? " Tick \"Even if the look has a preset\" to write it anyway." : ""));
+            Generated(_selected);
+        }
+
+        /// <summary>Writes the appearance preset, the physics presets the atom has, and the scene's thumbnail.</summary>
+        private bool WritePresets(PluginLook look, PresetTarget target)
+        {
+            try
+            {
+                var presets = PresetTransform.Extract(FileManagerSecure.ReadAllText(target.Scene), target.Atom, look.FullName, _physicsDefaults);
+                if (presets == null)
+                {
+                    SuperController.LogError("Var Manager: " + target.Scene + " has no Person atom " + target.Atom + ".");
+                    return false;
+                }
+                WriteText(target.Appearance, presets.Appearance);
+                if (presets.BreastPhysics != null)
+                    WriteText(target.BreastPhysics, presets.BreastPhysics);
+                if (presets.GlutePhysics != null)
+                    WriteText(target.GlutePhysics, presets.GlutePhysics);
+                if (FileManagerSecure.FileExists(target.SceneImage))
+                {
+                    FileManagerSecure.CreateDirectory(PresetGeneration.FolderOf(target.Thumbnail));
+                    FileManagerSecure.WriteAllBytes(target.Thumbnail, FileManagerSecure.ReadAllBytes(target.SceneImage));
+                }
+                if (presets.LeftOut.Count > 0)
+                    SuperController.LogMessage("Var Manager: " + target.Label + " of " + look.FullName + ": left out storables it doesn't know: " + string.Join(", ", presets.LeftOut.ToArray()));
+                return true;
+            }
+            catch (Exception e)
+            {
+                SuperController.LogError("Var Manager: couldn't make a preset from " + target.Label + " of " + look.FullName + ": " + e.Message);
+                return false;
+            }
+        }
+
+        private static void WriteText(string path, string text)
+        {
+            FileManagerSecure.CreateDirectory(PresetGeneration.FolderOf(path));
+            FileManagerSecure.WriteAllText(path, text);
+        }
+
+        /// <summary>After writing or deleting presets: the look's badge, image and preset list change.</summary>
+        private void Generated(PluginLook look)
+        {
+            _generated.Remove(look.PackageId ?? "");
+            _images.Remove(look.FullName);
+            LoadChoices();
+            Show();
         }
 
         /// <summary>The defaults kept from an earlier session, or read now from a Person in the scene.</summary>

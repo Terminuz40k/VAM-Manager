@@ -653,6 +653,8 @@ Acceptance criteria:
 A picker lists the Person atoms in the look's scenes; ticked ones are written with P4-1, with the scene's `.jpg` as thumbnail. Looks that have a preset are skipped unless forced.
 
 Acceptance criteria:
+- [x] The picker lists every Person atom in the look's scenes, plus "Every Person"; files go to Custom/Atom/Person/{Appearance,BreastPhysics,GlutePhysics}/Creator/Package as Preset_Scene_Atom (`PresetGeneration`)
+- [x] Looks that ship a preset, or already have that generated one, are skipped unless "Even if the look has a preset" is ticked
 - [ ] **verify in VaM**: generated presets load like VaM's own, on 10–20 looks, physics included (docs/SPEC.md, "Verify during build")
 
 #### P4-3 Bulk generation and review — **verify in VaM**
