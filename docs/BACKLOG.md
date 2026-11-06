@@ -628,7 +628,8 @@ Acceptance criteria:
 Apply a look's appearance preset to the selected Person atom, or add it as a new Person atom.
 
 Acceptance criteria:
-- [ ] Works for a shipped preset and for a generated one (P4)
+- [x] Works for a shipped preset and for a generated one (P4): the picker lists both (`LookPresets`), shipped first
+- [x] Applies to the selected Person, or the scene's only Person; "Add as a new Person" adds one and applies it
 - [ ] **verify in VaM**: hair, clothing, morphs and skin load as with VaM's own preset menu
 
 #### P3-2 Open the original scene — **verify in VaM**
