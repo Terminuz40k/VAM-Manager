@@ -63,6 +63,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly string _noun;
     private readonly UserStore? _user;
     private bool _favoritesOnly;
+    private bool _bloatOnly;
     private RatingFilterOption? _ratingFilter;
     private string? _tagFilter;
     private string _tagInput = "";
@@ -402,6 +403,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             {
                 row.SetMarks(_user!.IsFavorite(id), _user.Rating(id), _user.Tags(id), _user.CollectionsOf(id));
                 row.IsDisabled = !row.IsInstalled && _user.Disabled(row.Record.FullName) is not null;
+                row.BundleAccepted = _user.BundleAccepted(id);
             }
         }
         RefreshTags();
@@ -410,7 +412,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         UpdateSelectionCollections();
         if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn))
             Apply();
-        else if (_favoritesOnly || _disabledOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
+        else if (_favoritesOnly || _disabledOnly || _bloatOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
             ApplyFilter();
     }
 
@@ -459,6 +461,24 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     /// <summary>What an installed look bundles and where the originals are, for its detail pane (D14-7). Set by the app.</summary>
     public Func<IndexRecord, Task<VarManager.Core.Debloat.BundleReport>>? Bundles { get; set; }
+
+    /// <summary>How many of a look's bundled items have an identical original installed (D14-8); set by the app once its check is done.</summary>
+    public Func<IndexRecord, int>? BundledOriginals { get; set; }
+
+    /// <summary>Switches the "Can be de-bloated" badge off or back on for a package (D14-8). Set by the app.</summary>
+    public void SetBundleAccepted(IndexRecord record, bool accepted)
+    {
+        if (_user is null || record.PackageId is not { } id)
+            return;
+        try
+        {
+            _user.SetBundleAccepted(id, accepted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Notice = $"user.json couldn't be saved: {ex.Message}";
+        }
+    }
 
     /// <summary>Opens a web address in the browser, for the Hub search on a bundled item (D14-9). Set by the app.</summary>
     public Action<string>? OpenUrl { get; set; }
@@ -765,6 +785,17 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
+    /// <summary>Only looks that bundle items whose original is installed, badge not switched off (D14-8).</summary>
+    public bool BloatOnly
+    {
+        get => _bloatOnly;
+        set
+        {
+            if (SetProperty(ref _bloatOnly, value))
+                FiltersChanged();
+        }
+    }
+
     /// <summary>Only favorites.</summary>
     public bool FavoritesOnly
     {
@@ -849,7 +880,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public int ActiveFilterCount =>
         (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0)
         + (_favoritesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0)
-        + (_collectionFilter is not null ? 1 : 0) + (_disabledOnly ? 1 : 0);
+        + (_collectionFilter is not null ? 1 : 0) + (_disabledOnly ? 1 : 0) + (_bloatOnly ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -1080,6 +1111,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 var row = new PackageRowViewModel(record, folder, graph.MissingDependencies(record).Count, _thumbnails, locations, archive, look)
                 {
                     GeneratedPresets = look?.IsLook == true ? GeneratedPresets?.Invoke(record) ?? [] : [],
+                    BundledOriginals = look?.IsLook == true ? BundledOriginals?.Invoke(record) ?? 0 : 0,
+                    BundleAccepted = _user?.BundleAccepted(record.PackageId) ?? false,
                 };
                 if (_user is not null)
                     row.SetMarks(_user.IsFavorite(record.PackageId), _user.Rating(record.PackageId), _user.Tags(record.PackageId),
@@ -1227,6 +1260,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_disabledOnly && !row.IsDisabled)
             return false;
+        if (_bloatOnly && !row.CanBeDebloated)
+            return false;
         if (_ratingFilter is { } rating && row.Rating < rating.Min)
             return false;
         if (_tagFilter is not null && !row.HasTag(_tagFilter))
@@ -1272,6 +1307,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Chips.Add(new FilterChip("Favorites", new RelayCommand(() => FavoritesOnly = false)));
         if (_disabledOnly)
             Chips.Add(new FilterChip("Disabled", new RelayCommand(() => DisabledOnly = false)));
+        if (_bloatOnly)
+            Chips.Add(new FilterChip("Can be de-bloated", new RelayCommand(() => BloatOnly = false)));
         if (_ratingFilter is not null)
             Chips.Add(new FilterChip("Rating: " + _ratingFilter.Name, new RelayCommand(() => RatingFilter = RatingFilters[0])));
         if (_tagFilter is not null)
@@ -1282,8 +1319,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     private void ClearFilters()
     {
-        _missingOnly = _unreadableOnly = _favoritesOnly = _disabledOnly = false;
+        _missingOnly = _unreadableOnly = _favoritesOnly = _disabledOnly = _bloatOnly = false;
         OnPropertyChanged(nameof(DisabledOnly));
+        OnPropertyChanged(nameof(BloatOnly));
         _archiveFilter = null;
         _ratingFilter = null;
         _tagFilter = null;

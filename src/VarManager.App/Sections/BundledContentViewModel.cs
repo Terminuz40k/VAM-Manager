@@ -73,16 +73,45 @@ public sealed class BundledContentViewModel : ObservableObject
     private readonly Func<IndexRecord, Task<BundleReport>> _load;
     private readonly Action<IndexRecord> _open;
     private readonly Action<string>? _openUrl;
+    private readonly Action<bool>? _setAccepted;
     private BundleReport? _report;
     private string? _problem;
+    private bool _accepted;
 
-    public BundledContentViewModel(IndexRecord look, Func<IndexRecord, Task<BundleReport>> load, Action<IndexRecord> open, Action<string>? openUrl = null)
+    /// <param name="accepted">The user switched the "Can be de-bloated" badge off for this look (D14-8).</param>
+    /// <param name="setAccepted">Saves that choice; null when it can't be kept.</param>
+    public BundledContentViewModel(
+        IndexRecord look,
+        Func<IndexRecord, Task<BundleReport>> load,
+        Action<IndexRecord> open,
+        Action<string>? openUrl = null,
+        bool accepted = false,
+        Action<bool>? setAccepted = null)
     {
         _look = look;
         _load = load;
         _open = open;
         _openUrl = openUrl;
+        _accepted = accepted;
+        _setAccepted = setAccepted;
     }
+
+    /// <summary>The look's "Can be de-bloated" badge is on; off when its bundled content can't be helped (D14-8).</summary>
+    public bool ShowBadge
+    {
+        get => !_accepted;
+        set
+        {
+            if (_accepted != value)
+                return;
+            _accepted = !value;
+            _setAccepted?.Invoke(_accepted);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The badge switch is offered when there is something to de-bloat, or the badge is already off.</summary>
+    public bool CanSwitchBadge => _setAccepted is not null && (CanDebloat || _accepted);
 
     public bool IsLoading => _report is null && _problem is null;
 

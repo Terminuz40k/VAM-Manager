@@ -595,9 +595,9 @@ Acceptance criteria:
 User request: find looks that can be de-bloated without opening each one, and switch the badge off for looks whose bundled content can't be helped.
 
 Acceptance criteria:
-- [ ] After Refresh, a background check finds every installed look that bundles items with an identical original installed; the results are cached
-- [ ] Those looks get a tile badge with the count, and Filters has "Can be de-bloated"
-- [ ] The badge can be switched off per look, kept in user.json
+- [x] On start and after Refresh, a background check finds every installed look that bundles items with an identical original installed; zip listings and hashes are cached in assethashes.json, so only the first check is slow
+- [x] Those looks get a tile badge with the count, and Filters has "Can be de-bloated"
+- [x] The badge can be switched off per look in its Bundled content section, kept in user.json; the filter leaves those looks out too
 
 #### D14-9 Hub search for bundled items
 

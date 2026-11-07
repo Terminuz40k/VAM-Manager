@@ -46,6 +46,7 @@ public sealed class LooksSectionTests : IDisposable
             _library.Load(_index);
             _looks.Load(_index);
         },
+        user: _user,
         looksOnly: looksOnly);
 
     private static PackageIndex Index() => new(
@@ -181,6 +182,37 @@ public sealed class LooksSectionTests : IDisposable
         Assert.Equal(["https://hub.virtamate.com/search/search?t=resource&keywords=Moss%20Dress"], opened);
         Assert.Equal("1 item made by Velvet for this look", noor.OwnHeader);
         Assert.True(noor.CanDebloat);
+    }
+
+    [Fact]
+    public async Task Looks_with_originals_installed_get_the_bloat_badge_and_filter_until_switched_off()
+    {
+        foreach (var section in new[] { _library, _looks })
+        {
+            section.BundledOriginals = r => r.Package is "Noor" or "Bob" ? 2 : 0;
+            section.Bundles = look => Task.FromResult(VarManager.Core.Debloat.BundleReport.Empty);
+            section.Load(_index);
+        }
+
+        Assert.True(Row(_looks, "Noor").CanBeDebloated);
+        Assert.Equal("Can be de-bloated · 2", Row(_looks, "Noor").BloatBadgeText);
+        Assert.False(Row(_looks, "Hana").CanBeDebloated);
+        Assert.False(Row(_library, "Bob").CanBeDebloated); // not a look
+        _looks.BloatOnly = true;
+        Assert.Equal(["Noor"], _looks.Rows.Select(r => r.Package));
+        Assert.Equal("Can be de-bloated", Assert.Single(_looks.Chips).Label);
+
+        Select(_looks, "Noor");
+        var pane = Assert.IsType<PackageDetailViewModel>(_looks.Detail).Bundled!;
+        await Task.Yield();
+        Assert.True(pane.ShowBadge);
+        pane.ShowBadge = false;
+
+        Assert.True(_user.BundleAccepted("Velvet.Noor"));
+        Assert.Empty(_looks.Rows);
+        _looks.BloatOnly = false;
+        Assert.False(Row(_looks, "Noor").CanBeDebloated);
+        Assert.False(Row(_library, "Noor").CanBeDebloated);
     }
 
     [Fact]

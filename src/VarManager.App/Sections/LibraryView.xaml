@@ -141,6 +141,12 @@
                             <TextBlock Style="{StaticResource BadgeText}" Text="Preset created"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
+                        <Border x:Name="BloatBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorCautionBrush}"
+                                ToolTip="Bundles items whose original you have installed. Open the look to see them, or switch the badge off there.">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="{Binding BloatBadgeText}"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
                     </StackPanel>
 
                     <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False"
@@ -190,6 +196,9 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding ShowsPresetCreatedBadge}" Value="True">
                     <Setter TargetName="PresetCreatedBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding CanBeDebloated}" Value="True">
+                    <Setter TargetName="BloatBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
                 <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Check" Property="Visibility" Value="Visible" />
@@ -269,7 +278,11 @@
                             <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
                             <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
-                            <CheckBox Margin="0,4,0,12" Content="Disabled" IsChecked="{Binding DisabledOnly}" />
+                            <CheckBox Margin="0,4,0,0" Content="Disabled" IsChecked="{Binding DisabledOnly}" />
+                            <CheckBox Margin="0,4,0,0" Content="Can be de-bloated" IsChecked="{Binding BloatOnly}"
+                                      Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}"
+                                      ToolTip="Looks that bundle hair, clothing, morphs or textures whose original you have installed. Looks you switched the badge off for are left out." />
+                            <Border Height="12" />
                             <StackPanel Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="Favorites and rating" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                 <CheckBox Margin="0,4,0,0" Content="Favorites" IsChecked="{Binding FavoritesOnly}" />

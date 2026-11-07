@@ -176,4 +176,26 @@ public class AssetMatcherTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_data, AssetHashCache.FileName)));
         Assert.All(entries, e => Assert.NotNull(e.Sha256));
     }
+
+    [Fact]
+    public async Task Counting_many_looks_finds_what_matching_each_one_finds()
+    {
+        Hair(new VarBuilder("Gale", "Bob", 3), "Custom/Hair/Female/Gale/Bob", "Bob").Build(_addon);
+        Hair(new VarBuilder("Gale", "Pixie", 1), "Custom/Hair/Female/Gale/Pixie", "Pixie", vaj: "{ \"pixie\" : true }").Build(_addon);
+        var both = Hair(Hair(new VarBuilder("Kestrel", "Hana", 1), "Custom/Hair/Female/Gale/Bob", "Bob"),
+            "Custom/Hair/Female/Gale/Pixie", "Pixie", vaj: "{ \"pixie\" : true }").Build(_addon);
+        var changed = Hair(new VarBuilder("Velvet", "Noor", 1), "Custom/Hair/Female/Gale/Bob", "Bob", vaj: "{ \"changed\" : 1 }").Build(_addon);
+        var plain = new VarBuilder("Wren", "Ivy", 1).AddScene("Ivy").Build(_addon);
+        var index = await Index();
+        var looks = new[] { both, changed, plain }.Select(p => index.ByPath(p)!).ToList();
+        var lookPaths = looks.Select(l => l.Path).ToHashSet();
+
+        var counts = new AssetMatcher(new AssetHashCache(_data)).CountMatches(looks, index, target => !lookPaths.Contains(target.Path));
+
+        Assert.Equal(2, counts[both]);
+        Assert.Equal(0, counts[changed]);
+        Assert.Equal(0, counts[plain]);
+        var matcher = new AssetMatcher(new AssetHashCache(_data));
+        Assert.Equal(2, matcher.Match(index.ByPath(both)!, index, target => !lookPaths.Contains(target.Path)).Count(m => m.Status == MatchStatus.Matched));
+    }
 }

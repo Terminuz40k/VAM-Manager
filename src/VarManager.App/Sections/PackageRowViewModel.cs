@@ -16,6 +16,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     private ThumbnailViewModel? _thumbnail;
     private bool _isSelected;
     private bool _isDisabled;
+    private bool _bundleAccepted;
     private bool _isFavorite;
     private int _rating;
     private IReadOnlyList<string> _tags = [];
@@ -155,6 +156,26 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     /// <summary>Green tile badge on a look the plugin made a preset for (D14-5).</summary>
     public bool ShowsPresetCreatedBadge => IsLook && HasGeneratedPreset;
+
+    /// <summary>How many bundled items have an identical original installed, from the check after Refresh (D14-8).</summary>
+    public int BundledOriginals { get; set; }
+
+    /// <summary>The user switched the "Can be de-bloated" badge off for this package (D14-8).</summary>
+    public bool BundleAccepted
+    {
+        get => _bundleAccepted;
+        set
+        {
+            if (SetProperty(ref _bundleAccepted, value))
+                OnPropertyChanged(nameof(CanBeDebloated));
+        }
+    }
+
+    /// <summary>The "Can be de-bloated" badge and filter: a look with originals installed, not switched off. Only installed files are counted.</summary>
+    public bool CanBeDebloated => IsLook && BundledOriginals > 0 && !_bundleAccepted;
+
+    /// <summary>"Can be de-bloated · 2".</summary>
+    public string BloatBadgeText => $"Can be de-bloated · {BundledOriginals:N0}";
 
     /// <summary>The Preset column: "Shipped", "Generated" or "None" for a look, empty for anything else.</summary>
     public string PresetText => !IsLook ? "" : HasPreset ? "Shipped" : HasGeneratedPreset ? "Generated" : "None";
