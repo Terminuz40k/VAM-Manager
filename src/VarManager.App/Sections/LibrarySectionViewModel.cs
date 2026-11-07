@@ -460,6 +460,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>What an installed look bundles and where the originals are, for its detail pane (D14-7). Set by the app.</summary>
     public Func<IndexRecord, Task<VarManager.Core.Debloat.BundleReport>>? Bundles { get; set; }
 
+    /// <summary>Opens a web address in the browser, for the Hub search on a bundled item (D14-9). Set by the app.</summary>
+    public Action<string>? OpenUrl { get; set; }
+
     /// <summary>Strips dependencies from one package's meta.json, from its detail pane (D11-2). Set by the app.</summary>
     public StripActions? Stripper { get; set; }
 

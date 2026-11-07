@@ -86,7 +86,7 @@ public sealed class PackageDetailViewModel
             .ToList();
         if (actions?.Bundles is { } bundles && row.IsLook && record.Location == PackageLocation.AddonPackages && !record.Unreadable)
         {
-            Bundled = new BundledContentViewModel(record, bundles, open);
+            Bundled = new BundledContentViewModel(record, bundles, open, actions.OpenUrl);
             _ = Bundled.LoadAsync();
         }
         if (actions?.Stripper is { } stripper && record.Location == PackageLocation.AddonPackages && !record.Unreadable)

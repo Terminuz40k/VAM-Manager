@@ -9,10 +9,12 @@ namespace VarManager.App.Sections;
 /// <summary>One bundled item in the detail pane: what it is, and where its original is.</summary>
 public sealed class BundledItemViewModel
 {
-    public BundledItemViewModel(BundledItem item, string lookCreator, Action<IndexRecord> open)
+    public BundledItemViewModel(BundledItem item, string lookCreator, Action<IndexRecord> open, Action<string>? openUrl = null)
     {
         Item = item;
         OpenOriginalCommand = item.Original is { } original ? new RelayCommand(() => open(original)) : null;
+        HubSearchUrl = HubSearch.Url(item);
+        SearchHubCommand = HubSearchUrl is { } url && openUrl is not null ? new RelayCommand(() => openUrl(url)) : null;
         Status = item switch
         {
             { Status: MatchStatus.Matched } => $"Original installed: {item.Original!.FullName}",
@@ -42,6 +44,14 @@ public sealed class BundledItemViewModel
 
     public bool CanOpenOriginal => OpenOriginalCommand is not null;
 
+    /// <summary>The Hub search for an item with no original installed (D14-9); null for the rest.</summary>
+    public string? HubSearchUrl { get; }
+
+    /// <summary>Opens <see cref="HubSearchUrl"/> in the browser; null when there is none.</summary>
+    public ICommand? SearchHubCommand { get; }
+
+    public bool CanSearchHub => SearchHubCommand is not null;
+
     internal static string KindName(AssetKind kind) => kind switch
     {
         AssetKind.Hair => "Hair",
@@ -62,14 +72,16 @@ public sealed class BundledContentViewModel : ObservableObject
     private readonly IndexRecord _look;
     private readonly Func<IndexRecord, Task<BundleReport>> _load;
     private readonly Action<IndexRecord> _open;
+    private readonly Action<string>? _openUrl;
     private BundleReport? _report;
     private string? _problem;
 
-    public BundledContentViewModel(IndexRecord look, Func<IndexRecord, Task<BundleReport>> load, Action<IndexRecord> open)
+    public BundledContentViewModel(IndexRecord look, Func<IndexRecord, Task<BundleReport>> load, Action<IndexRecord> open, Action<string>? openUrl = null)
     {
         _look = look;
         _load = load;
         _open = open;
+        _openUrl = openUrl;
     }
 
     public bool IsLoading => _report is null && _problem is null;
@@ -128,7 +140,7 @@ public sealed class BundledContentViewModel : ObservableObject
                 .OrderBy(i => i.Status)
                 .ThenBy(i => i.Item.Kind)
                 .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(i => new BundledItemViewModel(i, creator, _open))
+                .Select(i => new BundledItemViewModel(i, creator, _open, _openUrl))
                 .ToList();
             OwnItems = report.Own
                 .OrderBy(i => i.Item.Kind)

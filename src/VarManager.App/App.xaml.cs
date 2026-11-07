@@ -339,6 +339,7 @@ public partial class App : Application
             section.GeneratedPresets = record => generatedPresets.Files(record);
             section.DebloatStager = StageDebloatAsync;
             section.Bundles = BundlesAsync;
+            section.OpenUrl = OpenInBrowser;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;
         }
@@ -591,6 +592,19 @@ public partial class App : Application
         catch (System.ComponentModel.Win32Exception)
         {
             // Nothing to do if Explorer can't be started.
+        }
+    }
+
+    /// <summary>Opens a web address in the default browser (D14-9). Opening a window, not a file action.</summary>
+    private static void OpenInBrowser(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Nothing to do if no browser can be started.
         }
     }
 
