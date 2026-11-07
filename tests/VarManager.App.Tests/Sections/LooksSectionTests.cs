@@ -141,13 +141,17 @@ public sealed class LooksSectionTests : IDisposable
         VarManager.Core.Debloat.ItemMatch Match(VarManager.Core.Debloat.AssetKind kind, string key, VarManager.Core.Debloat.MatchStatus status, VarManager.Core.Index.IndexRecord? target = null) =>
             new(new VarManager.Core.Debloat.AssetItem(kind, key, [key]), status, target, none, 2048);
         var checkedLooks = new List<string>();
+        var opened = new List<string>();
         var report = new TaskCompletionSource<VarManager.Core.Debloat.BundleReport>();
         foreach (var section in new[] { _library, _looks })
+        {
             section.Bundles = look =>
             {
                 checkedLooks.Add(look.Package!);
                 return report.Task;
             };
+            section.OpenUrl = opened.Add;
+        }
 
         Select(_library, "Bob");
         Assert.False(Assert.IsType<PackageDetailViewModel>(_library.Detail).HasBundled);
@@ -172,6 +176,9 @@ public sealed class LooksSectionTests : IDisposable
         Assert.Equal("Original installed: Gale.Bob.3", noor.Items[0].Status);
         Assert.True(noor.Items[0].CanOpenOriginal);
         Assert.Equal("No original installed · probably by Moss", noor.Items[1].Status);
+        Assert.False(noor.Items[0].CanSearchHub);
+        noor.Items[1].SearchHubCommand!.Execute(null);
+        Assert.Equal(["https://hub.virtamate.com/search/search?t=resource&keywords=Moss%20Dress"], opened);
         Assert.Equal("1 item made by Velvet for this look", noor.OwnHeader);
         Assert.True(noor.CanDebloat);
     }

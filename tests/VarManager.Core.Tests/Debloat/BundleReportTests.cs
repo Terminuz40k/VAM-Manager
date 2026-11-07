@@ -45,5 +45,10 @@ public sealed class BundleReportTests
         Assert.Equal(["Dress"], report.NotInstalled.Select(i => i.Name));
         Assert.Equal("Moss", report.NotInstalled[0].Creator);
         Assert.Equal(["Face.jpg", "Kestrel_Hana - Body"], report.Own.Select(i => i.Name));
+
+        Assert.Equal("https://hub.virtamate.com/search/search?t=resource&keywords=Moss%20Dress", HubSearch.Url(report.NotInstalled[0]));
+        Assert.Null(HubSearch.Url(report.CanDebloat[0]));
+        Assert.Null(HubSearch.Url(report.Differs[0]));
+        Assert.Null(HubSearch.Url(report.Own[0]));
     }
 }

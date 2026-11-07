@@ -604,7 +604,7 @@ Acceptance criteria:
 User request: for a bundled item whose original isn't installed, a quick way to look for it instead of guessing.
 
 Acceptance criteria:
-- [ ] Items with no original installed have a "Search the Hub" button that opens the browser on a VaM Hub search for the guessed creator and item name
+- [x] Items with no original installed have a "Search the Hub" button that opens the browser on a VaM Hub search for the guessed creator and item name
 
 ## M4: Plugin bridge
 
