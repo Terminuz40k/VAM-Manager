@@ -86,6 +86,89 @@ public sealed class AssetMatcher
         return results;
     }
 
+    /// <summary>
+    /// For many looks at once (D14-8): how many of each look's bundled items have an identical original
+    /// installed, as <see cref="Match"/> would find them. The installed packages are listed once, and an
+    /// item is only hashed when one package holds a same-size entry for every one of its files.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> CountMatches(
+        IReadOnlyList<IndexRecord> looks,
+        PackageIndex index,
+        Func<IndexRecord, bool>? canBeTarget = null,
+        CancellationToken cancellationToken = default)
+    {
+        var bySize = new Dictionary<long, List<(IndexRecord Package, string Entry)>>();
+        foreach (var candidate in index.In(PackageLocation.AddonPackages).Where(r => !r.Unreadable).Where(r => canBeTarget?.Invoke(r) ?? true))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<AssetEntry> entries;
+            try
+            {
+                entries = _cache.Entries(candidate);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            foreach (var entry in entries)
+            {
+                if (!bySize.TryGetValue(entry.Size, out var list))
+                    bySize[entry.Size] = list = [];
+                list.Add((candidate, entry.Path));
+            }
+        }
+
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var look in looks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Dictionary<string, AssetEntry> lookEntries;
+            try
+            {
+                lookEntries = _cache.Entries(look).ToDictionary(e => e.Path, StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            bool Other(IndexRecord p) => p.Path != look.Path && !string.Equals(p.PackageId, look.PackageId, StringComparison.OrdinalIgnoreCase);
+            var count = 0;
+            foreach (var item in AssetGrouper.Group(lookEntries.Keys))
+            {
+                // Only a package with a same-size entry for every file can hold the whole item.
+                HashSet<IndexRecord>? possible = null;
+                foreach (var file in item.Files)
+                {
+                    var holders = bySize.TryGetValue(lookEntries[file].Size, out var same)
+                        ? same.Select(s => s.Package).Where(Other).ToHashSet()
+                        : [];
+                    if (possible is null)
+                        possible = holders;
+                    else
+                        possible.IntersectWith(holders);
+                    if (possible.Count == 0)
+                        break;
+                }
+                if (possible is not { Count: > 0 })
+                    continue;
+                var narrowed = item.Files.Select(f => lookEntries[f].Size).Distinct()
+                    .ToDictionary(s => s, s => bySize[s].Where(e => possible.Contains(e.Package)).ToList());
+                try
+                {
+                    if (MatchItem(look, item, lookEntries, narrowed).Status == MatchStatus.Matched)
+                        count++;
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    // The look can't be read now; it counts what it could.
+                }
+            }
+            counts[look.Path] = count;
+        }
+        _cache.Save();
+        return counts;
+    }
+
     private ItemMatch MatchItem(IndexRecord look, AssetItem item, Dictionary<string, AssetEntry> lookEntries, Dictionary<long, List<(IndexRecord Package, string Entry)>> bySize)
     {
         var size = item.Files.Sum(f => lookEntries[f].Size);

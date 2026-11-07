@@ -52,6 +52,7 @@ public sealed class AssetHashCache
 
     private readonly string? _filePath;
     private readonly object _gate = new();
+    private readonly object _saveGate = new();
     private readonly Dictionary<string, AssetHashRecord> _records = new(StringComparer.OrdinalIgnoreCase);
     private bool _dirty;
 
@@ -96,27 +97,33 @@ public sealed class AssetHashCache
         return hash;
     }
 
-    /// <summary>Writes assethashes.json if anything new was learned. A failed save only costs rehashing later.</summary>
+    /// <summary>
+    /// Writes assethashes.json if anything new was learned. A failed save only costs rehashing later.
+    /// Safe to call from several checks at once (D14-8): one save runs at a time.
+    /// </summary>
     public void Save()
     {
         if (_filePath is null)
             return;
-        AssetHashFile file;
-        lock (_gate)
+        lock (_saveGate)
         {
-            if (!_dirty)
-                return;
-            file = new AssetHashFile { Packages = [.. _records.Values.OrderBy(r => r.PackagePath, StringComparer.OrdinalIgnoreCase)] };
-            _dirty = false;
-        }
-        try
-        {
-            DataFile.Save(_filePath, file, compact: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
+            AssetHashFile file;
             lock (_gate)
-                _dirty = true;
+            {
+                if (!_dirty)
+                    return;
+                file = new AssetHashFile { Packages = [.. _records.Values.OrderBy(r => r.PackagePath, StringComparer.OrdinalIgnoreCase)] };
+                _dirty = false;
+            }
+            try
+            {
+                DataFile.Save(_filePath, file, compact: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                lock (_gate)
+                    _dirty = true;
+            }
         }
     }
 

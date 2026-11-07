@@ -18,8 +18,11 @@ public sealed class PackageUserData
     /// <summary>Free tags, each once (case-insensitive), in the order they were added.</summary>
     public List<string> Tags { get; set; } = [];
 
+    /// <summary>The user accepts what the look bundles, so it gets no "Can be de-bloated" badge (D14-8).</summary>
+    public bool BundleAccepted { get; set; }
+
     [JsonIgnore]
-    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0;
+    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0 && !BundleAccepted;
 }
 
 /// <summary>A tag and how many packages carry it.</summary>
@@ -545,6 +548,12 @@ public sealed class UserStore
 
     /// <summary>Sets (or with None, clears) the manual look choice and saves user.json.</summary>
     public void SetLookOverride(string packageId, LookOverride value) => Update([packageId], d => d.Look = value);
+
+    /// <summary>Whether the user switched off the "Can be de-bloated" badge for a Creator.Package (D14-8).</summary>
+    public bool BundleAccepted(string? packageId) => Read(packageId, d => d.BundleAccepted);
+
+    /// <summary>Switches the "Can be de-bloated" badge off (true) or back on for a Creator.Package and saves user.json.</summary>
+    public void SetBundleAccepted(string packageId, bool accepted) => Update([packageId], d => d.BundleAccepted = accepted);
 
     private T Read<T>(string? packageId, Func<PackageUserData, T> get)
     {

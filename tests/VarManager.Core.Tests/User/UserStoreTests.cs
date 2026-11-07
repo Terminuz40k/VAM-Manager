@@ -56,4 +56,18 @@ public class UserStoreTests : IDisposable
         Assert.Empty(Store().LoadResult!.Value.Packages);
         Assert.Equal(0, store.Rating(null));
     }
+
+    [Fact]
+    public void Switching_the_bloat_badge_off_is_kept_per_package()
+    {
+        var store = Store();
+
+        store.SetBundleAccepted("A.B", true);
+
+        var reloaded = Store();
+        Assert.True(reloaded.BundleAccepted("A.B"));
+        Assert.False(reloaded.BundleAccepted("A.C"));
+        store.SetBundleAccepted("A.B", false);
+        Assert.Empty(Store().LoadResult!.Value.Packages);
+    }
 }

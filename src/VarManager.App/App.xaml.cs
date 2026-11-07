@@ -332,6 +332,34 @@ public partial class App : Application
                 parts.Add($"{refused.Count:N0} not staged: {refused[0].Package.FullName}: {refused[0].Problem}");
             return string.Join(" · ", parts);
         }
+        // The "Can be de-bloated" badge (D14-8): every installed look, checked in the background after
+        // start and each Refresh. It doesn't wait for the gate: the cache saves one at a time on its own.
+        IReadOnlyDictionary<string, int> bundledOriginals = new Dictionary<string, int>();
+        CancellationTokenSource? bloatCheck = null;
+        async Task CheckBloatAsync()
+        {
+            bloatCheck?.Cancel();
+            var cancel = bloatCheck = new CancellationTokenSource();
+            var index = library.Current;
+            IReadOnlyDictionary<string, int> counts;
+            try
+            {
+                counts = await Task.Run(() =>
+                {
+                    var looks = index.In(PackageLocation.AddonPackages).Where(r => !r.Unreadable && LookDetection.For(r, user).IsLook).ToList();
+                    return bundleMatcher.CountMatches(looks, index, target => !LookDetection.For(target, user).IsLook, cancel.Token);
+                }, cancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (cancel.IsCancellationRequested || (counts.Count == bundledOriginals.Count && counts.All(c => bundledOriginals.TryGetValue(c.Key, out var n) && n == c.Value)))
+                return;
+            bundledOriginals = counts;
+            librarySection.Load(library.Current);
+            looksSection.Load(library.Current);
+        }
         // Presets the plugin generated (P4-4), from the own-content scan of the same Refresh.
         var generatedPresets = new GeneratedPresets(ownContent.Current, settingsSection.Validation.Vam?.Root);
         foreach (var section in new[] { librarySection, looksSection })
@@ -340,12 +368,14 @@ public partial class App : Application
             section.DebloatStager = StageDebloatAsync;
             section.Bundles = BundlesAsync;
             section.OpenUrl = OpenInBrowser;
+            section.BundledOriginals = record => bundledOriginals.TryGetValue(record.Path, out var count) ? count : 0;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;
         }
         looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);
         looksSection.Load(library.Current);
+        _ = CheckBloatAsync();
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync, StageBulkStripAsync);
         missingSection.Load(library.Current);
 
@@ -422,6 +452,7 @@ public partial class App : Application
                 cleanupSection.Invalidate();
                 reportSection.Invalidate();
                 _ = inboxSection.LoadAsync(library.Current);
+                _ = CheckBloatAsync();
             });
         };
 
