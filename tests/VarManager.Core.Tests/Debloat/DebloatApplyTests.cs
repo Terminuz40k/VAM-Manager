@@ -89,6 +89,12 @@ public class DebloatApplyTests : IDisposable
             Assert.Contains($"Custom/Hair/Female/Gale/Bob/{file}", repack);
         Assert.Contains("would repoint 2 references in Saves/scene/Hana.json", repack);
         Assert.Contains("would add Gale.Bob.3 to meta.json", repack);
+        var details = result.Steps[1].Details!;
+        Assert.StartsWith("Would remove 4 files (", details[0]);
+        Assert.Equal(
+            ["• Custom/Hair/Female/Gale/Bob/Bob.vab", "• Custom/Hair/Female/Gale/Bob/Bob.vaj", "• Custom/Hair/Female/Gale/Bob/Bob.vam", "• Custom/Hair/Female/Gale/Bob/Bob_D.jpg"],
+            details.Skip(1).Take(4).Order(StringComparer.Ordinal));
+        Assert.Equal(["Would repoint 2 references in:", "• Saves/scene/Hana.json", "Would add to meta.json's dependencies:", "• Gale.Bob.3"], details.Skip(5));
         Assert.Equal(before, File.ReadAllBytes(look));
         Assert.False(File.Exists(Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var")));
     }

@@ -211,6 +211,21 @@ public sealed class PendingSectionViewModelTests : IDisposable
     }
 
     [Fact]
+    public void A_repack_result_lists_what_it_changed_one_item_per_line()
+    {
+        var entry = new PendingEntry { Action = "De-bloat", Title = "De-bloat Kestrel.Hana.1", Steps = [PendingStep.Copy("a", "b")] };
+        var repack = new FileOpResult(FileOpKind.Replace, @"C:\VaM\AddonPackages\Kestrel.Hana.1.var", @"C:\VaM\AddonPackages\Kestrel.Hana.1.var", FileOpOutcome.WouldRun,
+            Message: "Would remove 2 files (4 KB): Custom/Hair/a.vam, Custom/Hair/a.vab", DryRun: true,
+            Details: ["Would remove 2 files (4 KB):", "• Custom/Hair/a.vam", "• Custom/Hair/a.vab"]);
+        var report = new QueueRunReport(DryRun: true, [new EntryRunResult(entry, EntryRunStatus.WouldRun, null, [repack])], new SpaceChange(0, 0, 0, 0));
+
+        var step = Assert.Single(new PendingRunViewModel(report).Results[0].Steps);
+
+        Assert.Equal(@"Replace C:\VaM\AddonPackages\Kestrel.Hana.1.var", step.Text);
+        Assert.Equal(["Would remove 2 files (4 KB):", "• Custom/Hair/a.vam", "• Custom/Hair/a.vab"], step.Details);
+    }
+
+    [Fact]
     public void Paths_inside_the_library_folders_are_shown_short()
     {
         var locations = new QueueLocations(@"C:\VaM\AddonPackages", @"D:\VAM backup", null);

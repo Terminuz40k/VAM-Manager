@@ -195,7 +195,11 @@ public sealed class PendingSectionViewModel : SectionViewModel
 }
 
 /// <summary>One file operation as a line on the Pending screen, with the full paths as its tooltip.</summary>
-public sealed record PendingStepLine(string Text, string FullText);
+public sealed record PendingStepLine(string Text, string FullText)
+{
+    /// <summary>What a repack changed, one file or dependency per line, shown under the step (D14-6).</summary>
+    public IReadOnlyList<string> Details { get; init; } = [];
+}
 
 /// <summary>One action on the Pending screen ("Archive", "Disable", ...) and its entries.</summary>
 public sealed class PendingGroupViewModel
@@ -342,7 +346,9 @@ public sealed class PendingResultViewModel
     public PendingResultViewModel(EntryRunResult result, Func<string, string>? shorten = null)
     {
         Result = result;
-        Steps = result.Steps.Select(s => new PendingStepLine(Line(s, shorten ?? (p => p)), Line(s, p => p))).ToList();
+        Steps = result.Steps.Select(s => s.Details is { Count: > 0 } details
+            ? new PendingStepLine(StepText(s, shorten ?? (p => p)), StepText(s, p => p)) { Details = details }
+            : new PendingStepLine(Line(s, shorten ?? (p => p)), Line(s, p => p))).ToList();
     }
 
     public EntryRunResult Result { get; }

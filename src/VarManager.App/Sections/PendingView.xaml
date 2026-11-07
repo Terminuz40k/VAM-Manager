@@ -17,11 +17,20 @@
         </Style>
         <Style x:Key="StepText" TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="TextWrapping" Value="NoWrap" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <!-- A step, then what it changed one item per line (D14-6). Long lines wrap, never cut off. -->
         <DataTemplate x:Key="StepLine" DataType="{x:Type sections:PendingStepLine}">
-            <TextBlock Text="{Binding Text}" ToolTip="{Binding FullText}" Style="{StaticResource StepText}" />
+            <StackPanel>
+                <TextBlock Text="{Binding Text}" ToolTip="{Binding FullText}" Style="{StaticResource StepText}" />
+                <ItemsControl Margin="16,2,0,4" ItemsSource="{Binding Details}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" Style="{StaticResource StepText}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -125,7 +134,7 @@
                                         <DockPanel>
                                             <TextBlock x:Name="Status" DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding Status}"
                                                        Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
-                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                         </DockPanel>
                                         <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" FontSize="12" Style="{StaticResource CollapsedWhenEmpty}"
@@ -174,7 +183,7 @@
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel>
-                                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap"
                                                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                                         <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepLine}" Focusable="False" />
                                                         <ItemsControl ItemsSource="{Binding Warnings}" Focusable="False">

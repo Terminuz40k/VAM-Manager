@@ -85,6 +85,31 @@ public sealed record RepackChanges(
         return char.ToUpperInvariant(text[0]) + text[1..];
     }
 
+    /// <summary>
+    /// The same as <see cref="Summary"/>, one line per file, entry and dependency, each under its
+    /// heading: "Would remove 4 files (44 KB):", "• Custom/Hair/…/Bob.vam", … (D14-6).
+    /// </summary>
+    public IReadOnlyList<string> Details(bool dryRun)
+    {
+        string Verb(string would, string did) => dryRun ? would : did;
+        var stripped = StrippedDependencies ?? [];
+        var lines = new List<string>();
+        void Section(string heading, IEnumerable<string> items)
+        {
+            lines.Add(heading);
+            lines.AddRange(items.Select(i => "• " + i));
+        }
+        if (RemovedFiles.Count > 0 || stripped.Count == 0)
+            Section($"{Verb("Would remove", "Removed")} {RemovedFiles.Count:N0} files ({Format(BytesRemoved)}):", RemovedFiles);
+        if (RewrittenEntries.Count > 0)
+            Section($"{Verb("Would repoint", "Repointed")} {ReferencesRewritten:N0} references in:", RewrittenEntries);
+        if (AddedDependencies.Count > 0)
+            Section($"{Verb("Would add to", "Added to")} meta.json's dependencies:", AddedDependencies);
+        if (stripped.Count > 0)
+            Section($"{Verb("Would strip from", "Stripped from")} meta.json's dependencies:", stripped);
+        return lines;
+    }
+
     private static string Format(long bytes) =>
         bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024.0:0.#} KB" : $"{bytes} B";
 }
@@ -111,7 +136,7 @@ public static class RepackStep
         if (!result.Succeeded)
             return result;
         var freed = result.Outcome == FileOpOutcome.Done && result.Size is { } after ? before - after : changes.BytesRemoved;
-        return result with { Message = changes.Summary(options.DryRun), Freed = freed };
+        return result with { Message = changes.Summary(options.DryRun), Details = changes.Details(options.DryRun), Freed = freed };
     }
 
     /// <summary>Puts the archive original back over the changed package, atomically and verified.</summary>

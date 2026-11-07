@@ -571,6 +571,15 @@ Acceptance criteria:
 - [x] A look with a generated preset shows a green "Preset created" badge on its tile, in the Library and in Looks
 - [x] It shows whether or not the package also ships a preset; "No preset" and "Preset created" never show together
 
+#### D14-6 Readable repack results on the Pending screen
+
+User request: the Dry-run and Apply results cut long text off, and a de-bloat listed every removed file on one line.
+
+Acceptance criteria:
+- [x] Entry titles and step lines on the Pending screen wrap instead of being cut off
+- [x] A de-bloat or strip result lists each removed file, repointed entry and added or stripped dependency on its own line, under a heading
+- [x] The action log keeps its one-line message
+
 ## M4: Plugin bridge
 
 ### D13: Plugin bridge (desktop side)

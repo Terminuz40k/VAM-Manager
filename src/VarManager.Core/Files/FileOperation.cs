@@ -42,8 +42,10 @@ public sealed record FileOpResult(
     long? Size = null,
     string? Message = null,
     bool DryRun = false,
-    long? Freed = null)
+    long? Freed = null,
+    IReadOnlyList<string>? Details = null)
 {
     // Freed: for a replace (repack), the bytes it saves (negative when the file grows).
+    // Details: the Message one item per line for the review lists (D14-6); the action log keeps the Message.
     public bool Succeeded => Outcome is FileOpOutcome.Done or FileOpOutcome.WouldRun;
 }
