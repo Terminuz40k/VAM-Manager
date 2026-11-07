@@ -76,6 +76,10 @@
         <DataTemplate DataType="{x:Type sections:InboxFileDetailViewModel}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="20">
+                    <!-- D14-4: the package's thumbnail, when it has one. -->
+                    <Image Margin="0,0,0,12" MaxHeight="360" HorizontalAlignment="Left" Stretch="Uniform"
+                           Source="{Binding Row.Thumbnail.Image}" RenderOptions.BitmapScalingMode="HighQuality"
+                           Visibility="{Binding Row.Thumbnail.HasImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                     <TextBlock Text="{Binding Row.FileName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Row.SizeText}" Style="{StaticResource SecondaryText}" />

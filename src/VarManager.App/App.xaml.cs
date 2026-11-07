@@ -351,7 +351,9 @@ public partial class App : Application
             index => classifier.ClassifyAll(index),
             () => settingsSection.Validation.ArchiveRoot,
             () => settingsSection.Validation.Vam?.AddonPackages,
-            path => KnownHash(library.Current, path));
+            path => KnownHash(library.Current, path),
+            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
+            _settings.Ui.List(InboxSectionViewModel.SectionKey));
         _ = inboxSection.LoadAsync(library.Current);
         // The plugin's index (D13-1): written after every refresh and whenever your marks change.
         var exportGate = new SemaphoreSlim(1, 1);

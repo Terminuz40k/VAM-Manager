@@ -553,6 +553,16 @@ Acceptance criteria:
 - [x] Each generated preset is listed by file name; clicking one shows it in Explorer; the folder is named below the list
 - [x] Packages that aren't looks show no Presets section
 
+#### D14-4 Inbox tile view
+
+User request: the Inbox can show its files as tiles with thumbnails, like the Library.
+
+Acceptance criteria:
+- [x] Grid and List buttons in the Inbox header; the choice is remembered; the list stays the default
+- [x] A tile shows the thumbnail (or initials), the class and a Queued badge, creator, package and version, and the chosen action
+- [x] Tiles select like the Library (click, Ctrl, Shift, Ctrl+A, Esc, checkbox); the selection carries over to the list and drives the detail pane
+- [x] The detail pane for one file shows its thumbnail
+
 ## M4: Plugin bridge
 
 ### D13: Plugin bridge (desktop side)

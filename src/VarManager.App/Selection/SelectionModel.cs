@@ -143,6 +143,22 @@ public sealed class SelectionModel<T> : ObservableObject where T : class, ISelec
         RaiseChanged();
     }
 
+    /// <summary>Makes the given items (those that are visible) the whole selection, for a list that keeps its own.</summary>
+    public void SelectOnly(IEnumerable<T> items)
+    {
+        ClearSilently();
+        _anchor = null;
+        foreach (var item in items)
+        {
+            if (_positions.ContainsKey(item))
+            {
+                Set(item, true);
+                _anchor ??= item;
+            }
+        }
+        RaiseChanged();
+    }
+
     public void SelectAll()
     {
         foreach (var item in _items)

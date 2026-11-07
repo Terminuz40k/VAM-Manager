@@ -1,10 +1,13 @@
 using System.IO;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
+using VarManager.App.Selection;
 using VarManager.App.Shell;
+using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
 using VarManager.Core.Inbox;
 using VarManager.Core.Pending;
+using VarManager.Core.Settings;
 
 namespace VarManager.App.Sections;
 
@@ -24,31 +27,42 @@ public sealed record InboxActionOption(InboxAction Action)
 /// The Inbox section (docs/UI.md, "Sidebar sections"): every file in the inbox folder with its class
 /// and an action, preset to the suggested one. Selected files, or all of them, are added to the
 /// pending queue; Skip leaves a file in the inbox. Nothing touches the disk before Apply.
+/// Shown as a list or as tiles with thumbnails (D14-4); both share one selection.
 /// </summary>
 public sealed class InboxSectionViewModel : SectionViewModel
 {
     public const string SectionKey = "inbox";
+
+    /// <summary>Tile width in the grid; the Library's default.</summary>
+    public const double TileSize = LibrarySectionViewModel.DefaultTileSize;
 
     private readonly PendingQueue _queue;
     private readonly Func<PackageIndex, IReadOnlyList<InboxItem>> _classify;
     private readonly Func<string?> _archiveRoot;
     private readonly Func<string?> _addonPackages;
     private readonly Func<string, string>? _hash;
+    private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
+    private readonly ListViewState _state;
     private PackageIndex _index = new();
     private readonly Dictionary<string, InboxAction> _chosen = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<InboxRowViewModel> _rows = [];
-    private IReadOnlyList<InboxRowViewModel> _selected = [];
+    private IReadOnlyList<InboxTileRow> _tileRows = [];
+    private double _gridWidth;
+    private int _gridColumns = 1;
     private string? _notice;
     private bool _isLoading;
     private int _loadVersion;
 
     /// <param name="classify">Classifies the inbox files of an index; it may hash, so it runs off the UI thread.</param>
+    /// <param name="state">Remembers grid or list mode; list when not set.</param>
     public InboxSectionViewModel(
         PendingQueue queue,
         Func<PackageIndex, IReadOnlyList<InboxItem>> classify,
         Func<string?> archiveRoot,
         Func<string?> addonPackages,
-        Func<string, string>? hash = null)
+        Func<string, string>? hash = null,
+        Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
+        ListViewState? state = null)
         : base(SectionKey, "Inbox", "")
     {
         _queue = queue;
@@ -56,7 +70,10 @@ public sealed class InboxSectionViewModel : SectionViewModel
         _archiveRoot = archiveRoot;
         _addonPackages = addonPackages;
         _hash = hash;
-        AddSelectedCommand = new RelayCommand(() => Notice = AddToQueue(_selected), () => _selected.Count > 0 && !_isLoading);
+        _thumbnails = thumbnails;
+        _state = state ?? new ListViewState();
+        Selection.Changed += (_, _) => UpdateDetail();
+        AddSelectedCommand = new RelayCommand(() => Notice = AddToQueue(Selection.SelectedItems), () => Selection.HasSelection && !_isLoading);
         AddAllCommand = new RelayCommand(() => Notice = AddToQueue(_rows), () => _rows.Count > 0 && !_isLoading);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
@@ -70,6 +87,8 @@ public sealed class InboxSectionViewModel : SectionViewModel
         {
             if (SetProperty(ref _rows, value))
             {
+                Selection.SetItems(value);
+                TileRows = InboxTileRow.Chunk(value, _gridColumns);
                 Badge = value.Count;
                 OnPropertyChanged(nameof(IsEmpty));
                 OnPropertyChanged(nameof(Summary));
@@ -78,6 +97,54 @@ public sealed class InboxSectionViewModel : SectionViewModel
     }
 
     public bool IsEmpty => _rows.Count == 0 && !_isLoading;
+
+    /// <summary>Shared by the list and the tiles, with the same rules as the Library.</summary>
+    public SelectionModel<InboxRowViewModel> Selection { get; } = new();
+
+    /// <summary>Tiles with thumbnails; remembered. The list is the default, as its rows have the action dropdowns.</summary>
+    public bool IsGridMode
+    {
+        get => string.Equals(_state.ViewMode, LibrarySectionViewModel.GridMode, StringComparison.OrdinalIgnoreCase);
+        set
+        {
+            if (value == IsGridMode)
+                return;
+            _state.ViewMode = value ? LibrarySectionViewModel.GridMode : LibrarySectionViewModel.ListMode;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsListMode));
+        }
+    }
+
+    public bool IsListMode
+    {
+        get => !IsGridMode;
+        set => IsGridMode = !value;
+    }
+
+    public double TileImageHeight => Math.Round(TileSize * 1.25);
+
+    /// <summary>The tile area's width, set by the view; it decides how many tiles fit in a row.</summary>
+    public double GridWidth
+    {
+        get => _gridWidth;
+        set
+        {
+            if (!SetProperty(ref _gridWidth, value))
+                return;
+            var columns = Math.Max(1, (int)Math.Floor((value + LibrarySectionViewModel.TileGap) / (TileSize + LibrarySectionViewModel.TileGap)));
+            if (columns == _gridColumns)
+                return;
+            _gridColumns = columns;
+            TileRows = InboxTileRow.Chunk(_rows, columns);
+        }
+    }
+
+    /// <summary>The rows in tile rows, for the virtualized grid.</summary>
+    public IReadOnlyList<InboxTileRow> TileRows
+    {
+        get => _tileRows;
+        private set => SetProperty(ref _tileRows, value);
+    }
 
     public bool IsLoading
     {
@@ -141,9 +208,9 @@ public sealed class InboxSectionViewModel : SectionViewModel
             _index = index;
             foreach (var row in _rows)
                 _chosen[row.Path] = row.Action.Action;
-            Rows = items.Select(i => new InboxRowViewModel(i, _chosen.GetValueOrDefault(i.Record.Path, InboxActions.Suggested(i.Class)), OnActionChosen)).ToList();
+            Rows = items.Select(i => new InboxRowViewModel(i, _chosen.GetValueOrDefault(i.Record.Path, InboxActions.Suggested(i.Class)), OnActionChosen, _thumbnails)).ToList();
             RefreshQueued();
-            SetSelection([]);
+            Selection.Clear();
         }
         finally
         {
@@ -152,10 +219,15 @@ public sealed class InboxSectionViewModel : SectionViewModel
         }
     }
 
-    /// <summary>The view's selection; drives the detail pane.</summary>
-    public void SetSelection(IReadOnlyList<InboxRowViewModel> rows)
+    /// <summary>Makes these rows the selection, as the list's own selection does; it drives the detail pane.</summary>
+    public void SetSelection(IReadOnlyList<InboxRowViewModel> rows) => Selection.SelectOnly(rows);
+
+    private void UpdateDetail()
     {
-        _selected = rows;
+        var rows = Selection.SelectedItems;
+        // The same single file stays: its hashes are already computed.
+        if (rows.Count == 1 && Detail is InboxFileDetailViewModel shown && shown.Row == rows[0])
+            return;
         Detail = rows.Count switch
         {
             0 => null,
@@ -216,16 +288,20 @@ public sealed class InboxSectionViewModel : SectionViewModel
 }
 
 /// <summary>One inbox file: its class, what is already there, and the chosen action.</summary>
-public sealed class InboxRowViewModel : ObservableObject
+public sealed class InboxRowViewModel : ObservableObject, ISelectable
 {
     private readonly Action<InboxRowViewModel> _chosen;
+    private readonly Func<IndexRecord, ThumbnailViewModel>? _thumbnails;
+    private ThumbnailViewModel? _thumbnail;
     private InboxActionOption _action;
     private bool _isQueued;
+    private bool _isSelected;
 
-    public InboxRowViewModel(InboxItem item, InboxAction action, Action<InboxRowViewModel>? chosen = null)
+    public InboxRowViewModel(InboxItem item, InboxAction action, Action<InboxRowViewModel>? chosen = null, Func<IndexRecord, ThumbnailViewModel>? thumbnails = null)
     {
         Item = item;
         _chosen = chosen ?? (_ => { });
+        _thumbnails = thumbnails;
         Actions = InboxActions.Allowed(item.Class).Select(InboxActionOption.For).ToList();
         _action = InboxActionOption.For(Actions.Any(a => a.Action == action) ? action : InboxActions.Suggested(item.Class));
     }
@@ -237,6 +313,23 @@ public sealed class InboxRowViewModel : ObservableObject
     public string Path => Item.Record.Path;
 
     public string FileName => System.IO.Path.GetFileName(Item.Record.Path);
+
+    /// <summary>The tile's first line: the creator, or empty for an unrecognised name.</summary>
+    public string Creator => Item.Record.Creator ?? "";
+
+    /// <summary>The tile's second line: "Package v3", or the file name for an unrecognised name.</summary>
+    public string Title => Item.Record.Package is { } package
+        ? Item.Record.Version is { } version ? $"{package} v{version}" : package
+        : FileName;
+
+    /// <summary>Created when a view first asks for it; null without a thumbnail source.</summary>
+    public ThumbnailViewModel? Thumbnail => _thumbnail ??= _thumbnails?.Invoke(Item.Record);
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
 
     public InboxClass Class => Item.Class;
 
@@ -266,9 +359,15 @@ public sealed class InboxRowViewModel : ObservableObject
         set
         {
             if (value is not null && Actions.Contains(value) && SetProperty(ref _action, value))
+            {
+                OnPropertyChanged(nameof(ActionText));
                 _chosen(this);
+            }
         }
     }
+
+    /// <summary>The tile's action line: "Action: Install".</summary>
+    public string ActionText => $"Action: {_action.Name}";
 
     /// <summary>True while an entry for this file is in the pending queue.</summary>
     public bool IsQueued
