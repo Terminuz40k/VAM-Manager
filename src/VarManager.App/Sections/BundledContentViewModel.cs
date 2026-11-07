@@ -1,0 +1,146 @@
+using System.IO;
+using System.Windows.Input;
+using VarManager.App.Mvvm;
+using VarManager.Core.Debloat;
+using VarManager.Core.Index;
+
+namespace VarManager.App.Sections;
+
+/// <summary>One bundled item in the detail pane: what it is, and where its original is.</summary>
+public sealed class BundledItemViewModel
+{
+    public BundledItemViewModel(BundledItem item, string lookCreator, Action<IndexRecord> open)
+    {
+        Item = item;
+        OpenOriginalCommand = item.Original is { } original ? new RelayCommand(() => open(original)) : null;
+        Status = item switch
+        {
+            { Status: MatchStatus.Matched } => $"Original installed: {item.Original!.FullName}",
+            { Status: MatchStatus.Modified } => "Differs from the installed original, so it stays bundled",
+            { IsOwn: true } => $"Made by {lookCreator} for this look",
+            { Creator: { } creator } => $"No original installed · probably by {creator}",
+            _ => "No original installed",
+        };
+    }
+
+    public BundledItem Item { get; }
+
+    public string Name => Item.Name;
+
+    /// <summary>"Hair · 412 KB".</summary>
+    public string KindText => $"{KindName(Item.Item.Kind)} · {Formatting.Bytes(Item.Size)}";
+
+    public string Status { get; }
+
+    public bool CanDebloat => Item.Status == MatchStatus.Matched;
+
+    /// <summary>The item's files as written in the package.</summary>
+    public string ToolTip => string.Join(Environment.NewLine, Item.Item.Files);
+
+    /// <summary>Opens the installed original; null when there is none.</summary>
+    public ICommand? OpenOriginalCommand { get; }
+
+    public bool CanOpenOriginal => OpenOriginalCommand is not null;
+
+    internal static string KindName(AssetKind kind) => kind switch
+    {
+        AssetKind.Hair => "Hair",
+        AssetKind.Clothing => "Clothing",
+        AssetKind.Morph => "Morph",
+        _ => "Texture",
+    };
+}
+
+/// <summary>
+/// "Bundled content" in a look's detail pane (D14-7): the hair, clothing, morphs and textures the
+/// package carries, which have an identical original installed (de-bloat removes those), which differ
+/// from it, which other creators' items aren't installed, and what the look's creator made for it.
+/// Worked out off the UI thread when the pane opens; the first check reads every installed package.
+/// </summary>
+public sealed class BundledContentViewModel : ObservableObject
+{
+    private readonly IndexRecord _look;
+    private readonly Func<IndexRecord, Task<BundleReport>> _load;
+    private readonly Action<IndexRecord> _open;
+    private BundleReport? _report;
+    private string? _problem;
+
+    public BundledContentViewModel(IndexRecord look, Func<IndexRecord, Task<BundleReport>> load, Action<IndexRecord> open)
+    {
+        _look = look;
+        _load = load;
+        _open = open;
+    }
+
+    public bool IsLoading => _report is null && _problem is null;
+
+    /// <summary>"Bundled content · 2 can be de-bloated, 5 not installed elsewhere".</summary>
+    public string Header
+    {
+        get
+        {
+            if (_report is null)
+                return _problem is null ? "Bundled content · checking…" : "Bundled content";
+            if (_report.Items.Count == 0)
+                return "Bundled content · none";
+            var parts = new List<string>();
+            if (_report.CanDebloat.Count > 0)
+                parts.Add($"{_report.CanDebloat.Count:N0} can be de-bloated");
+            if (_report.Differs.Count > 0)
+                parts.Add($"{_report.Differs.Count:N0} differ");
+            if (_report.NotInstalled.Count > 0)
+                parts.Add($"{_report.NotInstalled.Count:N0} not installed elsewhere");
+            if (parts.Count == 0)
+                parts.Add("all made for this look");
+            return "Bundled content · " + string.Join(", ", parts);
+        }
+    }
+
+    /// <summary>What the list means, or why it couldn't be worked out.</summary>
+    public string? Summary => _problem
+        ?? (_report is null ? "Comparing what the look carries with your installed packages. The first check reads every installed package and can take a while."
+        : _report.Items.Count == 0 ? "The package carries no hair, clothing, morphs or textures."
+        : _report.CanDebloat.Count > 0 ? $"De-bloat removes the {(_report.CanDebloat.Count == 1 ? "item" : $"{_report.CanDebloat.Count:N0} items")} with an original installed ({Formatting.Bytes(_report.CanDebloatSize)}) and points the look at the originals."
+        : null);
+
+    /// <summary>Every item but the look's own, the ones de-bloat removes first.</summary>
+    public IReadOnlyList<BundledItemViewModel> Items { get; private set; } = [];
+
+    /// <summary>What the look's creator made for it, listed under an expander.</summary>
+    public IReadOnlyList<BundledItemViewModel> OwnItems { get; private set; } = [];
+
+    public bool HasItems => Items.Count > 0;
+
+    public bool HasOwnItems => OwnItems.Count > 0;
+
+    /// <summary>"12 items made by AQ for this look".</summary>
+    public string OwnHeader => OwnItems.Count == 1 ? $"1 item made by {_look.Creator} for this look" : $"{OwnItems.Count:N0} items made by {_look.Creator} for this look";
+
+    public bool CanDebloat => _report?.CanDebloat.Count > 0;
+
+    public async Task LoadAsync()
+    {
+        try
+        {
+            var report = await _load(_look);
+            var creator = _look.Creator ?? "its creator";
+            Items = report.Items.Where(i => !(i.Status == MatchStatus.Unmatched && i.IsOwn))
+                .OrderBy(i => i.Status)
+                .ThenBy(i => i.Item.Kind)
+                .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(i => new BundledItemViewModel(i, creator, _open))
+                .ToList();
+            OwnItems = report.Own
+                .OrderBy(i => i.Item.Kind)
+                .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(i => new BundledItemViewModel(i, creator, _open))
+                .ToList();
+            _report = report;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _problem = $"The package couldn't be read: {ex.Message}";
+        }
+        OnPropertyChanged(string.Empty);
+    }
+}
