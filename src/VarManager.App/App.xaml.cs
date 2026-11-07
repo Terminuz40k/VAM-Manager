@@ -202,16 +202,43 @@ public partial class App : Application
         looksSection = Section(looksOnly: true);
 
         // De-bloat (D12-4): bundled copies of installed originals go; only non-looks can be originals.
-        var debloater = new DebloatPlanner(new AssetHashCache(dataDirectory), path => KnownHash(library.Current, path));
+        // One asset-hash cache, and one check at a time, so two checks never save assethashes.json at once.
+        var assetHashes = new AssetHashCache(dataDirectory);
+        var assetGate = new SemaphoreSlim(1, 1);
+        var debloater = new DebloatPlanner(assetHashes, path => KnownHash(library.Current, path));
         async Task<string> StageDebloatAsync(IReadOnlyList<IndexRecord> records)
         {
             var index = library.Current;
             var root = settingsSection.Validation.ArchiveRoot;
-            var plans = await Task.Run(() => records
-                .Where(r => r.Location == PackageLocation.AddonPackages)
-                .Select(r => debloater.Plan(r, index, root, target => !LookDetection.For(target, user).IsLook, stripped: user.ActiveStrip(r.FullName)))
-                .ToList());
+            await assetGate.WaitAsync();
+            List<DebloatPlan> plans;
+            try
+            {
+                plans = await Task.Run(() => records
+                    .Where(r => r.Location == PackageLocation.AddonPackages)
+                    .Select(r => debloater.Plan(r, index, root, target => !LookDetection.For(target, user).IsLook, stripped: user.ActiveStrip(r.FullName)))
+                    .ToList());
+            }
+            finally
+            {
+                assetGate.Release();
+            }
             return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans));
+        }
+        // Bundled content in a look's detail pane (D14-7): the same matching de-bloat does.
+        var bundleMatcher = new AssetMatcher(assetHashes);
+        async Task<BundleReport> BundlesAsync(IndexRecord look)
+        {
+            var index = library.Current;
+            await assetGate.WaitAsync();
+            try
+            {
+                return await Task.Run(() => BundleReport.Build(look, bundleMatcher.Match(look, index, target => !LookDetection.For(target, user).IsLook)));
+            }
+            finally
+            {
+                assetGate.Release();
+            }
         }
         Task<string> StageRestoreOriginalAsync(IReadOnlyList<IndexRecord> records)
         {
@@ -311,6 +338,7 @@ public partial class App : Application
         {
             section.GeneratedPresets = record => generatedPresets.Files(record);
             section.DebloatStager = StageDebloatAsync;
+            section.Bundles = BundlesAsync;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;
         }

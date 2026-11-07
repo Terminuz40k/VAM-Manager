@@ -114,6 +114,51 @@
                 </StackPanel>
             </StackPanel>
 
+            <!-- D14-7: what an installed look carries, and where the originals are. -->
+            <StackPanel DataContext="{Binding Bundled}"
+                        Visibility="{Binding DataContext.HasBundled, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="{Binding Header}" Style="{StaticResource PaneHeader}" />
+                <TextBlock Text="{Binding Summary}" Style="{StaticResource PaneText}" TextWrapping="Wrap" FontSize="12" />
+                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Items}" Focusable="False"
+                              Visibility="{Binding HasItems, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:BundledItemViewModel}">
+                            <StackPanel Margin="0,0,0,6" ToolTip="{Binding ToolTip}">
+                                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                                    <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding KindText, Mode=OneWay, StringFormat=' · {0}'}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </TextBlock>
+                                <TextBlock x:Name="Status" Text="{Binding Status}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="12"
+                                        Content="Open original" Command="{Binding OpenOriginalCommand}"
+                                        Visibility="{Binding CanOpenOriginal, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding CanDebloat}" Value="True">
+                                    <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Expander Margin="0,4,0,0" Header="{Binding OwnHeader}" Visibility="{Binding HasOwnItems, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding OwnItems}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type sections:BundledItemViewModel}">
+                                <TextBlock Margin="0,0,0,2" TextWrapping="Wrap" ToolTip="{Binding ToolTip}" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                    <Run Text="{Binding Name, Mode=OneWay}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text="{Binding KindText, Mode=OneWay, StringFormat=' · {0}'}" />
+                                </TextBlock>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+                <Button Margin="0,6,0,0" Padding="10,4" HorizontalAlignment="Left" Content="De-bloat"
+                        Command="{Binding DataContext.Actions.DebloatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        Visibility="{Binding CanDebloat, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Stage removing the bundled copies of installed originals. The original is archived first. Nothing changes until you apply it on the Pending screen." />
+            </StackPanel>
+
             <!-- D14-1: the Library shows one row per package; the other files are listed here. -->
             <StackPanel Visibility="{Binding HasVersions, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock Text="{Binding VersionsHeader}" Style="{StaticResource PaneHeader}" />

@@ -519,7 +519,7 @@ Acceptance criteria:
 The user loads 5 de-bloated looks in VaM and compares them with the originals: hair, colors, clothing, morphs, textures.
 
 Acceptance criteria:
-- [ ] All 5 load identically, or the differences are logged as bugs
+- [x] All 5 load identically, or the differences are logged as bugs (checked on 3 looks, user decision: all 3 loaded identically)
 
 ### D14: Follow-ups from use
 
@@ -579,6 +579,32 @@ Acceptance criteria:
 - [x] Entry titles and step lines on the Pending screen wrap instead of being cut off
 - [x] A de-bloat or strip result lists each removed file, repointed entry and added or stripped dependency on its own line, under a heading
 - [x] The action log keeps its one-line message
+
+#### D14-7 Bundled content in the detail pane
+
+User request: see a look's bloat without opening the .var and guessing which release it comes from.
+
+Acceptance criteria:
+- [x] An installed look's detail pane has a "Bundled content" section, worked out off the UI thread when the pane opens
+- [x] Each bundled hair, clothing item, morph and texture is listed with its kind and size, and one of: original installed (with Open original), differs from the installed original, or no original installed with a guess at its creator from its folder
+- [x] Items made by the look's own creator are counted under one expander, not listed as missing
+- [x] A De-bloat button when anything can be de-bloated
+
+#### D14-8 Bloat badge and filter in Looks
+
+User request: find looks that can be de-bloated without opening each one, and switch the badge off for looks whose bundled content can't be helped.
+
+Acceptance criteria:
+- [ ] After Refresh, a background check finds every installed look that bundles items with an identical original installed; the results are cached
+- [ ] Those looks get a tile badge with the count, and Filters has "Can be de-bloated"
+- [ ] The badge can be switched off per look, kept in user.json
+
+#### D14-9 Hub search for bundled items
+
+User request: for a bundled item whose original isn't installed, a quick way to look for it instead of guessing.
+
+Acceptance criteria:
+- [ ] Items with no original installed have a "Search the Hub" button that opens the browser on a VaM Hub search for the guessed creator and item name
 
 ## M4: Plugin bridge
 

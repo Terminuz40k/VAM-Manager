@@ -134,6 +134,49 @@ public sealed class LooksSectionTests : IDisposable
     }
 
     [Fact]
+    public async Task The_detail_pane_lists_what_a_look_bundles()
+    {
+        var bob = _index.Records.Single(r => r.Package == "Bob");
+        var none = new Dictionary<string, string>();
+        VarManager.Core.Debloat.ItemMatch Match(VarManager.Core.Debloat.AssetKind kind, string key, VarManager.Core.Debloat.MatchStatus status, VarManager.Core.Index.IndexRecord? target = null) =>
+            new(new VarManager.Core.Debloat.AssetItem(kind, key, [key]), status, target, none, 2048);
+        var checkedLooks = new List<string>();
+        var report = new TaskCompletionSource<VarManager.Core.Debloat.BundleReport>();
+        foreach (var section in new[] { _library, _looks })
+            section.Bundles = look =>
+            {
+                checkedLooks.Add(look.Package!);
+                return report.Task;
+            };
+
+        Select(_library, "Bob");
+        Assert.False(Assert.IsType<PackageDetailViewModel>(_library.Detail).HasBundled);
+        Select(_looks, "Noor");
+        var noor = Assert.IsType<PackageDetailViewModel>(_looks.Detail).Bundled!;
+        Assert.True(noor.IsLoading);
+        Assert.Equal("Bundled content · checking…", noor.Header);
+
+        var look = _index.Records.Single(r => r.Package == "Noor");
+        report.SetResult(VarManager.Core.Debloat.BundleReport.Build(look,
+        [
+            Match(VarManager.Core.Debloat.AssetKind.Hair, "Custom/Hair/Female/Gale/Bob/Bob.vam", VarManager.Core.Debloat.MatchStatus.Matched, bob),
+            Match(VarManager.Core.Debloat.AssetKind.Clothing, "Custom/Clothing/Female/Moss/Dress/Dress.vam", VarManager.Core.Debloat.MatchStatus.Unmatched),
+            Match(VarManager.Core.Debloat.AssetKind.Texture, "Custom/Atom/Person/Textures/Velvet/Face.jpg", VarManager.Core.Debloat.MatchStatus.Unmatched),
+        ]));
+        await Task.Yield();
+
+        Assert.Equal(["Noor"], checkedLooks);
+        Assert.False(noor.IsLoading);
+        Assert.Equal("Bundled content · 1 can be de-bloated, 1 not installed elsewhere", noor.Header);
+        Assert.Equal(["Bob", "Dress"], noor.Items.Select(i => i.Name));
+        Assert.Equal("Original installed: Gale.Bob.3", noor.Items[0].Status);
+        Assert.True(noor.Items[0].CanOpenOriginal);
+        Assert.Equal("No original installed · probably by Moss", noor.Items[1].Status);
+        Assert.Equal("1 item made by Velvet for this look", noor.OwnHeader);
+        Assert.True(noor.CanDebloat);
+    }
+
+    [Fact]
     public void Marking_a_package_takes_effect_at_once_in_both_sections()
     {
         Select(_library, "Room");

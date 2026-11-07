@@ -84,6 +84,11 @@ public sealed class PackageDetailViewModel
         GeneratedPresets = row.GeneratedPresets
             .Select(p => new PackageLinkViewModel(System.IO.Path.GetFileName(p), "Generated", PackageLinkState.Installed, actions?.ShowFileCommand(p)))
             .ToList();
+        if (actions?.Bundles is { } bundles && row.IsLook && record.Location == PackageLocation.AddonPackages && !record.Unreadable)
+        {
+            Bundled = new BundledContentViewModel(record, bundles, open);
+            _ = Bundled.LoadAsync();
+        }
         if (actions?.Stripper is { } stripper && record.Location == PackageLocation.AddonPackages && !record.Unreadable)
         {
             if (record.Dependencies.Count > 0)
@@ -227,6 +232,11 @@ public sealed class PackageDetailViewModel
     /// <summary>Where the generated presets are.</summary>
     public string? GeneratedPresetsFolder => Row.GeneratedPresets.Count == 0 ? null
         : $"Made by the Var Manager plugin, in {System.IO.Path.GetDirectoryName(Row.GeneratedPresets[0])}. Click one to show it in Explorer.";
+
+    /// <summary>What an installed look carries of hair, clothing, morphs and textures (D14-7); null otherwise.</summary>
+    public BundledContentViewModel? Bundled { get; }
+
+    public bool HasBundled => Bundled is not null;
 
     /// <summary>The Library, for the actions that apply to the selection (Archive); null in tests without one.</summary>
     public LibrarySectionViewModel? Actions { get; }

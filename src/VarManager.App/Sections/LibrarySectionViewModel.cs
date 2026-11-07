@@ -457,6 +457,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// </summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? DebloatStager { get; set; }
 
+    /// <summary>What an installed look bundles and where the originals are, for its detail pane (D14-7). Set by the app.</summary>
+    public Func<IndexRecord, Task<VarManager.Core.Debloat.BundleReport>>? Bundles { get; set; }
+
     /// <summary>Strips dependencies from one package's meta.json, from its detail pane (D11-2). Set by the app.</summary>
     public StripActions? Stripper { get; set; }
 
