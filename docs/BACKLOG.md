@@ -563,6 +563,14 @@ Acceptance criteria:
 - [x] Tiles select like the Library (click, Ctrl, Shift, Ctrl+A, Esc, checkbox); the selection carries over to the list and drives the detail pane
 - [x] The detail pane for one file shows its thumbnail
 
+#### D14-5 Preset created badge
+
+User request: next to the grey "No preset" tile badge, a green "Preset created" badge shows on looks the plugin has made a preset for.
+
+Acceptance criteria:
+- [x] A look with a generated preset shows a green "Preset created" badge on its tile, in the Library and in Looks
+- [x] It shows whether or not the package also ships a preset; "No preset" and "Preset created" never show together
+
 ## M4: Plugin bridge
 
 ### D13: Plugin bridge (desktop side)

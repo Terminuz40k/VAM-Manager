@@ -153,6 +153,9 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>Tile badge on a look with no appearance preset, shipped or generated (docs/UI.md, "Grid tiles").</summary>
     public bool ShowsNoPresetBadge => IsLook && !HasPreset && !HasGeneratedPreset;
 
+    /// <summary>Green tile badge on a look the plugin made a preset for (D14-5).</summary>
+    public bool ShowsPresetCreatedBadge => IsLook && HasGeneratedPreset;
+
     /// <summary>The Preset column: "Shipped", "Generated" or "None" for a look, empty for anything else.</summary>
     public string PresetText => !IsLook ? "" : HasPreset ? "Shipped" : HasGeneratedPreset ? "Generated" : "None";
 

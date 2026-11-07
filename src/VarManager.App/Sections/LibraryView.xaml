@@ -136,6 +136,11 @@
                             <TextBlock Style="{StaticResource BadgeText}" Text="No preset"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
+                        <Border x:Name="PresetCreatedBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorSuccessBrush}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="Preset created"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
                     </StackPanel>
 
                     <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False"
@@ -182,6 +187,9 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding ShowsNoPresetBadge}" Value="True">
                     <Setter TargetName="NoPresetBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ShowsPresetCreatedBadge}" Value="True">
+                    <Setter TargetName="PresetCreatedBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
                 <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Check" Property="Visibility" Value="Visible" />

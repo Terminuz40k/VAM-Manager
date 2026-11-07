@@ -74,7 +74,7 @@ Left to right:
 - **Grid and list modes,** switched with a toggle. The grid is the default. The chosen mode is remembered per section.
 - **One tile per package** (Creator.Package): its newest installed version, else its newest, with a "N versions" badge. The detail pane lists the other versions; clicking one shows every version and selects it. Filters → "Show every version" lists every file; remembered per section. Favorites, ratings and tags belong to the package, so all its versions share them.
 - **Grid tiles** show the thumbnail, creator and package name (two lines, trimmed), status badges, favorite and rating.
-  - Badges, as small icons in a corner: missing dependencies (red), no preset (looks only: neither a shipped preset nor one the plugin generated), archive status (not archived / differs), disabled.
+  - Badges, as small icons in a corner: missing dependencies (red), no preset (looks only: neither a shipped preset nor one the plugin generated), preset created (green, looks the plugin made a preset for), archive status (not archived / differs), disabled.
   - Packages without a thumbnail show a placeholder with the creator's initials.
 - **Tile size:** a slider above the grid scales tiles continuously. The size is remembered.
 - **List mode:** a sortable table with creator, package, version, size, location, dependency status, archive status, favorite and rating. Column widths and sort order are remembered.
