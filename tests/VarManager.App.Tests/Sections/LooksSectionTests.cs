@@ -105,6 +105,8 @@ public sealed class LooksSectionTests : IDisposable
         _looks.Load(_index);
 
         Assert.False(Row(_looks, "Noor").ShowsNoPresetBadge);
+        Assert.True(Row(_looks, "Noor").ShowsPresetCreatedBadge);
+        Assert.False(Row(_looks, "Hana").ShowsPresetCreatedBadge);
         Assert.Equal("Generated", Row(_looks, "Noor").PresetText);
         Assert.True(Row(_looks, "Noor").PresetRank < Row(_looks, "Hana").PresetRank);
     }
