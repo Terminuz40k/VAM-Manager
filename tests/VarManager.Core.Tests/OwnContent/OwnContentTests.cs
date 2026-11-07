@@ -57,6 +57,8 @@ public class OwnContentTests : IDisposable
 
         static IndexRecord Rec(string creator, string package) => new() { Path = "x.var", Location = PackageLocation.AddonPackages, Creator = creator, Package = package };
         Assert.True(generated.For(Rec("velvet", "NOOR")));
+        Assert.Equal("Preset_Noor_Person.vap", Path.GetFileName(Assert.Single(generated.Files(Rec("Velvet", "Noor")))));
+        Assert.Empty(generated.Files(Rec("Kestrel", "Hana")));
         Assert.False(generated.For(Rec("Kestrel", "Hana")));
         Assert.False(generated.For(Rec("Me", "Look")));
         Assert.False(new GeneratedPresets(index, null).For(Rec("Velvet", "Noor")));

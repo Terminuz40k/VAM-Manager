@@ -145,8 +145,10 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>The package ships an appearance preset.</summary>
     public bool HasPreset => Record.Content?.AppearancePresets > 0;
 
-    /// <summary>The plugin made a preset for the package (P4-4); set when the rows are built.</summary>
-    public bool HasGeneratedPreset { get; set; }
+    /// <summary>Presets the plugin made for the package (P4-4), as full paths; set when the rows are built.</summary>
+    public IReadOnlyList<string> GeneratedPresets { get; set; } = [];
+
+    public bool HasGeneratedPreset => GeneratedPresets.Count > 0;
 
     /// <summary>Tile badge on a look with no appearance preset, shipped or generated (docs/UI.md, "Grid tiles").</summary>
     public bool ShowsNoPresetBadge => IsLook && !HasPreset && !HasGeneratedPreset;
