@@ -647,6 +647,22 @@ Acceptance criteria:
 - [x] Hub search uses those names
 - [x] An item whose .vam names the look's own creator counts as the look's own
 
+#### D15-5 Your own scenes count as uses
+
+"Unused" in Assets should mean unused: your own scenes and presets (loose files in Saves and Custom) use items too.
+
+Acceptance criteria:
+- [x] The own-content scan keeps the packaged hair and clothing items each of your files uses; files cached by an older version are read again once
+- [x] Those files count as uses in Assets ("Used by N" counts packages and your files); the detail pane lists them, each shown in Explorer on click
+
+#### D15-6 Disable from Assets
+
+Act on what Assets finds: take an item's package out of AddonPackages through the usual Disable (archive first, pending queue).
+
+Acceptance criteria:
+- [ ] The detail pane has "Disable package", staged like Disable in the Library, with the usual warnings when other packages or your own scenes need it
+- [ ] "Disable packages with nothing used" stages, as one Pending group, every asset package (not a look) whose items are all unused and that no installed package depends on
+
 ## M4: Plugin bridge
 
 ### D13: Plugin bridge (desktop side)
