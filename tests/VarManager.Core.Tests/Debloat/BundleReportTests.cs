@@ -51,4 +51,47 @@ public sealed class BundleReportTests
         Assert.Null(HubSearch.Url(report.Differs[0]));
         Assert.Null(HubSearch.Url(report.Own[0]));
     }
+
+    [Fact]
+    public void Hair_and_clothing_take_their_name_and_creator_from_their_vam()
+    {
+        const string dress = "Custom/Clothing/Female/Packs/Dress/Dress.vam";
+        const string top = "Custom/Clothing/Female/Kestrel Stuff/Top/Top.vam";
+        const string bare = "Custom/Hair/Female/Gale/Bob/Bob.vam";
+        var look = new IndexRecord
+        {
+            Path = "Kestrel.Hana.1.var", Location = PackageLocation.AddonPackages, FullName = "Kestrel.Hana.1", Creator = "Kestrel", Package = "Hana", Version = 1,
+            Content = new IndexContent
+            {
+                Wearables =
+                [
+                    new(dress.ToUpperInvariant(), "Silk Dress", "Moss"),
+                    new(top, "Hana Top", "kestrel"),
+                    new(bare),
+                ],
+            },
+        };
+        var none = new Dictionary<string, string>();
+        ItemMatch Unmatched(AssetKind kind, string key) => new(Item(kind, key), MatchStatus.Unmatched, null, none, 10);
+
+        var report = BundleReport.Build(look,
+        [
+            Unmatched(AssetKind.Clothing, dress),
+            Unmatched(AssetKind.Clothing, top),
+            Unmatched(AssetKind.Hair, bare),
+            Unmatched(AssetKind.Morph, "Custom/Atom/Person/Morphs/female/Wren/Smile.vmi"),
+        ]);
+
+        var silk = report.NotInstalled.Single(i => i.Item.Key == dress);
+        Assert.Equal("Silk Dress", silk.Name);
+        Assert.Equal("Moss", silk.Creator);
+        Assert.True(silk.CreatorKnown);
+        Assert.Equal("https://hub.virtamate.com/search/search?t=resource&keywords=Moss%20Silk%20Dress", HubSearch.Url(silk));
+        // The .vam names the look's creator: it's the look's own, whatever its folder says.
+        Assert.Equal(["Hana Top"], report.Own.Select(i => i.Name));
+        // No creator in the .vam, and a morph: the folder guess.
+        var bob = report.NotInstalled.Single(i => i.Item.Key == bare);
+        Assert.Equal(("Bob", "Gale", false), (bob.Name, bob.Creator, bob.CreatorKnown));
+        Assert.Equal("Wren", report.NotInstalled.Single(i => i.Item.Kind == AssetKind.Morph).Creator);
+    }
 }

@@ -643,9 +643,9 @@ Acceptance criteria:
 User request (D14-7 follow-up): the Bundled section guessed creators from folders. A bundled hair or clothing item's own .vam names its creator and item.
 
 Acceptance criteria:
-- [ ] The Bundled section shows a bundled hair or clothing item's display name and the creator its .vam gives; the folder guess stays for morphs, textures and items whose .vam names none
-- [ ] Hub search uses those names
-- [ ] An item whose .vam names the look's own creator counts as the look's own
+- [x] The Bundled section shows a bundled hair or clothing item's display name and the creator its .vam gives; the folder guess stays for morphs, textures and items whose .vam names none
+- [x] Hub search uses those names
+- [x] An item whose .vam names the look's own creator counts as the look's own
 
 ## M4: Plugin bridge
 
