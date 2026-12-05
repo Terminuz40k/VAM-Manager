@@ -52,6 +52,10 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     private double _gridWidth;
     private int _gridColumns = 1;
     private int _loadVersion;
+    private PackageIndex _index = new();
+    private IReadOnlyList<IndexRecord> _unusedPackages = [];
+    private string? _notice;
+    private bool _isStaging;
 
     /// <param name="build">The catalog for an index; runs off the UI thread.</param>
     /// <param name="thumbnails">A thumbnail for an item: its package and its .vam entry.</param>
@@ -69,6 +73,78 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         _openInLibrary = openInLibrary;
         _showInExplorer = showInExplorer;
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
+        DisableUnusedCommand = new RelayCommand(() => _ = DisableUnusedAsync(), () => DisableGroupStager is not null && _unusedPackages.Count > 0 && !_isStaging);
+        DismissNoticeCommand = new RelayCommand(() => Notice = null);
+        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
+    }
+
+    /// <summary>Stages Disable for packages, as the Library does (D15-6); returns what it staged.</summary>
+    public Func<IReadOnlyList<IndexRecord>, Task<string>>? DisableStager { get; set; }
+
+    /// <summary>Stages Disable for packages as one named Pending group (D15-6).</summary>
+    public Func<IReadOnlyList<IndexRecord>, string, Task<string>>? DisableGroupStager { get; set; }
+
+    public ICommand DisableUnusedCommand { get; }
+
+    public ICommand DismissNoticeCommand { get; }
+
+    public ICommand OpenPendingCommand { get; }
+
+    /// <summary>Asset packages (not looks) whose items are all unused and that nothing installed depends on.</summary>
+    public IReadOnlyList<IndexRecord> UnusedPackages => _unusedPackages;
+
+    /// <summary>"Disable 3 packages with nothing used", shown with "Unused only".</summary>
+    public string DisableUnusedText => _unusedPackages.Count == 1 ? "Disable 1 package with nothing used" : $"Disable {_unusedPackages.Count:N0} packages with nothing used";
+
+    public bool CanDisableUnused => DisableGroupStager is not null && _unusedPackages.Count > 0 && _unusedOnly;
+
+    /// <summary>What the last Disable staged, shown above the tiles until dismissed.</summary>
+    public string? Notice
+    {
+        get => _notice;
+        private set
+        {
+            if (SetProperty(ref _notice, value))
+                OnPropertyChanged(nameof(HasNotice));
+        }
+    }
+
+    public bool HasNotice => _notice is not null;
+
+    /// <summary>Stages Disable for every installed version of the item's package.</summary>
+    internal async Task DisablePackageAsync(AssetEntry entry)
+    {
+        if (DisableStager is not { } stage || _isStaging)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await stage(AssetCatalog.Installed(_index, entry.Package));
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private async Task DisableUnusedAsync()
+    {
+        if (DisableGroupStager is not { } stage || _unusedPackages.Count == 0 || _isStaging)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            var records = _unusedPackages.SelectMany(p => AssetCatalog.Installed(_index, p)).ToList();
+            Notice = await stage(records, $"Disable asset packages with nothing used ({_unusedPackages.Count:N0})");
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
     }
 
     public IReadOnlyList<AssetTileViewModel> Tiles
@@ -173,7 +249,10 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         set
         {
             if (SetProperty(ref _unusedOnly, value))
+            {
                 Apply();
+                OnPropertyChanged(nameof(CanDisableUnused));
+            }
         }
     }
 
@@ -218,7 +297,10 @@ public sealed class AssetsSectionViewModel : SectionViewModel
                 previous.IsSelected = false;
             if (value is not null)
                 value.IsSelected = true;
-            Detail = value is null ? null : new AssetDetailViewModel(value, _openInLibrary is null ? null : OpenInLibrary, _showInExplorer);
+            Detail = value is null ? null : new AssetDetailViewModel(value, _openInLibrary is null ? null : OpenInLibrary, _showInExplorer)
+            {
+                DisableCommand = DisableStager is null || value.Entry.InLook ? null : new RelayCommand(() => _ = DisablePackageAsync(value.Entry), () => !_isStaging),
+            };
         }
     }
 
@@ -229,9 +311,19 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         IsLoading = true;
         try
         {
-            var entries = await Task.Run(() => _build(index));
+            var (entries, unused) = await Task.Run(() =>
+            {
+                var built = _build(index);
+                return (built, AssetCatalog.UnusedPackages(built, index));
+            });
             if (version != _loadVersion)
                 return;
+            _index = index;
+            _unusedPackages = unused;
+            OnPropertyChanged(nameof(UnusedPackages));
+            OnPropertyChanged(nameof(DisableUnusedText));
+            OnPropertyChanged(nameof(CanDisableUnused));
+            RelayCommand.RaiseCanExecuteChanged();
             var selectedKey = _selected?.Entry.Key;
             _all = entries.Select(e => new AssetTileViewModel(e, _thumbnails)).ToList();
             Badge = 0;
@@ -384,6 +476,15 @@ public sealed class AssetDetailViewModel
         : Tile.Entry.InLook
             ? "Nothing else installed uses it. It is bundled in this look, which may use it itself."
             : "No installed package's scenes or presets use it.";
+
+    /// <summary>Stages Disable for the item's package (D15-6); null for an item bundled in a look.</summary>
+    public ICommand? DisableCommand { get; init; }
+
+    public bool CanDisable => DisableCommand is not null;
+
+    public string DisableNote => Tile.Entry.IsUnused
+        ? "Takes the whole package out of AddonPackages, every item in it, archived first. Nothing changes until you apply it on the Pending screen."
+        : "Something uses this item. Disable warns you on the Pending screen about what would break. The whole package goes, archived first.";
 
     /// <summary>Your own scenes and presets that use it; each shows in Explorer.</summary>
     public IReadOnlyList<PackageLinkViewModel> OwnUses { get; }

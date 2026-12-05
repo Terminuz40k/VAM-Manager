@@ -660,8 +660,8 @@ Acceptance criteria:
 Act on what Assets finds: take an item's package out of AddonPackages through the usual Disable (archive first, pending queue).
 
 Acceptance criteria:
-- [ ] The detail pane has "Disable package", staged like Disable in the Library, with the usual warnings when other packages or your own scenes need it
-- [ ] "Disable packages with nothing used" stages, as one Pending group, every asset package (not a look) whose items are all unused and that no installed package depends on
+- [x] The detail pane has "Disable package", staged like Disable in the Library, with the usual warnings when other packages or your own scenes need it
+- [x] "Disable packages with nothing used" stages, as one Pending group, every asset package (not a look) whose items are all unused and that no installed package depends on
 
 ## M4: Plugin bridge
 

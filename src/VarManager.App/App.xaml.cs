@@ -385,7 +385,12 @@ public partial class App : Application
             index => AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook, ownContent.Current.WearableUses.ToList()),
             (record, item) => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct, item)),
             librarySection.Open,
-            ShowInExplorer);
+            ShowInExplorer)
+        {
+            // Disable from Assets (D15-6): the Library's Disable, archive first and through the queue.
+            DisableStager = StageDisableAsync,
+            DisableGroupStager = StageDisableGroupAsync,
+        };
         // Your own scenes count as uses (D15-5): they are read after the packages, in the same Refresh.
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));
         _ = assetsSection.LoadAsync(library.Current);

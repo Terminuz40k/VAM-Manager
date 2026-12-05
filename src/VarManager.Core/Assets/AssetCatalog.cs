@@ -97,6 +97,29 @@ public static class AssetCatalog
         return entries;
     }
 
+    /// <summary>
+    /// Asset packages with nothing used (D15-6): not looks, every hair and clothing item unused, and
+    /// no installed package lists any installed version of it as a dependency. One record per
+    /// package, the newest installed version, by name.
+    /// </summary>
+    public static IReadOnlyList<IndexRecord> UnusedPackages(IReadOnlyList<AssetEntry> entries, PackageIndex index)
+    {
+        var graph = new DependencyGraph(index);
+        return entries
+            .GroupBy(e => e.Package.Path, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.All(e => !e.InLook && e.IsUnused))
+            .Select(g => g.First().Package)
+            .Where(p => Installed(index, p).All(r => graph.UsedBy(r).Count == 0))
+            .OrderBy(p => p.FullName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>Every installed version of the package: Disable takes them all out.</summary>
+    public static IReadOnlyList<IndexRecord> Installed(PackageIndex index, IndexRecord package) =>
+        package.PackageId is { } id
+            ? index.ByPackageId(id).Where(r => r.Location == PackageLocation.AddonPackages).ToList()
+            : [package];
+
     /// <summary>The key of an item: its package id and path, case-insensitive, with "/" separators.</summary>
     public static string Key(string packageId, string path) => packageId + "|" + Normalize(path);
 
