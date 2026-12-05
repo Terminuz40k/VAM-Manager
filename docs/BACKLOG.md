@@ -634,9 +634,9 @@ Acceptance criteria:
 A sidebar section after Looks with a tile per hair or clothing item, as the Looks section shows looks.
 
 Acceptance criteria:
-- [ ] Tiles with the item's thumbnail (its .jpg), name, creator and how many looks use it; Hair, Clothing or both; Female or Male; search by name, creator, package or tag; "Unused only"
-- [ ] Sort by name, creator or uses
-- [ ] The detail pane shows the item, its package (Show in Library), its tags, and the packages that use it (each opens in the Library)
+- [x] Tiles with the item's thumbnail (its .jpg), name, creator and how many looks use it; Hair, Clothing or both; Female or Male; search by name, creator, package or tag; "Unused only"
+- [x] Sort by name, creator or uses
+- [x] The detail pane shows the item, its package (Show in Library), its tags, and the packages that use it (each opens in the Library)
 
 #### D15-4 Bundled items name their real creator
 
