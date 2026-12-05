@@ -259,6 +259,36 @@ public class Atom : JSONStorable
     public JSONStorable GetStorableByID(string storeid) { return null; }
 }
 
+public class DAZDynamicItem : JSONStorable
+{
+    public string uid { get { return ""; } }
+
+    public bool active { get { return false; } }
+}
+
+public class DAZClothingItem : DAZDynamicItem { }
+
+public class DAZHairGroup : DAZDynamicItem { }
+
+public class DAZCharacter : UnityEngine.MonoBehaviour
+{
+    public bool isMale;
+}
+
+/// <summary>A Person's "geometry" storable: its character, hair and clothing (P7-3).</summary>
+public class DAZCharacterSelector : JSONStorable
+{
+    public DAZCharacter selectedCharacter { get { return null; } }
+
+    public DAZHairGroup GetHairItem(string itemId) { return null; }
+
+    public DAZClothingItem GetClothingItem(string itemId) { return null; }
+
+    public bool SetActiveHairItem(string itemId, bool active, bool fromRestore = false) { return false; }
+
+    public bool SetActiveClothingItem(string itemId, bool active, bool fromRestore = false) { return false; }
+}
+
 public class SuperController : UnityEngine.MonoBehaviour
 {
     public static SuperController singleton { get { return null; } }

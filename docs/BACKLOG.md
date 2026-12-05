@@ -863,6 +863,6 @@ Acceptance criteria:
 An Assets panel in the plugin, next to the looks: the filtered items, and Put on / Take off for the selected Person, the way VaM's own hair and clothing menus do.
 
 Acceptance criteria:
-- [ ] Put on and Take off call VaM's `SetActiveHairItem` / `SetActiveClothingItem` with the item's id on the selected Person, or the scene's only Person
-- [ ] A female item on a male Person (or the reverse) is refused with a message instead of doing nothing
+- [x] Put on and Take off call VaM's `SetActiveHairItem` / `SetActiveClothingItem` with the item's id on the selected Person, or the scene's only Person (`VarManagerPluginAssets`, its own tab in the plugin); the details say whether that Person wears it
+- [x] A female item on a male Person (or the reverse) is refused with a message instead of doing nothing (`AssetFilter.WearProblem`)
 - [ ] **verify in VaM**: putting on a hair and a clothing item from a package works, Take off removes it, and the scene saves and reloads with them

@@ -83,6 +83,27 @@ namespace VarManager.Core.Shared
             return string.Join(Dot, parts.ToArray());
         }
 
+        /// <summary>A tile's label: the name, then the subtitle and how much it is used.</summary>
+        public static string TileText(PluginAsset asset)
+        {
+            return Name(asset) + "\n" + Subtitle(asset) + Dot + UsesText(asset);
+        }
+
+        /// <summary>
+        /// Why <paramref name="asset"/> can't go on a Person, or null when it can (P7-3): VaM keeps
+        /// female and male hair and clothing apart, so a female item doesn't fit a male Person.
+        /// </summary>
+        public static string WearProblem(PluginAsset asset, bool personIsMale)
+        {
+            if (string.IsNullOrEmpty(asset.Gender))
+                return null;
+            var itemIsMale = string.Equals(asset.Gender, "male", StringComparison.OrdinalIgnoreCase);
+            if (itemIsMale == personIsMale)
+                return null;
+            return Name(asset) + " is " + (itemIsMale ? "male" : "female") + " " + (asset.IsHair ? "hair" : "clothing")
+                + "; the Person is " + (personIsMale ? "male" : "female") + ".";
+        }
+
         /// <summary>"Used by 3", or "Unused".</summary>
         public static string UsesText(PluginAsset asset)
         {
