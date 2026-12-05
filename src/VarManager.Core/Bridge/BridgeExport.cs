@@ -1,3 +1,4 @@
+using VarManager.Core.Assets;
 using VarManager.Core.Data;
 using VarManager.Core.Index;
 using VarManager.Core.Shared;
@@ -57,6 +58,38 @@ public sealed class BridgeLook
     public List<string> Collections { get; set; } = [];
 }
 
+/// <summary>One installed hair or clothing item as the plugin sees it (P7-1), from the Assets catalog (D15).</summary>
+public sealed class BridgeAsset
+{
+    /// <summary>The id VaM wears it by: "Creator.Package.Version:/Custom/Hair/.../Bob.vam".</summary>
+    public string Id { get; set; } = "";
+
+    /// <summary>Full name of the package it comes from (the newest installed version).</summary>
+    public string Package { get; set; } = "";
+
+    /// <summary>Path inside the package; the thumbnail is the same path with ".jpg".</summary>
+    public string Path { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    /// <summary>The creator its .vam gives, else the package's.</summary>
+    public string Creator { get; set; } = "";
+
+    /// <summary>"hair" or "clothing".</summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>"female", "male" or null when its folder says neither.</summary>
+    public string? Gender { get; set; }
+
+    public List<string> Tags { get; set; } = [];
+
+    /// <summary>Installed packages and your own files that use it.</summary>
+    public int Uses { get; set; }
+
+    /// <summary>Bundled in a look rather than shipped in an asset package.</summary>
+    public bool InLook { get; set; }
+}
+
 /// <summary>
 /// Contents of &lt;VaM&gt;/Saves/PluginData/VarManager/index.json: what the desktop app tells the
 /// plugin (D13-1). Documented in docs/bridge.md; the plugin must check <see cref="SchemaVersion"/>.
@@ -82,13 +115,17 @@ public sealed class BridgeIndexFile : IVersionedData
 
     /// <summary>Full name of every package in AddonPackages, sorted, so the plugin can tell which ones are new (P2-4).</summary>
     public List<string> InstalledPackages { get; set; } = [];
+
+    /// <summary>Every installed hair and clothing item (P7-1), by package then path.</summary>
+    public List<BridgeAsset> Assets { get; set; } = [];
 }
 
 /// <summary>Builds and writes the plugin's index (D13-1): looks only, with dependency status and your marks.</summary>
 public static class BridgeExporter
 {
     /// <param name="look">The look verdict with overrides; the app passes LookDetection with user.json.</param>
-    public static BridgeIndexFile Build(PackageIndex index, UserStore user, Func<IndexRecord, LookVerdict> look, DateTimeOffset? now = null)
+    /// <param name="assets">The Assets catalog (D15-2); the app passes it with your own files' uses.</param>
+    public static BridgeIndexFile Build(PackageIndex index, UserStore user, Func<IndexRecord, LookVerdict> look, DateTimeOffset? now = null, IReadOnlyList<AssetEntry>? assets = null)
     {
         var graph = new DependencyGraph(index);
         var installed = index.In(PackageLocation.AddonPackages).Where(r => r.FullName is not null)
@@ -141,8 +178,24 @@ public static class BridgeExporter
             Tags = [.. user.AllTags().Select(t => t.Tag)],
             Collections = [.. user.AllCollections().Select(c => c.Name)],
             InstalledPackages = [.. installed.Order(StringComparer.OrdinalIgnoreCase)],
+            Assets = [.. (assets ?? []).Select(Asset)
+                .OrderBy(a => a.Package, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase)],
         };
     }
+
+    private static BridgeAsset Asset(AssetEntry entry) => new()
+    {
+        Id = entry.Package.FullName + ":/" + entry.Item.Path,
+        Package = entry.Package.FullName ?? "",
+        Path = entry.Item.Path,
+        Name = entry.Item.DisplayName,
+        Creator = entry.Creator,
+        Kind = entry.Item.IsHair ? "hair" : "clothing",
+        Gender = entry.Item.Gender?.ToLowerInvariant(),
+        Tags = [.. (entry.Item.Tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
+        Uses = entry.UseCount,
+        InLook = entry.InLook,
+    };
 
     /// <summary>Writes index.json into the shared folder, atomically, creating the folder if needed.</summary>
     public static string Write(string sharedFolder, BridgeIndexFile file)

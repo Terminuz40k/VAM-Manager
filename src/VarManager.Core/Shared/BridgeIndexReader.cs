@@ -41,6 +41,42 @@ namespace VarManager.Core.Shared
         public int Persons;
     }
 
+    /// <summary>One installed hair or clothing item from the index (P7-1, docs/bridge.md).</summary>
+    public sealed class PluginAsset
+    {
+        /// <summary>The id VaM wears it by: "Creator.Package.Version:/Custom/Hair/.../Bob.vam".</summary>
+        public string Id;
+        public string Package;
+        public string Path;
+        public string Name;
+        public string Creator;
+
+        /// <summary>"hair" or "clothing".</summary>
+        public string Kind;
+
+        /// <summary>"female", "male" or null.</summary>
+        public string Gender;
+        public List<string> Tags = new List<string>();
+        public int Uses;
+        public bool InLook;
+
+        public bool IsHair
+        {
+            get { return string.Equals(Kind, "hair", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        /// <summary>The item's thumbnail in its package: the .vam path with ".jpg".</summary>
+        public string Thumbnail
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Id))
+                    return null;
+                return Id.EndsWith(".vam", StringComparison.OrdinalIgnoreCase) ? Id.Substring(0, Id.Length - 4) + ".jpg" : null;
+            }
+        }
+    }
+
     /// <summary>The whole index, or why it couldn't be read.</summary>
     public sealed class PluginIndex
     {
@@ -55,6 +91,12 @@ namespace VarManager.Core.Shared
 
         /// <summary>False for an index from a desktop app too old to list <see cref="InstalledPackages"/>.</summary>
         public bool ListsInstalledPackages;
+
+        /// <summary>Every installed hair and clothing item (P7-1).</summary>
+        public List<PluginAsset> Assets = new List<PluginAsset>();
+
+        /// <summary>False for an index from a desktop app too old to list <see cref="Assets"/>.</summary>
+        public bool ListsAssets;
 
         /// <summary>Null when the index was read; otherwise a reason to show the user.</summary>
         public string Error;
@@ -105,6 +147,28 @@ namespace VarManager.Core.Shared
                 var o = item as Dictionary<string, object>;
                 if (o != null)
                     index.Looks.Add(Look(o));
+            }
+            index.ListsAssets = root.ContainsKey("assets");
+            foreach (var item in List(root, "assets"))
+            {
+                var o = item as Dictionary<string, object>;
+                if (o == null)
+                    continue;
+                var asset = new PluginAsset
+                {
+                    Id = Text(o, "id"),
+                    Package = Text(o, "package"),
+                    Path = Text(o, "path"),
+                    Name = Text(o, "name"),
+                    Creator = Text(o, "creator"),
+                    Kind = Text(o, "kind"),
+                    Gender = Text(o, "gender"),
+                    Tags = Strings(o, "tags"),
+                    Uses = Int(o, "uses"),
+                    InLook = Bool(o, "inLook"),
+                };
+                if (!string.IsNullOrEmpty(asset.Id))
+                    index.Assets.Add(asset);
             }
             return index;
         }

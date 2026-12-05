@@ -176,6 +176,11 @@ Apply to the selected Person atom · add as a new Person atom · open the origin
 - "Fetch missing" takes what it can from the archive, through the desktop app's queue, and hands the rest to VaM's Hub downloader.
 - "Strip" and "De-bloat" queue the look for the desktop app.
 
+### 6. Assets
+
+- The installed hair and clothing items from the desktop app's Assets catalog, in a panel of their own: search by name, creator, package or tag; hair or clothing; female or male; unused only; items bundled in looks only on request.
+- Put an item on the selected Person, or take it off, the way VaM's own hair and clothing menus do.
+
 ## Out of scope for MVP
 
 - Managing morphs and skin textures as separate assets. (Hair and clothing came later: "Assets" above.)
