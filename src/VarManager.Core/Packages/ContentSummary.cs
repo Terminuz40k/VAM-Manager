@@ -9,10 +9,56 @@ namespace VarManager.Core.Packages;
 /// </summary>
 public sealed record SceneInfo(string Path, int? PersonAtoms, int? Props = null);
 
+/// <summary>
+/// A hair or clothing item in a package (D15-1): its .vam entry and what the .vam says about it.
+/// The texts are null when the .vam leaves them out or can't be read.
+/// </summary>
+/// <param name="Path">The .vam entry, "Custom/Hair/Female/Creator/Bob/Bob.vam".</param>
+/// <param name="Name">"displayName".</param>
+/// <param name="Creator">"creatorName": who made the item, which may differ from the package's creator.</param>
+/// <param name="Tags">"tags", comma-separated as VaM writes them ("Head,Long").</param>
+/// <param name="ItemType">"itemType": "HairFemale", "ClothingMale" and so on.</param>
+public sealed record WearableItem(string Path, string? Name = null, string? Creator = null, string? Tags = null, string? ItemType = null)
+{
+    public const string HairFolder = "Custom/Hair/";
+    public const string ClothingFolder = "Custom/Clothing/";
+
+    public bool IsHair => Path.StartsWith(HairFolder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The display name, or the file name without ".vam".</summary>
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? System.IO.Path.GetFileNameWithoutExtension(Path) : Name.Trim();
+
+    /// <summary>"Female" or "Male", from the folder after Custom/Hair or Custom/Clothing; null when there is none.</summary>
+    public string? Gender
+    {
+        get
+        {
+            var parts = Path.Split('/');
+            if (parts.Length < 4)
+                return null;
+            return parts[2].ToLowerInvariant() switch
+            {
+                "female" => "Female",
+                "male" => "Male",
+                _ => null,
+            };
+        }
+    }
+}
+
 /// <summary>What a package contains, from its file list and its scenes.</summary>
 public sealed record ContentSummary
 {
     public IReadOnlyList<SceneInfo> Scenes { get; init; } = [];
+
+    /// <summary>Every hair and clothing item, in entry order (D15-1).</summary>
+    public IReadOnlyList<WearableItem> Wearables { get; init; } = [];
+
+    /// <summary>
+    /// The hair and clothing items the package's scenes and presets use, as written there:
+    /// "Creator.Package.12:/Custom/…/Bob.vam", "SELF:/Custom/…" or a plain path (D15-1).
+    /// </summary>
+    public IReadOnlyList<string> WearableUses { get; init; } = [];
 
     /// <summary>
     /// Appearance presets: .vap under Custom/Atom/Person/Appearance, plus legacy look presets
@@ -52,6 +98,8 @@ public static class ContentSummarizer
     {
         var scenes = new List<SceneInfo>();
         var morphs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var wearables = new List<WearableItem>();
+        var uses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int presets = 0, hair = 0, clothing = 0, textures = 0;
         long total = 0;
 
@@ -62,15 +110,25 @@ public static class ContentSummarizer
                 continue;
             total += entry.Length;
 
+            // Presets of any kind (appearance, hair, clothing) can put items on a Person (D15-1).
+            if ((IsUnder(path, "Custom/Atom/Person/") && Has(path, ".vap")) || (IsUnder(path, "Saves/Person/") && Has(path, ".json")))
+                CollectUses(entry, uses);
+
             if (IsUnder(path, "Saves/scene/") && Has(path, ".json"))
-                scenes.Add(Scene(path, entry));
+                scenes.Add(Scene(path, entry, uses));
             else if ((IsUnder(path, "Custom/Atom/Person/Appearance/") && Has(path, ".vap"))
                      || (IsUnder(path, "Saves/Person/appearance/") && Has(path, ".json")))
                 presets++;
-            else if (IsUnder(path, "Custom/Hair/") && Has(path, ".vam"))
+            else if (IsUnder(path, WearableItem.HairFolder) && Has(path, ".vam"))
+            {
                 hair++;
-            else if (IsUnder(path, "Custom/Clothing/") && Has(path, ".vam"))
+                wearables.Add(Wearable(path, entry));
+            }
+            else if (IsUnder(path, WearableItem.ClothingFolder) && Has(path, ".vam"))
+            {
                 clothing++;
+                wearables.Add(Wearable(path, entry));
+            }
             else if (IsUnder(path, "Custom/Atom/Person/Morphs/") && (Has(path, ".vmi") || Has(path, ".dsf")))
                 morphs.Add(path[..path.LastIndexOf('.')]);
             else if (IsUnder(path, "Custom/Atom/Person/Textures/") && ImageExtensions.Any(x => Has(path, x)))
@@ -80,6 +138,8 @@ public static class ContentSummarizer
         return new ContentSummary
         {
             Scenes = scenes,
+            Wearables = wearables,
+            WearableUses = uses.Order(StringComparer.OrdinalIgnoreCase).ToList(),
             AppearancePresets = presets,
             Hair = hair,
             Clothing = clothing,
@@ -89,12 +149,12 @@ public static class ContentSummarizer
         };
     }
 
-    private static SceneInfo Scene(string path, ZipArchiveEntry entry)
+    private static SceneInfo Scene(string path, ZipArchiveEntry entry, ISet<string> uses)
     {
         try
         {
             using var stream = entry.Open();
-            var counts = SceneScanner.Count(stream);
+            var counts = SceneScanner.Count(stream, uses);
             return new SceneInfo(path, counts.Persons, counts.Props);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
@@ -102,6 +162,53 @@ public static class ContentSummarizer
             return new SceneInfo(path, null);
         }
     }
+
+    /// <summary>The items a preset uses; a broken preset adds what was read before the error.</summary>
+    private static void CollectUses(ZipArchiveEntry entry, ISet<string> uses)
+    {
+        try
+        {
+            using var stream = entry.Open();
+            SceneScanner.Count(stream, uses);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        {
+            // The rest of the package still counts.
+        }
+    }
+
+    /// <summary>Bigger than this, a .vam isn't the small metadata file VaM writes: only its path is kept.</summary>
+    private const long MaxVamSize = 256 * 1024;
+
+    private static readonly JsonDocumentOptions Lenient = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
+    };
+
+    /// <summary>The item with the texts its .vam gives; just the path when the .vam can't be read.</summary>
+    private static WearableItem Wearable(string path, ZipArchiveEntry entry)
+    {
+        if (entry.Length > MaxVamSize)
+            return new WearableItem(path);
+        try
+        {
+            using var stream = entry.Open();
+            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using var doc = JsonDocument.Parse(reader.ReadToEnd(), Lenient);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return new WearableItem(path);
+            var root = doc.RootElement;
+            return new WearableItem(path, Text(root, "displayName"), Text(root, "creatorName"), Text(root, "tags"), Text(root, "itemType"));
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        {
+            return new WearableItem(path);
+        }
+    }
+
+    private static string? Text(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text.Trim() : null;
 
     private static bool IsUnder(string path, string folder) => path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
 

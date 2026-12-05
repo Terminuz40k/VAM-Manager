@@ -36,12 +36,23 @@ public sealed record IndexContent
 
     public long TotalSize { get; init; }
 
+    /// <summary>
+    /// Every hair and clothing item (D15-1). Null in records written before items were listed (see
+    /// <see cref="IndexRecord.NeedsReread"/>); empty when the package has none.
+    /// </summary>
+    public IReadOnlyList<WearableItem>? Wearables { get; init; }
+
+    /// <summary>The hair and clothing items its scenes and presets use, as written there (D15-1); null in older records.</summary>
+    public IReadOnlyList<string>? WearableUses { get; init; }
+
     [JsonIgnore]
     public int PersonAtoms => Scenes.Sum(s => s.Persons ?? 0);
 
     public static IndexContent From(ContentSummary c) => new()
     {
         Scenes = c.Scenes.Select(s => new IndexScene(s.Path, s.PersonAtoms, s.Props)).ToList(),
+        Wearables = c.Wearables,
+        WearableUses = c.WearableUses,
         AppearancePresets = c.AppearancePresets,
         Hair = c.Hair,
         Clothing = c.Clothing,
@@ -111,10 +122,14 @@ public sealed record IndexRecord
 
     /// <summary>
     /// A record from an older version that lacks a scene's props count (a readable scene with no
-    /// Props). A refresh reads such a file again, once, even though it is unchanged.
+    /// Props), or an installed package's hair and clothing items (D15-1). A refresh reads such a
+    /// file again, once, even though it is unchanged. Archived and inbox files keep their record:
+    /// the Assets section only shows installed packages, and rereading a whole archive would be slow.
     /// </summary>
     [JsonIgnore]
-    public bool NeedsReread => Content?.Scenes.Any(s => s.Persons is not null && s.Props is null) == true;
+    public bool NeedsReread =>
+        Content?.Scenes.Any(s => s.Persons is not null && s.Props is null) == true
+        || (Location == PackageLocation.AddonPackages && Content is not null && (Content.Wearables is null || Content.WearableUses is null));
 
     /// <summary>Creator.Package, the key for user data (tags, ratings) across versions.</summary>
     [JsonIgnore]

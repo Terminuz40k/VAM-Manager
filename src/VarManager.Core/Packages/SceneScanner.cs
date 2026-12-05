@@ -36,14 +36,18 @@ public static class SceneScanner
     /// <summary>Returns the number of Person atoms. Throws <see cref="JsonException"/> on malformed JSON.</summary>
     public static int CountPersonAtoms(Stream scene) => Count(scene).Persons;
 
-    /// <summary>Returns the Person atoms and props. Throws <see cref="JsonException"/> on malformed JSON.</summary>
-    public static SceneCounts Count(Stream scene)
+    /// <summary>
+    /// Returns the Person atoms and props. With <paramref name="wearableUses"/>, every string value
+    /// that names a hair or clothing item (ends in ".vam") is added to it too (D15-1). Throws
+    /// <see cref="JsonException"/> on malformed JSON.
+    /// </summary>
+    public static SceneCounts Count(Stream scene, ISet<string>? wearableUses = null)
     {
         var buffer = new byte[InitialBuffer];
         var length = 0;
         var endOfStream = false;
         var state = new JsonReaderState(Options);
-        var walker = new Walker();
+        var walker = new Walker(wearableUses);
         var first = true;
 
         while (true)
@@ -105,9 +109,15 @@ public static class SceneScanner
     /// </summary>
     private sealed class Walker
     {
+        private readonly ISet<string>? _uses;
         private bool _nextIsAtomsArray;
         private bool _inAtoms;
         private bool _nextIsAtomType;
+
+        public Walker(ISet<string>? uses)
+        {
+            _uses = uses;
+        }
 
         public int Persons { get; private set; }
 
@@ -141,6 +151,8 @@ public static class SceneScanner
                     break;
 
                 case JsonTokenType.String:
+                    if (_uses is not null && IsWearable(ref reader))
+                        _uses.Add(reader.GetString()!);
                     if (_nextIsAtomType)
                     {
                         if (reader.ValueTextEquals(Person))
@@ -157,6 +169,19 @@ public static class SceneScanner
                     _nextIsAtomsArray = false;
                     break;
             }
+        }
+
+        /// <summary>A string ending in ".vam", checked on the raw bytes so other strings cost nothing.</summary>
+        private static bool IsWearable(ref Utf8JsonReader reader)
+        {
+            if (reader.ValueIsEscaped)
+                return reader.GetString()!.EndsWith(".vam", StringComparison.OrdinalIgnoreCase);
+            var span = reader.ValueSpan;
+            return span.Length > 4
+                && span[^4] == (byte)'.'
+                && (span[^3] | 0x20) == 'v'
+                && (span[^2] | 0x20) == 'a'
+                && (span[^1] | 0x20) == 'm';
         }
 
         private static bool IsProp(string type) =>

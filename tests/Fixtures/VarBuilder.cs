@@ -275,7 +275,14 @@ public sealed class VarBuilder
     private VarBuilder AddWearable(string kind, string name, out string selfPath)
     {
         var folder = $"Custom/{kind}/Female/{Creator}/{name}";
-        AddFile($"{folder}/{name}.vam", new JsonObject { ["itemType"] = kind, ["uid"] = $"{Creator}:{name}", ["displayName"] = name }.ToJsonString());
+        AddFile($"{folder}/{name}.vam", new JsonObject
+        {
+            ["itemType"] = kind + "Female",
+            ["uid"] = $"{Creator}:{name}",
+            ["displayName"] = name,
+            ["creatorName"] = Creator,
+            ["tags"] = kind == "Hair" ? "Head,Long" : "Torso",
+        }.ToJsonString());
         AddFile($"{folder}/{name}.vab", Bytes(name + ".vab", 2048));
         AddFile($"{folder}/{name}.vaj", new JsonObject { ["storables"] = new JsonArray() }.ToJsonString());
         AddFile($"{folder}/{name}_D.jpg", Bytes(name + "_D", 1024));
