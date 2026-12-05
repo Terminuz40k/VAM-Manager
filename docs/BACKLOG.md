@@ -625,9 +625,9 @@ Acceptance criteria:
 Every hair and clothing item in the installed packages (the newest installed version of each package), and which installed packages use it. A use resolves like VaM does: an exact version, .latest or .minN to the installed package, SELF:/ to the package itself.
 
 Acceptance criteria:
-- [ ] Each item lists the installed packages whose scenes or presets use it; uses through exact, .latest and .minN references, and SELF:/ uses, are found
-- [ ] A use of an item in another version of its package counts for that item (same path)
-- [ ] Items nothing installed uses are marked unused
+- [x] Each item lists the installed packages whose scenes or presets use it; uses through exact, .latest and .minN references, and SELF:/ uses, are found
+- [x] A use of an item in another version of its package counts for that item (same path)
+- [x] Items nothing installed uses are marked unused (a package using its own items, like a hair pack's demo scene, doesn't count)
 
 #### D15-3 Assets section
 
