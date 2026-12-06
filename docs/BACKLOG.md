@@ -990,3 +990,12 @@ Acceptance criteria:
 - [x] "Used by N" / "Unused" is gone from the tiles; the "Unused only" filter (desktop and plugin) and "Archive packages with nothing used" are removed
 - [x] Sort by most used and the detail pane's "Used by" lists stay
 - [x] The plugin compiles against VaM
+
+#### R1-12 Version 0.9.3
+
+R1-11 as a build for everyday use.
+
+Acceptance criteria:
+- [x] Version 0.9.3 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.3 writes them are saved in `tests/Fixtures/Data/0.9.3` and loaded by `Compatibility093Tests`; the 0.9, 0.9.1 and 0.9.2 tests still pass
+- [x] The single-file exe is built
