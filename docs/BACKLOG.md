@@ -943,3 +943,12 @@ Acceptance criteria:
 - [x] The package is only read; a file already in the VaM folder is never overwritten (refused when staging, and again on Apply); nothing is written into the archive or outside the VaM folder
 - [x] Each written file is checked against the package by SHA-256 and gets an action log entry; dry run writes nothing
 - [x] A staged extract survives a restart (stored additively in pending.json)
+
+#### R1-7 Quick location filters in Looks and Library
+
+User request: switching between AddonPackages and the archive through the Filters dropdown is cumbersome; add presets to swap between them.
+
+Acceptance criteria:
+- [x] Library and Looks have Installed, Archived and All buttons below the search box
+- [x] Installed shows only AddonPackages, Archived only the archive, All every location; the pressed one shows which is active
+- [x] They set the same remembered location filter as the Filters dropdown; a mix set there presses none, and pressing the active one again changes nothing
