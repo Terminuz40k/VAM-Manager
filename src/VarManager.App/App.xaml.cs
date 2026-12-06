@@ -260,12 +260,12 @@ public partial class App : Application
                 {
                     bool Original(IndexRecord target) => !LookDetection.For(target, user).IsLook;
                     var matches = bundleMatcher.Match(look, index, Original);
-                    var first = BundleReport.Build(look, matches);
+                    var report = BundleReport.Build(look, matches);
                     // R1-4: other creators' items with no original installed may have one in the archive.
-                    if (first.NotInstalled.Count == 0)
-                        return first;
-                    var archived = bundleMatcher.Match(look, index, Original, location: PackageLocation.Archive);
-                    return BundleReport.Build(look, matches, archived);
+                    if (report.NotInstalled.Count > 0)
+                        report = BundleReport.Build(look, matches, bundleMatcher.Match(look, index, Original, location: PackageLocation.Archive));
+                    // R1-5: presets and skin slots for the folder view.
+                    return report with { Contents = BundleContents.Read(look.Path) };
                 });
             }
             finally

@@ -53,6 +53,48 @@ public sealed class BundledItemViewModel
     };
 }
 
+/// <summary>A preset file the look carries, listed in the Presets folder (R1-5).</summary>
+public sealed class BundlePresetViewModel(string path)
+{
+    public string Name => Path.GetFileNameWithoutExtension(path);
+
+    public string ToolTip => path;
+}
+
+/// <summary>A folder in the bundled content view (R1-5): "Morphs · 12", collapsed until opened.</summary>
+public sealed class BundleFolderViewModel : ObservableObject
+{
+    private bool _isExpanded;
+
+    public BundleFolderViewModel(BundleFolder folder, Func<BundledItem, BundledItemViewModel> item)
+    {
+        Name = folder.Name;
+        Count = folder.Count;
+        Children =
+        [
+            .. folder.Folders.Select(f => (object)new BundleFolderViewModel(f, item)),
+            .. folder.Items.Select(i => (object)item(i)),
+            .. folder.Presets.Select(p => (object)new BundlePresetViewModel(p)),
+        ];
+    }
+
+    public string Name { get; }
+
+    public int Count { get; }
+
+    /// <summary>"Morphs · 12".</summary>
+    public string Header => $"{Name} · {Count:N0}";
+
+    /// <summary>Subfolders, then items, then preset files.</summary>
+    public IReadOnlyList<object> Children { get; }
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set => SetProperty(ref _isExpanded, value);
+    }
+}
+
 /// <summary>
 /// "Bundled content" in a look's detail pane (D14-7): the hair, clothing, morphs and textures the
 /// package carries, which have an identical original installed (de-bloat removes those), which differ
@@ -135,9 +177,14 @@ public sealed class BundledContentViewModel : ObservableObject
     /// <summary>What the list means, or why it couldn't be worked out.</summary>
     public string? Summary => _problem
         ?? (_report is null ? "Comparing what the look carries with your installed packages, then your archive for anything not installed. The first check reads every package and can take a while."
-        : _report.Items.Count == 0 ? "The package carries no hair, clothing, morphs or textures."
+        : _report.Items.Count == 0 && _report.Contents.Presets.Count == 0 ? "The package carries no hair, clothing, morphs, textures or presets."
         : _report.CanDebloat.Count > 0 ? $"De-bloat removes the {(_report.CanDebloat.Count == 1 ? "item" : $"{_report.CanDebloat.Count:N0} items")} with an original installed ({Formatting.Bytes(_report.CanDebloatSize)}) and points the look at the originals."
         : null);
+
+    /// <summary>All bundled content in folders by what it is (R1-5); what the pane shows.</summary>
+    public IReadOnlyList<BundleFolderViewModel> Folders { get; private set; } = [];
+
+    public bool HasFolders => Folders.Count > 0;
 
     /// <summary>Every item but the look's own, the ones de-bloat removes first.</summary>
     public IReadOnlyList<BundledItemViewModel> Items { get; private set; } = [];
@@ -165,6 +212,9 @@ public sealed class BundledContentViewModel : ObservableObject
                 .ThenBy(i => i.Item.Kind)
                 .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(i => new BundledItemViewModel(i, creator, _open, _openUrl))
+                .ToList();
+            Folders = BundleTree.Build(report, report.Contents)
+                .Select(f => new BundleFolderViewModel(f, i => new BundledItemViewModel(i, creator, _open)))
                 .ToList();
             OwnItems = report.Own
                 .OrderBy(i => i.Item.Kind)

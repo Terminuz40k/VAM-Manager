@@ -119,11 +119,20 @@
                         Visibility="{Binding DataContext.HasBundled, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock Text="{Binding Header}" Style="{StaticResource PaneHeader}" />
                 <TextBlock Text="{Binding Summary}" Style="{StaticResource PaneText}" TextWrapping="Wrap" FontSize="12" />
-                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Items}" Focusable="False"
-                              Visibility="{Binding HasItems, Converter={StaticResource BoolToVisibility}}">
-                    <ItemsControl.ItemTemplate>
+                <!-- R1-5: everything the look carries, in folders by what it is; folders open on click. -->
+                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Folders}" Focusable="False"
+                              Visibility="{Binding HasFolders, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.Resources>
+                        <DataTemplate DataType="{x:Type sections:BundleFolderViewModel}">
+                            <Expander Margin="0,2,0,0" Padding="16,2,0,2" IsExpanded="{Binding IsExpanded}" AutomationProperties.Name="{Binding Header}">
+                                <Expander.Header>
+                                    <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </Expander.Header>
+                                <ItemsControl ItemsSource="{Binding Children}" Focusable="False" />
+                            </Expander>
+                        </DataTemplate>
                         <DataTemplate DataType="{x:Type sections:BundledItemViewModel}">
-                            <StackPanel Margin="0,0,0,6" ToolTip="{Binding ToolTip}">
+                            <StackPanel Margin="0,2,0,6" ToolTip="{Binding ToolTip}">
                                 <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
                                     <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding KindText, Mode=OneWay, StringFormat=' · {0}'}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                 </TextBlock>
@@ -139,20 +148,12 @@
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:BundlePresetViewModel}">
+                            <TextBlock Margin="0,2,0,2" Text="{Binding Name}" ToolTip="{Binding ToolTip}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </DataTemplate>
+                    </ItemsControl.Resources>
                 </ItemsControl>
-                <Expander Margin="0,4,0,0" Header="{Binding OwnHeader}" Visibility="{Binding HasOwnItems, Converter={StaticResource BoolToVisibility}}">
-                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding OwnItems}" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type sections:BundledItemViewModel}">
-                                <TextBlock Margin="0,0,0,2" TextWrapping="Wrap" ToolTip="{Binding ToolTip}" FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                                    <Run Text="{Binding Name, Mode=OneWay}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" /><Run Text="{Binding KindText, Mode=OneWay, StringFormat=' · {0}'}" />
-                                </TextBlock>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Expander>
                 <Button Margin="0,6,0,0" Padding="10,4" HorizontalAlignment="Left" Content="De-bloat"
                         Command="{Binding DataContext.Actions.DebloatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         Visibility="{Binding CanDebloat, Converter={StaticResource BoolToVisibility}}"

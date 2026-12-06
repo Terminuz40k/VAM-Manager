@@ -25,6 +25,9 @@ public sealed record BundleReport(IReadOnlyList<BundledItem> Items)
 {
     public static readonly BundleReport Empty = new([]);
 
+    /// <summary>The look's presets and the skin slots its scenes use, for the folder view (R1-5).</summary>
+    public BundleContents Contents { get; init; } = BundleContents.Empty;
+
     /// <summary>Items with an identical original installed: de-bloat removes these.</summary>
     public IReadOnlyList<BundledItem> CanDebloat => Items.Where(i => i.Status == MatchStatus.Matched).ToList();
 
