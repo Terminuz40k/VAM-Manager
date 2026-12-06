@@ -23,8 +23,11 @@ public sealed class ThumbnailLoader
         _cache = cache;
     }
 
-    /// <summary>The decoded thumbnail, or null when the package has none. Cancelled when the tile leaves the view.</summary>
-    public async Task<ImageSource?> LoadAsync(IndexRecord record, int decodeWidth, CancellationToken cancellationToken)
+    /// <summary>
+    /// The decoded thumbnail, or null when the package has none. With <paramref name="item"/> (an
+    /// entry such as a hair item's .vam), that item's own .jpg (D15-3). Cancelled when the tile leaves the view.
+    /// </summary>
+    public async Task<ImageSource?> LoadAsync(IndexRecord record, int decodeWidth, CancellationToken cancellationToken, string? item = null)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -32,7 +35,7 @@ public sealed class ThumbnailLoader
             return await Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var result = _cache.Get(record);
+                var result = _cache.Get(record, item);
                 return result.ImagePath is null ? null : Decode(result.ImagePath, decodeWidth);
             }, cancellationToken).ConfigureAwait(false);
         }

@@ -20,6 +20,9 @@
         <DataTemplate DataType="{x:Type sections:MissingSectionViewModel}">
             <sections:MissingView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:AssetsSectionViewModel}">
+            <sections:AssetsView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type sections:CleanupSectionViewModel}">
             <sections:CleanupView />
         </DataTemplate>
@@ -117,6 +120,42 @@
                               SelectedItem="{Binding Row.Action}" AutomationProperties.Name="Action" />
                     <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                Text="Keep both archives the re-upload under _reuploads; switching also puts it in place of the installed file. Nothing runs until you apply it on the Pending screen." />
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+        <!-- One hair or clothing item (D15-3): what it is, its package and who uses it. -->
+        <DataTemplate DataType="{x:Type sections:AssetDetailViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20">
+                    <Image Margin="0,0,0,12" MaxHeight="360" HorizontalAlignment="Left" Stretch="Uniform"
+                           Source="{Binding Tile.Thumbnail.Image}" RenderOptions.BitmapScalingMode="HighQuality"
+                           Visibility="{Binding Tile.Thumbnail.HasImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                    <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Path}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <TextBlock Margin="0,18,0,6" Text="Package" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ContentControl Content="{Binding Package}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                    <StackPanel Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="Tags" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ItemsControl ItemsSource="{Binding Tags}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="4" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                        <TextBlock Text="{Binding}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Margin="0,18,0,6" Text="{Binding UsedByHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="{Binding UsedByNote}" Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <ItemsControl ItemsSource="{Binding UsedBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>

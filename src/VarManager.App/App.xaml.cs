@@ -7,6 +7,7 @@ using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
 using VarManager.Core;
 using VarManager.Core.Archive;
+using VarManager.Core.Assets;
 using VarManager.Core.Bridge;
 using VarManager.Core.Cleanup;
 using VarManager.Core.Data;
@@ -379,6 +380,15 @@ public partial class App : Application
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync, StageBulkStripAsync);
         missingSection.Load(library.Current);
 
+        // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
+        var assetsSection = new AssetsSectionViewModel(
+            index => AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook),
+            (record, item) => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct, item)),
+            librarySection.Open);
+        _ = assetsSection.LoadAsync(library.Current);
+        // Marking a package as a look or not moves its items in or out of "bundled in looks".
+        user.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));
+
         // Cleanup (D9-5): unused and old versions are disabled through D8; duplicate extras removed.
         var cleanupSection = new CleanupSectionViewModel(
             () => (library.Current, ownContent.Current, record => LookDetection.For(record, user)),
@@ -449,6 +459,7 @@ public partial class App : Application
                 librarySection.Load(library.Current);
                 looksSection.Load(library.Current);
                 missingSection.Load(library.Current);
+                _ = assetsSection.LoadAsync(library.Current);
                 cleanupSection.Invalidate();
                 reportSection.Invalidate();
                 _ = inboxSection.LoadAsync(library.Current);
@@ -559,7 +570,7 @@ public partial class App : Application
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() => _ = pluginRequests.ReloadAsync());
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, inboxSection, cleanupSection, reportSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,

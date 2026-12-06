@@ -45,6 +45,7 @@ A sidebar on the left, the content in the middle, a detail pane on the right, an
 | --- | --- | --- |
 | Library | every package, grid or list | D3 |
 | Looks | the library filtered to look packages, with preset and physics badges | D6 |
+| Assets | a tile per installed hair or clothing item, with its own thumbnail and how many packages use it ("Used by N" or "Unused"); search by name, creator, package or tag; Hair / Clothing, Female / Male, sort by name, creator or most used, "Unused only", and items bundled in looks only when asked for. The detail pane shows the item, its package and tags, and the packages that use it (each opens in the Library). Read-only | D15 |
 | Inbox (n) | new files in the inbox folder, classified, as a list or as tiles with thumbnails (D14-4), each with an action dropdown in the list; re-uploads open a comparison in the detail pane (size, date, hash) with Keep both / switch / Skip; with several files selected the detail pane sets one action for all of them | D5 |
 | Archive | archive status and archive actions | D4 |
 | Cleanup | unused, old versions, duplicates | D9 |

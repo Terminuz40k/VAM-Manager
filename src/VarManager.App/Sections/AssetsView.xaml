@@ -1,0 +1,166 @@
+<UserControl x:Class="VarManager.App.Sections.AssetsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:AssetsSectionViewModel}">
+    <UserControl.Resources>
+        <Style x:Key="AssetBadgeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Style>
+
+        <!--
+            An item tile (D15-3): the item's own thumbnail or the creator's initials, how many
+            packages use it top left, then the item's name, its creator and its kind.
+        -->
+        <DataTemplate x:Key="AssetTileTemplate" DataType="{x:Type sections:AssetTileViewModel}">
+            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="6" BorderThickness="2"
+                    Width="{x:Static sections:AssetsSectionViewModel.TileSize}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    ToolTip="{Binding ToolTip}"
+                    AutomationProperties.Name="{Binding Name}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="{Binding DataContext.TileImageHeight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border CornerRadius="4,4,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
+                        <Grid>
+                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="34" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Grid>
+                    </Border>
+
+                    <Border x:Name="UsesBadge" Margin="8" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Background="{DynamicResource AccentFillColorDefaultBrush}">
+                        <TextBlock x:Name="UsesText" Style="{StaticResource AssetBadgeText}" Text="{Binding UsesText}" />
+                    </Border>
+
+                    <StackPanel Grid.Row="1" Margin="10,6,10,8">
+                        <TextBlock Text="{Binding Creator}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Margin="0,2,0,0" Text="{Binding KindText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
+                    <Setter TargetName="Initials" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsUnused}" Value="True">
+                    <Setter TargetName="UsesBadge" Property="Background" Value="{DynamicResource SystemFillColorNeutralBrush}" />
+                    <Setter TargetName="UsesText" Property="Foreground" Value="{DynamicResource TextFillColorInverseBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <!-- Search, kind, gender and sort. -->
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8" Orientation="Horizontal">
+            <Grid Width="240" Margin="0,0,8,4" VerticalAlignment="Center">
+                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" Padding="30,5,8,5"
+                         AutomationProperties.Name="Search name, creator, package or tag">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                           HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="Search name, creator, tag" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <ComboBox Margin="0,0,8,4" MinWidth="150" ItemsSource="{x:Static sections:AssetsSectionViewModel.Kinds}" DisplayMemberPath="Name"
+                      SelectedItem="{Binding Kind}" AutomationProperties.Name="Kind" />
+            <ComboBox Margin="0,0,8,4" MinWidth="150" ItemsSource="{x:Static sections:AssetsSectionViewModel.Genders}" DisplayMemberPath="Name"
+                      SelectedItem="{Binding Gender}" AutomationProperties.Name="Female or male" />
+            <StackPanel Margin="0,0,8,4" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" Text="Sort" Style="{StaticResource SecondaryText}" />
+                <ComboBox MinWidth="120" ItemsSource="{x:Static sections:AssetsSectionViewModel.Sorts}" DisplayMemberPath="Name"
+                          SelectedItem="{Binding Sort}" AutomationProperties.Name="Sort" />
+            </StackPanel>
+        </WrapPanel>
+
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <CheckBox Margin="0,0,16,0" Content="Unused only" IsChecked="{Binding UnusedOnly}"
+                          ToolTip="Items no installed package's scenes or presets use" />
+                <CheckBox Content="Include items bundled in looks" IsChecked="{Binding IncludeLooks}"
+                          ToolTip="Hair and clothing that looks carry inside them, often copies of items listed here already" />
+            </StackPanel>
+        </Grid>
+
+        <Grid>
+            <ItemsControl x:Name="TileGrid" ItemsSource="{Binding TileRows}" Focusable="True" FocusVisualStyle="{x:Null}"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
+                          VirtualizingStackPanel.CleanUpVirtualizedItem="OnTileRowCleanUp"
+                          AutomationProperties.Name="Asset tiles"
+                          SizeChanged="OnTileGridSizeChanged"
+                          PreviewMouseLeftButtonDown="OnTilePreviewMouseLeftButtonDown">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer CanContentScroll="True" Focusable="False" HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type sections:AssetTileRow}">
+                        <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource AssetTileTemplate}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380"
+                        Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="No items" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
+                           Text="{Binding EmptyText}" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>
