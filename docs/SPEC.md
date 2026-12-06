@@ -130,6 +130,14 @@ Look `.var`s often bundle copies of other creators' hair, clothing, morphs and t
 - Count and size of AddonPackages and of the archive, looks versus everything else, and the largest packages.
 - Missing dependencies across the library, sorted by how many packages need each one. Those the archive holds can be restored in one click.
 
+### 10. Assets
+
+Hair and clothing as items of their own (added after the MVP; docs/BACKLOG.md, D15).
+
+- The index lists each package's hair and clothing items, with the name, creator, tags and type their `.vam` gives, and the items each package's scenes and presets use.
+- An Assets section shows every installed hair and clothing item as a tile with its thumbnail, and which looks use it. Filters: hair or clothing, female or male, unused.
+- Morphs and textures are not listed one by one: a library has tens of thousands, with no name or creator in them.
+
 ## VaM plugin (later phase)
 
 The character workspace inside VaM. It reads the desktop app's index and never modifies a `.var`.
@@ -170,7 +178,7 @@ Apply to the selected Person atom · add as a new Person atom · open the origin
 
 ## Out of scope for MVP
 
-- Managing hair, clothing, morphs and skin textures as separate assets.
+- Managing morphs and skin textures as separate assets. (Hair and clothing came later: "Assets" above.)
 - Lazy or on-demand package loading in the style of var_browser. That needs BepInEx.
 - Browsing the Hub for new looks.
 
@@ -182,10 +190,10 @@ Apply to the selected Person atom · add as a new Person atom · open the origin
 
 ## Verify during build (needs the user in VaM)
 
-- [ ] Whether the Package Manager has a per-package option to ignore missing-dependency errors that also removes the package from the startup error report. If it doesn't, stripping `meta.json` is the only route. (Before D11.)
-- [ ] Whether a sandboxed plugin can open VaM's Hub downloader with a given list of packages. Fallback: the plugin shows the list. (Plugin phase.)
-- [ ] The preset JSON transform against presets VaM saves itself, on 10–20 looks, including physics. (Plugin phase.)
-- [ ] De-bloated looks load identically in VaM, on 5 real looks. (D12.)
+- [x] Whether the Package Manager has a per-package option to ignore missing-dependency errors that also removes the package from the startup error report. If it doesn't, stripping `meta.json` is the only route. (Before D11; checked in D11-0.)
+- [x] Whether a sandboxed plugin can open VaM's Hub downloader with a given list of packages. Fallback: the plugin shows the list. (Plugin phase; checked in P6-3.)
+- [x] The preset JSON transform against presets VaM saves itself, on 10–20 looks, including physics. (Plugin phase; checked in P4-2.)
+- [x] De-bloated looks load identically in VaM, on 5 real looks. (D12; checked on 3 looks in D12-5, user decision.)
 
 ## Prior art
 

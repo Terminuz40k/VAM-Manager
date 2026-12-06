@@ -606,6 +606,47 @@ User request: for a bundled item whose original isn't installed, a quick way to 
 Acceptance criteria:
 - [x] Items with no original installed have a "Search the Hub" button that opens the browser on a VaM Hub search for the guessed creator and item name
 
+### D15: Assets
+
+Hair and clothing as items of their own, not only as parts of packages (docs/SPEC.md, "Assets"). Morphs and textures stay out: a library has tens of thousands of them, and nothing names them the way a .vam names a hair or clothing item.
+
+#### D15-1 Hair and clothing items in the index
+
+Each hair and clothing item a package contains, with what its .vam says (display name, creator, tags, type), and the items each package's scenes and presets use. Read in the same pass that counts scenes, so a refresh costs no extra file opens.
+
+Acceptance criteria:
+- [x] index.json lists each package's hair and clothing items with their .vam's displayName, creatorName, tags and itemType; a broken or bare .vam still lists the item by its file name
+- [x] index.json lists the items each package's scenes and presets (appearance, hair, clothing; legacy Saves/Person) use, as written: Creator.Package.Version:/…, SELF:/… or a plain path
+- [x] Installed packages scanned by an older version are read again once, keeping their cached hash; archive and inbox records are left as they are
+- [x] A large scene is still streamed, not loaded whole
+
+#### D15-2 Asset catalog and usage
+
+Every hair and clothing item in the installed packages (the newest installed version of each package), and which installed packages use it. A use resolves like VaM does: an exact version, .latest or .minN to the installed package, SELF:/ to the package itself.
+
+Acceptance criteria:
+- [ ] Each item lists the installed packages whose scenes or presets use it; uses through exact, .latest and .minN references, and SELF:/ uses, are found
+- [ ] A use of an item in another version of its package counts for that item (same path)
+- [ ] Items nothing installed uses are marked unused
+
+#### D15-3 Assets section
+
+A sidebar section after Looks with a tile per hair or clothing item, as the Looks section shows looks.
+
+Acceptance criteria:
+- [ ] Tiles with the item's thumbnail (its .jpg), name, creator and how many looks use it; Hair, Clothing or both; Female or Male; search by name, creator, package or tag; "Unused only"
+- [ ] Sort by name, creator or uses
+- [ ] The detail pane shows the item, its package (Show in Library), its tags, and the packages that use it (each opens in the Library)
+
+#### D15-4 Bundled items name their real creator
+
+User request (D14-7 follow-up): the Bundled section guessed creators from folders. A bundled hair or clothing item's own .vam names its creator and item.
+
+Acceptance criteria:
+- [ ] The Bundled section shows a bundled hair or clothing item's display name and the creator its .vam gives; the folder guess stays for morphs, textures and items whose .vam names none
+- [ ] Hub search uses those names
+- [ ] An item whose .vam names the look's own creator counts as the look's own
+
 ## M4: Plugin bridge
 
 ### D13: Plugin bridge (desktop side)
