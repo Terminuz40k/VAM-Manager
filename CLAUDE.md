@@ -50,6 +50,8 @@ All app data lives in a `VarManagerData\` folder next to the exe, so the app is 
 | `pending.json` | the pending changes queue, so staged actions survive a restart |
 | `assethashes.json` | cache of per-asset hashes for de-bloat, keyed by package path + size + mtime |
 | `thumbs\` | thumbnail cache |
+| `version.json` | the app version that last used the folder (R0-9) |
+| `backups\` | copies of settings, user, pending, actions and own-content files, made before a different app version uses the folder; never deleted by the app |
 
 Rules for every data file:
 
@@ -57,6 +59,17 @@ Rules for every data file:
 - Save by writing a temp file, then atomically replacing the old one. Keep the previous version as `.bak`.
 - A corrupt or unreadable file must never crash the app. Fall back to `.bak`, or rebuild the index by rescanning; `user.json` is never silently discarded.
 - `index.json` can always be rebuilt from the disk. `user.json` and `actions.jsonl` can't, so treat them as precious.
+
+## Compatibility with existing users (from 0.9)
+
+The user runs released versions on their real library. Every later version meets an existing `VarManagerData` folder, archive and AddonPackages, and must keep working with them:
+
+- **Data files:** a new version loads everything an older released version wrote, without losing anything. Add fields; never rename or remove stored fields, and never change what a stored value means. A change that needs it bumps `schemaVersion` and adds a migration with a test.
+- **Saved data per release:** `tests/Fixtures/Data/<version>/` holds the data files as that version wrote them, and `CompatibilityTests` loads them. Never edit a saved folder; when a version is released, write a new one (`VM_WRITE_COMPAT_FIXTURES=<version>`) and add it to the tests. The tests for every older version keep passing.
+- **The index** may be read again once after an update (`NeedsReread`), but an update never forces a full rescan or drops records, and never touches `user.json` to do it.
+- **Settings:** new settings get defaults that keep the old behavior; nothing asks the user to set up again.
+- **Plugin bridge:** the desktop app and the plugin may be different versions for a while. Bridge changes are additive (new fields, no schema bump), and each side copes with a file that lacks them.
+- **Version number:** `<Version>` in `Directory.Build.props`. Raise it for each build the user gets for everyday use; a different version backs up `VarManagerData` first (`UpgradeBackup`).
 
 ## Solution layout
 

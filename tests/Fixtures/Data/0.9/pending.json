@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "11111111-2222-3333-4444-555555555555",
+      "action": "Disable",
+      "title": "Disable Velvet.Noor.2",
+      "stagedAt": "2026-12-06T10:00:00+01:00",
+      "steps": [
+        {
+          "kind": "move",
+          "source": "C:\\VaM\\AddonPackages\\Velvet.Noor.2.var",
+          "destination": "D:\\VaM Archive\\_disabled\\Velvet.Noor.2.var",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": true
+        }
+      ],
+      "warnings": [],
+      "group": null,
+      "size": 0
+    }
+  ]
+}
