@@ -784,6 +784,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     }
 
     /// <summary>What the last action staged, shown above the list until dismissed.</summary>
+    protected override void ShowNotice(string text) => Notice = text;
+
     public string? Notice
     {
         get => _notice;
