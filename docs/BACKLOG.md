@@ -855,8 +855,8 @@ Acceptance criteria:
 Search by name, creator, package or tag; hair, clothing or both; female or male; unused only; looks' bundled items only on request. Sort by name, creator or uses. Pure logic over `PluginIndex`.
 
 Acceptance criteria:
-- [ ] Every filter, search and sort is unit-tested
-- [ ] Tile texts: name, creator, kind and gender, "Used by N" or "Unused"
+- [x] Every filter, search and sort is unit-tested (`AssetFilter`)
+- [x] Tile texts: name, creator, kind and gender, "Used by N" or "Unused"; paging as in the look browser
 
 #### P7-3 Wear an asset from VaM — **verify in VaM**
 
