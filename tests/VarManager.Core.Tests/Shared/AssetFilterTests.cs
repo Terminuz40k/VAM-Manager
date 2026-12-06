@@ -84,6 +84,23 @@ public class AssetFilterTests
     }
 
     [Fact]
+    public void A_tile_names_the_item_then_what_it_is_and_its_uses()
+    {
+        Assert.Equal("Bob\nHair · Female · Gale · Used by 2", AssetFilter.TileText(Assets[0]));
+    }
+
+    [Fact]
+    public void Female_items_dont_go_on_a_male_Person_or_the_reverse()
+    {
+        Assert.Null(AssetFilter.WearProblem(Assets[0], personIsMale: false));
+        Assert.Equal("Bob is female hair; the Person is male.", AssetFilter.WearProblem(Assets[0], personIsMale: true));
+        Assert.Equal("Crew Cut is male hair; the Person is female.", AssetFilter.WearProblem(Assets[1], personIsMale: false));
+        Assert.Null(AssetFilter.WearProblem(Assets[1], personIsMale: true));
+        // A folder that names neither: let VaM decide.
+        Assert.Null(AssetFilter.WearProblem(Assets[4], personIsMale: true));
+    }
+
+    [Fact]
     public void Pages_stay_in_range()
     {
         var all = AssetFilter.Apply(Assets, new AssetQuery { IncludeLooks = true });
