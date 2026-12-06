@@ -952,3 +952,12 @@ Acceptance criteria:
 - [x] Library and Looks have Installed, Archived and All buttons below the search box
 - [x] Installed shows only AddonPackages, Archived only the archive, All every location; the pressed one shows which is active
 - [x] They set the same remembered location filter as the Filters dropdown; a mix set there presses none, and pressing the active one again changes nothing
+
+#### R1-8 Version 0.9.1
+
+R1-1 to R1-7 as a build for everyday use.
+
+Acceptance criteria:
+- [x] Version 0.9.1 in `Directory.Build.props`; a 0.9 data folder is backed up on first start
+- [x] The data files as 0.9.1 writes them (To be deleted folder, Archive, Delete and Extract entries, an Extract log entry) are saved in `tests/Fixtures/Data/0.9.1`, and `Compatibility091Tests` loads them; the 0.9 tests still pass
+- [x] The single-file exe is built
