@@ -91,7 +91,8 @@ public partial class App : Application
             new FileOps(() => new FileOpsLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot), vam, new WindowsRecycleBin()),
             actionLog);
         QueueLocations QueueLocations() =>
-            new(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot, settingsSection.Validation.InboxFolder);
+            new(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot, settingsSection.Validation.InboxFolder,
+                settingsSection.Validation.Keep, settingsSection.Validation.ToBeDeleted);
         var queue = new PendingQueue(dataDirectory, fileOps, vam, QueueLocations);
 
         // Archive (D4-2): plan off the UI thread (it may hash), then stage on it.
@@ -139,6 +140,29 @@ public partial class App : Application
             var impact = await Task.Run(() => new DisableImpact(index, records, ownContent.Current));
             var staged = DeletePlanner.Stage(queue, records, folder, out var skipped, impact.Warnings);
             return DeletePlanner.Notice(records.DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase).Count(), staged, skipped);
+        }
+
+        // Keep (R1-14): parked in the Keep folder, with an archive copy first; Move back returns them.
+        var keeper = new KeepPlanner(disabler);
+        async Task<string> StageKeepAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var keep = settingsSection.Validation.Keep;
+            var addon = settingsSection.Validation.Vam?.AddonPackages;
+            if (string.IsNullOrEmpty(keep) || string.IsNullOrEmpty(addon))
+                return "Choose a Keep folder in Settings first: Keep parks looks there while you sort.";
+            var index = library.Current;
+            var archive = settingsSection.Validation.ArchiveRoot;
+            var plan = await Task.Run(() => keeper.PlanKeep(records, keep, addon, archive, index));
+            return KeepPlanner.Notice(plan, KeepPlanner.Stage(queue, plan, KeepPlanner.Action), KeepPlanner.Action);
+        }
+        Task<string> StageMoveBackAsync(IReadOnlyList<IndexRecord> records, string? group)
+        {
+            var keep = settingsSection.Validation.Keep;
+            var addon = settingsSection.Validation.Vam?.AddonPackages;
+            if (string.IsNullOrEmpty(keep) || string.IsNullOrEmpty(addon))
+                return Task.FromResult("Choose your VaM folder and a Keep folder in Settings first.");
+            var plan = KeepPlanner.PlanMoveBack(records, keep, addon, library.Current);
+            return Task.FromResult(KeepPlanner.Notice(plan, KeepPlanner.Stage(queue, plan, KeepPlanner.BackAction, group), KeepPlanner.BackAction));
         }
 
         // Enable (D8-1): back into the subfolder the package was disabled from.
@@ -223,6 +247,8 @@ public partial class App : Application
         librarySection = Section(looksOnly: false);
         looksSection = Section(looksOnly: true);
         librarySection.DeleteStager = looksSection.DeleteStager = StageDeleteAsync;
+        librarySection.KeepStager = looksSection.KeepStager = StageKeepAsync;
+        librarySection.MoveBackStager = looksSection.MoveBackStager = StageMoveBackAsync;
 
         // De-bloat (D12-4): bundled copies of installed originals go; only non-looks can be originals.
         // One asset-hash cache, and one check at a time, so two checks never save assethashes.json at once.

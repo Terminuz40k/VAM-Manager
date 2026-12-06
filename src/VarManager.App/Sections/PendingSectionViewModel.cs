@@ -185,7 +185,7 @@ public sealed class PendingSectionViewModel : SectionViewModel
     {
         if (locations is null)
             return path;
-        foreach (var (folder, name) in new[] { (locations.AddonPackages, "AddonPackages"), (locations.ArchiveRoot, "Archive"), (locations.Inbox, "Inbox") })
+        foreach (var (folder, name) in new[] { (locations.AddonPackages, "AddonPackages"), (locations.ArchiveRoot, "Archive"), (locations.Inbox, "Inbox"), (locations.Keep, "Keep"), (locations.ToBeDeleted, "To be deleted") })
         {
             if (!string.IsNullOrEmpty(folder) && PathRules.IsSameOrInside(path, folder))
                 return Path.Join(name, Path.GetRelativePath(folder, path));

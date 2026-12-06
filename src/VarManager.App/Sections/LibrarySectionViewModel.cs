@@ -139,6 +139,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(EnableButtonText));
             OnPropertyChanged(nameof(DisableButtonText));
             OnPropertyChanged(nameof(DeleteButtonText));
+            OnPropertyChanged(nameof(KeepButtonText));
+            OnPropertyChanged(nameof(MoveBackButtonText));
             OnPropertyChanged(nameof(SelectedCreator));
             OnPropertyChanged(nameof(HasSelectedCreator));
             OnPropertyChanged(nameof(DisableCreatorText));
@@ -161,6 +163,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         EnableCommand = new RelayCommand(() => _ = EnableSelectedAsync(), () => CanEnable);
         DisableCommand = new RelayCommand(() => _ = DisableSelectedAsync(), () => CanDisable);
         DeleteCommand = new RelayCommand(() => _ = DeleteSelectedAsync(), () => CanDelete);
+        KeepCommand = new RelayCommand(() => _ = KeepSelectedAsync(), () => CanKeep);
+        MoveBackCommand = new RelayCommand(() => _ = MoveBackSelectedAsync(), () => CanMoveBack);
+        MoveAllKeptBackCommand = new RelayCommand(() => _ = MoveAllKeptBackAsync(), () => MoveBackStager is not null && !_isStaging && HasKept);
         DebloatCommand = new RelayCommand(
             () => _ = StageAsync(DebloatStager!, PackageLocation.AddonPackages),
             () => DebloatStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages));
@@ -476,6 +481,73 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public Task DeleteSelectedAsync() =>
         CanDelete ? StageAsync(DeleteStager!, PackageLocation.AddonPackages) : Task.CompletedTask;
 
+    /// <summary>R1-14: stages moving the selected installed packages (or copying archived ones) to the Keep folder.</summary>
+    public ICommand KeepCommand { get; }
+
+    /// <summary>R1-14: stages moving the selected kept packages back into AddonPackages.</summary>
+    public ICommand MoveBackCommand { get; }
+
+    /// <summary>R1-14: stages moving every kept package back into AddonPackages, as one Pending group.</summary>
+    public ICommand MoveAllKeptBackCommand { get; }
+
+    /// <summary>Stages Keep for the given packages and says what happened; set by the app.</summary>
+    public Func<IReadOnlyList<IndexRecord>, Task<string>>? KeepStager
+    {
+        get => _keepStager;
+        set
+        {
+            _keepStager = value;
+            OnPropertyChanged(nameof(HasKeepFolder));
+        }
+    }
+
+    private Func<IReadOnlyList<IndexRecord>, Task<string>>? _keepStager;
+
+    /// <summary>Keep is offered: the app sets a stager. Without a Keep folder it says to choose one.</summary>
+    public bool HasKeepFolder => _keepStager is not null;
+
+    /// <summary>Stages Move back for the given kept packages, with the Pending group name or null; set by the app.</summary>
+    public Func<IReadOnlyList<IndexRecord>, string?, Task<string>>? MoveBackStager { get; set; }
+
+    private IEnumerable<PackageRowViewModel> Keepable =>
+        Selection.SelectedItems.Where(r => !r.IsKept && r.Record.Location is PackageLocation.AddonPackages or PackageLocation.Archive);
+
+    private IEnumerable<PackageRowViewModel> MovableBack => Selection.SelectedItems.Where(r => r.Record.Location == PackageLocation.Keep);
+
+    public bool CanKeep => KeepStager is not null && !_isStaging && Keepable.Any();
+
+    public bool CanMoveBack => MoveBackStager is not null && !_isStaging && MovableBack.Any();
+
+    /// <summary>"Keep" or "Keep 3".</summary>
+    public string KeepButtonText => Count("Keep", Keepable.Count());
+
+    /// <summary>"Move back to AddonPackages" or "Move 3 back to AddonPackages".</summary>
+    public string MoveBackButtonText
+    {
+        get
+        {
+            var n = MovableBack.Count();
+            return n <= 1 ? "Move back to AddonPackages" : $"Move {n:N0} back to AddonPackages";
+        }
+    }
+
+    private static string Count(string verb, int n) => n <= 1 ? verb : $"{verb} {n:N0}";
+
+    public Task KeepSelectedAsync() =>
+        CanKeep ? StageRecordsAsync(KeepStager!, Keepable.Select(r => r.Record).ToList()) : Task.CompletedTask;
+
+    public Task MoveBackSelectedAsync() =>
+        CanMoveBack ? StageRecordsAsync(records => MoveBackStager!(records, null), MovableBack.Select(r => r.Record).ToList()) : Task.CompletedTask;
+
+    /// <summary>Every kept package, not only the ones shown, back into AddonPackages.</summary>
+    public Task MoveAllKeptBackAsync()
+    {
+        if (MoveBackStager is null || !HasKept)
+            return Task.CompletedTask;
+        var kept = _all.Where(r => r.Record.Location == PackageLocation.Keep).Select(r => r.Record).ToList();
+        return StageRecordsAsync(records => MoveBackStager(records, $"Move kept {_noun} back to AddonPackages ({records.Count:N0})"), kept);
+    }
+
     /// <summary>
     /// Stages de-bloating the selected installed packages (D12-4): their bundled copies of installed
     /// originals go, and their references point at the originals. Set by the app.
@@ -688,9 +760,11 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public Task EnableSelectedAsync() =>
         CanEnable ? StageAsync(_enable!, PackageLocation.Archive) : Task.CompletedTask;
 
-    private async Task StageAsync(Func<IReadOnlyList<IndexRecord>, Task<string>> stage, PackageLocation from)
+    private Task StageAsync(Func<IReadOnlyList<IndexRecord>, Task<string>> stage, PackageLocation from) =>
+        StageRecordsAsync(stage, Selection.SelectedItems.Select(r => r.Record).Where(r => r.Location == from).ToList());
+
+    private async Task StageRecordsAsync(Func<IReadOnlyList<IndexRecord>, Task<string>> stage, IReadOnlyList<IndexRecord> records)
     {
-        var records = Selection.SelectedItems.Select(r => r.Record).Where(r => r.Location == from).ToList();
         _isStaging = true;
         RelayCommand.RaiseCanExecuteChanged();
         try

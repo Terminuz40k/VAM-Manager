@@ -83,6 +83,12 @@
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Restore" Command="{Binding Actions.EnableCommand}"
                         Visibility="{Binding IsArchiveFile, Converter={StaticResource BoolToVisibility}}"
                         ToolTip="Stage putting it back in AddonPackages from the archive. Nothing changes until you apply it on the Pending screen." />
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Keep" Command="{Binding Actions.KeepCommand}"
+                        Visibility="{Binding CanBeKept, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Stage parking it in your Keep folder, out of VaM and out of the Looks list. The archive keeps a copy." />
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Move back to AddonPackages" Command="{Binding Actions.MoveBackCommand}"
+                        Visibility="{Binding IsKeptFile, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Stage moving it from the Keep folder back into AddonPackages, to the subfolder it came from." />
             </WrapPanel>
 
             <TextBlock Text="Location" Style="{StaticResource PaneHeader}" />
