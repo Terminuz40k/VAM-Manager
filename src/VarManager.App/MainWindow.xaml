@@ -156,6 +156,10 @@
                     <TextBlock Margin="0,18,0,6" Text="{Binding UsedByHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Text="{Binding UsedByNote}" Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     <ItemsControl ItemsSource="{Binding UsedBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                    <StackPanel Visibility="{Binding HasOwnUses, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="{Binding OwnUsesHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ItemsControl ItemsSource="{Binding OwnUses}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>

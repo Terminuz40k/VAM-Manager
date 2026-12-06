@@ -91,6 +91,27 @@ public class AssetCatalogTests : IDisposable
         Assert.Equal("Kestrel.Hana|Custom/Hair/Female/Kestrel/Bob/Bob.vam", entry.Key);
     }
 
+    [Fact]
+    public void Your_own_files_count_as_uses()
+    {
+        new VarBuilder("Gale", "Hairpack", 2).AddHair("Bob").AddHair("Bun").Build(_addon);
+        var own = new List<(string, IReadOnlyList<string>)>
+        {
+            (@"C:\VaM\Saves\scene\Mine.json", [$"Gale.Hairpack.latest:/{Bob}", $"Gale.Hairpack.1:/{Bob}"]),
+            (@"C:\VaM\Custom\Atom\Person\Appearance\Me.vap", [$"Gale.Hairpack.2:/{Bob}", "SELF:/Custom/Hair/Female/Gale/Bun/Bun.vam"]),
+        };
+
+        var entries = AssetCatalog.Build(Index(), ownUses: own);
+
+        var bob = Entry(entries, Bob);
+        Assert.Empty(bob.UsedBy);
+        Assert.Equal([@"C:\VaM\Custom\Atom\Person\Appearance\Me.vap", @"C:\VaM\Saves\scene\Mine.json"], bob.OwnUses);
+        Assert.Equal(2, bob.UseCount);
+        Assert.False(bob.IsUnused);
+        // SELF:/ means nothing outside a package.
+        Assert.True(Entry(entries, Bun).IsUnused);
+    }
+
     [Theory]
     [InlineData("SELF:/Custom/Hair/X.vam", "Me.Pkg", "Custom/Hair/X.vam")]
     [InlineData("A.B.12:/Custom/Hair/X.vam", "A.B", "Custom/Hair/X.vam")]
@@ -101,7 +122,7 @@ public class AssetCatalogTests : IDisposable
     {
         var user = new IndexRecord { Path = @"C:\x\Me.Pkg.1.var", Location = PackageLocation.AddonPackages, FullName = "Me.Pkg.1", Creator = "Me", Package = "Pkg", Version = 1 };
 
-        var target = AssetCatalog.Target(use, user);
+        var target = AssetCatalog.Target(use, user.PackageId);
 
         Assert.Equal(packageId, target?.PackageId);
         Assert.Equal(path, target?.Path);

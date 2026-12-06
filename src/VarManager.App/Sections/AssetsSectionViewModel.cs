@@ -37,6 +37,7 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     private readonly Func<PackageIndex, IReadOnlyList<AssetEntry>> _build;
     private readonly Func<IndexRecord, string, ThumbnailViewModel>? _thumbnails;
     private readonly Action<IndexRecord>? _openInLibrary;
+    private readonly Action<string>? _showInExplorer;
     private IReadOnlyList<AssetTileViewModel> _all = [];
     private IReadOnlyList<AssetTileViewModel> _tiles = [];
     private IReadOnlyList<AssetTileRow> _tileRows = [];
@@ -55,15 +56,18 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     /// <param name="build">The catalog for an index; runs off the UI thread.</param>
     /// <param name="thumbnails">A thumbnail for an item: its package and its .vam entry.</param>
     /// <param name="openInLibrary">Selects a package in the Library.</param>
+    /// <param name="showInExplorer">Shows one of your own files in Explorer.</param>
     public AssetsSectionViewModel(
         Func<PackageIndex, IReadOnlyList<AssetEntry>> build,
         Func<IndexRecord, string, ThumbnailViewModel>? thumbnails = null,
-        Action<IndexRecord>? openInLibrary = null)
-        : base(SectionKey, "Assets", "")
+        Action<IndexRecord>? openInLibrary = null,
+        Action<string>? showInExplorer = null)
+        : base(SectionKey, "Assets", "")
     {
         _build = build;
         _thumbnails = thumbnails;
         _openInLibrary = openInLibrary;
+        _showInExplorer = showInExplorer;
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
     }
 
@@ -214,7 +218,7 @@ public sealed class AssetsSectionViewModel : SectionViewModel
                 previous.IsSelected = false;
             if (value is not null)
                 value.IsSelected = true;
-            Detail = value is null ? null : new AssetDetailViewModel(value, _openInLibrary is null ? null : OpenInLibrary);
+            Detail = value is null ? null : new AssetDetailViewModel(value, _openInLibrary is null ? null : OpenInLibrary, _showInExplorer);
         }
     }
 
@@ -254,7 +258,7 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         tiles = _sort.Key switch
         {
             "creator" => tiles.OrderBy(t => t.Creator, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase),
-            "uses" => tiles.OrderByDescending(t => t.Entry.UsedBy.Count).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase),
+            "uses" => tiles.OrderByDescending(t => t.Entry.UseCount).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase),
             _ => tiles.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.Creator, StringComparer.CurrentCultureIgnoreCase),
         };
         Tiles = tiles.ToList();
@@ -295,7 +299,7 @@ public sealed class AssetTileViewModel : ObservableObject
     public string PackageText => Entry.Package.FullName ?? System.IO.Path.GetFileName(Entry.Package.Path);
 
     /// <summary>"Unused", "Used by 1" or "Used by 12".</summary>
-    public string UsesText => Entry.IsUnused ? "Unused" : $"Used by {Entry.UsedBy.Count:N0}";
+    public string UsesText => Entry.IsUnused ? "Unused" : $"Used by {Entry.UseCount:N0}";
 
     public bool IsUnused => Entry.IsUnused;
 
@@ -331,7 +335,7 @@ public sealed class AssetTileRow
 /// <summary>The detail pane for one item: what it is, its package and who uses it.</summary>
 public sealed class AssetDetailViewModel
 {
-    public AssetDetailViewModel(AssetTileViewModel tile, Action<IndexRecord>? open)
+    public AssetDetailViewModel(AssetTileViewModel tile, Action<IndexRecord>? open, Action<string>? showInExplorer = null)
     {
         Tile = tile;
         var entry = tile.Entry;
@@ -342,6 +346,19 @@ public sealed class AssetDetailViewModel
                 open is null ? null : new RelayCommand(() => open(r))))
             .ToList();
         Tags = (entry.Item.Tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // Your own files (D15-5): the part after Saves\ or Custom\, which Show in Explorer opens.
+        OwnUses = entry.OwnUses
+            .Select(file => new PackageLinkViewModel(OwnName(file), "", PackageLinkState.Installed,
+                showInExplorer is null ? null : new RelayCommand(() => showInExplorer(file))))
+            .ToList();
+    }
+
+    /// <summary>"Saves\scene\Mine.json" from the full path: from the Saves or Custom folder on.</summary>
+    internal static string OwnName(string file)
+    {
+        var parts = file.Split('\\', '/');
+        var at = Array.FindLastIndex(parts, p => p.Equals("Saves", StringComparison.OrdinalIgnoreCase) || p.Equals("Custom", StringComparison.OrdinalIgnoreCase));
+        return at < 0 ? System.IO.Path.GetFileName(file) : string.Join("\\", parts[at..]);
     }
 
     public AssetTileViewModel Tile { get; }
@@ -360,11 +377,18 @@ public sealed class AssetDetailViewModel
 
     public IReadOnlyList<PackageLinkViewModel> UsedBy { get; }
 
-    public string UsedByHeader => UsedBy.Count == 0 ? "Used by" : $"Used by {UsedBy.Count:N0}";
+    public string UsedByHeader => UsedBy.Count == 0 ? "Used by packages" : $"Used by {UsedBy.Count:N0} {(UsedBy.Count == 1 ? "package" : "packages")}";
 
     public string UsedByNote => UsedBy.Count > 0
         ? ""
         : Tile.Entry.InLook
             ? "Nothing else installed uses it. It is bundled in this look, which may use it itself."
-            : "No installed package's scenes or presets use it. Your own scenes in the Saves folder aren't counted.";
+            : "No installed package's scenes or presets use it.";
+
+    /// <summary>Your own scenes and presets that use it; each shows in Explorer.</summary>
+    public IReadOnlyList<PackageLinkViewModel> OwnUses { get; }
+
+    public bool HasOwnUses => OwnUses.Count > 0;
+
+    public string OwnUsesHeader => $"Used by {OwnUses.Count:N0} of your own {(OwnUses.Count == 1 ? "file" : "files")}";
 }

@@ -382,9 +382,12 @@ public partial class App : Application
 
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
         var assetsSection = new AssetsSectionViewModel(
-            index => AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook),
+            index => AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook, ownContent.Current.WearableUses.ToList()),
             (record, item) => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct, item)),
-            librarySection.Open);
+            librarySection.Open,
+            ShowInExplorer);
+        // Your own scenes count as uses (D15-5): they are read after the packages, in the same Refresh.
+        ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));
         _ = assetsSection.LoadAsync(library.Current);
         // Marking a package as a look or not moves its items in or out of "bundled in looks".
         user.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));

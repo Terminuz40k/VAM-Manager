@@ -18,6 +18,12 @@ public sealed record OwnContentFile
     /// <summary>"Creator.Package.12", "Creator.Package.latest", "Creator.Package.min3".</summary>
     public IReadOnlyList<string> References { get; init; } = [];
 
+    /// <summary>
+    /// The packaged hair and clothing items the file uses: "Creator.Package.12:/Custom/…/Bob.vam"
+    /// (D15-5). Null in files read by an older version, which are read again once.
+    /// </summary>
+    public IReadOnlyList<string>? WearableUses { get; init; }
+
     /// <summary>Why the file couldn't be read; it then has no references.</summary>
     public string? Error { get; init; }
 }
@@ -47,6 +53,10 @@ public sealed class OwnContentIndex
 
     public OwnContentFile? ByPath(string path) => _byPath.GetValueOrDefault(path);
 
+    /// <summary>Each file that uses packaged hair or clothing, with those uses (D15-5).</summary>
+    public IEnumerable<(string File, IReadOnlyList<string> Uses)> WearableUses =>
+        _byPath.Values.Where(f => f.WearableUses is { Count: > 0 }).Select(f => (f.Path, f.WearableUses!));
+
     /// <summary>Every file with at least one package reference.</summary>
     public IEnumerable<OwnContentFile> WithReferences => _byPath.Values.Where(f => f.References.Count > 0);
 }
@@ -73,7 +83,7 @@ public static class OwnContentScanner
         foreach (var info in found)
         {
             var known = current.ByPath(info.FullName);
-            if (known is not null && known.Size == info.Length && known.ModifiedUtc == info.LastWriteTimeUtc)
+            if (known is not null && known.Size == info.Length && known.ModifiedUtc == info.LastWriteTimeUtc && (known.WearableUses is not null || known.Error is not null))
                 files.Add(known);
             else
                 toRead.Add(info);
@@ -113,6 +123,10 @@ public static class OwnContentScanner
                 Size = info.Length,
                 ModifiedUtc = info.LastWriteTimeUtc,
                 References = ReferenceScanner.Find(text).Select(r => r.ToString()).ToList(),
+                WearableUses = ReferenceScanner.FindUses(text)
+                    .Where(u => u.Value.EndsWith(".vam", StringComparison.OrdinalIgnoreCase))
+                    .Select(u => $"{u.Key}:/{u.Value}")
+                    .ToList(),
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

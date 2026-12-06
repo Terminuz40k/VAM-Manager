@@ -83,6 +83,25 @@ public class OwnContentTests : IDisposable
     }
 
     [Fact]
+    public void Hair_and_clothing_uses_are_kept_and_older_caches_are_read_again_once()
+    {
+        var scene = Write(@"Saves\scene\Evening.json",
+            """{ "hair" : [ { "id" : "Gale.Hairpack.2:/Custom/Hair/Female/Gale/Bob/Bob.vam" } ], "x" : "Gale.Hairpack.2:/Custom/Hair/Female/Gale/Bob/Bob_D.jpg", "y" : "Custom/Clothing/Loose/Top.vam" }""");
+        var first = OwnContentScanner.Refresh(new OwnContentIndex(), Roots);
+
+        Assert.Equal(["Gale.Hairpack.2:/Custom/Hair/Female/Gale/Bob/Bob.vam"], first.ByPath(scene)!.WearableUses);
+        Assert.Equal([scene], first.WearableUses.Select(u => u.File));
+
+        // As cached by an older version: no item uses. The next refresh reads it again, once.
+        var old = new OwnContentIndex([first.ByPath(scene)! with { WearableUses = null }]);
+        var second = OwnContentScanner.Refresh(old, Roots);
+        var third = OwnContentScanner.Refresh(second, Roots);
+
+        Assert.NotNull(second.ByPath(scene)!.WearableUses);
+        Assert.Same(second.ByPath(scene), third.ByPath(scene));
+    }
+
+    [Fact]
     public async Task The_service_keeps_its_cache_in_owncontent_json()
     {
         Write(@"Saves\scene\Evening.json", """{ "a" : "Gale.Bob.3:/x" }""");

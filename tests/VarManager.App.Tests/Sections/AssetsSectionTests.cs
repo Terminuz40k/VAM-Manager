@@ -107,7 +107,7 @@ public sealed class AssetsSectionTests
 
         Assert.Equal("Hair · Female · by Gale", detail.Subtitle);
         Assert.Equal(["Head", "Short"], detail.Tags);
-        Assert.Equal("Used by 2", detail.UsedByHeader);
+        Assert.Equal("Used by 2 packages", detail.UsedByHeader);
         Assert.Equal(["Kestrel.Hana.1", "Velvet.Noor.1"], detail.UsedBy.Select(u => u.Name));
         Assert.True(section.Tiles.Single(t => t.Name == "Bob").IsSelected);
 
@@ -130,6 +130,27 @@ public sealed class AssetsSectionTests
         section.SearchText = "dress";
         Assert.Null(section.Selected);
         Assert.Null(section.Detail);
+    }
+
+    [Fact]
+    public async Task Your_own_files_show_in_the_detail_pane_and_open_in_Explorer()
+    {
+        var shown = new List<string>();
+        var own = new List<(string, IReadOnlyList<string>)> { (@"C:\VaM\Saves\scene\Me\Mine.json", ["Gale.Hairpack.2:/Custom/Hair/Male/Gale/Crew/Crew.vam"]) };
+        var section = new AssetsSectionViewModel(index => AssetCatalog.Build(index, r => r.PackageId is "Kestrel.Hana" or "Velvet.Noor", own), showInExplorer: shown.Add);
+        await section.LoadAsync(Index());
+
+        var crew = section.Tiles.Single(t => t.Name == "Crew Cut");
+        Assert.Equal("Used by 1", crew.UsesText);
+        section.Selected = crew;
+        var detail = Assert.IsType<AssetDetailViewModel>(section.Detail);
+
+        Assert.Equal("Used by packages", detail.UsedByHeader);
+        Assert.True(detail.HasOwnUses);
+        Assert.Equal("Used by 1 of your own file", detail.OwnUsesHeader);
+        Assert.Equal([@"Saves\scene\Me\Mine.json"], detail.OwnUses.Select(u => u.Name));
+        detail.OwnUses[0].OpenCommand!.Execute(null);
+        Assert.Equal([@"C:\VaM\Saves\scene\Me\Mine.json"], shown);
     }
 
     [Fact]
