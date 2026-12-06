@@ -222,7 +222,8 @@
     <DockPanel>
         <!--
             Toolbar, first row: search (Ctrl+F), the Filters dropdown and the Folders toggle; tile
-            size (grid only) and the grid/list toggle on the right. Second row: the active filters as removable chips,
+            size (grid only) and the grid/list toggle on the right. Second row: the Installed / Archived / All
+            location presets (R1-7), the active filters as removable chips,
             the count, and "N selected" with Clear selection while anything is selected.
         -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
@@ -380,6 +381,15 @@
         </Border>
 
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="30" LastChildFill="False">
+            <!-- R1-7: one-click location presets; the Filters panel keeps the full choice, Inbox included. -->
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
+                <ToggleButton Padding="10,5" Content="Installed" IsChecked="{Binding ShowInstalledOnly, Mode=TwoWay}"
+                              ToolTip="Show only packages in AddonPackages" AutomationProperties.Name="Installed" />
+                <ToggleButton Margin="4,0,0,0" Padding="10,5" Content="Archived" IsChecked="{Binding ShowArchivedOnly, Mode=TwoWay}"
+                              ToolTip="Show only packages in the archive" AutomationProperties.Name="Archived" />
+                <ToggleButton Margin="4,0,0,0" Padding="10,5" Content="All" IsChecked="{Binding ShowAllLocations, Mode=TwoWay}"
+                              ToolTip="Show AddonPackages, the archive and the inbox" AutomationProperties.Name="All locations" />
+            </StackPanel>
                 <ItemsControl DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" ItemsSource="{Binding Chips}" Focusable="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>

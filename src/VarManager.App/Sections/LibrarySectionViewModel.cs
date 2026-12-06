@@ -755,6 +755,27 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         set => SetShown(PackageLocation.Inbox, value);
     }
 
+    /// <summary>Quick location preset (R1-7): only AddonPackages. Setting it to true ticks just that location.</summary>
+    public bool ShowInstalledOnly
+    {
+        get => IsOnly(PackageLocation.AddonPackages);
+        set => SetPreset(value, PackageLocation.AddonPackages);
+    }
+
+    /// <summary>Quick location preset (R1-7): only the archive.</summary>
+    public bool ShowArchivedOnly
+    {
+        get => IsOnly(PackageLocation.Archive);
+        set => SetPreset(value, PackageLocation.Archive);
+    }
+
+    /// <summary>Quick location preset (R1-7): every location.</summary>
+    public bool ShowAllLocations
+    {
+        get => !IsLocationFiltered;
+        set => SetPreset(value, null);
+    }
+
     /// <summary>True while any location is unticked.</summary>
     public bool IsLocationFiltered => _state.HiddenLocations is { Count: > 0 };
 
@@ -1321,7 +1342,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         {
             var shown = Enum.GetValues<PackageLocation>().Where(IsShown).Select(PackageRowViewModel.LocationName).ToList();
             var label = shown.Count == 0 ? "Location: none" : "Location: " + string.Join(", ", shown);
-            Chips.Add(new FilterChip(label, new RelayCommand(ShowAllLocations)));
+            Chips.Add(new FilterChip(label, new RelayCommand(ShowAllLocationsNow)));
         }
         if (_missingOnly)
             Chips.Add(new FilterChip("Missing dependencies", new RelayCommand(() => MissingOnly = false)));
@@ -1468,7 +1489,26 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         FiltersChanged();
     }
 
-    private void ShowAllLocations()
+    private bool IsOnly(PackageLocation location) =>
+        IsShown(location) && Enum.GetValues<PackageLocation>().Where(l => l != location).All(l => !IsShown(l));
+
+    /// <summary>
+    /// A preset button was pressed: show only <paramref name="only"/>, or everything when null. Unpressing
+    /// a pressed preset changes nothing; the buttons work like a choice of one.
+    /// </summary>
+    private void SetPreset(bool value, PackageLocation? only)
+    {
+        if (value)
+        {
+            _state.HiddenLocations = only is { } keep
+                ? Enum.GetValues<PackageLocation>().Where(l => l != keep).Select(PackageRowViewModel.LocationName).ToList()
+                : null;
+            FiltersChanged();
+        }
+        RaiseLocations();
+    }
+
+    private void ShowAllLocationsNow()
     {
         _state.HiddenLocations = null;
         RaiseLocations();
@@ -1481,6 +1521,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         OnPropertyChanged(nameof(ShowArchive));
         OnPropertyChanged(nameof(ShowInbox));
         OnPropertyChanged(nameof(IsLocationFiltered));
+        OnPropertyChanged(nameof(ShowInstalledOnly));
+        OnPropertyChanged(nameof(ShowArchivedOnly));
+        OnPropertyChanged(nameof(ShowAllLocations));
     }
 
     private void UpdateGridColumns()
