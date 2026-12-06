@@ -15,7 +15,7 @@ public sealed record AssetChoice(string Key, string Name)
 
 /// <summary>
 /// The Assets section (D15-3): a tile per installed hair or clothing item, with its thumbnail and
-/// how many packages use it. Filters by kind, gender, search text and unused; items bundled inside
+/// what it is (R1-11: "Hair", "Clothing (bundled)"). Filters by kind, gender and search text; items bundled inside
 /// looks are left out unless asked for. One item at a time is selected; the detail pane shows its
 /// package and the packages that use it. Read-only: nothing here changes a file.
 /// </summary>
@@ -46,14 +46,12 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     private AssetChoice _gender = Genders[0];
     private AssetChoice _sort = Sorts[0];
     private string _searchText = "";
-    private bool _unusedOnly;
     private bool _includeLooks;
     private bool _isLoading;
     private double _gridWidth;
     private int _gridColumns = 1;
     private int _loadVersion;
     private PackageIndex _index = new();
-    private IReadOnlyList<IndexRecord> _unusedPackages = [];
     private string? _notice;
     private bool _isStaging;
 
@@ -73,7 +71,6 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         _openInLibrary = openInLibrary;
         _showInExplorer = showInExplorer;
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
-        DisableUnusedCommand = new RelayCommand(() => _ = DisableUnusedAsync(), () => DisableGroupStager is not null && _unusedPackages.Count > 0 && !_isStaging);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
@@ -81,22 +78,9 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     /// <summary>Stages Disable for packages, as the Library does (D15-6); returns what it staged.</summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? DisableStager { get; set; }
 
-    /// <summary>Stages Disable for packages as one named Pending group (D15-6).</summary>
-    public Func<IReadOnlyList<IndexRecord>, string, Task<string>>? DisableGroupStager { get; set; }
-
-    public ICommand DisableUnusedCommand { get; }
-
     public ICommand DismissNoticeCommand { get; }
 
     public ICommand OpenPendingCommand { get; }
-
-    /// <summary>Asset packages (not looks) whose items are all unused and that nothing installed depends on.</summary>
-    public IReadOnlyList<IndexRecord> UnusedPackages => _unusedPackages;
-
-    /// <summary>"Archive 3 packages with nothing used", shown with "Unused only".</summary>
-    public string DisableUnusedText => _unusedPackages.Count == 1 ? "Archive 1 package with nothing used" : $"Archive {_unusedPackages.Count:N0} packages with nothing used";
-
-    public bool CanDisableUnused => DisableGroupStager is not null && _unusedPackages.Count > 0 && _unusedOnly;
 
     /// <summary>What the last Disable staged, shown above the tiles until dismissed.</summary>
     public string? Notice
@@ -121,24 +105,6 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         try
         {
             Notice = await stage(AssetCatalog.Installed(_index, entry.Package));
-        }
-        finally
-        {
-            _isStaging = false;
-            RelayCommand.RaiseCanExecuteChanged();
-        }
-    }
-
-    private async Task DisableUnusedAsync()
-    {
-        if (DisableGroupStager is not { } stage || _unusedPackages.Count == 0 || _isStaging)
-            return;
-        _isStaging = true;
-        RelayCommand.RaiseCanExecuteChanged();
-        try
-        {
-            var records = _unusedPackages.SelectMany(p => AssetCatalog.Installed(_index, p)).ToList();
-            Notice = await stage(records, $"Archive asset packages with nothing used ({_unusedPackages.Count:N0})");
         }
         finally
         {
@@ -186,18 +152,17 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         }
     }
 
-    /// <summary>"1.234 items · 210 unused", for what the filters show.</summary>
+    /// <summary>"1.234 items", or "12 items of 1.234", for what the filters show.</summary>
     public string Summary
     {
         get
         {
             if (_isLoading)
                 return "Reading items…";
-            var unused = _tiles.Count(t => t.Entry.IsUnused);
             var text = PendingSectionViewModel.Count(_tiles.Count, "item", "items");
             if (_tiles.Count != _all.Count)
                 text += $" of {_all.Count:N0}";
-            return unused == 0 ? text : $"{text} · {unused:N0} unused";
+            return text;
         }
     }
 
@@ -240,19 +205,6 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         {
             if (value is not null && SetProperty(ref _sort, value))
                 Apply();
-        }
-    }
-
-    public bool UnusedOnly
-    {
-        get => _unusedOnly;
-        set
-        {
-            if (SetProperty(ref _unusedOnly, value))
-            {
-                Apply();
-                OnPropertyChanged(nameof(CanDisableUnused));
-            }
         }
     }
 
@@ -311,18 +263,10 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         IsLoading = true;
         try
         {
-            var (entries, unused) = await Task.Run(() =>
-            {
-                var built = _build(index);
-                return (built, AssetCatalog.UnusedPackages(built, index));
-            });
+            var entries = await Task.Run(() => _build(index));
             if (version != _loadVersion)
                 return;
             _index = index;
-            _unusedPackages = unused;
-            OnPropertyChanged(nameof(UnusedPackages));
-            OnPropertyChanged(nameof(DisableUnusedText));
-            OnPropertyChanged(nameof(CanDisableUnused));
             RelayCommand.RaiseCanExecuteChanged();
             var selectedKey = _selected?.Entry.Key;
             _all = entries.Select(e => new AssetTileViewModel(e, _thumbnails)).ToList();
@@ -345,7 +289,6 @@ public sealed class AssetsSectionViewModel : SectionViewModel
             (_includeLooks || !t.Entry.InLook)
             && (_kind.Key == "all" || (_kind.Key == "hair") == t.Entry.Item.IsHair)
             && (_gender.Key == "all" || string.Equals(t.Entry.Item.Gender, _gender.Key, StringComparison.OrdinalIgnoreCase))
-            && (!_unusedOnly || t.Entry.IsUnused)
             && words.All(w => t.SearchText.Contains(w, StringComparison.OrdinalIgnoreCase)));
         tiles = _sort.Key switch
         {
@@ -390,10 +333,10 @@ public sealed class AssetTileViewModel : ObservableObject
 
     public string PackageText => Entry.Package.FullName ?? System.IO.Path.GetFileName(Entry.Package.Path);
 
-    /// <summary>"Unused", "Used by 1" or "Used by 12".</summary>
-    public string UsesText => Entry.IsUnused ? "Unused" : $"Used by {Entry.UseCount:N0}";
+    /// <summary>The tile's badge (R1-11): "Hair" or "Clothing", or "Hair (bundled)" for an item bundled in a look.</summary>
+    public string Label => (Entry.Item.IsHair ? "Hair" : "Clothing") + (Entry.InLook ? " (bundled)" : "");
 
-    public bool IsUnused => Entry.IsUnused;
+    public bool IsBundled => Entry.InLook;
 
     public string ToolTip => $"{Name}\n{KindText}\n{PackageText}";
 
@@ -482,9 +425,8 @@ public sealed class AssetDetailViewModel
 
     public bool CanDisable => DisableCommand is not null;
 
-    public string DisableNote => Tile.Entry.IsUnused
-        ? "Takes the whole package out of AddonPackages, every item in it, archived first. Nothing changes until you apply it on the Pending screen."
-        : "Something uses this item. Archive warns you on the Pending screen about what would break. The whole package goes to the archive.";
+    public string DisableNote =>
+        "Takes the whole package out of AddonPackages, every item in it, to the archive. The Pending screen warns about anything installed that needs it; nothing changes until you apply it.";
 
     /// <summary>Your own scenes and presets that use it; each shows in Explorer.</summary>
     public IReadOnlyList<PackageLinkViewModel> OwnUses { get; }

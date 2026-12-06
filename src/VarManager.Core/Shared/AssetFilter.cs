@@ -27,8 +27,6 @@ namespace VarManager.Core.Shared
         /// <summary>"female", "male", or null or empty for both, as in the desktop app.</summary>
         public string Gender;
 
-        public bool UnusedOnly;
-
         /// <summary>Also show items bundled in looks.</summary>
         public bool IncludeLooks;
 
@@ -57,7 +55,6 @@ namespace VarManager.Core.Shared
                 && (query.IncludeLooks || !a.InLook)
                 && (string.IsNullOrEmpty(query.Kind) || Same(a.Kind, query.Kind))
                 && (string.IsNullOrEmpty(query.Gender) || Same(a.Gender, query.Gender))
-                && (!query.UnusedOnly || a.Uses == 0)
                 && words.All(w => Matches(a, w)));
             return Order(shown, query.Sort).ToList();
         }
@@ -72,10 +69,19 @@ namespace VarManager.Core.Shared
             return file.EndsWith(".vam", StringComparison.OrdinalIgnoreCase) ? file.Substring(0, file.Length - 4) : file;
         }
 
-        /// <summary>"Hair · Female · Gale": kind, gender when known, creator when known.</summary>
+        /// <summary>
+        /// What the item is (R1-11): "Hair" or "Clothing", or "Hair (bundled)" and "Clothing (bundled)"
+        /// for an item bundled in a look.
+        /// </summary>
+        public static string Label(PluginAsset asset)
+        {
+            return (asset.IsHair ? "Hair" : "Clothing") + (asset.InLook ? " (bundled)" : "");
+        }
+
+        /// <summary>"Hair · Female · Gale": the label, gender when known, creator when known.</summary>
         public static string Subtitle(PluginAsset asset)
         {
-            var parts = new List<string> { asset.IsHair ? "Hair" : "Clothing" };
+            var parts = new List<string> { Label(asset) };
             if (!string.IsNullOrEmpty(asset.Gender))
                 parts.Add(Capitalize(asset.Gender));
             if (!string.IsNullOrEmpty(asset.Creator))
@@ -83,10 +89,10 @@ namespace VarManager.Core.Shared
             return string.Join(Dot, parts.ToArray());
         }
 
-        /// <summary>A tile's label: the name, then the subtitle and how much it is used.</summary>
+        /// <summary>A tile's text: the name, then the subtitle.</summary>
         public static string TileText(PluginAsset asset)
         {
-            return Name(asset) + "\n" + Subtitle(asset) + Dot + UsesText(asset);
+            return Name(asset) + "\n" + Subtitle(asset);
         }
 
         /// <summary>
@@ -102,12 +108,6 @@ namespace VarManager.Core.Shared
                 return null;
             return Name(asset) + " is " + (itemIsMale ? "male" : "female") + " " + (asset.IsHair ? "hair" : "clothing")
                 + "; the Person is " + (personIsMale ? "male" : "female") + ".";
-        }
-
-        /// <summary>"Used by 3", or "Unused".</summary>
-        public static string UsesText(PluginAsset asset)
-        {
-            return asset.Uses > 0 ? "Used by " + asset.Uses : "Unused";
         }
 
         /// <summary>"12 of 340 items" or "340 items".</summary>

@@ -35,14 +35,12 @@ public class AssetFilterTests
     }
 
     [Fact]
-    public void Kind_gender_and_unused_filter()
+    public void Kind_and_gender_filter()
     {
         Assert.Equal(["Bob", "Crew Cut"], Names(new AssetQuery { Kind = "hair" }));
         Assert.Equal(["Cape", "Silk Dress"], Names(new AssetQuery { Kind = "Clothing" }));
         Assert.Equal(["Bob", "Silk Dress"], Names(new AssetQuery { Gender = "female" }));
         Assert.Equal(["Crew Cut"], Names(new AssetQuery { Kind = "hair", Gender = "MALE" }));
-        Assert.Equal(["Cape", "Crew Cut"], Names(new AssetQuery { UnusedOnly = true }));
-        Assert.Equal(["Cape", "Crew Cut", "Top"], Names(new AssetQuery { UnusedOnly = true, IncludeLooks = true }));
     }
 
     [Theory]
@@ -73,8 +71,10 @@ public class AssetFilterTests
 
         Assert.Equal("Hair · Female · Gale", AssetFilter.Subtitle(bob));
         Assert.Equal("Clothing · Wren", AssetFilter.Subtitle(cape));
-        Assert.Equal("Used by 2", AssetFilter.UsesText(bob));
-        Assert.Equal("Unused", AssetFilter.UsesText(cape));
+        // Bundled in a look: its own label.
+        Assert.Equal("Clothing (bundled) · Female · Kestrel", AssetFilter.Subtitle(top));
+        Assert.Equal("Hair", AssetFilter.Label(bob));
+        Assert.Equal("Clothing (bundled)", AssetFilter.Label(top));
         // No name in its .vam: the file name.
         Assert.Equal("Top", AssetFilter.Name(top));
         Assert.Equal("Kestrel.Hana.1:/Custom/Clothing/Female/Kestrel/Top/Top.jpg", top.Thumbnail);
@@ -86,7 +86,7 @@ public class AssetFilterTests
     [Fact]
     public void A_tile_names_the_item_then_what_it_is_and_its_uses()
     {
-        Assert.Equal("Bob\nHair · Female · Gale · Used by 2", AssetFilter.TileText(Assets[0]));
+        Assert.Equal("Bob\nHair · Female · Gale", AssetFilter.TileText(Assets[0]));
     }
 
     [Fact]
