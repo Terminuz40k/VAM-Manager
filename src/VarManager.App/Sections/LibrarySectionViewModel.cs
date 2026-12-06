@@ -140,6 +140,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(DisableButtonText));
             OnPropertyChanged(nameof(DeleteButtonText));
             OnPropertyChanged(nameof(KeepButtonText));
+            OnPropertyChanged(nameof(HideButtonText));
             OnPropertyChanged(nameof(MoveBackButtonText));
             OnPropertyChanged(nameof(SelectedCreator));
             OnPropertyChanged(nameof(HasSelectedCreator));
@@ -362,6 +363,48 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     private bool CanMark => _user is not null && Selection.HasSelection;
 
+    /// <summary>R1-15: hides the selected looks from the Looks list, or unhides them when all are hidden. A mark, not a file change.</summary>
+    public ICommand ToggleHiddenCommand => _toggleHiddenCommand ??= new RelayCommand(ToggleHidden, () => CanMark && LooksOnly);
+
+    private ICommand? _toggleHiddenCommand;
+
+    /// <summary>"Hide", "Hide 3", "Unhide" or "Unhide 3", for the menu.</summary>
+    public string HideButtonText
+    {
+        get
+        {
+            var rows = Selection.SelectedItems;
+            var verb = rows.Count > 0 && rows.All(r => r.IsHidden) ? "Unhide" : "Hide";
+            return rows.Count <= 1 ? verb : $"{verb} {rows.Count:N0}";
+        }
+    }
+
+    /// <summary>The Looks list shows hidden looks too, marked "Hidden" (R1-15).</summary>
+    public bool ShowHidden
+    {
+        get => _state.ShowHidden;
+        set
+        {
+            if (_state.ShowHidden == value)
+                return;
+            _state.ShowHidden = value;
+            OnPropertyChanged();
+            ApplyFilter();
+        }
+    }
+
+    /// <summary>Hidden looks are left out right now.</summary>
+    private bool HidesLooks => LooksOnly && !_state.ShowHidden && _all.Any(r => r.IsHidden);
+
+    public void ToggleHidden()
+    {
+        if (!CanMark || !LooksOnly)
+            return;
+        var hide = Selection.SelectedItems.Any(r => !r.IsHidden);
+        Mark(ids => _user!.SetHidden(ids, hide));
+        OnPropertyChanged(nameof(HideButtonText));
+    }
+
     public void ToggleFavorite()
     {
         if (!CanMark)
@@ -411,6 +454,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 row.SetMarks(_user!.IsFavorite(id), _user.Rating(id), _user.Tags(id), _user.CollectionsOf(id));
                 row.IsDisabled = !row.IsInstalled && _user.Disabled(row.Record.FullName) is not null;
                 row.BundleAccepted = _user.BundleAccepted(id);
+                row.IsHidden = _user.IsHidden(id);
             }
         }
         RefreshTags();
@@ -419,7 +463,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         UpdateSelectionCollections();
         if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn))
             Apply();
-        else if (_favoritesOnly || _disabledOnly || _bloatOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
+        else if (LooksOnly || _favoritesOnly || _disabledOnly || _bloatOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
             ApplyFilter();
     }
 
@@ -1288,6 +1332,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                         record.PackageId is { } id && collections!.TryGetValue(id, out var inCollections) ? inCollections : null);
                 if (_user is not null)
                     row.IsDisabled = !row.IsInstalled && _user.Disabled(record.FullName) is not null;
+                row.IsHidden = _user?.IsHidden(record.PackageId) ?? false;
                 _all.Add(row);
             }
         }
@@ -1407,7 +1452,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void ApplyFilter()
     {
         var terms = _searchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null && !IsFolderFiltered && (!HasKept || _state.ShowKept);
+        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null && !IsFolderFiltered && (!HasKept || _state.ShowKept) && !HidesLooks;
         var matching = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
         Rows = AllVersions ? matching : OnePerPackage(matching);
         TileRows = TileRow.Chunk(Rows, _gridColumns);
@@ -1439,6 +1484,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (_tagFilter is not null && !row.HasTag(_tagFilter))
             return false;
         if (_collectionFilter is not null && !row.InCollection(_collectionFilter))
+            return false;
+        if (HidesLooks && row.IsHidden)
             return false;
         if (row.IsKept && !row.IsInstalled)
         {

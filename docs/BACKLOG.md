@@ -1027,6 +1027,6 @@ Acceptance criteria:
 User request: hide specific looks from the Looks list, such as VaM's built-in looks or looks that are only there as dependencies of others.
 
 Acceptance criteria:
-- [ ] **Hide** on a look (or a selection) marks it hidden; the mark is stored in `user.json` with tags and ratings and changes no files
-- [ ] Hidden looks are left out of the Looks list; a "Show hidden" switch lists them, marked "Hidden", with **Unhide**
-- [ ] The Library still lists them
+- [x] **Hide** on a look (or a selection) marks it hidden; the mark is stored in `user.json` with tags and ratings and changes no files
+- [x] Hidden looks are left out of the Looks list; a "Show hidden looks" switch (under Filters) lists them, greyed out and marked "Hidden", with **Unhide**
+- [x] The Library still lists them

@@ -112,6 +112,9 @@ public sealed class ListViewState
     /// </summary>
     public bool ShowKept { get; set; }
 
+    /// <summary>Whether looks the user hid are listed (R1-15); false by default.</summary>
+    public bool ShowHidden { get; set; }
+
     /// <summary>Folder view: the AddonPackages folder tree beside the grid or list. False is the flat view.</summary>
     public bool FolderView { get; set; }
 

@@ -277,4 +277,31 @@ public sealed class LooksSectionTests : IDisposable
     [Fact]
     public void Without_look_detection_the_library_has_no_override_menu() =>
         Assert.False(new LibrarySectionViewModel(new ListViewState(), () => Addon).HasLooks);
+
+    [Fact]
+    public void Hidden_looks_leave_the_Looks_list_but_stay_in_the_Library()
+    {
+        var looks = _looks.Rows.Select(r => r.Package).Order().ToList();
+        _looks.Selection.Select(_looks.Rows.Where(r => r.Package == "Hana"));
+        Assert.Equal("Hide", _looks.HideButtonText);
+
+        _looks.ToggleHiddenCommand.Execute(null);
+
+        Assert.True(_user.IsHidden("Kestrel.Hana"));
+        Assert.DoesNotContain("Hana", _looks.Rows.Select(r => r.Package));
+        Assert.Equal(looks.Count - 1, _looks.Rows.Count);
+        Assert.Contains("Hana", _library.Rows.Select(r => r.Package));
+
+        _looks.ShowHidden = true;
+        var hana = _looks.Rows.Single(r => r.Package == "Hana");
+        Assert.True(hana.IsHidden);
+        _looks.Selection.Select([hana]);
+        Assert.Equal("Unhide", _looks.HideButtonText);
+        _looks.ToggleHiddenCommand.Execute(null);
+
+        Assert.False(_user.IsHidden("Kestrel.Hana"));
+        _looks.ShowHidden = false;
+        Assert.Equal(looks, _looks.Rows.Select(r => r.Package).Order());
+        Assert.False(_library.ToggleHiddenCommand.CanExecute(null));
+    }
 }

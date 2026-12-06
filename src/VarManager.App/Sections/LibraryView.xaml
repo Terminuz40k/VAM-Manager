@@ -60,6 +60,9 @@
             <MenuItem Header="{Binding EnableCreatorText}" Command="{Binding EnableCreatorCommand}"
                       Visibility="{Binding HasSelectedCreator, Converter={StaticResource BoolToVisibility}}" />
             <Separator Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="{Binding HideButtonText}" Command="{Binding ToggleHiddenCommand}"
+                      Visibility="{Binding LooksOnly, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Leave it out of the Looks list (it stays in the Library). Changes no files." />
             <MenuItem Header="Favorite" InputGestureText="Space" Command="{Binding ToggleFavoriteCommand}"
                       Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="Rating" Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
@@ -140,6 +143,11 @@
                             <TextBlock Style="{StaticResource BadgeText}" Text="{Binding NotInstalledText}"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
+                        <Border x:Name="HiddenBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorNeutralBrush}">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="Hidden"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
                         <Border x:Name="NoPresetBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
                                 Background="{DynamicResource SystemFillColorNeutralBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="No preset"
@@ -203,6 +211,14 @@
                 <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
                     <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsHidden}" Value="True" />
+                        <Condition Binding="{Binding DataContext.LooksOnly, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="HiddenBadge" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Picture" Property="Opacity" Value="0.4" />
+                </MultiDataTrigger>
                 <DataTrigger Binding="{Binding ShowsNoPresetBadge}" Value="True">
                     <Setter TargetName="NoPresetBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
@@ -292,6 +308,9 @@
                                       Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}"
                                       ToolTip="Kept looks are hidden until this is ticked" />
                             <Border Height="12" />
+                            <CheckBox Margin="0,0,0,12" Content="Show hidden looks" IsChecked="{Binding ShowHidden}"
+                                      Visibility="{Binding LooksOnly, Converter={StaticResource BoolToVisibility}}"
+                                      ToolTip="Looks you hid are left out of this list until this is ticked" />
                             <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
                             <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
