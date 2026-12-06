@@ -1030,3 +1030,12 @@ Acceptance criteria:
 - [x] **Hide** on a look (or a selection) marks it hidden; the mark is stored in `user.json` with tags and ratings and changes no files
 - [x] Hidden looks are left out of the Looks list; a "Show hidden looks" switch (under Filters) lists them, greyed out and marked "Hidden", with **Unhide**
 - [x] The Library still lists them
+
+#### R1-16 Version 0.9.4
+
+R1-11 to R1-15 as a build for everyday use.
+
+Acceptance criteria:
+- [x] Version 0.9.4 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.4 writes them, with a Keep folder, the Kept and hidden switches, a hidden look and Keep and Move back entries, are saved in `tests/Fixtures/Data/0.9.4` and loaded by `Compatibility094Tests`; the 0.9 to 0.9.3 tests still pass
+- [x] The single-file exe is built

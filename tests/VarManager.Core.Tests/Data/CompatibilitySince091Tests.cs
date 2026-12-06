@@ -18,6 +18,63 @@ public sealed class Compatibility092Tests() : CompatibilitySince091Tests("0.9.2"
 public sealed class Compatibility093Tests() : CompatibilitySince091Tests("0.9.3");
 
 /// <summary>
+/// R1-16: data files exactly as version 0.9.4 wrote them, kept in tests/Fixtures/Data/0.9.4. Adds
+/// what 0.9.4 added: the Keep folder and its list switch (R1-13), Keep and Move back entries (R1-14)
+/// and a hidden look (R1-15).
+/// </summary>
+public sealed class Compatibility094Tests() : CompatibilitySince091Tests("0.9.4")
+{
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        settings.Folders.KeepFolder = @"D:\VaM Keep";
+        settings.Ui.List("looks").ShowKept = true;
+        settings.Ui.List("looks").ShowHidden = true;
+        user.SetHidden(["Gale.Bob"], true);
+        entries.Add(new PendingEntry
+        {
+            Id = new Guid("11111111-0000-0000-0000-000000000004"), Action = "Keep", Title = "Keep Wren.Mia.1", StagedAt = When,
+            Steps =
+            [
+                PendingStep.Copy(@"C:\VaM\AddonPackages\Looks\Wren.Mia.1.var", @"D:\VaM Archive\Wren\Wren.Mia.1.var"),
+                PendingStep.Move(@"C:\VaM\AddonPackages\Looks\Wren.Mia.1.var", @"D:\VaM Keep\Looks\Wren.Mia.1.var"),
+            ],
+        });
+        entries.Add(new PendingEntry
+        {
+            Id = new Guid("11111111-0000-0000-0000-000000000005"), Action = "MoveBack", Title = "Move Wren.Ada.1 back to AddonPackages", StagedAt = When,
+            Group = "Move kept looks back to AddonPackages (1)",
+            Steps = [PendingStep.Move(@"D:\VaM Keep\Wren.Ada.1.var", @"C:\VaM\AddonPackages\Wren.Ada.1.var")],
+        });
+    }
+
+    [Fact]
+    public void The_Keep_folder_and_hidden_looks_from_0_9_4_load()
+    {
+        var folder = CopySaved();
+        var settings = new SettingsStore(folder).Load().Value;
+        var user = new UserStore(folder);
+        user.Load();
+
+        Assert.Equal(@"D:\VaM Keep", settings.Folders.KeepFolder);
+        Assert.True(settings.Ui.List("looks").ShowKept);
+        Assert.True(settings.Ui.List("looks").ShowHidden);
+        Assert.True(user.IsHidden("Gale.Bob"));
+        Assert.False(user.IsHidden("Kestrel.Hana"));
+    }
+
+    [Fact]
+    public void Keep_and_Move_back_changes_from_0_9_4_load()
+    {
+        var queue = new PendingQueue(CopySaved(), null!, new NoVam(), () => new QueueLocations(null, null, null));
+
+        Assert.Equal(["Disable", "Delete", "Extract", "Keep", "MoveBack"], queue.Entries.Select(e => e.Action));
+        Assert.Equal([PendingStepKind.Copy, PendingStepKind.Move], queue.Entries[3].Steps.Select(s => s.Kind));
+        Assert.Equal(@"D:\VaM Keep\Looks\Wren.Mia.1.var", queue.Entries[3].Steps[1].Destination);
+        Assert.Equal("Move kept looks back to AddonPackages (1)", queue.Entries[4].Group);
+    }
+}
+
+/// <summary>
 /// The saved data of a version from 0.9.1 on. Covers what 0.9.1 added over 0.9: the To be deleted
 /// folder (R1-3), Archive and Delete entries (R1-2, R1-3) and Extract steps (R1-6). Each version keeps
 /// its own folder, written once with VM_WRITE_COMPAT_FIXTURES=&lt;version&gt;; never edit a saved folder.
@@ -25,13 +82,20 @@ public sealed class Compatibility093Tests() : CompatibilitySince091Tests("0.9.3"
 public abstract class CompatibilitySince091Tests(string version) : IDisposable
 {
     private readonly string Version = version;
-    private static readonly DateTimeOffset When = new(2026, 12, 6, 21, 0, 0, TimeSpan.FromHours(1));
+    protected static readonly DateTimeOffset When = new(2026, 12, 6, 21, 0, 0, TimeSpan.FromHours(1));
 
     private readonly TempDirectory _temp = new();
 
     public void Dispose() => _temp.Dispose();
 
     private string Saved => Path.Combine(FindRepoRoot(), "tests", "Fixtures", "Data", Version);
+
+    /// <summary>Adds what a later version stores, before the files are written; nothing for 0.9.1 to 0.9.3.</summary>
+    protected virtual void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+    }
+
+    protected string CopySaved() => Copy();
 
     private string Copy()
     {
@@ -70,7 +134,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         var queue = new PendingQueue(Copy(), null!, new NoVam(), () => new QueueLocations(null, null, null));
 
         Assert.Equal(DataFileLoadStatus.Loaded, queue.LoadStatus);
-        Assert.Equal(["Disable", "Delete", "Extract"], queue.Entries.Select(e => e.Action));
+        Assert.Equal(["Disable", "Delete", "Extract"], queue.Entries.Take(3).Select(e => e.Action));
         var delete = Assert.Single(queue.Entries[1].Steps);
         Assert.Equal(PendingStepKind.Move, delete.Kind);
         Assert.Equal(@"D:\To be deleted\Moss.Grove.1.var", delete.Destination);
@@ -116,7 +180,6 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         settings.Folders.ArchiveRoot = @"D:\VaM Archive";
         settings.Folders.ToBeDeletedFolder = @"D:\To be deleted";
         settings.Ui.List("looks").HiddenLocations = ["Archive", "Inbox"];
-        new SettingsStore(folder).Save(settings);
 
         var user = new UserStore(folder);
         user.Load();
@@ -125,9 +188,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
 
         const string Package = @"C:\VaM\AddonPackages\Kestrel.Hana.1.var";
         const string Morph = "Custom/Atom/Person/Morphs/female/Kestrel/Nose";
-        DataFile.Save(Path.Combine(folder, PendingQueue.FileName), new PendingFile
-        {
-            Entries =
+        List<PendingEntry> entries =
             [
                 new PendingEntry
                 {
@@ -148,8 +209,10 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
                         PendingStep.Extract(Package, Morph + ".vmb", @"C:\VaM\Custom\Atom\Person\Morphs\female\Kestrel\Nose.vmb"),
                     ],
                 },
-            ],
-        });
+            ];
+        Extend(settings, user, entries);
+        new SettingsStore(folder).Save(settings);
+        DataFile.Save(Path.Combine(folder, PendingQueue.FileName), new PendingFile { Entries = entries });
 
         var log = Path.Combine(folder, ActionLog.FileName);
         if (File.Exists(log))
@@ -166,7 +229,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
             File.Delete(bak);
     }
 
-    private sealed class NoVam : IVamProcessDetector
+    protected sealed class NoVam : IVamProcessDetector
     {
         public bool IsVamRunning() => false;
     }
