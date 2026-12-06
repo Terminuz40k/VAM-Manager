@@ -1,6 +1,6 @@
 # Var Manager
 
-A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `.var` packages, plus an archive of every downloaded package sorted by creator.
+A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `.var` packages, plus an archive, sorted by creator, of the packages kept out of VaM. A package is kept in one place: AddonPackages while it is installed, the archive when it isn't.
 
 - **Desktop app**: a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
 - **VaM plugin** (current phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.

@@ -878,3 +878,33 @@ Acceptance criteria:
 - [x] Before a different version uses an existing data folder, the files that can't be rebuilt are copied to `VarManagerData\backups\` (`UpgradeBackup`); a new folder or the same version copies nothing
 - [x] The data files as 0.9 writes them are saved in `tests/Fixtures/Data/0.9`, and `CompatibilityTests` checks that this build loads them without losing anything
 - [x] CLAUDE.md has the compatibility rules; the README says how to update
+
+### R1 Keep each package in one place (user decision, 2026-12-06)
+
+Using 0.9 showed that Import kept every package twice (in the archive and in AddonPackages), that "Archive" and "Disable" read as the same thing, and that there was no safe way to get rid of a package. From here on a package is in one place: AddonPackages while it is installed, the archive when it isn't. Nothing is ever deleted straight from AddonPackages: a package leaves it for the archive or for a "To be deleted" folder that only the user empties. Archive copies made by 0.9 stay where they are.
+
+#### R1-1 Import moves into AddonPackages only
+
+Acceptance criteria:
+- [x] Import moves the inbox file into the top of AddonPackages; no archive copy is made, and no archive folder is needed for it
+- [x] Archive only moves the inbox file to the archive; Keep both moves the re-upload to `_reuploads\<date>\`; neither overwrites anything
+- [x] Keep both and switch archives the installed file the way Disable does (deleted against an identical archive copy, moved there when the archive has none, or kept in `_reuploads` when the archive has a different file under its name), then moves the re-upload into its place; nothing goes to the Recycle Bin
+- [x] Newly imported packages still show their missing dependencies after Apply
+
+#### R1-2 One Archive action, archived packages greyed out
+
+Acceptance criteria:
+- [ ] "Disable" is renamed "Archive": it takes the package out of AddonPackages into the archive (deleted against an identical archive copy, or moved there). The copy-only Archive button is gone
+- [ ] "Enable" is renamed "Restore": it puts an archived package back in the AddonPackages subfolder it came from (the top for one never archived here). The separate Restore button is gone
+- [ ] Bulk actions (creator, tag, collection) and the Assets "Disable" buttons follow the new names
+- [ ] Archived packages stay in Looks and Library, greyed out with an "Archived" badge
+- [ ] Stored data keeps its meaning: the `disabled` records in `user.json` and the action log names are unchanged (CLAUDE.md, compatibility)
+
+#### R1-3 Delete to a To be deleted folder
+
+Acceptance criteria:
+- [ ] Settings has a "To be deleted" folder; it defaults to empty, and Delete asks for it until it is chosen
+- [ ] Delete moves an installed package from AddonPackages to that folder, staged in the pending queue with the usual warnings (who still needs it); a name already there gets a `(2)` suffix, nothing is overwritten
+- [ ] Removing duplicates moves the extras there instead of the Recycle Bin when they have no identical archive copy
+- [ ] Nothing in the app deletes a file from AddonPackages except against an identical archive copy (or a stripped file against its logged original, D11-3); CLAUDE.md's hard rules say so
+- [ ] Packages that are only in the archive can't be deleted from the app (the archive is append-only)

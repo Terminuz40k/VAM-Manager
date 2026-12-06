@@ -13,7 +13,7 @@ public static class ImportFollowUp
         var imported = report.Entries
             .Where(e => e.Status == EntryRunStatus.Done && e.Entry.Action is InboxActions.ImportAction or InboxActions.SwitchAction)
             .SelectMany(e => e.Entry.Steps)
-            .Where(s => s.Kind == PendingStepKind.Copy && s.Destination is not null)
+            .Where(s => s.Kind is PendingStepKind.Copy or PendingStepKind.Move && s.Destination is not null)
             .Select(s => index.ByPath(s.Destination!))
             .OfType<IndexRecord>()
             .Where(r => r.Location == PackageLocation.AddonPackages)

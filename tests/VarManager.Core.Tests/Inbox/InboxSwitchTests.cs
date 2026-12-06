@@ -55,7 +55,7 @@ public class InboxSwitchTests : IDisposable
     }
 
     [Fact]
-    public async Task Switching_keeps_both_in_the_archive_and_installs_the_re_upload_in_place()
+    public async Task Switching_archives_the_installed_file_and_installs_the_re_upload_in_place()
     {
         var (installed, archived, inbox) = ReuploadSetup();
         var original = File.ReadAllBytes(installed);
@@ -67,7 +67,8 @@ public class InboxSwitchTests : IDisposable
         var entry = InboxActions.Stage(queue, item, InboxAction.KeepBothAndSwitch, _archive, _addon, out var problem, index);
         Assert.Null(problem);
         Assert.Empty(entry!.Warnings);
-        Assert.Equal(PendingStepKind.Delete, entry.Steps[1].Kind);
+        // The installed file is already archived, so it is deleted against that copy.
+        Assert.Equal([PendingStepKind.Delete, PendingStepKind.Move], entry.Steps.Select(s => s.Kind));
 
         Assert.All(queue.DryRun().Entries, e => Assert.Equal(EntryRunStatus.WouldRun, e.Status));
         Assert.Equal(original, File.ReadAllBytes(installed));
@@ -77,18 +78,17 @@ public class InboxSwitchTests : IDisposable
         Assert.Equal(EntryRunStatus.Done, Assert.Single(report.Entries).Status);
         Assert.Equal(reupload, File.ReadAllBytes(installed));
         Assert.Equal(original, File.ReadAllBytes(archived));
-        Assert.Equal(reupload, File.ReadAllBytes(Path.Combine(_archive, "Kestrel", "_reuploads", "2026-10-30", "Kestrel.Hana.1.var")));
+        Assert.False(Directory.Exists(Path.Combine(_archive, "Kestrel", "_reuploads")));
         Assert.False(File.Exists(inbox));
         Assert.Empty(_recycled);
     }
 
     [Fact]
-    public async Task Without_a_verified_archive_copy_the_installed_file_goes_to_the_Recycle_Bin()
+    public async Task An_installed_file_with_no_archive_copy_is_archived_before_the_switch()
     {
         var (installed, archived, inbox) = ReuploadSetup();
+        var original = File.ReadAllBytes(installed);
         File.Delete(archived);
-        // Another, different file is the archive's main copy, so the installed one isn't archived.
-        new VarBuilder("Kestrel", "Hana", 1).WithDescription("older upload").Build(Path.GetDirectoryName(archived)!);
         var index = await Index();
         var item = new InboxClassifier().Classify(index.ByPath(inbox)!, index);
         var queue = Queue();
@@ -96,10 +96,30 @@ public class InboxSwitchTests : IDisposable
         var entry = InboxActions.Stage(queue, item, InboxAction.KeepBothAndSwitch, _archive, _addon, out _, index);
         queue.Apply(allowWhileVamRunning: false);
 
-        Assert.Equal(PendingStepKind.Recycle, entry!.Steps[1].Kind);
-        Assert.Single(entry.Warnings);
-        Assert.Equal([installed], _recycled);
-        Assert.True(File.Exists(installed));
+        Assert.Equal([PendingStepKind.Copy, PendingStepKind.Delete, PendingStepKind.Move], entry!.Steps.Select(s => s.Kind));
+        Assert.Equal(original, File.ReadAllBytes(archived));
+        Assert.False(File.Exists(inbox));
+        Assert.Empty(_recycled);
+    }
+
+    [Fact]
+    public async Task When_the_archive_has_a_different_file_the_installed_one_is_kept_as_a_re_upload()
+    {
+        var (installed, archived, inbox) = ReuploadSetup();
+        var original = File.ReadAllBytes(installed);
+        File.SetLastWriteTime(installed, new DateTime(2026, 9, 1, 9, 0, 0));
+        File.Delete(archived);
+        // Another, different file is the archive's main copy, so the installed one isn't archived.
+        new VarBuilder("Kestrel", "Hana", 1).WithDescription("older upload").Build(Path.GetDirectoryName(archived)!);
+        var index = await Index();
+        var item = new InboxClassifier().Classify(index.ByPath(inbox)!, index);
+        var queue = Queue();
+
+        InboxActions.Stage(queue, item, InboxAction.KeepBothAndSwitch, _archive, _addon, out _, index);
+        queue.Apply(allowWhileVamRunning: false);
+
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(_archive, "Kestrel", "_reuploads", "2026-09-01", "Kestrel.Hana.1.var")));
+        Assert.Empty(_recycled);
     }
 
     [Fact]
@@ -146,10 +166,10 @@ public class InboxSwitchTests : IDisposable
         queue.Apply(allowWhileVamRunning: false);
 
         var applied = _log.ReadAll().Entries.Where(e => !e.DryRun).ToList();
-        // Keep both: copy + delete; import: two copies + delete.
-        Assert.Equal(5, applied.Count);
+        // Keep both and import: one move each.
+        Assert.Equal(2, applied.Count);
         Assert.All(applied, e => Assert.Equal(FileOpOutcome.Done, e.Result));
-        Assert.Equal(2, applied.Count(e => e.Action == FileOpKind.Delete && string.Equals(e.Source, fresh, StringComparison.OrdinalIgnoreCase) || e.Action == FileOpKind.Delete && string.Equals(e.Source, reupload, StringComparison.OrdinalIgnoreCase)));
+        Assert.All(applied, e => Assert.Equal(FileOpKind.Move, e.Action));
         Assert.All(applied, e => Assert.NotNull(e.Sha256));
     }
 

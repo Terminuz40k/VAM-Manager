@@ -66,7 +66,7 @@ public class InboxActionsTests : IDisposable
     }
 
     [Fact]
-    public void Import_copies_to_the_archive_and_AddonPackages_then_removes_the_inbox_file()
+    public void Import_moves_the_file_into_AddonPackages_and_keeps_no_archive_copy()
     {
         var inbox = new VarBuilder("Kestrel", "Hana", 1).Build(_inbox);
         var queue = Queue();
@@ -78,7 +78,7 @@ public class InboxActionsTests : IDisposable
         var report = queue.Apply(allowWhileVamRunning: false);
 
         Assert.Equal(EntryRunStatus.Done, Assert.Single(report.Entries).Status);
-        Assert.Equal(hash, FileHash.Sha256(Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var")));
+        Assert.False(Directory.Exists(Path.Combine(_archive, "Kestrel")));
         Assert.Equal(hash, FileHash.Sha256(Path.Combine(_addon, "Kestrel.Hana.1.var")));
         Assert.False(File.Exists(inbox));
         Assert.Empty(_bin.Sent);
@@ -100,13 +100,14 @@ public class InboxActionsTests : IDisposable
     }
 
     [Fact]
-    public void An_entry_counts_its_file_once_although_two_steps_use_it()
+    public void Import_needs_no_archive_folder()
     {
         var inbox = new VarBuilder("Kestrel", "Hana", 1).Build(_inbox);
 
-        var entry = Stage(Queue(), Item(inbox), InboxAction.ArchiveOnly);
+        var entry = InboxActions.Stage(Queue(), Item(inbox), InboxAction.Import, null, _addon, out var problem);
 
-        Assert.Equal(2, entry.Steps.Count);
+        Assert.Null(problem);
+        Assert.Equal(PendingStepKind.Move, Assert.Single(entry!.Steps).Kind);
         Assert.Equal(new FileInfo(inbox).Length, entry.Size);
     }
 
@@ -166,7 +167,7 @@ public class InboxActionsTests : IDisposable
         var inbox = new VarBuilder("Kestrel", "Hana", 1).Build(_inbox);
         var queue = Queue();
         Stage(queue, Item(inbox), InboxAction.ArchiveOnly);
-        // Something takes the archive name after staging: the copy fails, so the delete never runs.
+        // Something takes the archive name after staging: the move fails and never overwrites it.
         File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(_archive, "Kestrel")).FullName, "Kestrel.Hana.1.var"), "other");
 
         var report = queue.Apply(allowWhileVamRunning: false);
@@ -194,7 +195,7 @@ public class InboxActionsTests : IDisposable
     {
         var inbox = new VarBuilder("Kestrel", "Hana", 1).Build(_inbox);
 
-        Assert.Null(InboxActions.Stage(Queue(), Item(inbox), InboxAction.Import, null, _addon, out var problem));
+        Assert.Null(InboxActions.Stage(Queue(), Item(inbox), InboxAction.ArchiveOnly, null, _addon, out var problem));
         Assert.Contains("archive folder", problem);
     }
 

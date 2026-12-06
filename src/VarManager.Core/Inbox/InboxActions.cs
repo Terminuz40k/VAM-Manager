@@ -7,15 +7,15 @@ namespace VarManager.Core.Inbox;
 /// <summary>What to do with an inbox file (docs/SPEC.md, "Inbox").</summary>
 public enum InboxAction
 {
-    /// <summary>Copy to the archive and to AddonPackages, then remove it from the inbox.</summary>
+    /// <summary>Move it into AddonPackages. No archive copy is kept (R1-1).</summary>
     Import,
-    /// <summary>Copy to the archive, then remove it from the inbox.</summary>
+    /// <summary>Move it to the archive.</summary>
     ArchiveOnly,
     /// <summary>Remove it from the inbox: for good when an identical copy is archived, else to the Recycle Bin.</summary>
     Delete,
     /// <summary>A re-upload: keep it in the archive under <c>_reuploads\&lt;date&gt;\</c>, stay on the installed file.</summary>
     KeepBoth,
-    /// <summary>A re-upload: keep both in the archive and replace the installed file with the re-upload.</summary>
+    /// <summary>A re-upload: archive the installed file and install the re-upload in its place.</summary>
     KeepBothAndSwitch,
     /// <summary>Leave it in the inbox.</summary>
     Skip,
@@ -23,8 +23,10 @@ public enum InboxAction
 
 /// <summary>
 /// The suggested action per class, the actions each class allows, and the pending queue steps for
-/// each action. The inbox file is only ever deleted for good against a verified archive copy
-/// (hard rules 2 and 3); every step goes through the queue, so nothing runs before Apply.
+/// each action. Files are moved, so a package is kept in one place: AddonPackages when it is
+/// installed, the archive when it isn't (R1-1). An inbox file is only ever deleted for good against
+/// a verified archive copy (hard rules 2 and 3); every step goes through the queue, so nothing runs
+/// before Apply.
 /// </summary>
 public static class InboxActions
 {
@@ -64,11 +66,11 @@ public static class InboxActions
     };
 
     /// <summary>
-    /// Keep both and switch: the re-upload goes to <c>_reuploads</c>, the installed file is removed
-    /// (for good against its identical archive copy, else to the Recycle Bin), the re-upload is
-    /// copied into its place, and only then is the inbox file deleted against its archive copy.
+    /// Keep both and switch: the installed file goes to the archive, as Archive does it (moved, or
+    /// deleted against an identical archive copy, or kept in <c>_reuploads</c> when the archive has a
+    /// different file under its name), then the re-upload moves into its place.
     /// </summary>
-    private static PendingEntry? StageSwitch(PendingQueue queue, InboxItem item, string file, string reuploadCopy, string title, PackageIndex? index, out string? problem)
+    private static PendingEntry? StageSwitch(PendingQueue queue, InboxItem item, string file, string archiveRoot, string title, PackageIndex? index, out string? problem)
     {
         problem = null;
         var installed = item.SameName.Where(r => r.Location == PackageLocation.AddonPackages).ToList();
@@ -82,17 +84,20 @@ public static class InboxActions
             problem = "It is installed more than once; remove the duplicate first.";
             return null;
         }
+        if (index is null)
+        {
+            problem = "Refresh first, so the installed file's archive copy is known.";
+            return null;
+        }
         var current = installed[0];
-        var archived = index is null ? null : ArchiveStatusResolver.For(current, index) is { State: ArchiveState.Archived, MatchedCopy: { } copy } ? copy.Path : null;
-        var remove = archived is null ? PendingStep.Recycle(current.Path) : PendingStep.Delete(current.Path, archived);
-        var warnings = archived is null ? new[] { "The installed file has no verified archive copy: it goes to the Recycle Bin." } : null;
-        return queue.Stage(SwitchAction, title,
-        [
-            PendingStep.Copy(file, reuploadCopy),
-            remove,
-            PendingStep.Copy(file, current.Path),
-            PendingStep.Delete(file, reuploadCopy),
-        ], warnings);
+        var plan = new DisablePlanner().Plan([current], archiveRoot, index)[0];
+        if (plan.Outcome != DisablePlanOutcome.Staged)
+        {
+            problem = $"The installed file can't be archived: {plan.Reason}";
+            return null;
+        }
+        List<PendingStep> steps = [.. DisablePlanner.Steps(plan), PendingStep.Move(file, current.Path)];
+        return queue.Stage(SwitchAction, title, steps);
     }
 
     /// <summary>
@@ -124,6 +129,9 @@ public static class InboxActions
             return queue.Stage(DeleteAction, title, [step], warnings);
         }
 
+        if (action == InboxAction.Import)
+            return StageImport(queue, file, fileName, title, addonPackages, out problem);
+
         if (string.IsNullOrEmpty(archiveRoot))
         {
             problem = "Choose an archive folder in Settings first.";
@@ -142,8 +150,8 @@ public static class InboxActions
             var date = File.GetLastWriteTime(file).ToString("yyyy-MM-dd");
             var destination = Path.Combine(creatorFolder, IndexRecord.ReuploadsFolder, date, fileName);
             if (action == InboxAction.KeepBoth)
-                return queue.Stage(KeepBothAction, title, [PendingStep.Copy(file, destination), PendingStep.Delete(file, destination)]);
-            return StageSwitch(queue, item, file, destination, title, index, out problem);
+                return queue.Stage(KeepBothAction, title, [PendingStep.Move(file, destination)]);
+            return StageSwitch(queue, item, file, archiveRoot, title, index, out problem);
         }
 
         var archiveCopy = Path.Combine(creatorFolder, fileName);
@@ -152,9 +160,13 @@ public static class InboxActions
             problem = "A file with that name is already in the archive. It is never overwritten.";
             return null;
         }
-        if (action == InboxAction.ArchiveOnly)
-            return queue.Stage(ArchiveAction, title, [PendingStep.Copy(file, archiveCopy), PendingStep.Delete(file, archiveCopy)]);
+        return queue.Stage(ArchiveAction, title, [PendingStep.Move(file, archiveCopy)]);
+    }
 
+    /// <summary>Import: the inbox file moves into the top of AddonPackages (R1-1).</summary>
+    private static PendingEntry? StageImport(PendingQueue queue, string file, string fileName, string title, string? addonPackages, out string? problem)
+    {
+        problem = null;
         if (string.IsNullOrEmpty(addonPackages))
         {
             problem = "Choose your VaM folder in Settings first.";
@@ -166,11 +178,6 @@ public static class InboxActions
             problem = "A file with that name is already in AddonPackages. It is never overwritten.";
             return null;
         }
-        return queue.Stage(ImportAction, title,
-        [
-            PendingStep.Copy(file, archiveCopy),
-            PendingStep.Copy(file, installed),
-            PendingStep.Delete(file, archiveCopy),
-        ]);
+        return queue.Stage(ImportAction, title, [PendingStep.Move(file, installed)]);
     }
 }

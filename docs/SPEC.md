@@ -4,7 +4,7 @@ Source of truth for scope. Work order is in `BACKLOG.md`; rules and conventions 
 
 ## Goal
 
-Var Manager keeps a library of 2,000–10,000 `.var` files, plus a creator-sorted archive of every download, under control. It has two parts with separate jobs:
+Var Manager keeps a library of 2,000–10,000 `.var` files, plus a creator-sorted archive of the packages you keep out of VaM, under control. A package is kept in one place: AddonPackages while it is installed, the archive when it isn't (R1-1). It has two parts with separate jobs:
 
 - **Desktop app:** everything about packages as files. Index, archive, an inbox for new downloads, enabling and disabling packages, cleanup, tags, dependency fixes, de-bloat.
 - **VaM plugin:** everything about characters. Browsing looks, applying them, and generating appearance and physics presets.
@@ -72,7 +72,7 @@ The window layout, the grid and list views and the pending changes queue are des
   - **re-upload:** same filename, different hash
   - **older version:** a newer version of the package is already present
   - **new**
-- Suggests an action per file: Import (copy to AddonPackages and to the archive), Archive only, or Delete (for duplicates). For a re-upload: Keep both and stay on the installed file (default), Keep both and switch to the re-upload, or Skip. "Keep both" archives the re-upload under `_reuploads`; switching also replaces the installed file, whose copy is already in the archive. Nothing runs without your confirmation, one file at a time or in bulk.
+- Suggests an action per file: Import (move it into AddonPackages; no archive copy is kept), Archive only (move it to the archive), or Delete (for duplicates). For a re-upload: Keep both and stay on the installed file (default), Keep both and switch to the re-upload, or Skip. "Keep both" moves the re-upload to the archive under `_reuploads`; switching instead archives the installed file (as Disable does) and moves the re-upload into its place. Nothing runs without your confirmation, one file at a time or in bulk.
 - New imports show their missing dependencies right away.
 
 ### 5. Enable/disable packages
