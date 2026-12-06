@@ -46,3 +46,10 @@ dotnet publish src/VarManager.App -c Release -r win-x64 --self-contained -p:Publ
 ```
 
 The output is one `VarManager.exe`. App data is written to `VarManagerData\` next to it.
+
+## Updating
+
+1. Close Var Manager.
+2. Build the new version (see Build) and replace `VarManager.exe` with the new one. Keep the `VarManagerData\` folder next to it: it holds your settings, tags, favorites, logs and pending changes.
+3. Start the app. The title bar shows the version. When the version differs from last time, the app first copies your data files to `VarManagerData\backups\`, then carries on as before; the first Refresh may take longer while it reads new details from your packages.
+4. For the VaM plugin, build it with `tools\build-plugin.ps1` and copy the folder over the old one in VaM's `Custom\Scripts\`.

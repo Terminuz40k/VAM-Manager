@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     {
         _ui = ui;
         InitializeComponent();
+        Title = "Var Manager " + VarManager.Core.Data.AppVersion.Display;
         DataContext = viewModel;
         RestorePlacement(ui.Window);
     }

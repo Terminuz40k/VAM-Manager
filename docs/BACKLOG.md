@@ -866,3 +866,15 @@ Acceptance criteria:
 - [x] Put on and Take off call VaM's `SetActiveHairItem` / `SetActiveClothingItem` with the item's id on the selected Person, or the scene's only Person (`VarManagerPluginAssets`, its own tab in the plugin); the details say whether that Person wears it
 - [x] A female item on a male Person (or the reverse) is refused with a message instead of doing nothing (`AssetFilter.WearProblem`)
 - [ ] **verify in VaM**: putting on a hair and a clothing item from a package works, Take off removes it, and the scene saves and reloads with them
+
+## Releases
+
+### R0-9 Version 0.9: version number and safe upgrades
+
+The first version for everyday use. From here on every version meets an existing library, settings and data (CLAUDE.md, "Compatibility with existing users").
+
+Acceptance criteria:
+- [x] The app has a version number (0.9.0, `Directory.Build.props`), shown in the title bar
+- [x] Before a different version uses an existing data folder, the files that can't be rebuilt are copied to `VarManagerData\backups\` (`UpgradeBackup`); a new folder or the same version copies nothing
+- [x] The data files as 0.9 writes them are saved in `tests/Fixtures/Data/0.9`, and `CompatibilityTests` checks that this build loads them without losing anything
+- [x] CLAUDE.md has the compatibility rules; the README says how to update

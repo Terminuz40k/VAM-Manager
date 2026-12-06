@@ -40,6 +40,15 @@ public partial class App : Application
         base.OnStartup(e);
 
         var dataDirectory = AppDataLocation.DefaultDirectory;
+        // A different version than last time: copy what can't be rebuilt before anything reads or saves it (R0-9).
+        try
+        {
+            UpgradeBackup.Run(dataDirectory, AppVersion.Current);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A failed backup must not stop the app; the data files keep their own .bak copies.
+        }
         _settingsStore = new SettingsStore(dataDirectory);
         var loaded = _settingsStore.Load();
         _settings = loaded.Value;

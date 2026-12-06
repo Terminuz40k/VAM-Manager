@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "folders": {
+    "vamRoot": "C:\\VaM",
+    "archiveRoot": "D:\\VaM Archive",
+    "inboxFolder": "C:\\Downloads\\VaM"
+  },
+  "ui": {
+    "window": null,
+    "lastSection": "looks",
+    "detailPaneWidth": 320,
+    "detailPaneCollapsed": false,
+    "lists": {}
+  },
+  "strip": {
+    "keepPluginDependencies": false,
+    "whenUsed": "block"
+  }
+}

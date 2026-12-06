@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "packages": {
+    "Kestrel.Hana": {
+      "look": "none",
+      "favorite": true,
+      "rating": 4,
+      "tags": [
+        "blonde",
+        "Keepers \u0026 co"
+      ],
+      "bundleAccepted": false
+    },
+    "Gale.Hairpack": {
+      "look": "notLook",
+      "favorite": false,
+      "rating": 0,
+      "tags": [],
+      "bundleAccepted": false
+    }
+  },
+  "collections": [
+    {
+      "name": "Weekend",
+      "packages": [
+        "Kestrel.Hana"
+      ]
+    }
+  ],
+  "disabled": {
+    "Velvet.Noor.2": {
+      "folder": "Looks",
+      "archiveCopy": "D:\\VaM Archive\\Velvet\\Velvet.Noor.2.var",
+      "disabledAt": "2026-12-06T10:00:00+01:00"
+    }
+  },
+  "strips": {
+    "Kestrel.Hana": [
+      {
+        "fullName": "Kestrel.Hana.1",
+        "strippedAt": "2026-12-06T10:00:00+01:00",
+        "dependencies": [
+          {
+            "name": "Moss.Gone.1",
+            "json": "{ \u0022dependencies\u0022 : { } }"
+          }
+        ],
+        "originalSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "strippedSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "archiveCopy": "D:\\VaM Archive\\Kestrel\\Kestrel.Hana.1.var",
+        "restoredAt": null,
+        "endedByDisable": false,
+        "isActive": true
+      }
+    ]
+  }
+}
