@@ -971,3 +971,12 @@ Acceptance criteria:
 - [x] It stages every morph and texture below that folder (Skin: all maps; Gloss: only the gloss maps; Morphs: every morph folder), one entry each, grouped on the Pending screen as "Extract <folder> from <package>"
 - [x] Items whose files are already in the VaM folder or already queued are skipped and counted; nothing is overwritten
 - [x] The folder opens and says how many were staged and skipped
+
+#### R1-10 Version 0.9.2
+
+R1-9 as a build for everyday use.
+
+Acceptance criteria:
+- [x] Version 0.9.2 in `Directory.Build.props`; a 0.9 or 0.9.1 data folder is backed up on first start
+- [x] The data files as 0.9.2 writes them are saved in `tests/Fixtures/Data/0.9.2` and loaded by `Compatibility092Tests`; the 0.9 and 0.9.1 tests still pass
+- [x] The single-file exe is built

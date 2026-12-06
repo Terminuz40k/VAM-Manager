@@ -8,21 +8,27 @@ using VarManager.Fixtures;
 
 namespace VarManager.Core.Tests.Data;
 
+/// <summary>R1-8: data files exactly as version 0.9.1 wrote them, kept in tests/Fixtures/Data/0.9.1.</summary>
+public sealed class Compatibility091Tests() : CompatibilitySince091Tests("0.9.1");
+
+/// <summary>R1-10: data files exactly as version 0.9.2 wrote them, kept in tests/Fixtures/Data/0.9.2.</summary>
+public sealed class Compatibility092Tests() : CompatibilitySince091Tests("0.9.2");
+
 /// <summary>
-/// R1-8: data files exactly as version 0.9.1 wrote them, kept in tests/Fixtures/Data/0.9.1. Adds what
-/// 0.9.1 can store that 0.9 couldn't: the To be deleted folder (R1-3), Archive and Delete entries
-/// (R1-2, R1-3) and Extract steps (R1-6). Never edit the saved files; add a new folder for a new version.
+/// The saved data of a version from 0.9.1 on. Covers what 0.9.1 added over 0.9: the To be deleted
+/// folder (R1-3), Archive and Delete entries (R1-2, R1-3) and Extract steps (R1-6). Each version keeps
+/// its own folder, written once with VM_WRITE_COMPAT_FIXTURES=&lt;version&gt;; never edit a saved folder.
 /// </summary>
-public class Compatibility091Tests : IDisposable
+public abstract class CompatibilitySince091Tests(string version) : IDisposable
 {
-    private const string Version = "0.9.1";
+    private readonly string Version = version;
     private static readonly DateTimeOffset When = new(2026, 12, 6, 21, 0, 0, TimeSpan.FromHours(1));
 
     private readonly TempDirectory _temp = new();
 
     public void Dispose() => _temp.Dispose();
 
-    private static string Saved => Path.Combine(FindRepoRoot(), "tests", "Fixtures", "Data", Version);
+    private string Saved => Path.Combine(FindRepoRoot(), "tests", "Fixtures", "Data", Version);
 
     private string Copy()
     {
@@ -93,7 +99,7 @@ public class Compatibility091Tests : IDisposable
             Directory.GetFiles(backup).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
-    /// <summary>Writes the saved files with this build's code, only when asked (VM_WRITE_COMPAT_FIXTURES=0.9.1).</summary>
+    /// <summary>Writes the saved files with this build's code, only when asked (VM_WRITE_COMPAT_FIXTURES=&lt;version&gt;).</summary>
     [Fact]
     public void Write_the_saved_files_when_asked()
     {
