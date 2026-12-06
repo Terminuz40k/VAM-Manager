@@ -921,3 +921,14 @@ Acceptance criteria:
 - [x] The header counts those items ("2 in your archive")
 - [x] The "Search the Hub" button (D14-9) is removed for all items (user decision)
 - [x] De-bloat still only repoints to installed originals; the archive check only runs when something isn't installed
+
+#### R1-5 Bundled content in folders
+
+User request: the bundled content list gets long; show it like a folder structure, by what it is.
+
+Acceptance criteria:
+- [x] Bundled content is shown in folders with counts, closed until clicked: Hair, Clothing, Morphs, Skin, Presets
+- [x] Hair and Clothing split into Female and Male when both occur; Morphs split by their folder (female, female_genitalia, male, ...)
+- [x] Skin splits into Diffuse, Specular, Gloss, Normal, Detail, Decal and Other, by the slot the look's scenes and presets put each texture in, else by its file name (faceD, Torso_Normal, Lips Decal)
+- [x] Presets (.vap under Custom/Atom/Person, older .json under Saves/Person) are listed by type (Appearance, Pose, Skin, ...)
+- [x] Each item keeps its status (de-bloatable, differs, in your archive, made for this look) and Open original
