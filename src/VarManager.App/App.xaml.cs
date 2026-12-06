@@ -258,6 +258,16 @@ public partial class App : Application
             return Task.FromResult(problem ?? ExtractPlanner.Notice(item.Item));
         }
 
+        // R1-9: everything in a bundled folder at once, grouped on the Pending screen.
+        Task<string> StageExtractFolderAsync(IndexRecord look, string folder, IReadOnlyList<BundledItem> items)
+        {
+            var vam = settingsSection.Validation.Vam?.Root;
+            if (string.IsNullOrEmpty(vam))
+                return Task.FromResult("Choose your VaM folder in Settings first.");
+            var batch = ExtractPlanner.StageAll(queue, look.Path, look.FullName ?? Path.GetFileNameWithoutExtension(look.Path), items.Select(i => i.Item), vam, folder);
+            return Task.FromResult(ExtractPlanner.Notice(batch));
+        }
+
         // Bundled content in a look's detail pane (D14-7): the same matching de-bloat does.
         var bundleMatcher = new AssetMatcher(assetHashes);
         async Task<BundleReport> BundlesAsync(IndexRecord look)
@@ -411,6 +421,7 @@ public partial class App : Application
             section.DebloatStager = StageDebloatAsync;
             section.Bundles = BundlesAsync;
             section.Extractor = StageExtractAsync;
+            section.FolderExtractor = StageExtractFolderAsync;
             section.OpenUrl = OpenInBrowser;
             section.BundledOriginals = record => bundledOriginals.TryGetValue(record.Path, out var count) ? count : 0;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;

@@ -108,16 +108,63 @@ public sealed class BundleFolderViewModel : ObservableObject
 {
     private bool _isExpanded;
 
-    public BundleFolderViewModel(BundleFolder folder, Func<BundledItem, BundledItemViewModel> item)
+    private readonly Func<string, IReadOnlyList<BundledItem>, Task<string>>? _extractAll;
+    private string? _extractNotice;
+
+    /// <param name="extractAll">Stages extracting every extractable item below (R1-9), given the folder name; null when it can't be offered.</param>
+    public BundleFolderViewModel(BundleFolder folder, Func<BundledItem, BundledItemViewModel> item, Func<string, IReadOnlyList<BundledItem>, Task<string>>? extractAll = null)
     {
         Name = folder.Name;
         Count = folder.Count;
+        _extractAll = extractAll;
         Children =
         [
-            .. folder.Folders.Select(f => (object)new BundleFolderViewModel(f, item)),
+            .. folder.Folders.Select(f => (object)new BundleFolderViewModel(f, item, extractAll)),
             .. folder.Items.Select(i => (object)item(i)),
             .. folder.Presets.Select(p => (object)new BundlePresetViewModel(p)),
         ];
+        Extractable = Children.SelectMany(c => c switch
+        {
+            BundleFolderViewModel f => f.Extractable,
+            BundledItemViewModel { CanExtract: true } i => [i.Item],
+            _ => (IReadOnlyList<BundledItem>)[],
+        }).ToList();
+        if (extractAll is not null && Extractable.Count > 0)
+            ExtractAllCommand = new RelayCommand(() => _ = ExtractAllAsync());
+    }
+
+    /// <summary>The morphs and textures below that Extract to VaM is offered for.</summary>
+    public IReadOnlyList<BundledItem> Extractable { get; }
+
+    /// <summary>Right-click "Extract to VaM" (R1-9): every morph and texture below, at once.</summary>
+    public ICommand? ExtractAllCommand { get; }
+
+    public bool CanExtractAll => ExtractAllCommand is not null;
+
+    /// <summary>"Stage extracting 13 items to the same paths in your VaM folder".</summary>
+    public string ExtractAllToolTip => Extractable.Count == 1
+        ? "Stage extracting the 1 item here to the same path in your VaM folder"
+        : $"Stage extracting the {Extractable.Count:N0} items here to the same paths in your VaM folder";
+
+    /// <summary>What the last Extract to VaM on this folder did, shown at the top of the open folder.</summary>
+    public string? ExtractNotice
+    {
+        get => _extractNotice;
+        private set
+        {
+            if (SetProperty(ref _extractNotice, value))
+                OnPropertyChanged(nameof(HasExtractNotice));
+        }
+    }
+
+    public bool HasExtractNotice => _extractNotice is not null;
+
+    public async Task ExtractAllAsync()
+    {
+        if (_extractAll is null)
+            return;
+        ExtractNotice = await _extractAll(Name, Extractable);
+        IsExpanded = true;
     }
 
     public string Name { get; }
@@ -151,6 +198,7 @@ public sealed class BundledContentViewModel : ObservableObject
     private readonly Action<string>? _openUrl;
     private readonly Action<bool>? _setAccepted;
     private readonly Func<BundledItem, Task<string>>? _extract;
+    private readonly Func<string, IReadOnlyList<BundledItem>, Task<string>>? _extractAll;
     private BundleReport? _report;
     private string? _problem;
     private bool _accepted;
@@ -164,9 +212,11 @@ public sealed class BundledContentViewModel : ObservableObject
         Action<string>? openUrl = null,
         bool accepted = false,
         Action<bool>? setAccepted = null,
-        Func<IndexRecord, BundledItem, Task<string>>? extract = null)
+        Func<IndexRecord, BundledItem, Task<string>>? extract = null,
+        Func<IndexRecord, string, IReadOnlyList<BundledItem>, Task<string>>? extractAll = null)
     {
         _extract = extract is null ? null : item => extract(look, item);
+        _extractAll = extractAll is null ? null : (folder, items) => extractAll(look, folder, items);
         _look = look;
         _load = load;
         _open = open;
@@ -259,7 +309,7 @@ public sealed class BundledContentViewModel : ObservableObject
                 .Select(i => new BundledItemViewModel(i, creator, _open, _openUrl))
                 .ToList();
             Folders = BundleTree.Build(report, report.Contents)
-                .Select(f => new BundleFolderViewModel(f, i => new BundledItemViewModel(i, creator, _open, extract: _extract)))
+                .Select(f => new BundleFolderViewModel(f, i => new BundledItemViewModel(i, creator, _open, extract: _extract), _extractAll))
                 .ToList();
             OwnItems = report.Own
                 .OrderBy(i => i.Item.Kind)

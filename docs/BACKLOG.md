@@ -961,3 +961,13 @@ Acceptance criteria:
 - [x] Version 0.9.1 in `Directory.Build.props`; a 0.9 data folder is backed up on first start
 - [x] The data files as 0.9.1 writes them (To be deleted folder, Archive, Delete and Extract entries, an Extract log entry) are saved in `tests/Fixtures/Data/0.9.1`, and `Compatibility091Tests` loads them; the 0.9 tests still pass
 - [x] The single-file exe is built
+
+#### R1-9 Extract a whole folder of bundled content
+
+User request: a look can carry 13 skin maps; extracting them one at a time is slow. Right-click a folder to extract everything in it.
+
+Acceptance criteria:
+- [x] Right-clicking a bundled folder that holds morphs or textures offers Extract to VaM; folders with none (Hair, Clothing, Presets) offer no menu
+- [x] It stages every morph and texture below that folder (Skin: all maps; Gloss: only the gloss maps; Morphs: every morph folder), one entry each, grouped on the Pending screen as "Extract <folder> from <package>"
+- [x] Items whose files are already in the VaM folder or already queued are skipped and counted; nothing is overwritten
+- [x] The folder opens and says how many were staged and skipped
