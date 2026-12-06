@@ -9,7 +9,7 @@
     <Company>Var Manager</Company>
     <Product>Var Manager</Product>
     <!-- The app's version: shown in the title bar; a different version backs up VarManagerData first (R0-9). -->
-    <Version>0.9.0</Version>
+    <Version>0.9.1</Version>
   </PropertyGroup>
   <!-- Symbols go inside the assemblies, so a publish is a single exe with no loose .pdb files. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
