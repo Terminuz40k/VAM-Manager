@@ -606,6 +606,8 @@ User request: for a bundled item whose original isn't installed, a quick way to 
 Acceptance criteria:
 - [x] Items with no original installed have a "Search the Hub" button that opens the browser on a VaM Hub search for the guessed creator and item name
 
+Removed in R1-4 (user decision): the Hub lists packages, not the files in them, so the search never found anything.
+
 ### D15: Assets
 
 Hair and clothing as items of their own, not only as parts of packages (docs/SPEC.md, "Assets"). Morphs and textures stay out: a library has tens of thousands of them, and nothing names them the way a .vam names a hair or clothing item.
@@ -916,5 +918,6 @@ Using 0.9 showed that "Search the Hub" for a bundled item never finds anything: 
 Acceptance criteria:
 - [x] A bundled item from another creator with no original installed is compared with the archived packages too (not looks), by content as de-bloat does
 - [x] When one holds an identical copy, the item says "Original in your archive: Creator.Package.N", and Open original goes to that package in the Library, where Restore puts it back
-- [x] The header counts those items ("2 in your archive"), and they get no Hub search
+- [x] The header counts those items ("2 in your archive")
+- [x] The "Search the Hub" button (D14-9) is removed for all items (user decision)
 - [x] De-bloat still only repoints to installed originals; the archive check only runs when something isn't installed

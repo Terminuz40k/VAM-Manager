@@ -8,7 +8,7 @@ namespace VarManager.App.Tests.Sections;
 public class BundledItemArchiveTests
 {
     [Fact]
-    public void An_archived_original_is_named_and_opened_instead_of_searching_the_Hub()
+    public void An_archived_original_is_named_and_can_be_opened()
     {
         var archived = new IndexRecord { Path = @"D:\Archive\Moss\Moss.Dresses.1.var", Location = PackageLocation.Archive, FullName = "Moss.Dresses.1", Creator = "Moss", Package = "Dresses", Version = 1 };
         var item = new BundledItem(new AssetItem(AssetKind.Clothing, "Custom/Clothing/Female/Moss/Dress/Dress.vam", ["Custom/Clothing/Female/Moss/Dress/Dress.vam"]),
@@ -18,7 +18,6 @@ public class BundledItemArchiveTests
         var vm = new BundledItemViewModel(item, "Kestrel", r => opened = r, _ => { });
 
         Assert.Equal("Original in your archive: Moss.Dresses.1. Open it to restore it", vm.Status);
-        Assert.False(vm.CanSearchHub);
         Assert.True(vm.CanOpenOriginal);
         vm.OpenOriginalCommand!.Execute(null);
         Assert.Same(archived, opened);

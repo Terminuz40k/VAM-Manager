@@ -68,22 +68,6 @@ public sealed record BundleReport(IReadOnlyList<BundledItem> Items)
     }
 }
 
-/// <summary>A VaM Hub search for a bundled item whose original isn't installed (D14-9).</summary>
-public static class HubSearch
-{
-    /// <summary>The Hub's resource search (XenForo); the keywords are the guessed creator and the item's name.</summary>
-    public const string SearchUrl = "https://hub.virtamate.com/search/search?t=resource&keywords=";
-
-    /// <summary>The search address for an item with no original installed or archived; null for every other item.</summary>
-    public static string? Url(BundledItem item)
-    {
-        if (item.Status != MatchStatus.Unmatched || item.IsOwn || item.Archived is not null)
-            return null;
-        var keywords = item.Creator is null ? item.Name : $"{item.Creator} {item.Name}";
-        return SearchUrl + Uri.EscapeDataString(keywords.Replace('_', ' ').Trim());
-    }
-}
-
 /// <summary>Guesses who made a bundled item from where VaM's folder layout puts it.</summary>
 public static class BundleOrigin
 {

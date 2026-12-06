@@ -46,14 +46,10 @@ public sealed class BundleReportTests
         Assert.Equal("Moss", report.NotInstalled[0].Creator);
         Assert.Equal(["Face.jpg", "Kestrel_Hana - Body"], report.Own.Select(i => i.Name));
 
-        Assert.Equal("https://hub.virtamate.com/search/search?t=resource&keywords=Moss%20Dress", HubSearch.Url(report.NotInstalled[0]));
-        Assert.Null(HubSearch.Url(report.CanDebloat[0]));
-        Assert.Null(HubSearch.Url(report.Differs[0]));
-        Assert.Null(HubSearch.Url(report.Own[0]));
     }
 
     [Fact]
-    public void An_item_not_installed_names_the_archived_package_that_has_it_and_skips_the_Hub()
+    public void An_item_not_installed_names_the_archived_package_that_has_it()
     {
         var look = new IndexRecord { Path = "Kestrel.Hana.1.var", Location = PackageLocation.AddonPackages, FullName = "Kestrel.Hana.1", Creator = "Kestrel", Package = "Hana", Version = 1 };
         var archived = new IndexRecord { Path = @"D:\Archive\Moss\Moss.Dresses.1.var", Location = PackageLocation.Archive, FullName = "Moss.Dresses.1", Creator = "Moss", Package = "Dresses", Version = 1 };
@@ -71,8 +67,6 @@ public sealed class BundleReportTests
         Assert.Same(archived, report.NotInstalled[0].Archived);
         Assert.Null(report.NotInstalled[1].Archived);
         Assert.Null(Assert.Single(report.Own).Archived);
-        Assert.Null(HubSearch.Url(report.NotInstalled[0]));
-        Assert.NotNull(HubSearch.Url(report.NotInstalled[1]));
     }
 
     [Fact]
@@ -109,7 +103,6 @@ public sealed class BundleReportTests
         Assert.Equal("Silk Dress", silk.Name);
         Assert.Equal("Moss", silk.Creator);
         Assert.True(silk.CreatorKnown);
-        Assert.Equal("https://hub.virtamate.com/search/search?t=resource&keywords=Moss%20Silk%20Dress", HubSearch.Url(silk));
         // The .vam names the look's creator: it's the look's own, whatever its folder says.
         Assert.Equal(["Hana Top"], report.Own.Select(i => i.Name));
         // No creator in the .vam, and a morph: the folder guess.

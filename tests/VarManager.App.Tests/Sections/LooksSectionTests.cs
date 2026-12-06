@@ -177,9 +177,6 @@ public sealed class LooksSectionTests : IDisposable
         Assert.Equal("Original installed: Gale.Bob.3", noor.Items[0].Status);
         Assert.True(noor.Items[0].CanOpenOriginal);
         Assert.Equal("No original installed · probably by Moss", noor.Items[1].Status);
-        Assert.False(noor.Items[0].CanSearchHub);
-        noor.Items[1].SearchHubCommand!.Execute(null);
-        Assert.Equal(["https://hub.virtamate.com/search/search?t=resource&keywords=Moss%20Dress"], opened);
         Assert.Equal("1 item made by Velvet for this look", noor.OwnHeader);
         Assert.True(noor.CanDebloat);
     }

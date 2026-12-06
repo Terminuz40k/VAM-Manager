@@ -13,8 +13,6 @@ public sealed class BundledItemViewModel
     {
         Item = item;
         OpenOriginalCommand = (item.Original ?? item.Archived) is { } original ? new RelayCommand(() => open(original)) : null;
-        HubSearchUrl = HubSearch.Url(item);
-        SearchHubCommand = HubSearchUrl is { } url && openUrl is not null ? new RelayCommand(() => openUrl(url)) : null;
         Status = item switch
         {
             { Status: MatchStatus.Matched } => $"Original installed: {item.Original!.FullName}",
@@ -45,14 +43,6 @@ public sealed class BundledItemViewModel
     public ICommand? OpenOriginalCommand { get; }
 
     public bool CanOpenOriginal => OpenOriginalCommand is not null;
-
-    /// <summary>The Hub search for an item with no original installed (D14-9); null for the rest.</summary>
-    public string? HubSearchUrl { get; }
-
-    /// <summary>Opens <see cref="HubSearchUrl"/> in the browser; null when there is none.</summary>
-    public ICommand? SearchHubCommand { get; }
-
-    public bool CanSearchHub => SearchHubCommand is not null;
 
     internal static string KindName(AssetKind kind) => kind switch
     {
