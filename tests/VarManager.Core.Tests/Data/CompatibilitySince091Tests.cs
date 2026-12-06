@@ -14,6 +14,9 @@ public sealed class Compatibility091Tests() : CompatibilitySince091Tests("0.9.1"
 /// <summary>R1-10: data files exactly as version 0.9.2 wrote them, kept in tests/Fixtures/Data/0.9.2.</summary>
 public sealed class Compatibility092Tests() : CompatibilitySince091Tests("0.9.2");
 
+/// <summary>R1-12: data files exactly as version 0.9.3 wrote them, kept in tests/Fixtures/Data/0.9.3.</summary>
+public sealed class Compatibility093Tests() : CompatibilitySince091Tests("0.9.3");
+
 /// <summary>
 /// The saved data of a version from 0.9.1 on. Covers what 0.9.1 added over 0.9: the To be deleted
 /// folder (R1-3), Archive and Delete entries (R1-2, R1-3) and Extract steps (R1-6). Each version keeps

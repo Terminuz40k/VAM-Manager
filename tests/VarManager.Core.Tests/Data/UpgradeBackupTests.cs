@@ -66,8 +66,8 @@ public class UpgradeBackupTests : IDisposable
     }
 
     [Fact]
-    public void This_build_is_0_9_2()
+    public void This_build_is_0_9_3()
     {
-        Assert.Equal("0.9.2", AppVersion.Current);
+        Assert.Equal("0.9.3", AppVersion.Current);
     }
 }
