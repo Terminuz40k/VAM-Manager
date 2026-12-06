@@ -77,7 +77,6 @@ namespace VarManager.Plugin
                 _page = 0;
                 Show();
             }));
-            CreateToggle(new JSONStorableBool("Unused only", false, (bool on) => { _query.UnusedOnly = on; _page = 0; Show(); }));
             CreateToggle(new JSONStorableBool("Include items bundled in looks", false, (bool on) => { _query.IncludeLooks = on; _page = 0; Show(); }));
             CreatePopup(new JSONStorableStringChooser("Sort assets", SortNames, SortNames[0], "Sort", (string name) =>
             {
@@ -260,8 +259,7 @@ namespace VarManager.Plugin
             {
                 AssetFilter.Name(_selected),
                 AssetFilter.Subtitle(_selected),
-                "Package: " + _selected.Package,
-                AssetFilter.UsesText(_selected) + (_selected.InLook ? " (bundled in a look)" : ""),
+                "Package: " + _selected.Package + (_selected.InLook ? " (the look it is bundled in)" : ""),
             };
             if (_selected.Tags.Count > 0)
                 lines.Add("Tags: " + string.Join(", ", _selected.Tags.ToArray()));

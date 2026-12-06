@@ -39,9 +39,10 @@
                         </Grid>
                     </Border>
 
-                    <Border x:Name="UsesBadge" Margin="8" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    <!-- R1-11: what it is, "Hair" or "Clothing (bundled)"; bundled items in a neutral colour. -->
+                    <Border x:Name="LabelBadge" Margin="8" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Top"
                             Background="{DynamicResource AccentFillColorDefaultBrush}">
-                        <TextBlock x:Name="UsesText" Style="{StaticResource AssetBadgeText}" Text="{Binding UsesText}" />
+                        <TextBlock x:Name="LabelText" Style="{StaticResource AssetBadgeText}" Text="{Binding Label}" />
                     </Border>
 
                     <StackPanel Grid.Row="1" Margin="10,6,10,8">
@@ -58,9 +59,9 @@
                 <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
                     <Setter TargetName="Initials" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsUnused}" Value="True">
-                    <Setter TargetName="UsesBadge" Property="Background" Value="{DynamicResource SystemFillColorNeutralBrush}" />
-                    <Setter TargetName="UsesText" Property="Foreground" Value="{DynamicResource TextFillColorInverseBrush}" />
+                <DataTrigger Binding="{Binding IsBundled}" Value="True">
+                    <Setter TargetName="LabelBadge" Property="Background" Value="{DynamicResource SystemFillColorNeutralBrush}" />
+                    <Setter TargetName="LabelText" Property="Foreground" Value="{DynamicResource TextFillColorInverseBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
@@ -129,20 +130,11 @@
             </Grid.ColumnDefinitions>
             <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <CheckBox Margin="0,0,16,0" Content="Unused only" IsChecked="{Binding UnusedOnly}"
-                          ToolTip="Items no installed package's scenes or presets use" />
                 <CheckBox Content="Include items bundled in looks" IsChecked="{Binding IncludeLooks}"
                           ToolTip="Hair and clothing that looks carry inside them, often copies of items listed here already" />
             </StackPanel>
         </Grid>
 
-        <!-- With "Unused only" (D15-6): every asset package with nothing used, as one Pending group. -->
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Visibility="{Binding CanDisableUnused, Converter={StaticResource BoolToVisibility}}">
-            <Button DockPanel.Dock="Left" Padding="10,4" Content="{Binding DisableUnusedText}" Command="{Binding DisableUnusedCommand}"
-                    ToolTip="Stage taking every asset package whose items are all unused, and that nothing installed depends on, out of AddonPackages. Archived first; nothing changes until you apply it on the Pending screen." />
-            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Style="{StaticResource SecondaryText}"
-                       Text="Packages whose items nothing uses and that no installed package depends on. Archived first." />
-        </DockPanel>
 
         <Grid>
             <ItemsControl x:Name="TileGrid" ItemsSource="{Binding TileRows}" Focusable="True" FocusVisualStyle="{x:Null}"

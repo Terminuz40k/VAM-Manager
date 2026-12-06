@@ -137,7 +137,7 @@ Look `.var`s often bundle copies of other creators' hair, clothing, morphs and t
 Hair and clothing as items of their own (added after the MVP; docs/BACKLOG.md, D15).
 
 - The index lists each package's hair and clothing items, with the name, creator, tags and type their `.vam` gives, and the items each package's scenes and presets use.
-- An Assets section shows every installed hair and clothing item as a tile with its thumbnail, and which looks use it. Filters: hair or clothing, female or male, unused.
+- An Assets section shows every installed hair and clothing item as a tile with its thumbnail, and which looks use it. Filters: hair or clothing, female or male. Each tile is labelled Hair or Clothing, with "(bundled)" for an item bundled in a look.
 - Morphs and textures are not listed one by one: a library has tens of thousands, with no name or creator in them.
 
 ## VaM plugin (later phase)
@@ -180,7 +180,7 @@ Apply to the selected Person atom · add as a new Person atom · open the origin
 
 ### 6. Assets
 
-- The installed hair and clothing items from the desktop app's Assets catalog, in a panel of their own: search by name, creator, package or tag; hair or clothing; female or male; unused only; items bundled in looks only on request.
+- The installed hair and clothing items from the desktop app's Assets catalog, in a panel of their own: search by name, creator, package or tag; hair or clothing; female or male; items bundled in looks only on request. Each tile is labelled Hair or Clothing, with "(bundled)" for an item bundled in a look.
 - Put an item on the selected Person, or take it off, the way VaM's own hair and clothing menus do.
 
 ## Out of scope for MVP

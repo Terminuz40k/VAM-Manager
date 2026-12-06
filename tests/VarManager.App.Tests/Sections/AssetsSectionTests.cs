@@ -53,15 +53,18 @@ public sealed class AssetsSectionTests
         var section = await Loaded();
 
         Assert.Equal(["Bob", "Crew Cut", "Silk Dress"], Names(section));
-        Assert.Equal("3 items of 4 · 1 unused", section.Summary);
+        Assert.Equal("3 items of 4", section.Summary);
+        Assert.Equal(["Hair", "Hair", "Clothing"], section.Tiles.Select(t => t.Label));
 
         section.IncludeLooks = true;
 
         Assert.Equal(["Bob", "Crew Cut", "Silk Dress", "Top"], Names(section));
+        Assert.Equal(["Hair", "Hair", "Clothing", "Clothing (bundled)"], section.Tiles.Select(t => t.Label));
+        Assert.Equal([false, false, false, true], section.Tiles.Select(t => t.IsBundled));
     }
 
     [Fact]
-    public async Task Kind_gender_unused_and_search_filter_the_tiles()
+    public async Task Kind_gender_and_search_filter_the_tiles()
     {
         var section = await Loaded();
 
@@ -71,9 +74,6 @@ public sealed class AssetsSectionTests
         Assert.Equal(["Crew Cut"], Names(section));
         section.Kind = AssetsSectionViewModel.Kinds[0];
         section.Gender = AssetsSectionViewModel.Genders[0];
-        section.UnusedOnly = true;
-        Assert.Equal(["Crew Cut"], Names(section));
-        section.UnusedOnly = false;
 
         section.SearchText = "torso";
         Assert.Equal(["Silk Dress"], Names(section));
@@ -91,7 +91,6 @@ public sealed class AssetsSectionTests
         section.Sort = AssetsSectionViewModel.Sorts.Single(s => s.Key == "uses");
 
         Assert.Equal(["Bob", "Silk Dress", "Crew Cut"], Names(section));
-        Assert.Equal(["Used by 2", "Used by 1", "Unused"], section.Tiles.Select(t => t.UsesText));
     }
 
     [Fact]
@@ -141,7 +140,6 @@ public sealed class AssetsSectionTests
         await section.LoadAsync(Index());
 
         var crew = section.Tiles.Single(t => t.Name == "Crew Cut");
-        Assert.Equal("Used by 1", crew.UsesText);
         section.Selected = crew;
         var detail = Assert.IsType<AssetDetailViewModel>(section.Detail);
 
@@ -154,10 +152,9 @@ public sealed class AssetsSectionTests
     }
 
     [Fact]
-    public async Task Disable_stages_the_package_and_the_unused_packages_as_one_group()
+    public async Task Disable_stages_the_package()
     {
         var single = new List<string>();
-        var groups = new List<(string Group, string[] Packages)>();
         var section = new AssetsSectionViewModel(index => AssetCatalog.Build(index, r => r.PackageId is "Kestrel.Hana" or "Velvet.Noor"))
         {
             DisableStager = records =>
@@ -165,29 +162,9 @@ public sealed class AssetsSectionTests
                 single.AddRange(records.Select(r => r.FullName!));
                 return Task.FromResult("Staged 1 to disable");
             },
-            DisableGroupStager = (records, group) =>
-            {
-                groups.Add((group, records.Select(r => r.FullName!).ToArray()));
-                return Task.FromResult("Staged 1 to disable");
-            },
         };
-        var index = new PackageIndex(Index().Records.Append(Rec("Wren.Shoes.1", [new("Custom/Clothing/Female/Wren/Shoe/Shoe.vam", "Shoe")])));
-        await section.LoadAsync(index);
+        await section.LoadAsync(Index());
 
-        // Gale.Hairpack has a used item, so only Wren.Shoes has nothing used.
-        Assert.Equal(["Wren.Shoes.1"], section.UnusedPackages.Select(p => p.FullName));
-        Assert.False(section.CanDisableUnused);
-        section.UnusedOnly = true;
-        Assert.True(section.CanDisableUnused);
-        Assert.Equal("Archive 1 package with nothing used", section.DisableUnusedText);
-
-        section.DisableUnusedCommand.Execute(null);
-        await Task.Yield();
-        Assert.Equal("Archive asset packages with nothing used (1)", groups[0].Group);
-        Assert.Equal(["Wren.Shoes.1"], groups[0].Packages);
-        Assert.Equal("Staged 1 to disable", section.Notice);
-
-        section.UnusedOnly = false;
         section.Selected = section.Tiles.Single(t => t.Name == "Crew Cut");
         var detail = Assert.IsType<AssetDetailViewModel>(section.Detail);
         Assert.True(detail.CanDisable);

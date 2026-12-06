@@ -443,7 +443,6 @@ public partial class App : Application
         {
             // Disable from Assets (D15-6): the Library's Disable, archive first and through the queue.
             DisableStager = StageDisableAsync,
-            DisableGroupStager = StageDisableGroupAsync,
         };
         // Your own scenes count as uses (D15-5): they are read after the packages, in the same Refresh.
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));

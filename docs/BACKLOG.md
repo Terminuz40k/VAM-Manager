@@ -980,3 +980,13 @@ Acceptance criteria:
 - [x] Version 0.9.2 in `Directory.Build.props`; a 0.9 or 0.9.1 data folder is backed up on first start
 - [x] The data files as 0.9.2 writes them are saved in `tests/Fixtures/Data/0.9.2` and loaded by `Compatibility092Tests`; the 0.9 and 0.9.1 tests still pass
 - [x] The single-file exe is built
+
+#### R1-11 Asset labels instead of "Unused"
+
+User request (from the P7-3 check): "Unused" only counts scenes and presets found in packages and your own files, so every item bundled in a character package showed as unused. Drop it and label each tile with what it is.
+
+Acceptance criteria:
+- [x] Asset tiles (desktop and plugin) carry a label: "Hair" or "Clothing", and "Hair (bundled)" or "Clothing (bundled)" for an item bundled in a look, in a different colour on the desktop
+- [x] "Used by N" / "Unused" is gone from the tiles; the "Unused only" filter (desktop and plugin) and "Archive packages with nothing used" are removed
+- [x] Sort by most used and the detail pane's "Used by" lists stay
+- [x] The plugin compiles against VaM

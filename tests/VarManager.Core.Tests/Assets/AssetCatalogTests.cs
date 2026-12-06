@@ -113,24 +113,14 @@ public class AssetCatalogTests : IDisposable
     }
 
     [Fact]
-    public void Packages_with_nothing_used_leave_out_looks_used_items_and_dependencies()
+    public void Disable_takes_every_installed_version()
     {
-        new VarBuilder("Gale", "Hairpack", 2).AddHair("Bob").AddHair("Bun").Build(_addon);
         new VarBuilder("Gale", "Spare", 1).AddHair("Spare").Build(_addon);
         new VarBuilder("Gale", "Spare", 2).AddHair("Spare").Build(_addon);
-        new VarBuilder("Moss", "Dresses", 1).AddClothing("Dress").Build(_addon);
-        new VarBuilder("Wren", "Shoes", 1).AddClothing("Shoe").Build(_addon);
-        new VarBuilder("Kestrel", "Hana", 1).AddHair("Own").AddScene("Hana", 1, $"Gale.Hairpack.2:/{Bob}").Build(_addon);
-        // Depends on Moss.Dresses in meta.json without using an item: Disable would break it.
-        new VarBuilder("Velvet", "Noor", 1).DependsOn("Moss.Dresses.1").AddScene("Noor", 1).Build(_addon);
         var index = Index();
-        var entries = AssetCatalog.Build(index, r => r.PackageId == "Kestrel.Hana");
+        var spare = index.Records.First(r => r.FullName == "Gale.Spare.2");
 
-        var unused = AssetCatalog.UnusedPackages(entries, index);
-
-        // Gale.Hairpack has one used item; Kestrel.Hana is a look; Moss.Dresses is a dependency.
-        Assert.Equal(["Gale.Spare.2", "Wren.Shoes.1"], unused.Select(p => p.FullName));
-        Assert.Equal(["Gale.Spare.1", "Gale.Spare.2"], AssetCatalog.Installed(index, unused[0]).Select(r => r.FullName).Order());
+        Assert.Equal(["Gale.Spare.1", "Gale.Spare.2"], AssetCatalog.Installed(index, spare).Select(r => r.FullName).Order());
     }
 
     [Theory]
