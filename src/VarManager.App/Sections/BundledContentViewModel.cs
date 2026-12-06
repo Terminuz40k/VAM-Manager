@@ -20,6 +20,7 @@ public sealed class BundledItemViewModel
             { Status: MatchStatus.Matched } => $"Original installed: {item.Original!.FullName}",
             { Status: MatchStatus.Modified } => "Differs from the installed original, so it stays bundled",
             { IsOwn: true } => $"Made by {lookCreator} for this look",
+            { Creator: { } creator, CreatorKnown: true } => $"No original installed · by {creator}",
             { Creator: { } creator } => $"No original installed · probably by {creator}",
             _ => "No original installed",
         };

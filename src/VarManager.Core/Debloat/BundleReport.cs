@@ -10,10 +10,12 @@ namespace VarManager.Core.Debloat;
 /// <param name="Size">Uncompressed size of the item's files.</param>
 /// <param name="Creator">The guessed creator; null when the item sits directly in its kind's folder.</param>
 /// <param name="IsOwn">Made for this look by its own creator, so there is no original to find.</param>
-public sealed record BundledItem(AssetItem Item, MatchStatus Status, IndexRecord? Original, long Size, string? Creator, bool IsOwn)
+/// <param name="DisplayName">The name a hair or clothing item's .vam gives (D15-4); null when it gives none.</param>
+/// <param name="CreatorKnown">The creator comes from the item's .vam rather than a guess from its folder (D15-4).</param>
+public sealed record BundledItem(AssetItem Item, MatchStatus Status, IndexRecord? Original, long Size, string? Creator, bool IsOwn, string? DisplayName = null, bool CreatorKnown = false)
 {
-    /// <summary>"Alisa" for a hair or clothing item or morph; the file name for a texture.</summary>
-    public string Name => Item.Kind == AssetKind.Texture ? Path.GetFileName(Item.Key) : Item.Name;
+    /// <summary>The .vam's display name; else "Alisa" for a hair or clothing item or morph, the file name for a texture.</summary>
+    public string Name => DisplayName ?? (Item.Kind == AssetKind.Texture ? Path.GetFileName(Item.Key) : Item.Name);
 }
 
 /// <summary>What a look bundles, grouped the way the detail pane shows it (D14-7).</summary>
@@ -35,15 +37,27 @@ public sealed record BundleReport(IReadOnlyList<BundledItem> Items)
 
     public long CanDebloatSize => CanDebloat.Sum(i => i.Size);
 
-    public static BundleReport Build(IndexRecord look, IReadOnlyList<ItemMatch> matches) =>
-        new(matches
+    /// <summary>
+    /// The report for a look. A hair or clothing item takes its name and creator from its .vam, as
+    /// the index lists them (D15-4); morphs, textures and items whose .vam names no creator fall
+    /// back to a guess from the folder.
+    /// </summary>
+    public static BundleReport Build(IndexRecord look, IReadOnlyList<ItemMatch> matches)
+    {
+        var wearables = (look.Content?.Wearables ?? [])
+            .GroupBy(w => w.Path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        return new(matches
             .Select(m =>
             {
-                var creator = BundleOrigin.Creator(m.Item);
+                var vam = m.Item.Kind is AssetKind.Hair or AssetKind.Clothing ? wearables.GetValueOrDefault(m.Item.Key) : null;
+                var known = vam?.Creator is not null;
+                var creator = known ? vam!.Creator : BundleOrigin.Creator(m.Item);
                 var own = creator is not null && string.Equals(creator, look.Creator, StringComparison.OrdinalIgnoreCase);
-                return new BundledItem(m.Item, m.Status, m.Target, m.Size, creator, own);
+                return new BundledItem(m.Item, m.Status, m.Target, m.Size, creator, own, vam?.Name, known);
             })
             .ToList());
+    }
 }
 
 /// <summary>A VaM Hub search for a bundled item whose original isn't installed (D14-9).</summary>
