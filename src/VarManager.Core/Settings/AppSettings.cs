@@ -55,6 +55,12 @@ public sealed class FolderSettings
     /// deletes them; Var Manager never does. Blank (the default) means Delete isn't available yet.
     /// </summary>
     public string? ToBeDeletedFolder { get; set; }
+
+    /// <summary>
+    /// Where Keep parks looks out of VaM while sorting (R1-13), scanned as its own location. Blank
+    /// (the default) means there is no Keep folder.
+    /// </summary>
+    public string? KeepFolder { get; set; }
 }
 
 public sealed class UiState
@@ -98,6 +104,13 @@ public sealed class ListViewState
 
     /// <summary>Locations unticked in the Location filter ("AddonPackages", "Archive", "Inbox"); null or empty shows all.</summary>
     public List<string>? HiddenLocations { get; set; }
+
+    /// <summary>
+    /// Whether packages in the Keep folder are listed (R1-13). False by default: kept looks stay
+    /// out of the way until asked for. Separate from <see cref="HiddenLocations"/> so the default
+    /// is hidden without changing what older settings mean.
+    /// </summary>
+    public bool ShowKept { get; set; }
 
     /// <summary>Folder view: the AddonPackages folder tree beside the grid or list. False is the flat view.</summary>
     public bool FolderView { get; set; }

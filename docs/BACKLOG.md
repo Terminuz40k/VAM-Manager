@@ -999,3 +999,33 @@ Acceptance criteria:
 - [x] Version 0.9.3 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
 - [x] The data files as 0.9.3 writes them are saved in `tests/Fixtures/Data/0.9.3` and loaded by `Compatibility093Tests`; the 0.9, 0.9.1 and 0.9.2 tests still pass
 - [x] The single-file exe is built
+
+#### R1-13 Keep folder
+
+User request: with thousands of looks to sort, park the ones to keep in a Keep folder so they clutter neither AddonPackages nor the Looks list; when sorting is done they go back to AddonPackages (user decision: a real folder, not a mark on archived looks).
+
+Acceptance criteria:
+- [x] An optional Keep folder in Settings; it must be separate from AddonPackages, the archive, the inbox and the To be deleted folder
+- [x] Refresh scans it recursively as its own location, stored in the index as "keep"; a package in it shows as "Kept" (its row prefers the kept file over its archive copy)
+- [x] Library and Looks hide kept packages that aren't installed until asked for: a **Kept** preset (shown once anything is kept) lists only them, and "Keep folder" under Filters adds them to the other locations; All doesn't include them
+- [x] Opening a kept package from elsewhere (a dependency link) shows kept packages; missing dependencies found only in the Keep folder say "In Keep folder"
+
+#### R1-14 Keep and move back
+
+The actions for R1-13.
+
+Acceptance criteria:
+- [ ] **Keep** on an installed look stages moving it to the Keep folder; when the archive has no identical copy, the entry copies it there first, so nothing is only in the Keep folder
+- [ ] Keep on an archived look stages a copy from the archive to the Keep folder
+- [ ] **Move back** on a kept look stages moving it into AddonPackages; **Move all kept back** stages every kept look as one Pending group
+- [ ] Nothing is overwritten: a name already at the destination is skipped and reported
+- [ ] Works on a selection of looks, in Library and Looks
+
+#### R1-15 Hide looks
+
+User request: hide specific looks from the Looks list, such as VaM's built-in looks or looks that are only there as dependencies of others.
+
+Acceptance criteria:
+- [ ] **Hide** on a look (or a selection) marks it hidden; the mark is stored in `user.json` with tags and ratings and changes no files
+- [ ] Hidden looks are left out of the Looks list; a "Show hidden" switch lists them, marked "Hidden", with **Unhide**
+- [ ] The Library still lists them

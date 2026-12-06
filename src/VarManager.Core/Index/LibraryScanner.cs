@@ -7,7 +7,7 @@ using VarManager.Core.Shared;
 namespace VarManager.Core.Index;
 
 /// <summary>The three folders to scan, from the validated settings. A null folder is skipped.</summary>
-public sealed record ScanLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox);
+public sealed record ScanLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox, string? Keep = null);
 
 /// <summary>The parts of a refresh: reading packages, hashing to check the archive copies, then reading your own content.</summary>
 public enum ScanPhase
@@ -40,7 +40,7 @@ public sealed record ScanResult(
     int Unchanged = 0);
 
 /// <summary>
-/// Walks AddonPackages and the archive recursively and the inbox's top level, and reads .var files
+/// Walks AddonPackages, the archive and the Keep folder recursively and the inbox's top level, and reads .var files
 /// with <see cref="VarReader"/>. A refresh skips files whose path, size and mtime are unchanged,
 /// re-reads changed ones and drops vanished ones. Runs off the UI thread, reports progress, can be
 /// cancelled. No file is changed and nothing is hashed here (hashes are lazy).
@@ -64,6 +64,7 @@ public sealed class LibraryScanner
         Add(found, locations.AddonPackages, PackageLocation.AddonPackages, recurse: true);
         Add(found, locations.ArchiveRoot, PackageLocation.Archive, recurse: true);
         Add(found, locations.Inbox, PackageLocation.Inbox, recurse: false);
+        Add(found, locations.Keep, PackageLocation.Keep, recurse: true);
         return found;
     }
 

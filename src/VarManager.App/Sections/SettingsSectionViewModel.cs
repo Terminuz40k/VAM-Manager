@@ -49,6 +49,9 @@ public sealed class SettingsSectionViewModel : SectionViewModel
             new(FolderField.ToBeDeleted, "To be deleted folder",
                 "Optional. Delete moves packages here instead of deleting them. They stay until you delete them yourself.",
                 () => folders.ToBeDeletedFolder, v => folders.ToBeDeletedFolder = v, pickFolder, OnFoldersChanged),
+            new(FolderField.Keep, "Keep folder",
+                "Optional. Keep parks looks here, out of VaM and out of the Looks list, while you sort. Move them back to AddonPackages when you're done.",
+                () => folders.KeepFolder, v => folders.KeepFolder = v, pickFolder, OnFoldersChanged),
         ];
 
         _validation = FolderValidator.Validate(folders);

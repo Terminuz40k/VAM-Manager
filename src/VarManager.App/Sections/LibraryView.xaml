@@ -281,7 +281,11 @@
                             <TextBlock Text="Location" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="AddonPackages" IsChecked="{Binding ShowAddonPackages}" />
                             <CheckBox Margin="0,4,0,0" Content="Archive" IsChecked="{Binding ShowArchive}" />
-                            <CheckBox Margin="0,4,0,12" Content="Inbox" IsChecked="{Binding ShowInbox}" />
+                            <CheckBox Margin="0,4,0,0" Content="Inbox" IsChecked="{Binding ShowInbox}" />
+                            <CheckBox Margin="0,4,0,0" Content="Keep folder" IsChecked="{Binding ShowKept}"
+                                      Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}"
+                                      ToolTip="Kept looks are hidden until this is ticked" />
+                            <Border Height="12" />
                             <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
                             <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
@@ -389,6 +393,9 @@
                               ToolTip="Show only packages in the archive" AutomationProperties.Name="Archived" />
                 <ToggleButton Margin="4,0,0,0" Padding="10,5" Content="All" IsChecked="{Binding ShowAllLocations, Mode=TwoWay}"
                               ToolTip="Show AddonPackages, the archive and the inbox" AutomationProperties.Name="All locations" />
+                <ToggleButton Margin="4,0,0,0" Padding="10,5" Content="Kept" IsChecked="{Binding ShowKeptOnly, Mode=TwoWay}"
+                              Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}"
+                              ToolTip="Show only the looks in the Keep folder" AutomationProperties.Name="Kept" />
             </StackPanel>
                 <ItemsControl DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" ItemsSource="{Binding Chips}" Focusable="False">
                     <ItemsControl.ItemsPanel>
