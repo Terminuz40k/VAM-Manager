@@ -488,6 +488,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>Stages extracting a bundled morph or texture to the VaM folder (R1-6) and says what happened. Set by the app.</summary>
     public Func<IndexRecord, VarManager.Core.Debloat.BundledItem, Task<string>>? Extractor { get; set; }
 
+    /// <summary>Stages extracting every morph and texture in a bundled folder (R1-9), given the folder name. Set by the app.</summary>
+    public Func<IndexRecord, string, IReadOnlyList<VarManager.Core.Debloat.BundledItem>, Task<string>>? FolderExtractor { get; set; }
+
     /// <summary>How many of a look's bundled items have an identical original installed (D14-8); set by the app once its check is done.</summary>
     public Func<IndexRecord, int>? BundledOriginals { get; set; }
 

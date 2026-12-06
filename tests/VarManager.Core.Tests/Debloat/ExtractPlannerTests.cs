@@ -124,6 +124,31 @@ public sealed class ExtractPlannerTests : IDisposable
     }
 
     [Fact]
+    public void A_whole_folder_is_staged_at_once_grouped_and_what_is_there_is_skipped()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(OnDisk(Face))!);
+        File.WriteAllBytes(OnDisk(Face), [42]);
+        var hair = new AssetItem(AssetKind.Hair, "Custom/Hair/Female/K/Bob/Bob.vam", ["Custom/Hair/Female/K/Bob/Bob.vam"]);
+        var queue = Queue();
+
+        var batch = ExtractPlanner.StageAll(queue, _package, "Kestrel.Hana.1", [_morph, _texture, hair], _vam, "Skin");
+
+        Assert.Equal(new ExtractBatch(1, 1, 0, 0), batch);
+        var entry = Assert.Single(queue.Entries);
+        Assert.Equal("Extract Skin from Kestrel.Hana.1", entry.GroupName);
+        Assert.Equal("Staged 1 to extract: on Apply it goes to the same paths in your VaM folder · 1 already in your VaM folder, never overwritten",
+            ExtractPlanner.Notice(batch));
+
+        var again = ExtractPlanner.StageAll(queue, _package, "Kestrel.Hana.1", [_morph, _texture], _vam, "Skin");
+        Assert.Equal(new ExtractBatch(0, 1, 1, 0), again);
+        Assert.StartsWith("Nothing new to extract · 1 already in your VaM folder", ExtractPlanner.Notice(again));
+
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(queue.Apply(allowWhileVamRunning: false).Entries).Status);
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(OnDisk(Vmi)));
+        Assert.Equal([42], File.ReadAllBytes(OnDisk(Face)));
+    }
+
+    [Fact]
     public void Hair_and_clothing_are_not_offered()
     {
         var hair = new AssetItem(AssetKind.Hair, "Custom/Hair/Female/K/Bob/Bob.vam", ["Custom/Hair/Female/K/Bob/Bob.vam"]);

@@ -126,9 +126,31 @@
                         <DataTemplate DataType="{x:Type sections:BundleFolderViewModel}">
                             <Expander Margin="0,2,0,0" Padding="16,2,0,2" IsExpanded="{Binding IsExpanded}" AutomationProperties.Name="{Binding Header}">
                                 <Expander.Header>
-                                    <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <!-- R1-9: right-click a folder to extract every morph and texture in it. -->
+                                    <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CanExtractAll}" Value="True">
+                                                        <Setter Property="ContextMenu">
+                                                            <Setter.Value>
+                                                                <ContextMenu>
+                                                                    <MenuItem Header="Extract to VaM" Command="{Binding ExtractAllCommand}" ToolTip="{Binding ExtractAllToolTip}" />
+                                                                </ContextMenu>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </Expander.Header>
-                                <ItemsControl ItemsSource="{Binding Children}" Focusable="False" />
+                                <StackPanel>
+                                    <TextBlock Margin="0,2,0,6" Text="{Binding ExtractNotice}" TextWrapping="Wrap" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               Visibility="{Binding HasExtractNotice, Converter={StaticResource BoolToVisibility}}" />
+                                    <ItemsControl ItemsSource="{Binding Children}" Focusable="False" />
+                                </StackPanel>
                             </Expander>
                         </DataTemplate>
                         <DataTemplate DataType="{x:Type sections:BundledItemViewModel}">
