@@ -73,6 +73,38 @@ public class BridgeExportTests : IDisposable
     }
 
     [Fact]
+    public void Assets_list_each_installed_item_with_its_id_kind_and_uses()
+    {
+        var index = new PackageIndex(Index().Records.Concat(
+        [
+            Rec(@"C:\VaM\AddonPackages\Moss.Dresses.1.var", PackageLocation.AddonPackages, new IndexContent
+            {
+                Wearables = [new("Custom/Clothing/Male/Moss/Coat/Coat.vam"), new("Custom/Clothing/Female/Moss/Dress/Dress.vam", "Silk Dress", "Moss", "Torso")],
+                WearableUses = [],
+            }),
+            Rec(@"C:\VaM\AddonPackages\Wren.Ivy.1.var", PackageLocation.AddonPackages, new IndexContent
+            {
+                Wearables = [], WearableUses = ["Moss.Dresses.1:/Custom/Clothing/Female/Moss/Dress/Dress.vam"],
+            }),
+        ]));
+
+        var file = BridgeExporter.Build(index, _user, r => LookDetection.For(r, _user), assets: VarManager.Core.Assets.AssetCatalog.Build(index));
+
+        Assert.Equal(["Silk Dress", "Coat"], file.Assets.Select(a => a.Name));
+        var dress = file.Assets[0];
+        Assert.Equal("Moss.Dresses.1:/Custom/Clothing/Female/Moss/Dress/Dress.vam", dress.Id);
+        Assert.Equal("clothing", dress.Kind);
+        Assert.Equal("female", dress.Gender);
+        Assert.Equal(["Torso"], dress.Tags);
+        Assert.Equal(1, dress.Uses);
+        Assert.Equal("male", file.Assets[1].Gender);
+        Assert.Equal("Moss", file.Assets[1].Creator);
+        Assert.Empty(file.Assets[1].Tags);
+        // Without a catalog (older callers) there are simply none.
+        Assert.Empty(BridgeExporter.Build(index, _user, r => LookDetection.For(r, _user)).Assets);
+    }
+
+    [Fact]
     public void Overrides_decide_and_are_named()
     {
         _user.SetLookOverride("Gale.Hair", VarManager.Core.User.LookOverride.Look);

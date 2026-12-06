@@ -443,7 +443,12 @@ public partial class App : Application
             await exportGate.WaitAsync();
             try
             {
-                await Task.Run(() => BridgeExporter.Write(folder, BridgeExporter.Build(index, user, record => LookDetection.For(record, user))));
+                var own = ownContent.Current;
+                await Task.Run(() =>
+                {
+                    var assets = AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook, own.WearableUses.ToList());
+                    BridgeExporter.Write(folder, BridgeExporter.Build(index, user, record => LookDetection.For(record, user), assets: assets));
+                });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -455,6 +460,8 @@ public partial class App : Application
             }
         }
         user.Changed += (_, _) => _ = ExportBridgeAsync();
+        // Your own scenes change the assets' use counts (P7-1).
+        ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = ExportBridgeAsync());
 
         library.IndexChanged += (_, _) =>
         {

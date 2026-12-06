@@ -57,6 +57,57 @@ public class BridgeIndexReaderTests : IDisposable
     }
 
     [Fact]
+    public void The_plugin_reads_the_assets_the_desktop_app_writes()
+    {
+        var user = new UserStore(_temp.Combine("VarManagerData"));
+        user.Load();
+        var index = new PackageIndex(
+        [
+            new IndexRecord
+            {
+                Path = @"C:\VaM\AddonPackages\Gale.Hairpack.2.var", Location = PackageLocation.AddonPackages,
+                FullName = "Gale.Hairpack.2", Creator = "Gale", Package = "Hairpack", Version = 2,
+                Content = new IndexContent { Wearables = [new("Custom/Hair/Female/Gale/Bob/Bob.vam", "Bob \u00e9", "Gale", "Head, Short")], WearableUses = [] },
+            },
+            new IndexRecord
+            {
+                Path = @"C:\VaM\AddonPackages\Velvet.Noor.1.var", Location = PackageLocation.AddonPackages,
+                FullName = "Velvet.Noor.1", Creator = "Velvet", Package = "Noor", Version = 1,
+                Content = new IndexContent { Wearables = [], WearableUses = ["Gale.Hairpack.latest:/Custom/Hair/Female/Gale/Bob/Bob.vam"] },
+            },
+        ]);
+        var file = BridgeExporter.Build(index, user, r => LookDetection.For(r, user), assets: VarManager.Core.Assets.AssetCatalog.Build(index));
+        var written = BridgeExporter.Write(_temp.Combine("shared"), file);
+
+        var read = BridgeIndexReader.Parse(File.ReadAllText(written));
+
+        Assert.Null(read.Error);
+        Assert.True(read.ListsAssets);
+        var bob = Assert.Single(read.Assets);
+        Assert.Equal("Gale.Hairpack.2:/Custom/Hair/Female/Gale/Bob/Bob.vam", bob.Id);
+        Assert.Equal("Gale.Hairpack.2:/Custom/Hair/Female/Gale/Bob/Bob.jpg", bob.Thumbnail);
+        Assert.Equal("Gale.Hairpack.2", bob.Package);
+        Assert.Equal("Custom/Hair/Female/Gale/Bob/Bob.vam", bob.Path);
+        Assert.Equal("Bob \u00e9", bob.Name);
+        Assert.Equal("Gale", bob.Creator);
+        Assert.True(bob.IsHair);
+        Assert.Equal("female", bob.Gender);
+        Assert.Equal(["Head", "Short"], bob.Tags);
+        Assert.Equal(1, bob.Uses);
+        Assert.False(bob.InLook);
+    }
+
+    [Fact]
+    public void An_older_index_without_assets_says_so()
+    {
+        var read = BridgeIndexReader.Parse("{ \"schemaVersion\": 1, \"looks\": [] }");
+
+        Assert.Null(read.Error);
+        Assert.False(read.ListsAssets);
+        Assert.Empty(read.Assets);
+    }
+
+    [Fact]
     public void VaM_style_strings_for_numbers_and_booleans_comments_and_trailing_commas_are_fine()
     {
         const string json = """

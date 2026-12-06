@@ -841,3 +841,28 @@ Hand the dependencies the archive doesn't have to VaM's Hub downloader; if a plu
 Acceptance criteria:
 - [x] Download missing from the Hub hands the missing dependencies the archive lacks to `HubDownloader.DownloadPackages` (exact versions as they are, minimums as latest; `HubList`); the same list fills a field to copy
 - [x] **verify in VaM**: whether the downloader can be opened with a list (docs/SPEC.md, "Verify during build")
+
+#### P7-1 Assets in the plugin index
+
+The installed hair and clothing items (the Assets catalog, D15) go to the plugin with the index, so it can offer them in VaM.
+
+Acceptance criteria:
+- [x] index.json lists every installed hair and clothing item: the id VaM wears it by, package, path, name, creator, kind, gender, tags, uses and whether a look bundles it (docs/bridge.md); written with every export, also when your own scenes change
+- [x] `BridgeIndexReader` reads them (contract test); an index from an older desktop app reads as "no assets listed", not an error
+
+#### P7-2 Asset filters and search (Shared)
+
+Search by name, creator, package or tag; hair, clothing or both; female or male; unused only; looks' bundled items only on request. Sort by name, creator or uses. Pure logic over `PluginIndex`.
+
+Acceptance criteria:
+- [ ] Every filter, search and sort is unit-tested
+- [ ] Tile texts: name, creator, kind and gender, "Used by N" or "Unused"
+
+#### P7-3 Wear an asset from VaM — **verify in VaM**
+
+An Assets panel in the plugin, next to the looks: the filtered items, and Put on / Take off for the selected Person, the way VaM's own hair and clothing menus do.
+
+Acceptance criteria:
+- [ ] Put on and Take off call VaM's `SetActiveHairItem` / `SetActiveClothingItem` with the item's id on the selected Person, or the scene's only Person
+- [ ] A female item on a male Person (or the reverse) is refused with a message instead of doing nothing
+- [ ] **verify in VaM**: putting on a hair and a clothing item from a package works, Take off removes it, and the scene saves and reloads with them

@@ -44,7 +44,21 @@ Written after every Refresh and whenever your tags, favorites, ratings, collecti
   ],
   "tags": [ "blonde" ],
   "collections": [ "Keepers" ],
-  "installedPackages": [ "Gale.Bob.3", "Kestrel.Hana.1" ]
+  "installedPackages": [ "Gale.Bob.3", "Kestrel.Hana.1" ],
+  "assets": [
+    {
+      "id": "Gale.Bob.3:/Custom/Hair/Female/Gale/Bob/Bob.vam",
+      "package": "Gale.Bob.3",
+      "path": "Custom/Hair/Female/Gale/Bob/Bob.vam",
+      "name": "Bob",
+      "creator": "Gale",
+      "kind": "hair",
+      "gender": "female",
+      "tags": [ "Head", "Short" ],
+      "uses": 2,
+      "inLook": false
+    }
+  ]
 }
 ```
 
@@ -60,6 +74,12 @@ Written after every Refresh and whenever your tags, favorites, ratings, collecti
 | `restorableFromArchive` | Missing references the archive holds a package for; the plugin can ask for a restore. |
 | `rating` | 1 to 5; 0 for no rating. |
 | `installedPackages` | Full name of every package in AddonPackages at export, looks or not. The plugin compares it with the packages VaM has to count new ones (P2-4). Added without a schema change: older indexes lack it, and the plugin then asks for a newer desktop app. |
+| `assets` | Every hair and clothing item in AddonPackages (the Assets section, D15), from the newest installed version of each package, sorted by package and path (P7-1). Added without a schema change, like `installedPackages`. |
+| `assets[].id` | The id VaM wears the item by, `<package>:/<path>`; its thumbnail is the same with `.jpg` instead of `.vam`. |
+| `assets[].kind`, `gender` | `"hair"` or `"clothing"`; `"female"`, `"male"` or `null`, from the item's folder. |
+| `assets[].creator`, `tags` | From the item's `.vam` (`creatorName`, `tags`); the package's creator when the `.vam` names none. |
+| `assets[].uses` | Installed packages and your own scenes and presets that use the item; 0 means unused. |
+| `assets[].inLook` | The item is bundled in a look rather than shipped in an asset package. |
 
 ## queue.json (plugin → desktop)
 
