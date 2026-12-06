@@ -21,7 +21,7 @@ public class ImportFollowUpTests
     }
 
     private static EntryRunResult Done(string action, string destination) => new(
-        new PendingEntry { Action = action, Title = action, Steps = [PendingStep.Copy(@"D:\Inbox\x.var", destination)] },
+        new PendingEntry { Action = action, Title = action, Steps = [PendingStep.Move(@"D:\Inbox\x.var", destination)] },
         EntryRunStatus.Done, null, []);
 
     [Fact]

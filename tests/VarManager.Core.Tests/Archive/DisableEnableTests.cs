@@ -182,6 +182,29 @@ public class DisableEnableTests : IDisposable
         Assert.Equal(Path.Combine(_addon, "Moss.Grove.1.var"), item.Destination);
     }
 
+    [Fact]
+    public async Task A_package_imported_from_the_inbox_can_be_disabled()
+    {
+        var inboxFolder = Directory.CreateDirectory(_temp.Combine("Inbox")).FullName;
+        var inbox = new VarBuilder("Kestrel", "Hana", 1).Build(inboxFolder);
+        var service = new LibraryService(new IndexStore(_data));
+        var locations = new ScanLocations(_addon, _archive, inboxFolder);
+        await service.RefreshAsync(locations);
+        var item = new Core.Inbox.InboxClassifier().Classify(service.Current.ByPath(inbox)!, service.Current);
+        var queue = Queue();
+        Core.Inbox.InboxActions.Stage(queue, item, Core.Inbox.InboxAction.Import, _archive, _addon, out _, service.Current);
+        Apply(queue);
+        await service.RefreshAsync(locations);
+        var installed = Path.Combine(_addon, "Kestrel.Hana.1.var");
+
+        var plan = new DisablePlanner().Plan([service.Current.ByPath(installed)!], _archive, service.Current);
+        Assert.Equal(1, DisablePlanner.Stage(queue, plan));
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(Apply(queue).Entries).Status);
+
+        Assert.False(File.Exists(installed));
+        Assert.True(File.Exists(Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var")));
+    }
+
     private sealed class NotRunning : IVamProcessDetector
     {
         public bool IsVamRunning() => false;

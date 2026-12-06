@@ -126,13 +126,22 @@ public sealed class DisablePlanner
             if (!queued.Add(path))
                 continue;
             var name = item.Record.FullName ?? Path.GetFileNameWithoutExtension(path);
-            List<PendingStep> steps = item.NeedsCopy
-                ? [PendingStep.Copy(path, item.ArchiveCopy!), PendingStep.Delete(path, item.ArchiveCopy!)]
-                : [PendingStep.Delete(path, item.ArchiveCopy!, item.Derived)];
-            queue.Stage(Action, $"Disable {name}", steps, warnings?.Invoke(item.Record), group);
+            queue.Stage(Action, $"Disable {name}", Steps(item), warnings?.Invoke(item.Record), group);
             staged++;
         }
         return staged;
+    }
+
+    /// <summary>
+    /// The steps for one staged item: copy to the archive first when needed, then delete against
+    /// the verified archive copy.
+    /// </summary>
+    public static List<PendingStep> Steps(DisablePlanItem item)
+    {
+        var path = Path.GetFullPath(item.Record.Path);
+        return item.NeedsCopy
+            ? [PendingStep.Copy(path, item.ArchiveCopy!), PendingStep.Delete(path, item.ArchiveCopy!)]
+            : [PendingStep.Delete(path, item.ArchiveCopy!, item.Derived)];
     }
 
     /// <summary>"Staged 3 to disable (1 archived first) · 1 skipped: …".</summary>
