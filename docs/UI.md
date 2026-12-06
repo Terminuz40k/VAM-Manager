@@ -103,6 +103,7 @@ Every file action goes through the queue. Nothing touches the disk until you pre
 2. **Review.** The Pending screen lists the entries grouped by action: package, from → to, size. For each entry it shows warnings, for example "needed by 3 enabled packages" or "no archive copy, goes to the Recycle Bin". You can remove entries one by one or clear the queue.
 3. **Dry-run.** A button runs the whole queue as a dry-run and shows exactly which files would be copied, moved or deleted, and the total space freed or used.
 4. **Apply.** Blocked while VaM is running, unless you override with an explicit confirmation. It runs the entries in order with a progress bar and Cancel, and then shows a result per entry: done, skipped or failed with the reason. Everything is written to the action log.
+   **Apply from the notice** (R1-17): the line a screen shows after staging ("Staged 1 to keep: apply it on the Pending screen") has an **Apply** button ("Apply 3" when more is queued) next to Open Pending, on Library, Looks, Assets, Inbox, Cleanup, Report and Missing dependencies. It runs this same Apply on the whole queue, blocked the same way while VaM is running, and puts the result in the notice. Dry-run, the override and the per-entry results stay on the Pending screen.
 
 Rules:
 

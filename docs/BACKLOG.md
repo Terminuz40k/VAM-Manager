@@ -1039,3 +1039,12 @@ Acceptance criteria:
 - [x] Version 0.9.4 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
 - [x] The data files as 0.9.4 writes them, with a Keep folder, the Kept and hidden switches, a hidden look and Keep and Move back entries, are saved in `tests/Fixtures/Data/0.9.4` and loaded by `Compatibility094Tests`; the 0.9 to 0.9.3 tests still pass
 - [x] The single-file exe is built
+
+#### R1-17 Apply from the notice
+
+User request: after staging, the screen says "Staged … apply it on the Pending screen"; apply from there instead of going to the Pending screen every time.
+
+Acceptance criteria:
+- [x] The notice on Library, Looks, Assets, Inbox, Cleanup, Report and Missing dependencies has an **Apply** button while anything is staged ("Apply 3" when the queue holds 3)
+- [x] It runs the Pending screen's Apply on the whole queue: blocked while VaM is running (the notice says so; the override stays on the Pending screen), the rescan afterwards, the action log
+- [x] The notice then says how it went, and points to the Pending screen when something didn't run

@@ -104,6 +104,8 @@ public sealed class ReportSectionViewModel : SectionViewModel
 
     public ICommand OpenPendingCommand { get; }
 
+    protected override void ShowNotice(string text) => Notice = text;
+
     public string? Notice
     {
         get => _notice;

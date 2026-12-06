@@ -667,6 +667,10 @@ public partial class App : Application
             PluginRequests = pluginRequests,
         };
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() => _ = pluginRequests.ReloadAsync());
+        // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes.
+        var quickApply = new QuickApplyViewModel(queue, pendingSection);
+        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection })
+            staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
             [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],

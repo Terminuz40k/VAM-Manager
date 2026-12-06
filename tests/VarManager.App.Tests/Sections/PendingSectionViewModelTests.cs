@@ -58,6 +58,33 @@ public sealed class PendingSectionViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Apply_from_a_notice_runs_the_Pending_Apply_and_reports_in_the_notice()
+    {
+        var pending = new PendingSectionViewModel(_queue);
+        var quick = new QuickApplyViewModel(_queue, pending);
+        var library = new LibrarySectionViewModel(new VarManager.Core.Settings.ListViewState(), () => _addon) { QuickApply = quick };
+        Assert.False(quick.HasPending);
+
+        StageArchive("A.One.1.var");
+        StageArchive("B.Two.1.var");
+        Assert.True(quick.CanApply);
+        Assert.Equal("Apply 2", quick.ButtonText);
+
+        _vam.Running = true;
+        await library.ApplyNowAsync();
+        Assert.StartsWith("VaM is running", library.Notice);
+        Assert.Equal(2, _queue.Count);
+
+        _vam.Running = false;
+        await library.ApplyNowAsync();
+        Assert.StartsWith("Apply finished: 2 done", library.Notice);
+        Assert.Equal(0, _queue.Count);
+        Assert.True(File.Exists(Path.Combine(_archive, "A.One.1.var")));
+        Assert.False(quick.HasPending);
+        Assert.Equal("Apply finished", pending.LastRun!.Title);
+    }
+
+    [Fact]
     public void Badge_follows_the_queue()
     {
         var vm = new PendingSectionViewModel(_queue);

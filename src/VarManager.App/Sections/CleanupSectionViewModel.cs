@@ -189,6 +189,8 @@ public sealed class CleanupSectionViewModel : SectionViewModel
     private bool CanStage => !_isStaging && (_list == CleanupList.Duplicates ? _removeExtras is not null : _disable is not null);
 
     /// <summary>What the last action staged, shown above the list until dismissed.</summary>
+    protected override void ShowNotice(string text) => Notice = text;
+
     public string? Notice
     {
         get => _notice;

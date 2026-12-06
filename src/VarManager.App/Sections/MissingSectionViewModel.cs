@@ -55,6 +55,8 @@ public sealed class MissingSectionViewModel : SectionViewModel
     public string RestoreAllText => $"Restore {Restorable(_rows).Count:N0} from archive";
 
     /// <summary>What the last restore staged, shown above the list until dismissed.</summary>
+    protected override void ShowNotice(string text) => Notice = text;
+
     public string? Notice
     {
         get => _notice;

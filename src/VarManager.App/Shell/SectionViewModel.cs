@@ -68,6 +68,32 @@ public abstract class SectionViewModel : ObservableObject
 
     protected void Navigate(string key) => NavigateRequested?.Invoke(this, key);
 
+    /// <summary>R1-17: Apply from the section's notice; set by the app for sections that stage changes.</summary>
+    public Sections.QuickApplyViewModel? QuickApply
+    {
+        get => _quickApply;
+        set => SetProperty(ref _quickApply, value);
+    }
+
+    private Sections.QuickApplyViewModel? _quickApply;
+
+    /// <summary>Applies the whole queue from the notice, and shows how it went in the notice.</summary>
+    public System.Windows.Input.ICommand ApplyNowCommand => _applyNowCommand ??= new RelayCommand(
+        () => _ = ApplyNowAsync(), () => _quickApply?.CanApply == true);
+
+    private System.Windows.Input.ICommand? _applyNowCommand;
+
+    public async Task ApplyNowAsync()
+    {
+        if (_quickApply is { } quick)
+            ShowNotice(await quick.ApplyAsync());
+    }
+
+    /// <summary>Shows a line in the section's notice; sections with a notice override it.</summary>
+    protected virtual void ShowNotice(string text)
+    {
+    }
+
     /// <summary>Called each time the section is shown, including at startup. Sections refresh here.</summary>
     public virtual void OnActivated()
     {

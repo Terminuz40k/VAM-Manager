@@ -83,6 +83,8 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     public ICommand OpenPendingCommand { get; }
 
     /// <summary>What the last Disable staged, shown above the tiles until dismissed.</summary>
+    protected override void ShowNotice(string text) => Notice = text;
+
     public string? Notice
     {
         get => _notice;
