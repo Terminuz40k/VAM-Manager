@@ -31,6 +31,20 @@ public class UserStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_hidden_look_is_saved_and_unhiding_leaves_no_record()
+    {
+        var store = Store();
+
+        store.SetHidden(["Kestrel.Hana"], true);
+        Assert.True(Store().IsHidden("kestrel.hana"));
+        Assert.False(Store().IsHidden("Velvet.Noor"));
+
+        store.SetHidden(["Kestrel.Hana"], false);
+        Assert.False(Store().IsHidden("Kestrel.Hana"));
+        Assert.DoesNotContain("Kestrel.Hana", File.ReadAllText(_temp.Combine("VarManagerData", "user.json")));
+    }
+
+    [Fact]
     public void Ratings_are_kept_between_0_and_5()
     {
         var store = Store();

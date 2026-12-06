@@ -91,6 +91,15 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>Tile badge for a package that isn't installed: "Kept", "Archived" or "Inbox".</summary>
     public string NotInstalledText => IsInstalled ? "" : IsKept ? "Kept" : Record.Location == PackageLocation.Archive ? "Archived" : LocationName(Record.Location);
 
+    /// <summary>Hidden from the Looks list by the user (R1-15).</summary>
+    public bool IsHidden
+    {
+        get => _isHidden;
+        set => SetProperty(ref _isHidden, value);
+    }
+
+    private bool _isHidden;
+
     /// <summary>In the Keep folder (R1-13), whatever else holds the same package.</summary>
     public bool IsKept => Locations.Contains(PackageLocation.Keep);
 

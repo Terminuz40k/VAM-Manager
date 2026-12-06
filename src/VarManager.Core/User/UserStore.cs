@@ -21,8 +21,11 @@ public sealed class PackageUserData
     /// <summary>The user accepts what the look bundles, so it gets no "Can be de-bloated" badge (D14-8).</summary>
     public bool BundleAccepted { get; set; }
 
+    /// <summary>Left out of the Looks list until hidden looks are shown (R1-15). Changes no files.</summary>
+    public bool Hidden { get; set; }
+
     [JsonIgnore]
-    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0 && !BundleAccepted;
+    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0 && !BundleAccepted && !Hidden;
 }
 
 /// <summary>A tag and how many packages carry it.</summary>
@@ -187,6 +190,11 @@ public sealed class UserStore
     public int Rating(string? packageId) => Read(packageId, d => d.Rating);
 
     public void SetFavorite(IEnumerable<string> packageIds, bool favorite) => Update(packageIds, d => d.Favorite = favorite);
+
+    /// <summary>Hidden from the Looks list (R1-15).</summary>
+    public bool IsHidden(string? packageId) => Read(packageId, d => d.Hidden);
+
+    public void SetHidden(IEnumerable<string> packageIds, bool hidden) => Update(packageIds, d => d.Hidden = hidden);
 
     /// <summary>Sets 1 to 5 stars; 0 clears the rating.</summary>
     public void SetRating(IEnumerable<string> packageIds, int rating)
