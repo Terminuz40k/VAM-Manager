@@ -1048,3 +1048,12 @@ Acceptance criteria:
 - [x] The notice on Library, Looks, Assets, Inbox, Cleanup, Report and Missing dependencies has an **Apply** button while anything is staged ("Apply 3" when the queue holds 3)
 - [x] It runs the Pending screen's Apply on the whole queue: blocked while VaM is running (the notice says so; the override stays on the Pending screen), the rescan afterwards, the action log
 - [x] The notice then says how it went, and points to the Pending screen when something didn't run
+
+#### R1-18 Version 0.9.5
+
+R1-17 as a build for everyday use.
+
+Acceptance criteria:
+- [x] Version 0.9.5 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.5 writes them are saved in `tests/Fixtures/Data/0.9.5` and loaded by `Compatibility095Tests` (the 0.9.4 checks); the 0.9 to 0.9.4 tests still pass
+- [x] The single-file exe is built

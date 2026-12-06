@@ -22,7 +22,13 @@ public sealed class Compatibility093Tests() : CompatibilitySince091Tests("0.9.3"
 /// what 0.9.4 added: the Keep folder and its list switch (R1-13), Keep and Move back entries (R1-14)
 /// and a hidden look (R1-15).
 /// </summary>
-public sealed class Compatibility094Tests() : CompatibilitySince091Tests("0.9.4")
+public sealed class Compatibility094Tests() : CompatibilitySince094Tests("0.9.4");
+
+/// <summary>R1-18: data files exactly as version 0.9.5 wrote them, kept in tests/Fixtures/Data/0.9.5.</summary>
+public sealed class Compatibility095Tests() : CompatibilitySince094Tests("0.9.5");
+
+/// <summary>The saved data of a version from 0.9.4 on: the 0.9.1 checks plus the Keep folder, Keep and Move back entries and hidden looks.</summary>
+public abstract class CompatibilitySince094Tests(string version) : CompatibilitySince091Tests(version)
 {
     protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
     {
