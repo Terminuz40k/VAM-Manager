@@ -241,6 +241,7 @@ public sealed class PendingQueue
         PendingStepKind.Recycle => _fileOps.Delete(step.Source, null, options),
         PendingStepKind.Repack => RepackStep.Run(_fileOps, step, options),
         PendingStepKind.RestoreOriginal => RepackStep.Restore(_fileOps, step, options),
+        PendingStepKind.Extract => _fileOps.Extract(step.Source, step.Entry!, step.Destination!, options),
         _ => throw new NotSupportedException($"Unknown step kind {step.Kind}."),
     };
 
@@ -341,6 +342,7 @@ public sealed class PendingQueue
             switch (step.Kind)
             {
                 case FileOpKind.Copy:
+                case FileOpKind.Extract:
                     Add(step.Destination!, size);
                     break;
                 case FileOpKind.Move:

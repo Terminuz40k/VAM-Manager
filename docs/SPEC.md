@@ -125,6 +125,7 @@ Look `.var`s often bundle copies of other creators' hair, clothing, morphs and t
 - For each matched item: replace every occurrence of the old path with `<Creator>.<Package>.<version>:/<path>` (a global replace, because paths also appear in storable IDs and morph UIDs), add the source package to the dependencies, delete the bundled copies and repack.
 - The creator's own morphs never match, so they always stay.
 - Reports the space saved per look and in total.
+- **Extract** (R1-6): a bundled morph (its `.vmi` with its `.vmb`) or skin texture that has no original installed can be copied out of the look to the same path in the VaM folder, for example `Custom\Atom\Person\Morphs\female_genitalia\<creator>\<morph>.vmi`, so other looks can use it after the look is archived. It is a pending change: the package is only read, a file already in the VaM folder is never overwritten, nothing is written into the archive, and each written file is checked against the package by SHA-256 and logged.
 
 ### 9. Library report
 

@@ -485,6 +485,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>What an installed look bundles and where the originals are, for its detail pane (D14-7). Set by the app.</summary>
     public Func<IndexRecord, Task<VarManager.Core.Debloat.BundleReport>>? Bundles { get; set; }
 
+    /// <summary>Stages extracting a bundled morph or texture to the VaM folder (R1-6) and says what happened. Set by the app.</summary>
+    public Func<IndexRecord, VarManager.Core.Debloat.BundledItem, Task<string>>? Extractor { get; set; }
+
     /// <summary>How many of a look's bundled items have an identical original installed (D14-8); set by the app once its check is done.</summary>
     public Func<IndexRecord, int>? BundledOriginals { get; set; }
 

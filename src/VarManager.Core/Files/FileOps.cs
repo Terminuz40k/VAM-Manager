@@ -31,6 +31,13 @@ public interface IFileOps
     /// On any failure the original is left untouched (hard rule 7).
     /// </summary>
     FileOpResult Replace(string path, Action<string> write, Func<string, string?>? verify, FileOpOptions options);
+
+    /// <summary>
+    /// Writes the entry <paramref name="entry"/> of the package <paramref name="package"/> to a new file
+    /// at <paramref name="destination"/> (R1-6). Never overwrites, never writes into the archive, and
+    /// verifies the written file's SHA-256 against the entry. The package is only read.
+    /// </summary>
+    FileOpResult Extract(string package, string entry, string destination, FileOpOptions options);
 }
 
 /// <summary>The protected locations, from settings.</summary>
@@ -220,6 +227,61 @@ public sealed class FileOps : IFileOps
     }
 
     /// <summary>Copies through a partial file, verifies SHA-256, then gives it its final name. Returns the hash.</summary>
+    public FileOpResult Extract(string package, string entry, string destination, FileOpOptions options)
+    {
+        var src = Path.GetFullPath(package);
+        var dst = Path.GetFullPath(destination);
+        var r = new FileOpResult(FileOpKind.Extract, src + ":/" + entry, dst, FileOpOutcome.Failed, DryRun: options.DryRun);
+
+        if (!File.Exists(src))
+            return r with { Message = "The package doesn't exist." };
+        if (File.Exists(dst))
+            return r with { Message = "The destination already exists. Files are never overwritten." };
+        if (IsInArchive(dst))
+            return r with { Outcome = FileOpOutcome.Blocked, Message = "Nothing is written into the archive except whole packages." };
+        if (BlockedByVam(options, dst) is { } vamBlock)
+            return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
+
+        var partial = dst + PartialSuffix;
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(src);
+            var found = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace('\\', '/'), entry, StringComparison.OrdinalIgnoreCase));
+            if (found is null)
+                return r with { Message = "The package has no such file." };
+            if (options.DryRun)
+                return r with { Outcome = FileOpOutcome.WouldRun, Size = found.Length };
+
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            string hash;
+            using (var input = found.Open())
+            using (var output = File.Create(partial))
+            using (var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256))
+            {
+                var buffer = new byte[1 << 16];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    sha.AppendData(buffer, 0, read);
+                    output.Write(buffer, 0, read);
+                }
+                hash = Convert.ToHexStringLower(sha.GetHashAndReset());
+            }
+            if (!string.Equals(FileHash.Sha256(partial), hash, StringComparison.Ordinal))
+                throw new IOException("The written file doesn't match the package's (SHA-256 mismatch); it was removed.");
+            File.Move(partial, dst, overwrite: false);
+            return r with { Outcome = FileOpOutcome.Done, Sha256 = hash, Size = found.Length };
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
+        {
+            return r with { Message = ex.Message };
+        }
+        finally
+        {
+            TryDelete(partial);
+        }
+    }
+
     private static string CopyVerified(string src, string dst)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);

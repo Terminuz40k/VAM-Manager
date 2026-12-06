@@ -248,6 +248,16 @@ public partial class App : Application
             }
             return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans));
         }
+        // Extract (R1-6): a bundled morph or texture out to the same path in the VaM folder.
+        Task<string> StageExtractAsync(IndexRecord look, BundledItem item)
+        {
+            var vam = settingsSection.Validation.Vam?.Root;
+            if (string.IsNullOrEmpty(vam))
+                return Task.FromResult("Choose your VaM folder in Settings first.");
+            var problem = ExtractPlanner.Stage(queue, look.Path, look.FullName ?? Path.GetFileNameWithoutExtension(look.Path), item.Item, vam);
+            return Task.FromResult(problem ?? ExtractPlanner.Notice(item.Item));
+        }
+
         // Bundled content in a look's detail pane (D14-7): the same matching de-bloat does.
         var bundleMatcher = new AssetMatcher(assetHashes);
         async Task<BundleReport> BundlesAsync(IndexRecord look)
@@ -400,6 +410,7 @@ public partial class App : Application
             section.GeneratedPresets = record => generatedPresets.Files(record);
             section.DebloatStager = StageDebloatAsync;
             section.Bundles = BundlesAsync;
+            section.Extractor = StageExtractAsync;
             section.OpenUrl = OpenInBrowser;
             section.BundledOriginals = record => bundledOriginals.TryGetValue(record.Path, out var count) ? count : 0;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
