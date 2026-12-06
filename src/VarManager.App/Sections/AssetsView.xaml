@@ -70,6 +70,22 @@
     </UserControl.Resources>
 
     <DockPanel>
+        <!-- What the last Disable staged (D15-6), with a way to the Pending screen. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
+                        ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                </Button>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding Notice}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+        </Border>
+
         <!-- Search, kind, gender and sort. -->
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8" Orientation="Horizontal">
             <Grid Width="240" Margin="0,0,8,4" VerticalAlignment="Center">
@@ -119,6 +135,14 @@
                           ToolTip="Hair and clothing that looks carry inside them, often copies of items listed here already" />
             </StackPanel>
         </Grid>
+
+        <!-- With "Unused only" (D15-6): every asset package with nothing used, as one Pending group. -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Visibility="{Binding CanDisableUnused, Converter={StaticResource BoolToVisibility}}">
+            <Button DockPanel.Dock="Left" Padding="10,4" Content="{Binding DisableUnusedText}" Command="{Binding DisableUnusedCommand}"
+                    ToolTip="Stage taking every asset package whose items are all unused, and that nothing installed depends on, out of AddonPackages. Archived first; nothing changes until you apply it on the Pending screen." />
+            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Style="{StaticResource SecondaryText}"
+                       Text="Packages whose items nothing uses and that no installed package depends on. Archived first." />
+        </DockPanel>
 
         <Grid>
             <ItemsControl x:Name="TileGrid" ItemsSource="{Binding TileRows}" Focusable="True" FocusVisualStyle="{x:Null}"

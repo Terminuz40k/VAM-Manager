@@ -154,6 +154,54 @@ public sealed class AssetsSectionTests
     }
 
     [Fact]
+    public async Task Disable_stages_the_package_and_the_unused_packages_as_one_group()
+    {
+        var single = new List<string>();
+        var groups = new List<(string Group, string[] Packages)>();
+        var section = new AssetsSectionViewModel(index => AssetCatalog.Build(index, r => r.PackageId is "Kestrel.Hana" or "Velvet.Noor"))
+        {
+            DisableStager = records =>
+            {
+                single.AddRange(records.Select(r => r.FullName!));
+                return Task.FromResult("Staged 1 to disable");
+            },
+            DisableGroupStager = (records, group) =>
+            {
+                groups.Add((group, records.Select(r => r.FullName!).ToArray()));
+                return Task.FromResult("Staged 1 to disable");
+            },
+        };
+        var index = new PackageIndex(Index().Records.Append(Rec("Wren.Shoes.1", [new("Custom/Clothing/Female/Wren/Shoe/Shoe.vam", "Shoe")])));
+        await section.LoadAsync(index);
+
+        // Gale.Hairpack has a used item, so only Wren.Shoes has nothing used.
+        Assert.Equal(["Wren.Shoes.1"], section.UnusedPackages.Select(p => p.FullName));
+        Assert.False(section.CanDisableUnused);
+        section.UnusedOnly = true;
+        Assert.True(section.CanDisableUnused);
+        Assert.Equal("Disable 1 package with nothing used", section.DisableUnusedText);
+
+        section.DisableUnusedCommand.Execute(null);
+        await Task.Yield();
+        Assert.Equal("Disable asset packages with nothing used (1)", groups[0].Group);
+        Assert.Equal(["Wren.Shoes.1"], groups[0].Packages);
+        Assert.Equal("Staged 1 to disable", section.Notice);
+
+        section.UnusedOnly = false;
+        section.Selected = section.Tiles.Single(t => t.Name == "Crew Cut");
+        var detail = Assert.IsType<AssetDetailViewModel>(section.Detail);
+        Assert.True(detail.CanDisable);
+        detail.DisableCommand!.Execute(null);
+        await Task.Yield();
+        Assert.Equal(["Gale.Hairpack.2"], single);
+
+        // An item bundled in a look: the look isn't disabled from here.
+        section.IncludeLooks = true;
+        section.Selected = section.Tiles.Single(t => t.Name == "Top");
+        Assert.False(Assert.IsType<AssetDetailViewModel>(section.Detail).CanDisable);
+    }
+
+    [Fact]
     public async Task Nothing_installed_says_so()
     {
         var section = new AssetsSectionViewModel(_ => []);

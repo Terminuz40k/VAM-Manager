@@ -136,6 +136,10 @@
                     <TextBlock Margin="0,2,0,0" Text="{Binding Path}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <TextBlock Margin="0,18,0,6" Text="Package" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ContentControl Content="{Binding Package}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                    <StackPanel Visibility="{Binding CanDisable, Converter={StaticResource BoolToVisibility}}">
+                        <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Disable package" Command="{Binding DisableCommand}" />
+                        <TextBlock Margin="0,6,0,0" FontSize="12" Text="{Binding DisableNote}" Style="{StaticResource SecondaryText}" />
+                    </StackPanel>
                     <StackPanel Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Margin="0,18,0,6" Text="Tags" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <ItemsControl ItemsSource="{Binding Tags}" Focusable="False">
