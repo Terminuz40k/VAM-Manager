@@ -147,6 +147,12 @@ public sealed class PackageDetailViewModel
 
     public bool IsArchiveFile => Record.Location == PackageLocation.Archive;
 
+    /// <summary>In the Keep folder (R1-13): Move back is offered instead of Keep.</summary>
+    public bool IsKeptFile => Record.Location == PackageLocation.Keep;
+
+    /// <summary>Installed or archived and not kept yet: Keep is offered (R1-14).</summary>
+    public bool CanBeKept => (IsInstalledFile || IsArchiveFile) && !Row.IsKept && Actions?.KeepStager is not null;
+
     public string Modified => Record.ModifiedUtc == default ? "" : Record.ModifiedUtc.ToLocalTime().ToString("g");
 
     public string? License => string.IsNullOrWhiteSpace(Record.LicenseType) ? null : Record.LicenseType;

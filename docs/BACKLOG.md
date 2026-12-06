@@ -1015,11 +1015,12 @@ Acceptance criteria:
 The actions for R1-13.
 
 Acceptance criteria:
-- [ ] **Keep** on an installed look stages moving it to the Keep folder; when the archive has no identical copy, the entry copies it there first, so nothing is only in the Keep folder
-- [ ] Keep on an archived look stages a copy from the archive to the Keep folder
-- [ ] **Move back** on a kept look stages moving it into AddonPackages; **Move all kept back** stages every kept look as one Pending group
-- [ ] Nothing is overwritten: a name already at the destination is skipped and reported
-- [ ] Works on a selection of looks, in Library and Looks
+- [x] **Keep** on an installed look stages moving it to the Keep folder; when the archive has no identical copy, the entry copies it there first, so nothing is only in the Keep folder
+- [x] Keep on an archived look stages a copy from the archive to the Keep folder
+- [x] **Move back** on a kept look stages moving it into AddonPackages; **Move all kept back** stages every kept look as one Pending group
+- [x] Nothing is overwritten: a name already at the destination is skipped and reported
+- [x] Works on a selection of looks, in Library and Looks
+- [x] The Pending screen shows Keep and To be deleted paths short ("Keep\...", "To be deleted\...")
 
 #### R1-15 Hide looks
 

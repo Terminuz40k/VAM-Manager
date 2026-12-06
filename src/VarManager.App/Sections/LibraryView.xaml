@@ -45,6 +45,12 @@
                       ToolTip="Stage putting it back in AddonPackages from the archive. Nothing changes until you apply it on the Pending screen." />
             <MenuItem Header="{Binding DeleteButtonText}" Command="{Binding DeleteCommand}"
                       ToolTip="Stage moving it out of AddonPackages to your To be deleted folder. Nothing is deleted: you empty that folder yourself." />
+            <MenuItem Header="{Binding KeepButtonText}" Command="{Binding KeepCommand}"
+                      Visibility="{Binding HasKeepFolder, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Stage parking it in your Keep folder, out of VaM and out of the Looks list. The archive keeps a copy." />
+            <MenuItem Header="{Binding MoveBackButtonText}" Command="{Binding MoveBackCommand}"
+                      Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Stage moving it from the Keep folder back into AddonPackages, to the subfolder it came from." />
             <MenuItem Header="De-bloat" Command="{Binding DebloatCommand}"
                       ToolTip="Stage removing bundled copies of installed originals and pointing at the originals instead. The original is archived first." />
             <MenuItem Header="Restore original from archive" Command="{Binding RestoreOriginalCommand}"
@@ -396,6 +402,9 @@
                 <ToggleButton Margin="4,0,0,0" Padding="10,5" Content="Kept" IsChecked="{Binding ShowKeptOnly, Mode=TwoWay}"
                               Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}"
                               ToolTip="Show only the looks in the Keep folder" AutomationProperties.Name="Kept" />
+                <Button Margin="8,0,0,0" Padding="10,5" Content="Move all kept back" Command="{Binding MoveAllKeptBackCommand}"
+                        Visibility="{Binding ShowKeptOnly, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Stage moving everything in the Keep folder back into AddonPackages, as one group on the Pending screen" />
             </StackPanel>
                 <ItemsControl DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" ItemsSource="{Binding Chips}" Focusable="False">
                     <ItemsControl.ItemsPanel>

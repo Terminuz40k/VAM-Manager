@@ -5,7 +5,7 @@ using VarManager.Core.Packages;
 namespace VarManager.Core.Pending;
 
 /// <summary>Where things live, for the space summary and the VaM check.</summary>
-public sealed record QueueLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox);
+public sealed record QueueLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox, string? Keep = null, string? ToBeDeleted = null);
 
 /// <summary>
 /// The pending changes queue (CLAUDE.md hard rule 4, docs/UI.md). Features stage entries; nothing
