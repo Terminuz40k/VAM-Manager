@@ -49,7 +49,7 @@ public sealed class PendingSectionViewModelTests : IDisposable
             _queue.Stage("Disable", $"Disable {name}", [PendingStep.Recycle(Addon(name, size))], group: "Disable · creator Kestrel");
         _queue.Stage("Disable", "Disable Velvet.Noor.1", [PendingStep.Recycle(Addon("Velvet.Noor.1.var", 500))]);
 
-        Assert.Equal(["Disable · creator Kestrel · 2 · 2,9 KB", "Disable · 1 · 500 B"],
+        Assert.Equal(["Disable · creator Kestrel · 2 · 2,9 KB", "Archive · 1 · 500 B"],
             vm.Groups.Select(g => g.Header.Replace('.', ',')));
 
         vm.Groups[0].RemoveAllCommand.Execute(null);
@@ -88,7 +88,7 @@ public sealed class PendingSectionViewModelTests : IDisposable
         Assert.Equal(["Needed by 3 enabled packages"], disable.Warnings);
         Assert.StartsWith(PendingQueue.ConflictPrefix, disable.Conflict);
         Assert.StartsWith("Move ", Assert.Single(disable.Steps).Text);
-        Assert.Equal("Archive · 1 · 100 B", vm.Groups[0].Header);
+        Assert.Equal("Copy to archive · 1 · 100 B", vm.Groups[0].Header);
         Assert.Equal("3 changes · 300 B", vm.Summary);
     }
 

@@ -94,8 +94,8 @@ public class LookTileTests
         look.Rating = 3;
 
         Assert.Equal("Kestrel · Hana · v3\n♥ ★★★ Preset · 2 missing", LookTile.Text(look, PresetKind.Shipped));
-        Assert.EndsWith("· Archive only", LookTile.Text(Look(installed: false), PresetKind.Shipped));
-        Assert.EndsWith("· Disabled", LookTile.Text(Look(installed: false, disabled: true), PresetKind.Shipped));
+        Assert.EndsWith("· Archived", LookTile.Text(Look(installed: false), PresetKind.Shipped));
+        Assert.EndsWith("· Archived", LookTile.Text(Look(installed: false, disabled: true), PresetKind.Shipped));
     }
 
     [Fact]

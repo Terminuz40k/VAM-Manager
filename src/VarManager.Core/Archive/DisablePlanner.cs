@@ -24,7 +24,8 @@ public sealed record DisablePlanItem(IndexRecord Record, DisablePlanOutcome Outc
 }
 
 /// <summary>
-/// Plans "Disable" (D8-1): a package leaves AddonPackages only against an identical archive copy.
+/// Plans "Disable" (D8-1), shown as "Archive" since R1-2; the stored action name stays "Disable".
+/// A package leaves AddonPackages only against an identical archive copy.
 /// If the archive has none, the entry copies it there first: to the creator folder, or, when a
 /// different file already has that name, to <c>_reuploads\&lt;date&gt;\</c> (hard rule 1). The delete
 /// step names the archive copy, so Apply compares SHA-256 before anything is deleted (hard rule 2).
@@ -61,7 +62,7 @@ public sealed class DisablePlanner
     private DisablePlanItem PlanOne(IndexRecord record, string archiveRoot, PackageIndex index)
     {
         if (record.Location != PackageLocation.AddonPackages)
-            return Skip(record, "Only installed packages can be disabled.");
+            return Skip(record, "Only installed packages can be archived.");
         if (ArchiveStatusResolver.For(record, index) is { State: ArchiveState.Archived, MatchedCopy: { } copy })
             return new DisablePlanItem(record, DisablePlanOutcome.Staged, copy.Path, NeedsCopy: false);
         // A stripped package isn't archived itself: its original is, and the log can rebuild it.
@@ -126,7 +127,7 @@ public sealed class DisablePlanner
             if (!queued.Add(path))
                 continue;
             var name = item.Record.FullName ?? Path.GetFileNameWithoutExtension(path);
-            queue.Stage(Action, $"Disable {name}", Steps(item), warnings?.Invoke(item.Record), group);
+            queue.Stage(Action, $"Archive {name}", Steps(item), warnings?.Invoke(item.Record), group);
             staged++;
         }
         return staged;
@@ -144,14 +145,11 @@ public sealed class DisablePlanner
             : [PendingStep.Delete(path, item.ArchiveCopy!, item.Derived)];
     }
 
-    /// <summary>"Staged 3 to disable (1 archived first) · 1 skipped: …".</summary>
+    /// <summary>"Staged 3 to archive · 1 skipped: …". Nothing moves before Apply on the Pending screen.</summary>
     public static string Notice(IReadOnlyList<DisablePlanItem> plan, int staged)
     {
         var parts = new List<string>();
-        var copies = plan.Count(i => i.Outcome == DisablePlanOutcome.Staged && i.NeedsCopy);
-        parts.Add(staged == 0 ? "Nothing new to disable"
-            : copies > 0 ? $"Staged {staged:N0} to disable ({copies:N0} archived first)"
-            : $"Staged {staged:N0} to disable");
+        parts.Add(staged == 0 ? "Nothing new to archive" : $"Staged {staged:N0} to archive: apply it on the Pending screen");
         var queuedBefore = plan.Count(i => i.Outcome == DisablePlanOutcome.Staged) - staged;
         if (queuedBefore > 0)
             parts.Add($"{queuedBefore:N0} already in the queue");
@@ -223,15 +221,15 @@ public static class EnablePlanner
             if (!queued.Add(Path.GetFullPath(item.Destination!)))
                 continue;
             var name = item.Record.FullName ?? Path.GetFileNameWithoutExtension(item.Record.Path);
-            queue.Stage(Action, $"Enable {name}", [PendingStep.Copy(item.Record.Path, item.Destination!)], group: group);
+            queue.Stage(Action, $"Restore {name}", [PendingStep.Copy(item.Record.Path, item.Destination!)], group: group);
             staged++;
         }
         return staged;
     }
 
-    /// <summary>"Staged 2 to enable · 1 already installed".</summary>
+    /// <summary>"Staged 2 to restore · 1 already installed".</summary>
     public static string Notice(IReadOnlyList<RestorePlanItem> plan, int staged) =>
-        RestorePlanner.Notice(plan, staged).Replace("to restore", "to enable").Replace("Nothing new to restore", "Nothing new to enable");
+        RestorePlanner.Notice(plan, staged);
 }
 
 /// <summary>

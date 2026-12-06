@@ -65,8 +65,8 @@ public sealed class DisableActionTests : IDisposable
     {
         _library.Selection.Select([Row("Hana"), Row("Noor"), Row("Away")]);
 
-        Assert.Equal("Disable 2", _library.DisableButtonText);
-        Assert.Equal("Enable", _library.EnableButtonText);
+        Assert.Equal("Archive 2", _library.DisableButtonText);
+        Assert.Equal("Restore", _library.EnableButtonText);
         await _library.DisableSelectedAsync();
 
         Assert.Equal(["Hana", "Noor"], _disabled.Select(r => r.Package));
@@ -77,14 +77,14 @@ public sealed class DisableActionTests : IDisposable
     public void A_package_disabled_here_shows_as_disabled_and_can_be_filtered()
     {
         Assert.True(Row("Away").IsDisabled);
-        Assert.Equal("Disabled", Row("Away").NotInstalledText);
+        Assert.Equal("Archived", Row("Away").NotInstalledText);
         Assert.False(Row("Grove").IsDisabled);
-        Assert.Equal("Archive", Row("Grove").NotInstalledText);
+        Assert.Equal("Archived", Row("Grove").NotInstalledText);
 
         _library.DisabledOnly = true;
 
         Assert.Equal(["Away"], _library.Rows.Select(r => r.Package));
-        Assert.Equal("Disabled", Assert.Single(_library.Chips).Label);
+        Assert.Equal("Archived by Var Manager", Assert.Single(_library.Chips).Label);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class DisableActionTests : IDisposable
         await Task.Yield();
 
         Assert.Equal((BulkGroup.Creator("Kestrel"), true), Assert.Single(asked));
-        Assert.Equal("Staged Disable · creator Kestrel", library.Notice);
+        Assert.Equal("Staged Archive · creator Kestrel", library.Notice);
 
         library.Selection.SelectAll();
         Assert.Null(library.SelectedCreator);

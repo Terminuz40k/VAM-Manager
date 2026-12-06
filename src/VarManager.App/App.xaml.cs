@@ -168,7 +168,7 @@ public partial class App : Application
                 return "Choose your VaM folder in Settings first.";
             var archived = BulkSelection.Enableable(index, pick);
             if (archived.Count == 0)
-                return $"Nothing to enable for {group.Kind} {group.Name}: everything is installed or not archived.";
+                return $"Nothing to restore for {group.Kind} {group.Name}: everything is installed or not archived.";
             var enable = EnablePlanner.Plan(archived, addon, index, user.Disabled);
             return EnablePlanner.Notice(enable, EnablePlanner.Stage(queue, enable, group.Label(disable: false)));
         }
@@ -571,7 +571,7 @@ public partial class App : Application
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                MessageBox.Show($"user.json couldn't be saved, so Enable may not know where disabled packages were: {ex.Message}",
+                MessageBox.Show($"user.json couldn't be saved, so Restore may not know where archived packages came from: {ex.Message}",
                     "Var Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             try

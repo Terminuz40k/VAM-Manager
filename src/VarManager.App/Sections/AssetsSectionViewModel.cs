@@ -93,8 +93,8 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     /// <summary>Asset packages (not looks) whose items are all unused and that nothing installed depends on.</summary>
     public IReadOnlyList<IndexRecord> UnusedPackages => _unusedPackages;
 
-    /// <summary>"Disable 3 packages with nothing used", shown with "Unused only".</summary>
-    public string DisableUnusedText => _unusedPackages.Count == 1 ? "Disable 1 package with nothing used" : $"Disable {_unusedPackages.Count:N0} packages with nothing used";
+    /// <summary>"Archive 3 packages with nothing used", shown with "Unused only".</summary>
+    public string DisableUnusedText => _unusedPackages.Count == 1 ? "Archive 1 package with nothing used" : $"Archive {_unusedPackages.Count:N0} packages with nothing used";
 
     public bool CanDisableUnused => DisableGroupStager is not null && _unusedPackages.Count > 0 && _unusedOnly;
 
@@ -138,7 +138,7 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         try
         {
             var records = _unusedPackages.SelectMany(p => AssetCatalog.Installed(_index, p)).ToList();
-            Notice = await stage(records, $"Disable asset packages with nothing used ({_unusedPackages.Count:N0})");
+            Notice = await stage(records, $"Archive asset packages with nothing used ({_unusedPackages.Count:N0})");
         }
         finally
         {
@@ -484,7 +484,7 @@ public sealed class AssetDetailViewModel
 
     public string DisableNote => Tile.Entry.IsUnused
         ? "Takes the whole package out of AddonPackages, every item in it, archived first. Nothing changes until you apply it on the Pending screen."
-        : "Something uses this item. Disable warns you on the Pending screen about what would break. The whole package goes, archived first.";
+        : "Something uses this item. Archive warns you on the Pending screen about what would break. The whole package goes to the archive.";
 
     /// <summary>Your own scenes and presets that use it; each shows in Explorer.</summary>
     public IReadOnlyList<PackageLinkViewModel> OwnUses { get; }

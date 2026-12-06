@@ -83,7 +83,7 @@ public sealed class CleanupSectionViewModelTests
         await vm.LoadAsync();
         vm.Unused[0].IsChecked = true;
 
-        Assert.Equal("Disable 1 selected", vm.StageSelectedText);
+        Assert.Equal("Archive 1 selected", vm.StageSelectedText);
         vm.StageSelectedCommand.Execute(null);
         await Task.Yield();
 
@@ -100,7 +100,7 @@ public sealed class CleanupSectionViewModelTests
         await vm.LoadAsync();
         vm.List = CleanupList.OldVersions;
 
-        Assert.Equal("Disable all 1", vm.StageAllText);
+        Assert.Equal("Archive all 1", vm.StageAllText);
         vm.StageAllCommand.Execute(null);
         await Task.Yield();
 

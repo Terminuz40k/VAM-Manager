@@ -61,7 +61,6 @@ The window layout, the grid and list views and the pending changes queue are des
 - Status per package: installed only, archived only, both, or both but different (hash mismatch).
 - Keeps every version of every package; old versions only ever leave AddonPackages, never the archive.
 - **Re-uploads:** a file with the same name as an archived one but different contents (a silent re-upload by the creator) is kept too, under `<Creator>\_reuploads\<yyyy-MM-dd>\` with its original filename. The main creator folder keeps the first copy. Identical files (same hash) are never stored twice.
-- Packages that are installed but not archived can be archived in one click.
 - The archive copy is the untouched original. Strip and de-bloat use it as their backup, and restore copies it back.
 
 ### 4. Inbox
@@ -75,9 +74,10 @@ The window layout, the grid and list views and the pending changes queue are des
 - Suggests an action per file: Import (move it into AddonPackages; no archive copy is kept), Archive only (move it to the archive), or Delete (for duplicates). For a re-upload: Keep both and stay on the installed file (default), Keep both and switch to the re-upload, or Skip. "Keep both" moves the re-upload to the archive under `_reuploads`; switching instead archives the installed file (as Disable does) and moves the re-upload into its place. Nothing runs without your confirmation, one file at a time or in bulk.
 - New imports show their missing dependencies right away.
 
-### 5. Enable/disable packages
+### 5. Archive and restore packages
 
-- Disabling removes a package from AddonPackages; the archive copy stays. Enabling copies it back.
+- **Archive** (called Disable before R1-2) takes a package out of AddonPackages into the archive: it is deleted against an identical archive copy, or copied there first. **Restore** (called Enable) copies it back into the AddonPackages subfolder it came from; the archive copy stays, because the archive is append-only. In the code and the stored data the actions keep their old names, "Disable" and "Enable".
+- Archived packages stay in Looks and Library, greyed out with an "Archived" badge.
 - Works per package, per creator, per tag or per collection.
 - Warns when the package being disabled is a dependency of an enabled package or of your own scenes.
 

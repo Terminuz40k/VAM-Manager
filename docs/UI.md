@@ -32,7 +32,7 @@ A sidebar on the left, the content in the middle, a detail pane on the right, an
 | Pending (5) | |Anna ●| |Look  | |      | |      |     | Used by: 0       |
 | Log         | |★★★★ ♥| |      | |      | |      |     | Tags: blonde     |
 |             | +------+ +------+ +------+ +------+     | Contents …       |
-| Settings    |                                         | [Archive][Disable]|
+| Settings    |                                         | [Archive][Restore]|
 +-------------+-----------------------------------------+------------------+
 | Scanned 16:52  [Refresh] │ 6,214 pkgs · 412 GB │ archive 8,903 · 790 GB │
 | 3 selected · 1.2 GB      │ ● VaM is running — file actions blocked     │
@@ -45,7 +45,7 @@ A sidebar on the left, the content in the middle, a detail pane on the right, an
 | --- | --- | --- |
 | Library | every package, grid or list | D3 |
 | Looks | the library filtered to look packages, with preset and physics badges | D6 |
-| Assets | a tile per installed hair or clothing item, with its own thumbnail and how many packages use it ("Used by N" or "Unused"); search by name, creator, package or tag; Hair / Clothing, Female / Male, sort by name, creator or most used, "Unused only", and items bundled in looks only when asked for. The detail pane shows the item, its package and tags, the packages and your own files that use it, and Disable package. With "Unused only", one button stages Disable for every asset package with nothing used | D15 |
+| Assets | a tile per installed hair or clothing item, with its own thumbnail and how many packages use it ("Used by N" or "Unused"); search by name, creator, package or tag; Hair / Clothing, Female / Male, sort by name, creator or most used, "Unused only", and items bundled in looks only when asked for. The detail pane shows the item, its package and tags, the packages and your own files that use it, and Archive package. With "Unused only", one button stages Archive for every asset package with nothing used | D15 |
 | Inbox (n) | new files in the inbox folder, classified, as a list or as tiles with thumbnails (D14-4), each with an action dropdown in the list; re-uploads open a comparison in the detail pane (size, date, hash) with Keep both / switch / Skip; with several files selected the detail pane sets one action for all of them | D5 |
 | Archive | archive status and archive actions | D4 |
 | Cleanup | unused, old versions, duplicates | D9 |
@@ -75,7 +75,7 @@ Left to right:
 - **Grid and list modes,** switched with a toggle. The grid is the default. The chosen mode is remembered per section.
 - **One tile per package** (Creator.Package): its newest installed version, else its newest, with a "N versions" badge. The detail pane lists the other versions; clicking one shows every version and selects it. Filters → "Show every version" lists every file; remembered per section. Favorites, ratings and tags belong to the package, so all its versions share them.
 - **Grid tiles** show the thumbnail, creator and package name (two lines, trimmed), status badges, favorite and rating.
-  - Badges, as small icons in a corner: missing dependencies (red), no preset (looks only: neither a shipped preset nor one the plugin generated), preset created (green, looks the plugin made a preset for), can be de-bloated (amber, with the number of bundled items whose original is installed; switched off per look in its detail pane), archive status (not archived / differs), disabled.
+  - Badges, as small icons in a corner: missing dependencies (red), no preset (looks only: neither a shipped preset nor one the plugin generated), preset created (green, looks the plugin made a preset for), can be de-bloated (amber, with the number of bundled items whose original is installed; switched off per look in its detail pane), archive status (not archived / differs). Archived packages (not installed) stay in the grid, greyed out, with an "Archived" badge (R1-2).
   - Packages without a thumbnail show a placeholder with the creator's initials.
 - **Tile size:** a slider above the grid scales tiles continuously. The size is remembered.
 - **List mode:** a sortable table with creator, package, version, size, location, dependency status, archive status, favorite and rating. Column widths and sort order are remembered.
@@ -99,7 +99,7 @@ Left to right:
 
 Every file action goes through the queue. Nothing touches the disk until you press Apply.
 
-1. **Stage.** Action buttons and menus add entries to the queue instead of acting right away: "Archive", "Disable", "Delete duplicate" and so on. The Pending badge counts the entries. You can keep browsing and staging across sections.
+1. **Stage.** Action buttons and menus add entries to the queue instead of acting right away: "Archive", "Restore", "Delete" and so on. "Archive" takes a package out of AddonPackages into the archive; "Restore" puts it back (R1-2). The Pending badge counts the entries. You can keep browsing and staging across sections.
 2. **Review.** The Pending screen lists the entries grouped by action: package, from → to, size. For each entry it shows warnings, for example "needed by 3 enabled packages" or "no archive copy, goes to the Recycle Bin". You can remove entries one by one or clear the queue.
 3. **Dry-run.** A button runs the whole queue as a dry-run and shows exactly which files would be copied, moved or deleted, and the total space freed or used.
 4. **Apply.** Blocked while VaM is running, unless you override with an explicit confirmation. It runs the entries in order with a progress bar and Cancel, and then shows a result per entry: done, skipped or failed with the reason. Everything is written to the action log.

@@ -137,7 +137,8 @@
                     <TextBlock Margin="0,18,0,6" Text="Package" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ContentControl Content="{Binding Package}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
                     <StackPanel Visibility="{Binding CanDisable, Converter={StaticResource BoolToVisibility}}">
-                        <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Disable package" Command="{Binding DisableCommand}" />
+                        <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Archive package" Command="{Binding DisableCommand}"
+                                ToolTip="Stage taking the whole package out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
                         <TextBlock Margin="0,6,0,0" FontSize="12" Text="{Binding DisableNote}" Style="{StaticResource SecondaryText}" />
                     </StackPanel>
                     <StackPanel Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}">
@@ -185,12 +186,10 @@
                 <TextBlock Margin="0,2,0,0" Text="{Binding SizeText, StringFormat=Total size {0}}" Style="{StaticResource SecondaryText}" />
                 <WrapPanel Margin="0,12,0,0">
                     <Button Margin="0,0,8,8" Padding="10,4" Content="Copy names" Command="{Binding CopyNamesCommand}" />
-                    <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.ArchiveButtonText}" Command="{Binding Actions.ArchiveCommand}"
-                            ToolTip="Stage copies to the archive. Nothing is copied until you apply them on the Pending screen." />
                     <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.DisableButtonText}" Command="{Binding Actions.DisableCommand}"
-                            ToolTip="Stage taking them out of AddonPackages, archived first if needed. Nothing changes until you apply it." />
+                            ToolTip="Stage taking them out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
                     <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.EnableButtonText}" Command="{Binding Actions.EnableCommand}"
-                            ToolTip="Stage copies of archive-only packages into AddonPackages. Nothing is copied until you apply them." />
+                            ToolTip="Stage putting archived packages back in AddonPackages. Nothing changes until you apply it on the Pending screen." />
                 </WrapPanel>
                 <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
                 <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource CollectionEditorTemplate}" Focusable="False" />
