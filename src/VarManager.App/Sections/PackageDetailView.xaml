@@ -141,6 +141,13 @@
                                 <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="12"
                                         Content="Open original" Command="{Binding OpenOriginalCommand}"
                                         Visibility="{Binding CanOpenOriginal, Converter={StaticResource BoolToVisibility}}" />
+                                <!-- R1-6: a morph or texture to the same path in the VaM folder, for other looks. -->
+                                <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="12"
+                                        Content="Extract to VaM" Command="{Binding ExtractCommand}" ToolTip="{Binding ExtractToolTip}"
+                                        Visibility="{Binding CanExtract, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Margin="0,2,0,0" Text="{Binding ExtractNotice}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Visibility="{Binding HasExtractNotice, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding CanDebloat}" Value="True">

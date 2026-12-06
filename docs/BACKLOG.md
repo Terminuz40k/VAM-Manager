@@ -932,3 +932,14 @@ Acceptance criteria:
 - [x] Skin splits into Diffuse, Specular, Gloss, Normal, Detail, Decal and Other, by the slot the look's scenes and presets put each texture in, else by its file name (faceD, Torso_Normal, Lips Decal)
 - [x] Presets (.vap under Custom/Atom/Person, older .json under Saves/Person) are listed by type (Appearance, Pose, Skin, ...)
 - [x] Each item keeps its status (de-bloatable, differs, in your archive, made for this look) and Open original
+
+#### R1-6 Extract bundled morphs and textures
+
+User request: take a morph or skin texture out of a look before archiving it, so other characters can use it. A morph is a .vmi and a .vmb, and goes to the same folder as in the package, for example Custom\Atom\Person\Morphs\female_genitalia.
+
+Acceptance criteria:
+- [x] A bundled morph or texture with no original installed has Extract to VaM in the folder view; hair and clothing aren't offered
+- [x] Extract stages a pending change that writes the morph's .vmi and .vmb (or the texture) to the same path under the VaM folder on Apply
+- [x] The package is only read; a file already in the VaM folder is never overwritten (refused when staging, and again on Apply); nothing is written into the archive or outside the VaM folder
+- [x] Each written file is checked against the package by SHA-256 and gets an action log entry; dry run writes nothing
+- [x] A staged extract survives a restart (stored additively in pending.json)

@@ -18,6 +18,8 @@ public enum PendingStepKind
     Repack,
     /// <summary>Put the archive original (<see cref="PendingStep.ArchiveCopy"/>) back over a changed package.</summary>
     RestoreOriginal,
+    /// <summary>Write one file from inside the package (<see cref="PendingStep.Entry"/>) to a new loose file (R1-6).</summary>
+    Extract,
 }
 
 /// <summary>
@@ -40,6 +42,9 @@ public sealed record PendingStep
     /// <summary>For <see cref="PendingStepKind.Delete"/> of a stripped package: it goes against its logged original (D11-3).</summary>
     public RepackDerivation? Derived { get; init; }
 
+    /// <summary>For <see cref="PendingStepKind.Extract"/>: the file inside the package, as "Custom/Atom/...".</summary>
+    public string? Entry { get; init; }
+
     public long? SourceSize { get; init; }
 
     public DateTime? SourceModifiedUtc { get; init; }
@@ -58,6 +63,9 @@ public sealed record PendingStep
 
     public static PendingStep RestoreOriginal(string path, string archiveCopy) =>
         new() { Kind = PendingStepKind.RestoreOriginal, Source = path, ArchiveCopy = archiveCopy };
+
+    public static PendingStep Extract(string package, string entry, string destination) =>
+        new() { Kind = PendingStepKind.Extract, Source = package, Entry = entry, Destination = destination };
 
     /// <summary>True when the step takes the source away (it is gone from its place afterwards).</summary>
     public bool RemovesSource => Kind is PendingStepKind.Move or PendingStepKind.Delete or PendingStepKind.Recycle;

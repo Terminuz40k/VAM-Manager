@@ -10,6 +10,8 @@ public enum FileOpKind
     Recycle,
     /// <summary>Atomic replace of a file's contents (repack).</summary>
     Replace,
+    /// <summary>Writes one file from inside a package to a new loose file (R1-6); the package is only read.</summary>
+    Extract,
 }
 
 public enum FileOpOutcome

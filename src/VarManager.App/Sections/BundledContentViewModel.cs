@@ -7,11 +7,19 @@ using VarManager.Core.Index;
 namespace VarManager.App.Sections;
 
 /// <summary>One bundled item in the detail pane: what it is, and where its original is.</summary>
-public sealed class BundledItemViewModel
+public sealed class BundledItemViewModel : ObservableObject
 {
-    public BundledItemViewModel(BundledItem item, string lookCreator, Action<IndexRecord> open, Action<string>? openUrl = null)
+    private readonly Func<BundledItem, Task<string>>? _extract;
+    private string? _extractNotice;
+
+    /// <param name="extract">Stages extracting the item to the VaM folder (R1-6) and says what happened; null when it can't be offered.</param>
+    public BundledItemViewModel(BundledItem item, string lookCreator, Action<IndexRecord> open, Action<string>? openUrl = null,
+        Func<BundledItem, Task<string>>? extract = null)
     {
         Item = item;
+        _extract = extract;
+        if (extract is not null && ExtractPlanner.CanExtract(item.Item) && item.Status != MatchStatus.Matched)
+            ExtractCommand = new RelayCommand(() => _ = ExtractAsync());
         OpenOriginalCommand = (item.Original ?? item.Archived) is { } original ? new RelayCommand(() => open(original)) : null;
         Status = item switch
         {
@@ -43,6 +51,40 @@ public sealed class BundledItemViewModel
     public ICommand? OpenOriginalCommand { get; }
 
     public bool CanOpenOriginal => OpenOriginalCommand is not null;
+
+    /// <summary>
+    /// Stages copying a morph (.vmi with its .vmb) or texture to the same path in the VaM folder (R1-6),
+    /// so other looks can use it once the package is archived. Null for hair and clothing, and for an
+    /// item whose original is installed already.
+    /// </summary>
+    public ICommand? ExtractCommand { get; }
+
+    public bool CanExtract => ExtractCommand is not null;
+
+    /// <summary>"Extract to VaM" with where it goes, for the button's tooltip.</summary>
+    public string ExtractToolTip =>
+        $"Stage copying {(Item.Item.Files.Count == 1 ? "this file" : $"its {Item.Item.Files.Count} files")} to {Path.GetDirectoryName(Item.Item.Key.Replace('/', Path.DirectorySeparatorChar))} in your VaM folder, "
+        + "so any look can use it. The package keeps its copy, and nothing is overwritten. Nothing changes until you apply it on the Pending screen.";
+
+    /// <summary>What the last Extract did; null until it is pressed.</summary>
+    public string? ExtractNotice
+    {
+        get => _extractNotice;
+        private set
+        {
+            if (SetProperty(ref _extractNotice, value))
+                OnPropertyChanged(nameof(HasExtractNotice));
+        }
+    }
+
+    public bool HasExtractNotice => _extractNotice is not null;
+
+    public async Task ExtractAsync()
+    {
+        if (_extract is null)
+            return;
+        ExtractNotice = await _extract(Item);
+    }
 
     internal static string KindName(AssetKind kind) => kind switch
     {
@@ -108,6 +150,7 @@ public sealed class BundledContentViewModel : ObservableObject
     private readonly Action<IndexRecord> _open;
     private readonly Action<string>? _openUrl;
     private readonly Action<bool>? _setAccepted;
+    private readonly Func<BundledItem, Task<string>>? _extract;
     private BundleReport? _report;
     private string? _problem;
     private bool _accepted;
@@ -120,8 +163,10 @@ public sealed class BundledContentViewModel : ObservableObject
         Action<IndexRecord> open,
         Action<string>? openUrl = null,
         bool accepted = false,
-        Action<bool>? setAccepted = null)
+        Action<bool>? setAccepted = null,
+        Func<IndexRecord, BundledItem, Task<string>>? extract = null)
     {
+        _extract = extract is null ? null : item => extract(look, item);
         _look = look;
         _load = load;
         _open = open;
@@ -214,7 +259,7 @@ public sealed class BundledContentViewModel : ObservableObject
                 .Select(i => new BundledItemViewModel(i, creator, _open, _openUrl))
                 .ToList();
             Folders = BundleTree.Build(report, report.Contents)
-                .Select(f => new BundleFolderViewModel(f, i => new BundledItemViewModel(i, creator, _open)))
+                .Select(f => new BundleFolderViewModel(f, i => new BundledItemViewModel(i, creator, _open, extract: _extract)))
                 .ToList();
             OwnItems = report.Own
                 .OrderBy(i => i.Item.Kind)

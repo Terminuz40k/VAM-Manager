@@ -171,6 +171,7 @@ public sealed class LogRowViewModel
         FileOpKind.Delete => "Delete",
         FileOpKind.Recycle => "Recycle Bin",
         FileOpKind.Replace => "Repack",
+        FileOpKind.Extract => "Extract",
         _ => kind.ToString(),
     };
 

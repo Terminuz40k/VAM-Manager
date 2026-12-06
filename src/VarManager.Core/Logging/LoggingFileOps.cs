@@ -32,6 +32,9 @@ public sealed class LoggingFileOps : IFileOps
     public FileOpResult Replace(string path, Action<string> write, Func<string, string?>? verify, FileOpOptions options) =>
         Log(_inner.Replace(path, write, verify, options));
 
+    public FileOpResult Extract(string package, string entry, string destination, FileOpOptions options) =>
+        Log(_inner.Extract(package, entry, destination, options));
+
     private FileOpResult Log(FileOpResult result)
     {
         try
