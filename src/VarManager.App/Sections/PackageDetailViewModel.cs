@@ -252,7 +252,12 @@ public sealed class PackageDetailViewModel
         var elsewhere = graph.ResolveElsewhere(reference);
         if (elsewhere is not null)
         {
-            var where = elsewhere.Location == PackageLocation.Inbox ? "In inbox" : "In archive";
+            var where = elsewhere.Location switch
+            {
+                PackageLocation.Inbox => "In inbox",
+                PackageLocation.Keep => "In Keep folder",
+                _ => "In archive",
+            };
             return new PackageLinkViewModel(reference, where, PackageLinkState.Elsewhere, new RelayCommand(() => open(elsewhere)));
         }
         return new PackageLinkViewModel(reference, "Missing", PackageLinkState.Missing, null);

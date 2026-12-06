@@ -88,8 +88,11 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public bool IsInstalled => Locations.Contains(PackageLocation.AddonPackages);
 
-    /// <summary>Tile badge for a package that isn't installed: "Archived" or "Inbox".</summary>
-    public string NotInstalledText => IsInstalled ? "" : Record.Location == PackageLocation.Archive ? "Archived" : LocationName(Record.Location);
+    /// <summary>Tile badge for a package that isn't installed: "Kept", "Archived" or "Inbox".</summary>
+    public string NotInstalledText => IsInstalled ? "" : IsKept ? "Kept" : Record.Location == PackageLocation.Archive ? "Archived" : LocationName(Record.Location);
+
+    /// <summary>In the Keep folder (R1-13), whatever else holds the same package.</summary>
+    public bool IsKept => Locations.Contains(PackageLocation.Keep);
 
     /// <summary>Disabled here (D8-1): archived and taken out of AddonPackages, so Enable puts it back.</summary>
     public bool IsDisabled
@@ -106,6 +109,7 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     {
         PackageLocation.AddonPackages => "AddonPackages",
         PackageLocation.Archive => "Archive",
+        PackageLocation.Keep => "Keep",
         _ => "Inbox",
     };
 

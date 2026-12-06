@@ -772,12 +772,57 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         set => SetPreset(value, PackageLocation.Archive);
     }
 
-    /// <summary>Quick location preset (R1-7): every location.</summary>
+    /// <summary>Quick location preset (R1-7): every location but the Keep folder.</summary>
     public bool ShowAllLocations
     {
-        get => !IsLocationFiltered;
+        get => !IsLocationFiltered && !_state.ShowKept;
         set => SetPreset(value, null);
     }
+
+    /// <summary>
+    /// R1-13: list the looks in the Keep folder. Off by default; while off, a package that is kept
+    /// and not installed isn't listed, whatever else holds it.
+    /// </summary>
+    public bool ShowKept
+    {
+        get => _state.ShowKept;
+        set
+        {
+            if (_state.ShowKept == value)
+                return;
+            _state.ShowKept = value;
+            RaiseLocations();
+            FiltersChanged();
+        }
+    }
+
+    /// <summary>Quick location preset (R1-13): only the Keep folder.</summary>
+    public bool ShowKeptOnly
+    {
+        get => _state.ShowKept && ListedLocations.All(l => !IsShown(l));
+        set
+        {
+            if (value)
+            {
+                _state.ShowKept = true;
+                _state.HiddenLocations = ListedLocations.Select(PackageRowViewModel.LocationName).ToList();
+                FiltersChanged();
+            }
+            RaiseLocations();
+        }
+    }
+
+    /// <summary>Whether anything is in the Keep folder: the Kept choices show only then.</summary>
+    public bool HasKept
+    {
+        get => _hasKept;
+        private set => SetProperty(ref _hasKept, value);
+    }
+
+    private bool _hasKept;
+
+    /// <summary>The locations the Location filter ticks; the Keep folder has its own switch (<see cref="ShowKept"/>).</summary>
+    private static readonly PackageLocation[] ListedLocations = [PackageLocation.AddonPackages, PackageLocation.Archive, PackageLocation.Inbox];
 
     /// <summary>True while any location is unticked.</summary>
     public bool IsLocationFiltered => _state.HiddenLocations is { Count: > 0 };
@@ -1149,8 +1194,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             var installed = group.Where(r => r.Location == PackageLocation.AddonPackages).ToList();
             var shown = installed.Count > 0
                 ? installed
-                // Not installed: show the main archive copy, else a re-upload, else the inbox file.
-                : [group.OrderBy(r => r.Location != PackageLocation.Archive ? 2 : r.IsReupload ? 1 : 0).First()];
+                // Not installed: show the kept file, else the main archive copy, else a re-upload, else the inbox file.
+                : [group.OrderBy(r => r.Location == PackageLocation.Keep ? 0 : r.Location != PackageLocation.Archive ? 3 : r.IsReupload ? 2 : 1).First()];
             foreach (var record in shown)
             {
                 var look = _looks?.Invoke(record);
@@ -1182,6 +1227,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             foreach (var row in files)
                 row.OtherVersions = files.Where(r => r != row).ToList();
         }
+        HasKept = _all.Any(r => r.IsKept);
         BuildFolderTree();
         Apply();
         UpdateRedoOffers(index);
@@ -1219,6 +1265,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (!Rows.Contains(row))
         {
             ClearAll();
+            if (row.IsKept && !row.IsInstalled)
+                ShowKept = true;
             // One row per package: an older version opens as its package's row.
             if (!Rows.Contains(row))
                 row = Rows.FirstOrDefault(r => Text.Equals(PackageKey(r), PackageKey(row)));
@@ -1285,7 +1333,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void ApplyFilter()
     {
         var terms = _searchText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null && !IsFolderFiltered;
+        var filtered = terms.Length == 0 && ActiveFilterCount == 0 && _filter is null && !IsFolderFiltered && (!HasKept || _state.ShowKept);
         var matching = filtered ? _sorted : _sorted.Where(r => Matches(r, terms)).ToList();
         Rows = AllVersions ? matching : OnePerPackage(matching);
         TileRows = TileRow.Chunk(Rows, _gridColumns);
@@ -1318,7 +1366,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_collectionFilter is not null && !row.InCollection(_collectionFilter))
             return false;
-        if (IsLocationFiltered && !row.Locations.Any(IsShown))
+        if (row.IsKept && !row.IsInstalled)
+        {
+            if (!_state.ShowKept)
+                return false;
+        }
+        else if (IsLocationFiltered && !row.Locations.Any(IsShown))
             return false;
         if (IsFolderFiltered && !InSelectedFolder(row))
             return false;
@@ -1341,9 +1394,11 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void UpdateChips()
     {
         Chips.Clear();
-        if (IsLocationFiltered)
+        if (IsLocationFiltered || _state.ShowKept)
         {
-            var shown = Enum.GetValues<PackageLocation>().Where(IsShown).Select(PackageRowViewModel.LocationName).ToList();
+            var shown = ListedLocations.Where(IsShown).Select(PackageRowViewModel.LocationName).ToList();
+            if (_state.ShowKept)
+                shown.Add("Kept");
             var label = shown.Count == 0 ? "Location: none" : "Location: " + string.Join(", ", shown);
             Chips.Add(new FilterChip(label, new RelayCommand(ShowAllLocationsNow)));
         }
@@ -1382,6 +1437,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         OnPropertyChanged(nameof(RatingFilter));
         OnPropertyChanged(nameof(FavoritesOnly));
         _state.HiddenLocations = null;
+        _state.ShowKept = false;
         RaiseLocations();
         OnPropertyChanged(nameof(MissingOnly));
         OnPropertyChanged(nameof(UnreadableOnly));
@@ -1493,7 +1549,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     }
 
     private bool IsOnly(PackageLocation location) =>
-        IsShown(location) && Enum.GetValues<PackageLocation>().Where(l => l != location).All(l => !IsShown(l));
+        !_state.ShowKept && IsShown(location) && ListedLocations.Where(l => l != location).All(l => !IsShown(l));
 
     /// <summary>
     /// A preset button was pressed: show only <paramref name="only"/>, or everything when null. Unpressing
@@ -1504,8 +1560,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (value)
         {
             _state.HiddenLocations = only is { } keep
-                ? Enum.GetValues<PackageLocation>().Where(l => l != keep).Select(PackageRowViewModel.LocationName).ToList()
+                ? ListedLocations.Where(l => l != keep).Select(PackageRowViewModel.LocationName).ToList()
                 : null;
+            _state.ShowKept = false;
             FiltersChanged();
         }
         RaiseLocations();
@@ -1514,6 +1571,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void ShowAllLocationsNow()
     {
         _state.HiddenLocations = null;
+        _state.ShowKept = false;
         RaiseLocations();
         FiltersChanged();
     }
@@ -1527,6 +1585,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         OnPropertyChanged(nameof(ShowInstalledOnly));
         OnPropertyChanged(nameof(ShowArchivedOnly));
         OnPropertyChanged(nameof(ShowAllLocations));
+        OnPropertyChanged(nameof(ShowKept));
+        OnPropertyChanged(nameof(ShowKeptOnly));
     }
 
     private void UpdateGridColumns()

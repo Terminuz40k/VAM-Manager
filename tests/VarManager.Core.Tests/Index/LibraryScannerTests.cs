@@ -41,6 +41,28 @@ public class LibraryScannerTests : IDisposable
     }
 
     [Fact]
+    public void The_Keep_folder_is_scanned_recursively_as_its_own_location_and_saved_as_keep()
+    {
+        var keep = Directory.CreateDirectory(_temp.Combine("Keep")).FullName;
+        new VarBuilder("Kestrel", "Hana", 3).Build(keep);
+        new VarBuilder("Velvet", "Noor", 1).Build(Path.Combine(keep, "Later"));
+        new VarBuilder("Kestrel", "Hana", 3).Build(Path.Combine(_archive, "Kestrel"));
+
+        var index = new LibraryScanner().FullScan(new ScanLocations(_addon, _archive, _inbox, keep)).Index!;
+
+        Assert.Equal(3, index.Count);
+        Assert.Equal(PackageLocation.Keep, index.ByPath(Path.Combine(keep, "Kestrel.Hana.3.var"))!.Location);
+        Assert.Equal(PackageLocation.Keep, index.ByFullName("Velvet.Noor.1").Single().Location);
+        Assert.Equal(2, index.ByFullName("Kestrel.Hana.3").Count);
+
+        var data = Directory.CreateDirectory(_temp.Combine("Data")).FullName;
+        var store = new IndexStore(data);
+        store.Save(index);
+        Assert.Contains("\"keep\"", File.ReadAllText(store.FilePath));
+        Assert.Equal(PackageLocation.Keep, store.Load().Index!.ByFullName("Velvet.Noor.1").Single().Location);
+    }
+
+    [Fact]
     public void AddonPackages_is_scanned_recursively_and_the_inbox_only_at_its_top_level()
     {
         new VarBuilder("A", "Deep", 1).Build(Path.Combine(_addon, "a", "b", "c"));

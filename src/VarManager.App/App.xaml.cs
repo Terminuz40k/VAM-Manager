@@ -695,7 +695,7 @@ public partial class App : Application
     }
 
     private static ScanLocations LocationsFrom(FolderValidation folders) =>
-        new(folders.Vam?.AddonPackages, folders.ArchiveRoot, folders.InboxFolder);
+        new(folders.Vam?.AddonPackages, folders.ArchiveRoot, folders.InboxFolder, folders.Keep);
 
     /// <summary>Opens Explorer with the file selected. Opening a window, not a file action.</summary>
     private static void ShowInExplorer(string path)

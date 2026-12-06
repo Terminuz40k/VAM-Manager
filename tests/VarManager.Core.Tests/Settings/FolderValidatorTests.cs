@@ -48,6 +48,23 @@ public class FolderValidatorTests : IDisposable
     }
 
     [Fact]
+    public void The_Keep_folder_is_optional_and_kept_apart_from_the_others()
+    {
+        Assert.Null(Validate(_vam, _archive, _inbox).Keep);
+        var separate = Directory.CreateDirectory(_temp.Combine("Keep")).FullName;
+        Assert.Equal(separate, FolderValidator.Validate(new FolderSettings { VamRoot = _vam, ArchiveRoot = _archive, KeepFolder = separate }).Keep);
+
+        var trash = Directory.CreateDirectory(_temp.Combine("Trash")).FullName;
+        foreach (var inside in new[] { Path.Combine(_vam, "AddonPackages", "Keep"), Path.Combine(_archive, "Keep"), Path.Combine(_inbox, "Keep"), Path.Combine(trash, "Keep") })
+        {
+            Directory.CreateDirectory(inside);
+            var result = FolderValidator.Validate(new FolderSettings { VamRoot = _vam, ArchiveRoot = _archive, InboxFolder = _inbox, ToBeDeletedFolder = trash, KeepFolder = inside });
+            Assert.NotNull(result.ProblemFor(FolderField.Keep));
+            Assert.Null(result.Keep);
+        }
+    }
+
+    [Fact]
     public void Empty_settings_ask_only_for_the_VaM_folder()
     {
         var result = FolderValidator.Validate(new FolderSettings());

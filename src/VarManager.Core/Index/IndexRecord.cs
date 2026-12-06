@@ -11,6 +11,8 @@ public enum PackageLocation
     AddonPackages,
     Archive,
     Inbox,
+    /// <summary>The Keep folder (R1-13): looks parked out of VaM while the user sorts. Added last; stored as "keep".</summary>
+    Keep,
 }
 
 /// <summary>

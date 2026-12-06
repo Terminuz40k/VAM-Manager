@@ -202,6 +202,7 @@ public sealed class MissingRowViewModel
     {
         PackageLocation.Archive => "In archive",
         PackageLocation.Inbox => "In inbox",
+        PackageLocation.Keep => "In Keep folder",
         _ => "",
     };
 
@@ -263,9 +264,12 @@ public sealed class MissingDetailViewModel
     public bool CanRestore => RestoreCommand is not null;
 
     /// <summary>What can be done with the copy.</summary>
-    public string CopyNote => Row.Missing.AvailableElsewhere?.Location == PackageLocation.Inbox
-        ? "It is in the inbox: import it from there."
-        : "Restoring copies it into AddonPackages; the archive keeps its copy.";
+    public string CopyNote => Row.Missing.AvailableElsewhere?.Location switch
+    {
+        PackageLocation.Inbox => "It is in the inbox: import it from there.",
+        PackageLocation.Keep => "It is in the Keep folder: move it back from there.",
+        _ => "Restoring copies it into AddonPackages; the archive keeps its copy.",
+    };
 
     public MissingRowViewModel Row { get; }
 
