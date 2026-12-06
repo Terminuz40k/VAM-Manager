@@ -908,3 +908,13 @@ Acceptance criteria:
 - [x] Removing duplicates moves the extras there instead of the Recycle Bin when they have no identical archive copy
 - [x] Nothing in the app deletes a file from AddonPackages except against an identical archive copy (or a stripped file against its logged original, D11-3); CLAUDE.md's hard rules say so
 - [x] Packages that are only in the archive can't be deleted from the app (the archive is append-only)
+
+#### R1-4 Bundled content finds originals in the archive
+
+Using 0.9 showed that "Search the Hub" for a bundled item never finds anything: the Hub lists packages, not the files inside them. The user chose to check the archive first.
+
+Acceptance criteria:
+- [x] A bundled item from another creator with no original installed is compared with the archived packages too (not looks), by content as de-bloat does
+- [x] When one holds an identical copy, the item says "Original in your archive: Creator.Package.N", and Open original goes to that package in the Library, where Restore puts it back
+- [x] The header counts those items ("2 in your archive"), and they get no Hub search
+- [x] De-bloat still only repoints to installed originals; the archive check only runs when something isn't installed

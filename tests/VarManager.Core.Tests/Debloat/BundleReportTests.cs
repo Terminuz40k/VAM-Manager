@@ -53,6 +53,29 @@ public sealed class BundleReportTests
     }
 
     [Fact]
+    public void An_item_not_installed_names_the_archived_package_that_has_it_and_skips_the_Hub()
+    {
+        var look = new IndexRecord { Path = "Kestrel.Hana.1.var", Location = PackageLocation.AddonPackages, FullName = "Kestrel.Hana.1", Creator = "Kestrel", Package = "Hana", Version = 1 };
+        var archived = new IndexRecord { Path = @"D:\Archive\Moss\Moss.Dresses.1.var", Location = PackageLocation.Archive, FullName = "Moss.Dresses.1", Creator = "Moss", Package = "Dresses", Version = 1 };
+        var none = new Dictionary<string, string>();
+        const string dress = "Custom/Clothing/Female/Moss/Dress/Dress.vam";
+        const string choker = "Custom/Clothing/Female/Moss/Choker/Choker.vam";
+        const string own = "Custom/Clothing/Female/Kestrel/Top/Top.vam";
+        ItemMatch Match(string key, MatchStatus status, IndexRecord? target = null) => new(Item(AssetKind.Clothing, key), status, target, none, 10);
+
+        var report = BundleReport.Build(look,
+            [Match(dress, MatchStatus.Unmatched), Match(choker, MatchStatus.Unmatched), Match(own, MatchStatus.Unmatched)],
+            [Match(dress, MatchStatus.Matched, archived), Match(choker, MatchStatus.Unmatched), Match(own, MatchStatus.Matched, archived)]);
+
+        Assert.Equal(["Dress", "Choker"], report.NotInstalled.Select(i => i.Name));
+        Assert.Same(archived, report.NotInstalled[0].Archived);
+        Assert.Null(report.NotInstalled[1].Archived);
+        Assert.Null(Assert.Single(report.Own).Archived);
+        Assert.Null(HubSearch.Url(report.NotInstalled[0]));
+        Assert.NotNull(HubSearch.Url(report.NotInstalled[1]));
+    }
+
+    [Fact]
     public void Hair_and_clothing_take_their_name_and_creator_from_their_vam()
     {
         const string dress = "Custom/Clothing/Female/Packs/Dress/Dress.vam";

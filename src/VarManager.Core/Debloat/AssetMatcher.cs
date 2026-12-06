@@ -42,15 +42,20 @@ public sealed class AssetMatcher
     }
 
     /// <param name="canBeTarget">Which installed packages may be repointed to; the app passes "not a look".</param>
-    public IReadOnlyList<ItemMatch> Match(IndexRecord look, PackageIndex index, Func<IndexRecord, bool>? canBeTarget = null, CancellationToken cancellationToken = default)
+    /// <param name="location">
+    /// Where to look for originals: AddonPackages for de-bloat, or the archive to tell the user an
+    /// original they don't have installed is archived (R1-4). Only installed originals are ever repointed to.
+    /// </param>
+    public IReadOnlyList<ItemMatch> Match(IndexRecord look, PackageIndex index, Func<IndexRecord, bool>? canBeTarget = null, CancellationToken cancellationToken = default,
+        PackageLocation location = PackageLocation.AddonPackages)
     {
         var lookEntries = _cache.Entries(look).ToDictionary(e => e.Path, StringComparer.OrdinalIgnoreCase);
         var items = AssetGrouper.Group(lookEntries.Keys);
         if (items.Count == 0)
             return [];
 
-        // Other installed, readable packages; never another version of the look itself.
-        var candidates = index.In(PackageLocation.AddonPackages)
+        // Other readable packages there; never another version of the look itself.
+        var candidates = index.In(location)
             .Where(r => !r.Unreadable && r.Path != look.Path && !string.Equals(r.PackageId, look.PackageId, StringComparison.OrdinalIgnoreCase))
             .Where(r => canBeTarget?.Invoke(r) ?? true)
             .ToList();
