@@ -12,14 +12,13 @@ public sealed class BundledItemViewModel
     public BundledItemViewModel(BundledItem item, string lookCreator, Action<IndexRecord> open, Action<string>? openUrl = null)
     {
         Item = item;
-        OpenOriginalCommand = item.Original is { } original ? new RelayCommand(() => open(original)) : null;
-        HubSearchUrl = HubSearch.Url(item);
-        SearchHubCommand = HubSearchUrl is { } url && openUrl is not null ? new RelayCommand(() => openUrl(url)) : null;
+        OpenOriginalCommand = (item.Original ?? item.Archived) is { } original ? new RelayCommand(() => open(original)) : null;
         Status = item switch
         {
             { Status: MatchStatus.Matched } => $"Original installed: {item.Original!.FullName}",
             { Status: MatchStatus.Modified } => "Differs from the installed original, so it stays bundled",
             { IsOwn: true } => $"Made by {lookCreator} for this look",
+            { Archived: { } archived } => $"Original in your archive: {archived.FullName}. Open it to restore it",
             { Creator: { } creator, CreatorKnown: true } => $"No original installed · by {creator}",
             { Creator: { } creator } => $"No original installed · probably by {creator}",
             _ => "No original installed",
@@ -40,18 +39,10 @@ public sealed class BundledItemViewModel
     /// <summary>The item's files as written in the package.</summary>
     public string ToolTip => string.Join(Environment.NewLine, Item.Item.Files);
 
-    /// <summary>Opens the installed original; null when there is none.</summary>
+    /// <summary>Opens the installed or archived original; null when there is none.</summary>
     public ICommand? OpenOriginalCommand { get; }
 
     public bool CanOpenOriginal => OpenOriginalCommand is not null;
-
-    /// <summary>The Hub search for an item with no original installed (D14-9); null for the rest.</summary>
-    public string? HubSearchUrl { get; }
-
-    /// <summary>Opens <see cref="HubSearchUrl"/> in the browser; null when there is none.</summary>
-    public ICommand? SearchHubCommand { get; }
-
-    public bool CanSearchHub => SearchHubCommand is not null;
 
     internal static string KindName(AssetKind kind) => kind switch
     {
@@ -130,8 +121,11 @@ public sealed class BundledContentViewModel : ObservableObject
                 parts.Add($"{_report.CanDebloat.Count:N0} can be de-bloated");
             if (_report.Differs.Count > 0)
                 parts.Add($"{_report.Differs.Count:N0} differ");
-            if (_report.NotInstalled.Count > 0)
-                parts.Add($"{_report.NotInstalled.Count:N0} not installed elsewhere");
+            var archived = _report.NotInstalled.Count(i => i.Archived is not null);
+            if (archived > 0)
+                parts.Add($"{archived:N0} in your archive");
+            if (_report.NotInstalled.Count > archived)
+                parts.Add($"{_report.NotInstalled.Count - archived:N0} not installed elsewhere");
             if (parts.Count == 0)
                 parts.Add("all made for this look");
             return "Bundled content · " + string.Join(", ", parts);
@@ -140,7 +134,7 @@ public sealed class BundledContentViewModel : ObservableObject
 
     /// <summary>What the list means, or why it couldn't be worked out.</summary>
     public string? Summary => _problem
-        ?? (_report is null ? "Comparing what the look carries with your installed packages. The first check reads every installed package and can take a while."
+        ?? (_report is null ? "Comparing what the look carries with your installed packages, then your archive for anything not installed. The first check reads every package and can take a while."
         : _report.Items.Count == 0 ? "The package carries no hair, clothing, morphs or textures."
         : _report.CanDebloat.Count > 0 ? $"De-bloat removes the {(_report.CanDebloat.Count == 1 ? "item" : $"{_report.CanDebloat.Count:N0} items")} with an original installed ({Formatting.Bytes(_report.CanDebloatSize)}) and points the look at the originals."
         : null);

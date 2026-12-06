@@ -606,6 +606,8 @@ User request: for a bundled item whose original isn't installed, a quick way to 
 Acceptance criteria:
 - [x] Items with no original installed have a "Search the Hub" button that opens the browser on a VaM Hub search for the guessed creator and item name
 
+Removed in R1-4 (user decision): the Hub lists packages, not the files in them, so the search never found anything.
+
 ### D15: Assets
 
 Hair and clothing as items of their own, not only as parts of packages (docs/SPEC.md, "Assets"). Morphs and textures stay out: a library has tens of thousands of them, and nothing names them the way a .vam names a hair or clothing item.
@@ -908,3 +910,14 @@ Acceptance criteria:
 - [x] Removing duplicates moves the extras there instead of the Recycle Bin when they have no identical archive copy
 - [x] Nothing in the app deletes a file from AddonPackages except against an identical archive copy (or a stripped file against its logged original, D11-3); CLAUDE.md's hard rules say so
 - [x] Packages that are only in the archive can't be deleted from the app (the archive is append-only)
+
+#### R1-4 Bundled content finds originals in the archive
+
+Using 0.9 showed that "Search the Hub" for a bundled item never finds anything: the Hub lists packages, not the files inside them. The user chose to check the archive first.
+
+Acceptance criteria:
+- [x] A bundled item from another creator with no original installed is compared with the archived packages too (not looks), by content as de-bloat does
+- [x] When one holds an identical copy, the item says "Original in your archive: Creator.Package.N", and Open original goes to that package in the Library, where Restore puts it back
+- [x] The header counts those items ("2 in your archive")
+- [x] The "Search the Hub" button (D14-9) is removed for all items (user decision)
+- [x] De-bloat still only repoints to installed originals; the archive check only runs when something isn't installed

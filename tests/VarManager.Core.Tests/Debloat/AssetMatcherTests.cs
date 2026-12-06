@@ -58,6 +58,25 @@ public class AssetMatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task An_original_only_in_the_archive_is_found_when_asked_for_but_never_by_default()
+    {
+        var archive = Directory.CreateDirectory(_temp.Combine("Archive", "Gale")).FullName;
+        Hair(new VarBuilder("Gale", "Bob", 3), "Custom/Hair/Female/Gale/Bob", "Bob").Build(archive);
+        var look = Hair(new VarBuilder("Kestrel", "Hana", 1).AddScene("Hana"), "Custom/Hair/Female/Gale/Bob", "Bob").Build(_addon);
+        var service = new LibraryService(new IndexStore(_data));
+        await service.RefreshAsync(new ScanLocations(_addon, Path.GetDirectoryName(archive), null));
+        var index = service.Current;
+        var matcher = new AssetMatcher(new AssetHashCache(_data));
+
+        Assert.Equal(MatchStatus.Unmatched, Assert.Single(matcher.Match(index.ByPath(look)!, index)).Status);
+        var archived = Assert.Single(matcher.Match(index.ByPath(look)!, index, location: PackageLocation.Archive));
+
+        Assert.Equal(MatchStatus.Matched, archived.Status);
+        Assert.Equal(PackageLocation.Archive, archived.Target!.Location);
+        Assert.Equal("Gale.Bob.3", archived.Target.FullName);
+    }
+
+    [Fact]
     public async Task Matching_ignores_paths()
     {
         // The original package keeps the hair somewhere else, under another name.

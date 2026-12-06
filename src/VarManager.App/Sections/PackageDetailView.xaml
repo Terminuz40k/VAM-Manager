@@ -132,9 +132,6 @@
                                 <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="12"
                                         Content="Open original" Command="{Binding OpenOriginalCommand}"
                                         Visibility="{Binding CanOpenOriginal, Converter={StaticResource BoolToVisibility}}" />
-                                <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="12"
-                                        Content="Search the Hub" Command="{Binding SearchHubCommand}" ToolTip="{Binding HubSearchUrl}"
-                                        Visibility="{Binding CanSearchHub, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding CanDebloat}" Value="True">

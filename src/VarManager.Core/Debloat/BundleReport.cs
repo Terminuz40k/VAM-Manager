@@ -12,7 +12,9 @@ namespace VarManager.Core.Debloat;
 /// <param name="IsOwn">Made for this look by its own creator, so there is no original to find.</param>
 /// <param name="DisplayName">The name a hair or clothing item's .vam gives (D15-4); null when it gives none.</param>
 /// <param name="CreatorKnown">The creator comes from the item's .vam rather than a guess from its folder (D15-4).</param>
-public sealed record BundledItem(AssetItem Item, MatchStatus Status, IndexRecord? Original, long Size, string? Creator, bool IsOwn, string? DisplayName = null, bool CreatorKnown = false)
+/// <param name="Archived">An archived package with an identical copy, for an item with no original installed (R1-4).</param>
+public sealed record BundledItem(AssetItem Item, MatchStatus Status, IndexRecord? Original, long Size, string? Creator, bool IsOwn, string? DisplayName = null, bool CreatorKnown = false,
+    IndexRecord? Archived = null)
 {
     /// <summary>The .vam's display name; else "Alisa" for a hair or clothing item or morph, the file name for a texture.</summary>
     public string Name => DisplayName ?? (Item.Kind == AssetKind.Texture ? Path.GetFileName(Item.Key) : Item.Name);
@@ -29,7 +31,7 @@ public sealed record BundleReport(IReadOnlyList<BundledItem> Items)
     /// <summary>Items whose original is installed in part: some files differ, so they stay bundled.</summary>
     public IReadOnlyList<BundledItem> Differs => Items.Where(i => i.Status == MatchStatus.Modified).ToList();
 
-    /// <summary>Other creators' items with no original installed.</summary>
+    /// <summary>Other creators' items with no original installed (some have one archived).</summary>
     public IReadOnlyList<BundledItem> NotInstalled => Items.Where(i => i.Status == MatchStatus.Unmatched && !i.IsOwn).ToList();
 
     /// <summary>Items the look's own creator made for it.</summary>
@@ -40,10 +42,15 @@ public sealed record BundleReport(IReadOnlyList<BundledItem> Items)
     /// <summary>
     /// The report for a look. A hair or clothing item takes its name and creator from its .vam, as
     /// the index lists them (D15-4); morphs, textures and items whose .vam names no creator fall
-    /// back to a guess from the folder.
+    /// back to a guess from the folder. <paramref name="archived"/> are the same items matched against
+    /// the archive (R1-4): an item with no original installed names the archived package that has one.
     /// </summary>
-    public static BundleReport Build(IndexRecord look, IReadOnlyList<ItemMatch> matches)
+    public static BundleReport Build(IndexRecord look, IReadOnlyList<ItemMatch> matches, IReadOnlyList<ItemMatch>? archived = null)
     {
+        var inArchive = (archived ?? [])
+            .Where(m => m.Status == MatchStatus.Matched && m.Target is not null)
+            .GroupBy(m => m.Item.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Target!, StringComparer.OrdinalIgnoreCase);
         var wearables = (look.Content?.Wearables ?? [])
             .GroupBy(w => w.Path, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -54,25 +61,10 @@ public sealed record BundleReport(IReadOnlyList<BundledItem> Items)
                 var known = vam?.Creator is not null;
                 var creator = known ? vam!.Creator : BundleOrigin.Creator(m.Item);
                 var own = creator is not null && string.Equals(creator, look.Creator, StringComparison.OrdinalIgnoreCase);
-                return new BundledItem(m.Item, m.Status, m.Target, m.Size, creator, own, vam?.Name, known);
+                var archivedCopy = m.Status == MatchStatus.Unmatched && !own ? inArchive.GetValueOrDefault(m.Item.Key) : null;
+                return new BundledItem(m.Item, m.Status, m.Target, m.Size, creator, own, vam?.Name, known, archivedCopy);
             })
             .ToList());
-    }
-}
-
-/// <summary>A VaM Hub search for a bundled item whose original isn't installed (D14-9).</summary>
-public static class HubSearch
-{
-    /// <summary>The Hub's resource search (XenForo); the keywords are the guessed creator and the item's name.</summary>
-    public const string SearchUrl = "https://hub.virtamate.com/search/search?t=resource&keywords=";
-
-    /// <summary>The search address for an item with no original installed; null for every other item.</summary>
-    public static string? Url(BundledItem item)
-    {
-        if (item.Status != MatchStatus.Unmatched || item.IsOwn)
-            return null;
-        var keywords = item.Creator is null ? item.Name : $"{item.Creator} {item.Name}";
-        return SearchUrl + Uri.EscapeDataString(keywords.Replace('_', ' ').Trim());
     }
 }
 

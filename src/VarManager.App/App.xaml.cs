@@ -256,7 +256,17 @@ public partial class App : Application
             await assetGate.WaitAsync();
             try
             {
-                return await Task.Run(() => BundleReport.Build(look, bundleMatcher.Match(look, index, target => !LookDetection.For(target, user).IsLook)));
+                return await Task.Run(() =>
+                {
+                    bool Original(IndexRecord target) => !LookDetection.For(target, user).IsLook;
+                    var matches = bundleMatcher.Match(look, index, Original);
+                    var first = BundleReport.Build(look, matches);
+                    // R1-4: other creators' items with no original installed may have one in the archive.
+                    if (first.NotInstalled.Count == 0)
+                        return first;
+                    var archived = bundleMatcher.Match(look, index, Original, location: PackageLocation.Archive);
+                    return BundleReport.Build(look, matches, archived);
+                });
             }
             finally
             {
