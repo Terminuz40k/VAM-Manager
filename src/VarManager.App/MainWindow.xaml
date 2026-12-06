@@ -190,6 +190,8 @@
                             ToolTip="Stage taking them out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
                     <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.EnableButtonText}" Command="{Binding Actions.EnableCommand}"
                             ToolTip="Stage putting archived packages back in AddonPackages. Nothing changes until you apply it on the Pending screen." />
+                    <Button Margin="0,0,8,8" Padding="10,4" Content="{Binding Actions.DeleteButtonText}" Command="{Binding Actions.DeleteCommand}"
+                            ToolTip="Stage moving them out of AddonPackages to your To be deleted folder. Nothing is deleted: you empty that folder yourself." />
                 </WrapPanel>
                 <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
                 <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource CollectionEditorTemplate}" Focusable="False" />

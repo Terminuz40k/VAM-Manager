@@ -41,11 +41,14 @@ public sealed class SettingsSectionViewModel : SectionViewModel
                 "The folder VaM is installed in. AddonPackages, Saves and Custom are read from here.",
                 () => folders.VamRoot, v => folders.VamRoot = v, pickFolder, OnFoldersChanged),
             new(FolderField.ArchiveRoot, "Archive folder",
-                "Optional. Where every package is kept, one subfolder per creator. Var Manager only ever adds to it.",
+                "Optional. Where packages you archive are kept, one subfolder per creator. Var Manager only ever adds to it.",
                 () => folders.ArchiveRoot, v => folders.ArchiveRoot = v, pickFolder, OnFoldersChanged),
             new(FolderField.InboxFolder, "Inbox folder",
                 "Optional. Where new downloads land. Var Manager checks it on start and on Refresh.",
                 () => folders.InboxFolder, v => folders.InboxFolder = v, pickFolder, OnFoldersChanged),
+            new(FolderField.ToBeDeleted, "To be deleted folder",
+                "Optional. Delete moves packages here instead of deleting them. They stay until you delete them yourself.",
+                () => folders.ToBeDeletedFolder, v => folders.ToBeDeletedFolder = v, pickFolder, OnFoldersChanged),
         ];
 
         _validation = FolderValidator.Validate(folders);

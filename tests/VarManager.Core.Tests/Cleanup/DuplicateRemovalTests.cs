@@ -41,7 +41,7 @@ public class DuplicateRemovalTests : IDisposable
     }
 
     [Fact]
-    public async Task Extras_are_deleted_against_the_archive_or_recycled_and_the_kept_copy_stays()
+    public async Task Extras_are_deleted_against_the_archive_or_moved_to_be_deleted_and_the_kept_copy_stays()
     {
         var builder = new VarBuilder("Kestrel", "Hana", 1);
         var keep = builder.Build(Directory.CreateDirectory(Path.Combine(_addon, "Looks")).FullName);
@@ -53,16 +53,18 @@ public class DuplicateRemovalTests : IDisposable
         var index = await Index();
         var groups = new CleanupAnalyzer(index).Duplicates();
         var queue = Queue();
+        var toBeDeleted = Directory.CreateDirectory(_temp.Combine("To be deleted")).FullName;
+        File.WriteAllText(Path.Combine(toBeDeleted, "Gale.Bob.3.var"), "deleted earlier, not emptied yet");
 
-        Assert.Equal(2, DuplicateRemoval.Stage(queue, groups, index, _addon));
-        Assert.Equal(0, DuplicateRemoval.Stage(queue, groups, index, _addon));
+        Assert.Equal(2, DuplicateRemoval.Stage(queue, groups, index, _addon, toBeDeleted));
+        Assert.Equal(0, DuplicateRemoval.Stage(queue, groups, index, _addon, toBeDeleted));
 
         var hana = queue.Entries.Single(e => e.Title.Contains("Kestrel"));
         Assert.Equal("Remove duplicate Kestrel.Hana.1 (top of AddonPackages)", hana.Title);
         Assert.Equal(PendingStepKind.Delete, Assert.Single(hana.Steps).Kind);
         var bob = queue.Entries.Single(e => e.Title.Contains("Gale"));
-        Assert.Equal(PendingStepKind.Recycle, Assert.Single(bob.Steps).Kind);
-        Assert.Contains("No identical copy in the archive: it goes to the Recycle Bin.", bob.Warnings);
+        Assert.Equal(PendingStepKind.Move, Assert.Single(bob.Steps).Kind);
+        Assert.Contains("No identical copy in the archive: it moves to the To be deleted folder.", bob.Warnings);
 
         var report = queue.Apply(allowWhileVamRunning: false);
 
@@ -70,10 +72,23 @@ public class DuplicateRemovalTests : IDisposable
         Assert.False(File.Exists(archivedExtra));
         Assert.True(File.Exists(keep));
         Assert.True(File.Exists(other));
-        Assert.Equal([otherExtra], _recycled);
+        Assert.Empty(_recycled);
+        Assert.False(File.Exists(otherExtra));
+        Assert.True(File.Exists(Path.Combine(toBeDeleted, "Gale.Bob.3 (2).var")));
+        Assert.Equal("deleted earlier, not emptied yet", File.ReadAllText(Path.Combine(toBeDeleted, "Gale.Bob.3.var")));
         var logged = _log.ReadAll().Entries.Where(e => !e.DryRun).ToList();
         Assert.Contains(logged, e => e.Action == FileOpKind.Delete && e.Source == archivedExtra);
-        Assert.Contains(logged, e => e.Action == FileOpKind.Recycle && e.Source == otherExtra);
+        Assert.Contains(logged, e => e.Action == FileOpKind.Move && e.Source == otherExtra);
+    }
+
+    [Fact]
+    public async Task Without_a_To_be_deleted_folder_only_archived_extras_are_staged()
+    {
+        new VarBuilder("Gale", "Bob", 3).Build(Directory.CreateDirectory(Path.Combine(_addon, "Kept")).FullName);
+        new VarBuilder("Gale", "Bob", 3).WithDescription("a different copy").Build(_addon);
+        var index = await Index();
+
+        Assert.Equal(0, DuplicateRemoval.Stage(Queue(), new CleanupAnalyzer(index).Duplicates(), index, _addon));
     }
 
     [Fact]

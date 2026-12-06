@@ -129,6 +129,18 @@ public partial class App : Application
             return DisablePlanner.Notice(plan, DisablePlanner.Stage(queue, plan, impact.Warnings, group));
         }
 
+        // Delete (R1-3): installed packages move to the To be deleted folder; nothing is deleted.
+        async Task<string> StageDeleteAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var folder = settingsSection.Validation.ToBeDeleted;
+            if (string.IsNullOrEmpty(folder))
+                return "Choose a To be deleted folder in Settings first: Delete moves packages there, and you empty it yourself.";
+            var index = library.Current;
+            var impact = await Task.Run(() => new DisableImpact(index, records, ownContent.Current));
+            var staged = DeletePlanner.Stage(queue, records, folder, out var skipped, impact.Warnings);
+            return DeletePlanner.Notice(records.DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase).Count(), staged, skipped);
+        }
+
         // Enable (D8-1): back into the subfolder the package was disabled from.
         Task<string> StageEnableAsync(IReadOnlyList<IndexRecord> records)
         {
@@ -210,6 +222,7 @@ public partial class App : Application
             StageBulkAsync);
         librarySection = Section(looksOnly: false);
         looksSection = Section(looksOnly: true);
+        librarySection.DeleteStager = looksSection.DeleteStager = StageDeleteAsync;
 
         // De-bloat (D12-4): bundled copies of installed originals go; only non-looks can be originals.
         // One asset-hash cache, and one check at a time, so two checks never save assethashes.json at once.
@@ -410,9 +423,14 @@ public partial class App : Application
         var cleanupSection = new CleanupSectionViewModel(
             () => (library.Current, ownContent.Current, record => LookDetection.For(record, user)),
             StageDisableGroupAsync,
-            groups => Task.FromResult(DuplicateRemoval.Notice(
-                groups.Sum(g => g.Extras.Count),
-                DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages))));
+            groups =>
+            {
+                var toBeDeleted = settingsSection.Validation.ToBeDeleted;
+                var staged = DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages, toBeDeleted);
+                var waiting = toBeDeleted is null ? DuplicateRemoval.NotArchived(groups, library.Current) : 0;
+                var notice = DuplicateRemoval.Notice(groups.Sum(g => g.Extras.Count) - waiting, staged);
+                return Task.FromResult(waiting > 0 ? $"{notice} · {waiting:N0} with no archive copy need a To be deleted folder (Settings)" : notice);
+            });
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             cleanupSection.Invalidate();

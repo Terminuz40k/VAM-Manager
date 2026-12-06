@@ -7,6 +7,7 @@ public enum FolderField
     VamRoot,
     ArchiveRoot,
     InboxFolder,
+    ToBeDeleted,
 }
 
 public sealed record FolderProblem(FolderField Field, string Message);
@@ -14,12 +15,13 @@ public sealed record FolderProblem(FolderField Field, string Message);
 /// <summary>Outcome of checking the folder settings. Scanning is only allowed when it is valid.</summary>
 public sealed class FolderValidation
 {
-    public FolderValidation(IReadOnlyList<FolderProblem> problems, VamFolders? vam, string? archiveRoot, string? inboxFolder)
+    public FolderValidation(IReadOnlyList<FolderProblem> problems, VamFolders? vam, string? archiveRoot, string? inboxFolder, string? toBeDeleted = null)
     {
         Problems = problems;
         Vam = vam;
         ArchiveRoot = archiveRoot;
         InboxFolder = inboxFolder;
+        ToBeDeleted = toBeDeleted;
     }
 
     public IReadOnlyList<FolderProblem> Problems { get; }
@@ -32,6 +34,9 @@ public sealed class FolderValidation
     public string? ArchiveRoot { get; }
 
     public string? InboxFolder { get; }
+
+    /// <summary>Where Delete moves packages (R1-3); null until the user chooses one.</summary>
+    public string? ToBeDeleted { get; }
 
     public string? ProblemFor(FolderField field) => Problems.FirstOrDefault(p => p.Field == field)?.Message;
 }
@@ -82,7 +87,21 @@ public static class FolderValidator
             problems.Add(new(FolderField.InboxFolder, "The inbox and the archive must be separate folders, neither inside the other."));
         }
 
-        return new FolderValidation(problems, vam, archive, inbox);
+        // R1-3: deleted packages must not be loaded by VaM, scanned as archive copies or taken for downloads.
+        var toBeDeleted = CheckOptional(folders.ToBeDeletedFolder, FolderField.ToBeDeleted, problems);
+        if (toBeDeleted is not null)
+        {
+            foreach (var (other, name) in new[] { (vam?.AddonPackages, "AddonPackages"), (archive, "the archive"), (inbox, "the inbox") })
+            {
+                if (other is not null && (IsSameOrInside(toBeDeleted, other) || IsSameOrInside(other, toBeDeleted)))
+                {
+                    problems.Add(new(FolderField.ToBeDeleted, $"The To be deleted folder and {name} must be separate folders, neither inside the other."));
+                    break;
+                }
+            }
+        }
+
+        return new FolderValidation(problems, vam, archive, inbox, problems.Any(p => p.Field == FolderField.ToBeDeleted) ? null : toBeDeleted);
     }
 
     /// <summary>Full path without surrounding quotes, whitespace or a trailing separator; null if blank or malformed.</summary>
