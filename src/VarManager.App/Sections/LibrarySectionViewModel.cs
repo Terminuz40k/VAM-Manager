@@ -562,10 +562,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     public bool HasSelectedCreator => _bulk is not null && SelectedCreator is not null;
 
-    /// <summary>"Disable all by Kestrel", for the menu.</summary>
-    public string DisableCreatorText => $"Disable all by {SelectedCreator}";
+    /// <summary>"Archive all by Kestrel", for the menu.</summary>
+    public string DisableCreatorText => $"Archive all by {SelectedCreator}";
 
-    public string EnableCreatorText => $"Enable all by {SelectedCreator}";
+    public string EnableCreatorText => $"Restore all by {SelectedCreator}";
 
     /// <summary>Stages Disable for every installed package by the selected creator (D8-2).</summary>
     public ICommand DisableCreatorCommand { get; }
@@ -595,13 +595,13 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     public bool CanDisable => _disable is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages);
 
-    /// <summary>"Disable" or "Disable 3".</summary>
+    /// <summary>"Archive" or "Archive 3": takes installed packages out of AddonPackages (R1-2).</summary>
     public string DisableButtonText
     {
         get
         {
             var n = Selection.SelectedItems.Count(r => r.Record.Location == PackageLocation.AddonPackages);
-            return n <= 1 ? "Disable" : $"Disable {n:N0}";
+            return n <= 1 ? "Archive" : $"Archive {n:N0}";
         }
     }
 
@@ -611,13 +611,13 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>True when the selection has a package that is only in the archive.</summary>
     public bool CanEnable => _enable is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.Archive);
 
-    /// <summary>"Enable" or "Enable 3", for the buttons.</summary>
+    /// <summary>"Restore" or "Restore 3", for the buttons.</summary>
     public string EnableButtonText
     {
         get
         {
             var n = Selection.SelectedItems.Count(r => r.Record.Location == PackageLocation.Archive);
-            return n <= 1 ? "Enable" : $"Enable {n:N0}";
+            return n <= 1 ? "Restore" : $"Restore {n:N0}";
         }
     }
 
@@ -1306,7 +1306,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (_favoritesOnly)
             Chips.Add(new FilterChip("Favorites", new RelayCommand(() => FavoritesOnly = false)));
         if (_disabledOnly)
-            Chips.Add(new FilterChip("Disabled", new RelayCommand(() => DisabledOnly = false)));
+            Chips.Add(new FilterChip("Archived by Var Manager", new RelayCommand(() => DisabledOnly = false)));
         if (_bloatOnly)
             Chips.Add(new FilterChip("Can be de-bloated", new RelayCommand(() => BloatOnly = false)));
         if (_ratingFilter is not null)
@@ -1534,7 +1534,7 @@ public sealed record BulkGroup(string Kind, string Name)
     public static BulkGroup Collection(string name) => new("collection", name);
 
     /// <summary>The Pending screen's group: "Disable · creator Kestrel".</summary>
-    public string Label(bool disable) => $"{(disable ? "Disable" : "Enable")} · {Kind} {Name}";
+    public string Label(bool disable) => $"{(disable ? "Archive" : "Restore")} · {Kind} {Name}";
 }
 
 /// <summary>A menu item built from data: its header, and the command it runs with a parameter.</summary>

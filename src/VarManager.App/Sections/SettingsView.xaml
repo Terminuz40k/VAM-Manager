@@ -36,14 +36,14 @@
                                         AutomationProperties.Name="{Binding Name, StringFormat=Rename {0}}" />
                                 <Button Grid.Column="3" Margin="8,0,0,0" Padding="12,4" Content="Delete" Command="{Binding DeleteCommand}"
                                         AutomationProperties.Name="{Binding Name, StringFormat=Delete {0}}" />
-                                <Button Grid.Column="4" Margin="8,0,0,0" Padding="12,4" Content="Disable all" Command="{Binding DisableAllCommand}"
+                                <Button Grid.Column="4" Margin="8,0,0,0" Padding="12,4" Content="Archive all" Command="{Binding DisableAllCommand}"
                                         Visibility="{Binding HasBulk, Converter={StaticResource BoolToVisibility}}"
                                         ToolTip="Stage disabling every installed package with this name. Nothing changes until you apply it."
-                                        AutomationProperties.Name="{Binding Name, StringFormat=Disable all {0}}" />
-                                <Button Grid.Column="5" Margin="8,0,0,0" Padding="12,4" Content="Enable all" Command="{Binding EnableAllCommand}"
+                                        AutomationProperties.Name="{Binding Name, StringFormat=Archive all {0}}" />
+                                <Button Grid.Column="5" Margin="8,0,0,0" Padding="12,4" Content="Restore all" Command="{Binding EnableAllCommand}"
                                         Visibility="{Binding HasBulk, Converter={StaticResource BoolToVisibility}}"
                                         ToolTip="Stage enabling every package with this name that is only in the archive."
-                                        AutomationProperties.Name="{Binding Name, StringFormat=Enable all {0}}" />
+                                        AutomationProperties.Name="{Binding Name, StringFormat=Restore all {0}}" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

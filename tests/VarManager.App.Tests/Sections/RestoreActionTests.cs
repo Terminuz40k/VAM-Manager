@@ -34,7 +34,7 @@ public class RestoreActionTests
         vm.Load(Index());
         vm.Selection.SelectAll();
 
-        Assert.Equal("Enable 2", vm.EnableButtonText);
+        Assert.Equal("Restore 2", vm.EnableButtonText);
         await vm.EnableSelectedAsync();
 
         Assert.Equal(["Kept.Away.2", "Old.Look.1"], Assert.Single(_calls).Select(r => r.FullName).Order());

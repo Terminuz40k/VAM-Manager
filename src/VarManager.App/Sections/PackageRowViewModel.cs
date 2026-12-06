@@ -88,8 +88,8 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public bool IsInstalled => Locations.Contains(PackageLocation.AddonPackages);
 
-    /// <summary>Tile badge for a package that isn't installed: "Disabled", "Archive" or "Inbox".</summary>
-    public string NotInstalledText => IsInstalled ? "" : _isDisabled ? "Disabled" : LocationName(Record.Location);
+    /// <summary>Tile badge for a package that isn't installed: "Archived" or "Inbox".</summary>
+    public string NotInstalledText => IsInstalled ? "" : Record.Location == PackageLocation.Archive ? "Archived" : LocationName(Record.Location);
 
     /// <summary>Disabled here (D8-1): archived and taken out of AddonPackages, so Enable puts it back.</summary>
     public bool IsDisabled

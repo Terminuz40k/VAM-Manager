@@ -216,7 +216,19 @@ public sealed class PendingGroupViewModel
     public IReadOnlyList<PendingEntryViewModel> Entries { get; }
 
     /// <summary>"Archive · 3 · 720 MB".</summary>
-    public string Header => $"{Action} · {Entries.Count:N0} · {Formatting.Bytes(Entries.Sum(e => e.Entry.Size))}";
+    public string Header => $"{DisplayName(Action)} · {Entries.Count:N0} · {Formatting.Bytes(Entries.Sum(e => e.Entry.Size))}";
+
+    /// <summary>
+    /// The name shown for a stored action (R1-2): "Disable" reads "Archive", "Enable" reads
+    /// "Restore", and the old copy-only "Archive" reads "Copy to archive". Stored names don't change.
+    /// </summary>
+    public static string DisplayName(string action) => action switch
+    {
+        "Disable" => "Archive",
+        "Enable" => "Restore",
+        "Archive" => "Copy to archive",
+        _ => action,
+    };
 
     public ICommand RemoveAllCommand { get; }
 }

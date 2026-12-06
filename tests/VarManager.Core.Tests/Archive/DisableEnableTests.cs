@@ -89,7 +89,7 @@ public class DisableEnableTests : IDisposable
 
         Assert.True(Assert.Single(plan).NeedsCopy);
         Assert.Equal([PendingStepKind.Copy, PendingStepKind.Delete], queue.Entries.Single().Steps.Select(s => s.Kind));
-        Assert.Equal("Staged 1 to disable (1 archived first)", DisablePlanner.Notice(plan, 1));
+        Assert.Equal("Staged 1 to archive: apply it on the Pending screen", DisablePlanner.Notice(plan, 1));
 
         Apply(queue);
 

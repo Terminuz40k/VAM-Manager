@@ -74,15 +74,12 @@
             <WrapPanel Margin="0,12,0,0">
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Copy name" Command="{Binding CopyNameCommand}" />
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
-                <Button Margin="0,0,8,8" Padding="10,4" Content="Archive" Command="{Binding Actions.ArchiveCommand}"
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Archive" Command="{Binding Actions.DisableCommand}"
                         Visibility="{Binding IsInstalledFile, Converter={StaticResource BoolToVisibility}}"
-                        ToolTip="Stage a copy to the archive. Nothing is copied until you apply it on the Pending screen." />
-                <Button Margin="0,0,8,8" Padding="10,4" Content="Disable" Command="{Binding Actions.DisableCommand}"
-                        Visibility="{Binding IsInstalledFile, Converter={StaticResource BoolToVisibility}}"
-                        ToolTip="Stage taking it out of AddonPackages, archived first if needed. Nothing changes until you apply it on the Pending screen." />
-                <Button Margin="0,0,8,8" Padding="10,4" Content="Enable" Command="{Binding Actions.EnableCommand}"
+                        ToolTip="Stage taking it out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Restore" Command="{Binding Actions.EnableCommand}"
                         Visibility="{Binding IsArchiveFile, Converter={StaticResource BoolToVisibility}}"
-                        ToolTip="Stage a copy into AddonPackages. Nothing is copied until you apply it on the Pending screen." />
+                        ToolTip="Stage putting it back in AddonPackages from the archive. Nothing changes until you apply it on the Pending screen." />
             </WrapPanel>
 
             <TextBlock Text="Location" Style="{StaticResource PaneHeader}" />
@@ -170,7 +167,7 @@
                 <TextBlock Text="{Binding VersionsHeader}" Style="{StaticResource PaneHeader}" />
                 <ItemsControl ItemsSource="{Binding Versions}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
                 <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource PaneText}"
-                           Text="Click one to show every version and select it, to disable, archive or delete that version." />
+                           Text="Click one to show every version and select it, to archive or restore that version." />
             </StackPanel>
 
             <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />

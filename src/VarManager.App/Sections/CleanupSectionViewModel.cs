@@ -26,8 +26,8 @@ public sealed class CleanupSectionViewModel : SectionViewModel
 {
     public const string SectionKey = "cleanup";
 
-    public const string UnusedGroup = "Disable · unused";
-    public const string OldVersionsGroup = "Disable · old versions";
+    public const string UnusedGroup = "Archive · unused";
+    public const string OldVersionsGroup = "Archive · old versions";
 
     private readonly Func<(PackageIndex Index, OwnContentIndex Own, Func<IndexRecord, LookVerdict> Look)> _source;
     private readonly Func<IReadOnlyList<IndexRecord>, string, Task<string>>? _disable;
@@ -167,13 +167,13 @@ public sealed class CleanupSectionViewModel : SectionViewModel
     /// <summary>How many rows of the list shown are ticked.</summary>
     public int CheckedCount => _list == CleanupList.Duplicates ? _duplicates.Count(d => d.IsChecked) : CurrentRows.Count(r => r.IsChecked);
 
-    /// <summary>"Disable 3 selected" or "Remove extras of 3 selected".</summary>
+    /// <summary>"Archive 3 selected" or "Remove extras of 3 selected".</summary>
     public string StageSelectedText => _list == CleanupList.Duplicates
         ? $"Remove extras of {CheckedCount:N0} selected"
-        : $"Disable {CheckedCount:N0} selected";
+        : $"Archive {CheckedCount:N0} selected";
 
-    /// <summary>"Disable all 12" or "Remove all extras".</summary>
-    public string StageAllText => _list == CleanupList.Duplicates ? "Remove all extras" : $"Disable all {CurrentCount:N0}";
+    /// <summary>"Archive all 12" or "Remove all extras".</summary>
+    public string StageAllText => _list == CleanupList.Duplicates ? "Remove all extras" : $"Archive all {CurrentCount:N0}";
 
     public ICommand StageSelectedCommand { get; }
 

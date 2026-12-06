@@ -39,9 +39,10 @@
             <MenuItem Header="Copy package names" Command="{Binding CopyNamesCommand}" />
             <MenuItem Header="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
             <Separator />
-            <MenuItem Header="{Binding ArchiveButtonText}" Command="{Binding ArchiveCommand}" />
-            <MenuItem Header="{Binding EnableButtonText}" Command="{Binding EnableCommand}" />
-            <MenuItem Header="{Binding DisableButtonText}" Command="{Binding DisableCommand}" />
+            <MenuItem Header="{Binding DisableButtonText}" Command="{Binding DisableCommand}"
+                      ToolTip="Stage taking it out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
+            <MenuItem Header="{Binding EnableButtonText}" Command="{Binding EnableCommand}"
+                      ToolTip="Stage putting it back in AddonPackages from the archive. Nothing changes until you apply it on the Pending screen." />
             <MenuItem Header="De-bloat" Command="{Binding DebloatCommand}"
                       ToolTip="Stage removing bundled copies of installed originals and pointing at the originals instead. The original is archived first." />
             <MenuItem Header="Restore original from archive" Command="{Binding RestoreOriginalCommand}"
@@ -108,7 +109,7 @@
                     </Grid.RowDefinitions>
 
                     <Border CornerRadius="4,4,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
-                        <Grid>
+                        <Grid x:Name="Picture">
                             <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="34" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
@@ -163,7 +164,7 @@
                         </CheckBox.Style>
                     </CheckBox>
 
-                    <StackPanel Grid.Row="1" Margin="10,6,10,8">
+                    <StackPanel x:Name="Names" Grid.Row="1" Margin="10,6,10,8">
                         <TextBlock Text="{Binding Creator}" FontSize="12" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="{Binding Package}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
@@ -187,6 +188,9 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsInstalled}" Value="False">
                     <Setter TargetName="NotInstalledBadge" Property="Visibility" Value="Visible" />
+                    <!-- R1-2: archived packages stay in the grid, greyed out. -->
+                    <Setter TargetName="Picture" Property="Opacity" Value="0.4" />
+                    <Setter TargetName="Names" Property="Opacity" Value="0.55" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
                     <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
@@ -278,7 +282,7 @@
                             <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
                             <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
-                            <CheckBox Margin="0,4,0,0" Content="Disabled" IsChecked="{Binding DisabledOnly}" />
+                            <CheckBox Margin="0,4,0,0" Content="Archived by Var Manager" IsChecked="{Binding DisabledOnly}" />
                             <CheckBox Margin="0,4,0,0" Content="Can be de-bloated" IsChecked="{Binding BloatOnly}"
                                       Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}"
                                       ToolTip="Looks that bundle hair, clothing, morphs or textures whose original you have installed. Looks you switched the badge off for are left out." />

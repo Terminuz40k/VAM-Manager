@@ -51,7 +51,7 @@ public class LibraryLocationTests
         Assert.StartsWith(Archive, kestrel.Path);
         Assert.Equal("", kestrel.Folder);
         Assert.False(kestrel.IsInstalled);
-        Assert.Equal("Archive", kestrel.NotInstalledText);
+        Assert.Equal("Archived", kestrel.NotInstalledText);
     }
 
     [Fact]

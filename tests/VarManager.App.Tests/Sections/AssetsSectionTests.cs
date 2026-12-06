@@ -179,11 +179,11 @@ public sealed class AssetsSectionTests
         Assert.False(section.CanDisableUnused);
         section.UnusedOnly = true;
         Assert.True(section.CanDisableUnused);
-        Assert.Equal("Disable 1 package with nothing used", section.DisableUnusedText);
+        Assert.Equal("Archive 1 package with nothing used", section.DisableUnusedText);
 
         section.DisableUnusedCommand.Execute(null);
         await Task.Yield();
-        Assert.Equal("Disable asset packages with nothing used (1)", groups[0].Group);
+        Assert.Equal("Archive asset packages with nothing used (1)", groups[0].Group);
         Assert.Equal(["Wren.Shoes.1"], groups[0].Packages);
         Assert.Equal("Staged 1 to disable", section.Notice);
 

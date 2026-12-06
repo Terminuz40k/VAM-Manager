@@ -112,7 +112,7 @@ namespace VarManager.Core.Shared
                 text.Append(new string('\u2605', Math.Min(5, look.Rating))).Append(' ');
             text.Append(PresetBadge(presetKind)).Append(" \u00b7 ").Append(DependencyBadge(look));
             if (!look.Installed)
-                text.Append(look.Disabled ? " \u00b7 Disabled" : " \u00b7 Archive only");
+                text.Append(" \u00b7 Archived");
             return text.ToString();
         }
 

@@ -894,11 +894,11 @@ Acceptance criteria:
 #### R1-2 One Archive action, archived packages greyed out
 
 Acceptance criteria:
-- [ ] "Disable" is renamed "Archive": it takes the package out of AddonPackages into the archive (deleted against an identical archive copy, or moved there). The copy-only Archive button is gone
-- [ ] "Enable" is renamed "Restore": it puts an archived package back in the AddonPackages subfolder it came from (the top for one never archived here). The separate Restore button is gone
-- [ ] Bulk actions (creator, tag, collection) and the Assets "Disable" buttons follow the new names
-- [ ] Archived packages stay in Looks and Library, greyed out with an "Archived" badge
-- [ ] Stored data keeps its meaning: the `disabled` records in `user.json` and the action log names are unchanged (CLAUDE.md, compatibility)
+- [x] "Disable" is renamed "Archive": it takes the package out of AddonPackages into the archive (deleted against an identical archive copy, or moved there). The copy-only Archive button is gone
+- [x] "Enable" is renamed "Restore": it puts an archived package back in the AddonPackages subfolder it came from (the top for one never archived here). The separate Restore button is gone
+- [x] Bulk actions (creator, tag, collection) and the Assets "Disable" buttons follow the new names
+- [x] Archived packages stay in Looks and Library, greyed out with an "Archived" badge
+- [x] Stored data keeps its meaning: the `disabled` records in `user.json` and the action log names are unchanged (CLAUDE.md, compatibility)
 
 #### R1-3 Delete to a To be deleted folder
 
