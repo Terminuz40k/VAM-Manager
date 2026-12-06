@@ -903,8 +903,8 @@ Acceptance criteria:
 #### R1-3 Delete to a To be deleted folder
 
 Acceptance criteria:
-- [ ] Settings has a "To be deleted" folder; it defaults to empty, and Delete asks for it until it is chosen
-- [ ] Delete moves an installed package from AddonPackages to that folder, staged in the pending queue with the usual warnings (who still needs it); a name already there gets a `(2)` suffix, nothing is overwritten
-- [ ] Removing duplicates moves the extras there instead of the Recycle Bin when they have no identical archive copy
-- [ ] Nothing in the app deletes a file from AddonPackages except against an identical archive copy (or a stripped file against its logged original, D11-3); CLAUDE.md's hard rules say so
-- [ ] Packages that are only in the archive can't be deleted from the app (the archive is append-only)
+- [x] Settings has a "To be deleted" folder; it defaults to empty, and Delete asks for it until it is chosen
+- [x] Delete moves an installed package from AddonPackages to that folder, staged in the pending queue with the usual warnings (who still needs it); a name already there gets a `(2)` suffix, nothing is overwritten
+- [x] Removing duplicates moves the extras there instead of the Recycle Bin when they have no identical archive copy
+- [x] Nothing in the app deletes a file from AddonPackages except against an identical archive copy (or a stripped file against its logged original, D11-3); CLAUDE.md's hard rules say so
+- [x] Packages that are only in the archive can't be deleted from the app (the archive is append-only)

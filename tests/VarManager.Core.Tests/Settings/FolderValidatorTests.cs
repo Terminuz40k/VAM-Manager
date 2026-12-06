@@ -32,6 +32,22 @@ public class FolderValidatorTests : IDisposable
     }
 
     [Fact]
+    public void The_To_be_deleted_folder_is_optional_and_kept_apart_from_the_others()
+    {
+        Assert.Null(Validate(_vam, _archive, _inbox).ToBeDeleted);
+        var separate = Directory.CreateDirectory(_temp.Combine("To be deleted")).FullName;
+        Assert.Equal(separate, FolderValidator.Validate(new FolderSettings { VamRoot = _vam, ArchiveRoot = _archive, ToBeDeletedFolder = separate }).ToBeDeleted);
+
+        foreach (var inside in new[] { Path.Combine(_vam, "AddonPackages", "Trash"), Path.Combine(_archive, "Trash"), Path.Combine(_inbox, "Trash") })
+        {
+            Directory.CreateDirectory(inside);
+            var result = FolderValidator.Validate(new FolderSettings { VamRoot = _vam, ArchiveRoot = _archive, InboxFolder = _inbox, ToBeDeletedFolder = inside });
+            Assert.NotNull(result.ProblemFor(FolderField.ToBeDeleted));
+            Assert.Null(result.ToBeDeleted);
+        }
+    }
+
+    [Fact]
     public void Empty_settings_ask_only_for_the_VaM_folder()
     {
         var result = FolderValidator.Validate(new FolderSettings());

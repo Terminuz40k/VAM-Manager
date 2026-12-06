@@ -43,6 +43,8 @@
                       ToolTip="Stage taking it out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
             <MenuItem Header="{Binding EnableButtonText}" Command="{Binding EnableCommand}"
                       ToolTip="Stage putting it back in AddonPackages from the archive. Nothing changes until you apply it on the Pending screen." />
+            <MenuItem Header="{Binding DeleteButtonText}" Command="{Binding DeleteCommand}"
+                      ToolTip="Stage moving it out of AddonPackages to your To be deleted folder. Nothing is deleted: you empty that folder yourself." />
             <MenuItem Header="De-bloat" Command="{Binding DebloatCommand}"
                       ToolTip="Stage removing bundled copies of installed originals and pointing at the originals instead. The original is archived first." />
             <MenuItem Header="Restore original from archive" Command="{Binding RestoreOriginalCommand}"

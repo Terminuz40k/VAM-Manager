@@ -138,6 +138,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(ArchiveButtonText));
             OnPropertyChanged(nameof(EnableButtonText));
             OnPropertyChanged(nameof(DisableButtonText));
+            OnPropertyChanged(nameof(DeleteButtonText));
             OnPropertyChanged(nameof(SelectedCreator));
             OnPropertyChanged(nameof(HasSelectedCreator));
             OnPropertyChanged(nameof(DisableCreatorText));
@@ -159,6 +160,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ArchiveCommand = new RelayCommand(() => _ = ArchiveSelectedAsync(), () => CanArchive);
         EnableCommand = new RelayCommand(() => _ = EnableSelectedAsync(), () => CanEnable);
         DisableCommand = new RelayCommand(() => _ = DisableSelectedAsync(), () => CanDisable);
+        DeleteCommand = new RelayCommand(() => _ = DeleteSelectedAsync(), () => CanDelete);
         DebloatCommand = new RelayCommand(
             () => _ = StageAsync(DebloatStager!, PackageLocation.AddonPackages),
             () => DebloatStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages));
@@ -452,6 +454,27 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// deleted from AddonPackages against the verified archive copy.
     /// </summary>
     public ICommand DisableCommand { get; }
+
+    /// <summary>R1-3: moves the installed packages in the selection to the To be deleted folder, through the queue.</summary>
+    public ICommand DeleteCommand { get; }
+
+    /// <summary>Stages Delete for the given packages and says what happened; set by the app.</summary>
+    public Func<IReadOnlyList<IndexRecord>, Task<string>>? DeleteStager { get; set; }
+
+    public bool CanDelete => DeleteStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages);
+
+    /// <summary>"Delete" or "Delete 3".</summary>
+    public string DeleteButtonText
+    {
+        get
+        {
+            var n = Selection.SelectedItems.Count(r => r.Record.Location == PackageLocation.AddonPackages);
+            return n <= 1 ? "Delete" : $"Delete {n:N0}";
+        }
+    }
+
+    public Task DeleteSelectedAsync() =>
+        CanDelete ? StageAsync(DeleteStager!, PackageLocation.AddonPackages) : Task.CompletedTask;
 
     /// <summary>
     /// Stages de-bloating the selected installed packages (D12-4): their bundled copies of installed

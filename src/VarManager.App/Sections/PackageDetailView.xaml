@@ -77,6 +77,9 @@
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Archive" Command="{Binding Actions.DisableCommand}"
                         Visibility="{Binding IsInstalledFile, Converter={StaticResource BoolToVisibility}}"
                         ToolTip="Stage taking it out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
+                <Button Margin="0,0,8,8" Padding="10,4" Content="Delete" Command="{Binding Actions.DeleteCommand}"
+                        Visibility="{Binding IsInstalledFile, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Stage moving it out of AddonPackages to your To be deleted folder. Nothing is deleted: you empty that folder yourself." />
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Restore" Command="{Binding Actions.EnableCommand}"
                         Visibility="{Binding IsArchiveFile, Converter={StaticResource BoolToVisibility}}"
                         ToolTip="Stage putting it back in AddonPackages from the archive. Nothing changes until you apply it on the Pending screen." />

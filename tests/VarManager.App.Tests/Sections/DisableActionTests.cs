@@ -74,6 +74,27 @@ public sealed class DisableActionTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_stages_only_the_installed_packages_and_needs_the_app_to_offer_it()
+    {
+        _library.Selection.Select([Row("Hana"), Row("Away")]);
+        Assert.False(_library.CanDelete);
+
+        List<IndexRecord> deleted = [];
+        _library.DeleteStager = records =>
+        {
+            deleted.AddRange(records);
+            return Task.FromResult("Staged 1 to delete");
+        };
+
+        Assert.True(_library.CanDelete);
+        Assert.Equal("Delete", _library.DeleteButtonText);
+        await _library.DeleteSelectedAsync();
+
+        Assert.Equal(["Hana"], deleted.Select(r => r.Package));
+        Assert.Equal("Staged 1 to delete", _library.Notice);
+    }
+
+    [Fact]
     public void A_package_disabled_here_shows_as_disabled_and_can_be_filtered()
     {
         Assert.True(Row("Away").IsDisabled);

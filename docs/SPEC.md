@@ -78,6 +78,7 @@ The window layout, the grid and list views and the pending changes queue are des
 
 - **Archive** (called Disable before R1-2) takes a package out of AddonPackages into the archive: it is deleted against an identical archive copy, or copied there first. **Restore** (called Enable) copies it back into the AddonPackages subfolder it came from; the archive copy stays, because the archive is append-only. In the code and the stored data the actions keep their old names, "Disable" and "Enable".
 - Archived packages stay in Looks and Library, greyed out with an "Archived" badge.
+- **Delete** (R1-3) moves installed packages out of AddonPackages to a **To be deleted** folder chosen in Settings. Nothing is deleted: the files stay there until you delete them yourself. A name already there gets a " (2)" suffix. Packages only in the archive can't be deleted, because the archive is append-only.
 - Works per package, per creator, per tag or per collection.
 - Warns when the package being disabled is a dependency of an enabled package or of your own scenes.
 
@@ -87,7 +88,7 @@ The window layout, the grid and list views and the pending changes queue are des
 - **Old versions:** lower versions of a package where nothing pins that exact version. `.latest` and `.minN` references resolve to the newest version.
 - **Duplicates:** the same `Creator.Package.Version` present more than once in AddonPackages, for example in two subfolders.
   - The copy kept is the one in the deepest folder: packages you sorted into subfolders are the ones you chose to keep, while new downloads land at the top of AddonPackages. When two or more copies share the deepest folder level, you pick the one to keep; nothing is removed from that group until you do. You can also keep any other copy instead.
-- Action for all three: disable or remove the extras in bulk, after reviewing the list.
+- Action for all three: archive, or remove the extras, in bulk after reviewing the list. An extra with an identical archive copy is deleted against it; any other extra moves to the To be deleted folder.
 
 ### 7. Strip dependencies
 

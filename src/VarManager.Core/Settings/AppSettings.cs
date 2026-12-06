@@ -49,6 +49,12 @@ public sealed class FolderSettings
 
     /// <summary>Where new downloads land before they are imported.</summary>
     public string? InboxFolder { get; set; }
+
+    /// <summary>
+    /// Where Delete moves packages out of AddonPackages (R1-3). They stay there until the user
+    /// deletes them; Var Manager never does. Blank (the default) means Delete isn't available yet.
+    /// </summary>
+    public string? ToBeDeletedFolder { get; set; }
 }
 
 public sealed class UiState
