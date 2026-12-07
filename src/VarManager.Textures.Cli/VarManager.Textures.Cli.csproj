@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- vmtex: the command-line harness for every Phase 2 algorithm (docs/phase2/SPEC.md section 2). A developer tool, not part of the app's publish. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>vmtex</AssemblyName>
+    <RootNamespace>VarManager.Textures.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VarManager.Textures\VarManager.Textures.csproj" />
+  </ItemGroup>
+
+</Project>

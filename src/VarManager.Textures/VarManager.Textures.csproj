@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Phase 2 image processing (docs/phase2/SPEC.md). Desktop only, never in Shared.
+    Images are decoded and encoded with WPF's built-in codecs (System.Windows.Media.Imaging),
+    so no image NuGet package is needed (user decision, T0-1); that makes this a Windows library.
+    All processing happens in our own planar float32 buffers (PlanarImage), never in WPF bitmap types.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>VarManager.Textures</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF projects leave System.IO out of the implicit usings. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="VarManager.Textures.Tests" />
+  </ItemGroup>
+
+</Project>
