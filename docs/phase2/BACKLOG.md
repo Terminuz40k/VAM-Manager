@@ -58,9 +58,9 @@ Acceptance criteria:
 job.json schema (inputs, parameters, seed, version); vmtex commands wired to run a job; output folder rules (never write next to inputs, hash-named files).
 
 Acceptance criteria:
-- Same job.json twice gives byte-identical outputs
-- vmtex refuses to write into an input folder or a .var
-- Inputs can be plain files or Phase 1 package paths
+- [x] Same job.json twice gives byte-identical outputs
+- [x] vmtex refuses to write into an input folder or a .var
+- [x] Inputs can be plain files or Phase 1 package paths
 
 ### T1-5 Review sheets
 
