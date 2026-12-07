@@ -40,9 +40,9 @@ Acceptance criteria:
 Masked Gaussian (normalized convolution), frequency separation, distance transform with nearest-source index, morphology (dilate, erode, close, fill holes), structure tensor, DoG.
 
 Acceptance criteria:
-- Unit tests on synthetic images
-- Masked blur never mixes values across a mask boundary (test)
-- A 4096 px masked blur runs in under 2 s on the dev machine
+- [x] Unit tests on synthetic images
+- [x] Masked blur never mixes values across a mask boundary (test)
+- [x] A 4096 px masked blur runs in under 2 s on the dev machine
 
 ### T1-3 Normal map codec
 
