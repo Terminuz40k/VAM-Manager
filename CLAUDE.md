@@ -3,9 +3,10 @@
 A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `.var` packages, plus an archive, sorted by creator, of the packages kept out of VaM. A package is kept in one place: AddonPackages while it is installed, the archive when it isn't. While sorting, the user can also park looks in an optional Keep folder (R1-13), always with an archive copy.
 
 - **Desktop app**: a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
-- **VaM plugin** (current phase): the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
+- **VaM plugin**: the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
+- **Texture Studio** (Phase 2, current phase): skin texture tools in the desktop app: body swap that keeps the face, cleanup, normal-map eyebrows, and a converter for legacy DAZ skins.
 
-Full spec: `docs/SPEC.md`. Desktop UI: `docs/UI.md`. Work plan: `docs/BACKLOG.md`.
+Phase 1 (desktop app and plugin): spec `docs/SPEC.md`, desktop UI `docs/UI.md`, work plan `docs/BACKLOG.md`. Phase 2: spec `docs/phase2/SPEC.md`, work plan `docs/phase2/BACKLOG.md`.
 
 ## Project links
 
@@ -19,9 +20,11 @@ Jira issue summaries start with the backlog ID, for example `D2-3 Incremental re
 
 ## Current phase
 
-The desktop app (buckets D0 → D13) is built; desktop work now comes as fixes and new items. The VaM plugin (the P items in `docs/BACKLOG.md`) is in progress: its code is in `src/VarManager.Plugin`, and the logic it shares with the desktop app stays in `src/VarManager.Core/Shared`, plugin-compatible (see "Shared code constraints"). `tools/build-plugin.ps1` assembles the plugin folder for VaM; `tools/check-plugin.ps1 -Vam <folder>` compiles it against the VaM installed on the machine (run it after changing plugin code that calls VaM).
+Phase 2: Texture Studio. Spec: `docs/phase2/SPEC.md`. Backlog: `docs/phase2/BACKLOG.md`. Work order: T0 → T1 → T2 → T11 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10. Park T11 items whose dependencies come later (T11-6 to T11-9) and return to them. Phase 1 is complete; change Phase 1 code only where a Phase 2 item needs an integration point, and say so in the PR. Phase 1's integration points are listed in `docs/phase2/SPEC.md` section 12.
 
-Work on one backlog item at a time. Each item has an ID (for example `D2-3`) and acceptance criteria. An item is done when its acceptance criteria pass and its tests are green.
+Phase 1 (complete, maintained): the desktop app (buckets D0 → D13 and the R1 release items) and the VaM plugin (the P items in `docs/BACKLOG.md`). The plugin's code is in `src/VarManager.Plugin`, and the logic it shares with the desktop app stays in `src/VarManager.Core/Shared`, plugin-compatible (see "Shared code constraints"). `tools/build-plugin.ps1` assembles the plugin folder for VaM; `tools/check-plugin.ps1 -Vam <folder>` compiles it against the VaM installed on the machine (run it after changing plugin code that calls VaM).
+
+Work on one backlog item at a time. Each item has an ID (for example `D2-3` or `T1-1`) and acceptance criteria. An item is done when its acceptance criteria pass and its tests are green.
 
 ## Tech stack: standalone, no runtime dependencies
 
@@ -77,7 +80,12 @@ The user runs released versions on their real library. Every later version meets
 src/VarManager.App/            WPF app (views, view models)
 src/VarManager.Core/           scanning, index and data files, file operations, domain services
 src/VarManager.Core/Shared/    plugin-compatible pure logic (naming, versions, references, look heuristic)
+src/VarManager.Plugin/         the VaM plugin (compiled by VaM from source)
+src/VarManager.Textures/       Phase 2 image processing, desktop only (from T1-1)
+src/VarManager.Textures.Cli/   Phase 2 `vmtex` command-line harness (from T1-1)
 tests/VarManager.Core.Tests/
+tests/VarManager.App.Tests/    view model tests
+tests/VarManager.Plugin.Compile/  compiles the plugin with C# 7.3 against VaM API stubs
 tests/Fixtures/                generators that build synthetic .var files for tests
 ```
 
@@ -115,6 +123,46 @@ Never commit real third-party `.var` files, real user paths or screenshots of co
 6. **No background file watching.** Scans run when the app starts and when the user presses Refresh, nothing else.
 7. **Repacking a .var:** write to a temp file, verify that the zip opens and `meta.json` parses, then atomically replace the original. Before the first modification of a package, make sure the archive holds its original.
 8. Paths come from settings. Never hardcode user paths.
+
+## Texture hard rules (Phase 2)
+
+1. **Never modify source textures, `.var` files or DAZ library files.** Read textures through the Phase 1 package reader or from plain files. Never write into an input folder or the DAZ library.
+2. **Outputs only under the configured output roots:** `out/` during development, and a staging folder in app data for generated looks. Files reach `<VaM>/Custom/Atom/Person/Textures/VarManager/...` only through the pending changes queue, like every other file action (user decision, T0-1). File names carry a content hash; never reuse a name.
+   Images are decoded and encoded with WPF's built-in codecs; no image NuGet package (user decision, T0-1).
+3. **Precision:** process in float32. Texels outside an edit mask are copied bit-identical from the source. Output is lossless PNG, 8-bit unless the job asks for 16-bit.
+4. **Every edit re-pads UV islands** before writing.
+5. **Every algorithm is reachable from `vmtex` and fully described by `job.json`.** Same job file, same seed → byte-identical output.
+6. **Edit all maps of a tile together.** When a fill touches diffuse, it also runs on normal, specular and gloss maps if present, with one shared correspondence.
+7. **No textures and no DAZ content in git.** `samples/` and `out/` are git-ignored. DAZ `.dsf` files, UV kits and skins are the user's licensed content. Read them from the user's DAZ library or `samples/`, never copy them into the repo, and never embed values derived from them (UV tables, vertex lists) in source code. Derived caches go to app data. Tests use procedural fixtures, and tests that need DAZ files skip cleanly when the files are absent.
+8. **No GPU and no ML dependencies** before T10. Use `Span<T>`, `Parallel.For` and plain arrays.
+9. **Plugin code** (the optional mesh dump) follows the existing Shared/plugin constraints.
+10. **Tile tables are data.** The converter's surface-to-map tables (`docs/phase2/SPEC.md` 15.5) live in a data file. Never infer them from image content.
+
+## Visual review (Phase 2)
+
+Unit tests can't tell whether skin looks right. For every algorithm item:
+
+- Run it on the real maps in `samples/` and write review sheets to `out/review/<item-id>/`.
+- Open the sheets and look at them before calling the item done. In the PR or summary, name the sheets you checked and what you saw.
+- Parameter defaults are starting points. If a sheet looks wrong, tune and say what changed.
+- Items marked **USER GATE**: stop after producing the outputs, list exactly what to load in VaM and what to look for, and wait.
+
+## Samples (Phase 2, on the user's machine, git-ignored)
+
+```
+samples/
+  Victoria4/            V4 skin (vykkelpie_*) + Victoria 4 for G2F product zip
+  Genesis2female/       VaM G2F reference skin (Diffuse/), VaM UV templates (UV Maps/), G2F .dsf files
+  Genesis3female/       G3 skin (L3D-Amberlee1*)
+  Genesis8female/       G8 skin (3DA_Inanna*)
+  Genesis9/             G9 skin (G9River_*)
+  Starter essentials/   Genesis 1, 2, 3, 8 and 8.1 figure .dsf files, UV sets, map templates
+  *.rar                 Cayman kits: Genesis 3 UVs for G2F, Genesis 9 UVs for G8 and 8.1
+  converted/            prototype converter outputs (reference for parity tests) + prototype scripts
+  VAM Template for G2 Genitalia Beta 3(1).psd
+```
+
+Extract the `.rar` kits into a git-ignored folder (for example `samples/kits/`), or point the DAZ library setting at the user's real library, where the kits are installed. For Phase 2 cleanup and tone tests, add sample sets as `samples/<look-name>/{original,new-set}/` with `_D`, `_N`, `_S`, `_G` suffixes and a `notes.txt` (UV set, normal map convention, what to look for).
 
 ## Shared code constraints
 

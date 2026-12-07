@@ -1,0 +1,445 @@
+# Var Manager Phase 2 backlog: Texture Studio (Jira project VM)
+
+Work top to bottom, one item at a time. Items marked USER GATE stop and wait for the user.
+Spec references point to `docs/phase2/SPEC.md`.
+
+Order: T0, T1, T2, then T11 (the legacy converter, already proven by a prototype, so it delivers value first), then T3 fill engine, T4 eyebrows (the riskiest feature), T5 tone match, T6 neck seam, T7 cleanup, T8 output, T9 UI, T10 extras. T11-6 to T11-9 depend on later epics; park them and return when their dependencies are done.
+
+## T0 Phase 2 onboarding
+
+### T0-1 Map Phase 1 integration points
+
+Read the Phase 1 code. Merge docs/phase2/CLAUDE-additions.md into CLAUDE.md. Fill in SPEC section 12 rows for project layout, .var reading API, package index, shared folder protocol, preset writer and UI framework. No feature code.
+
+Acceptance criteria:
+- [x] CLAUDE.md contains the Phase 2 rules
+- [x] SPEC section 12 has every Phase 1 row filled with file/class names
+- [x] Any conflict between the spec and Phase 1 is listed for the user
+
+### T0-2 Answer preset-format open checks
+
+From real presets and scenes in samples/ (or the user's library), find: skin material storable IDs and parameters, texture slot names per zone, the path format for local Custom textures, and how the character/UV set is recorded (O2, O3).
+
+Acceptance criteria:
+- SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
+- O2 and O3 marked answered or escalated
+
+## T1 Foundations
+
+### T1-1 Projects, image I/O and color
+
+Create VarManager.Textures and VarManager.Textures.Cli. Planar float32 image type; PNG/JPG load, PNG save (8- and 16-bit); sRGB, linear, XYZ and Lab conversions. Image I/O through WPF's built-in codecs (O6, decided in T0-1).
+
+Acceptance criteria:
+- Load then save of an untouched 8-bit PNG is bit-identical
+- Lab conversion matches reference values within 0.01
+- No runtime NuGet package added
+
+### T1-2 Filters
+
+Masked Gaussian (normalized convolution), frequency separation, distance transform with nearest-source index, morphology (dilate, erode, close, fill holes), structure tensor, DoG.
+
+Acceptance criteria:
+- Unit tests on synthetic images
+- Masked blur never mixes values across a mask boundary (test)
+- A 4096 px masked blur runs in under 2 s on the dev machine
+
+### T1-3 Normal map codec
+
+Decode/encode with OpenGL/DirectX toggle, slope space (p, q), renormalize, curvature, in-plane rotation of slope detail.
+
+Acceptance criteria:
+- Untouched normal map round-trips bit-identical
+- Split into base and detail then recombine: max angle error under 0.5 degrees
+- Curvature of a synthetic dome is a single blob at the right place
+
+### T1-4 Job files and CLI skeleton
+
+job.json schema (inputs, parameters, seed, version); vmtex commands wired to run a job; output folder rules (never write next to inputs, hash-named files).
+
+Acceptance criteria:
+- Same job.json twice gives byte-identical outputs
+- vmtex refuses to write into an input folder or a .var
+- Inputs can be plain files or Phase 1 package paths
+
+### T1-5 Review sheets
+
+Relit preview (4 azimuths), before/after comparison sheet with difference heatmap, UV wireframe overlay. Seam strip is added in T6-1.
+
+Acceptance criteria:
+- vmtex sheet produces the PNGs in out/review/
+- Relit preview of a synthetic bump looks correct from all 4 lights
+
+## T2 UV data
+
+### T2-1 DSF reader
+
+Reader for DAZ .dsf files (JSON, optionally gzip): geometry (vertices, polylist, material groups), UV sets with polygon_vertex_indices overrides and UDIM offsets, geograft data (vertex_pairs, hidden_polys). SPEC 15.3. Tests find the user's .dsf files through the DAZ library setting or in samples/ (git-ignored) and skip when absent.
+
+Acceptance criteria:
+- Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
+- Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
+- Loads a Cayman graft with its hidden_polys and vertex_pairs
+
+### T2-2 DAZ library settings and scan
+
+Setting for the DAZ library path. Scan for the figure files and UV sets Phase 2 needs; list available G2F UV sets.
+
+Acceptance criteria:
+- Settings page or config entry for the library path
+- Scan reports found and missing files with their product names
+
+### T2-3 Rasterized UV maps
+
+From the G2F .dsf and a UV set: island map, surface map, frame map (3D +U/+V directions, texel size in mm) and edge padding per tile and resolution, cached in app data. SPEC 4.2.
+
+Acceptance criteria:
+- Island overlay matches the VaM UV templates in samples/
+- Padding fills the gutter 8 px x s without touching island texels
+- Texel size in mm is plausible across the face tile (sanity range logged)
+
+### T2-4 Seam table
+
+Paired sample points along every island boundary with a partner, named seams (SPEC 4.2). vmtex uv-wire export.
+
+Acceptance criteria:
+- Each seam pair maps to the same 3D position within 0.1 mm
+- Seam overlay sheet shows face|torso exactly along the neck
+
+### T2-6 Region masks: generated, manual and mirrored
+
+Position map per texel. Generate the region masks from 3D rules over the G2F mesh, rasterized through the UV set (SPEC 4.3); the rules are a data file in cm, not tied to any texture. Manual masks (PNG in the CLI, brush later in T9-2) add to, subtract from or replace a generated mask, stored per UV set or per look in app data. Mirror any mask to the other side of the body through the 3D position (vmtex mask mirror). Done before T2-5, which is optional.
+
+Acceptance criteria:
+- Overlay sheets on the VaM UV templates show every generated mask in the right place (areolas, pubic area, brows, face features)
+- A mask painted on one nipple, mirrored, covers the other nipple on the overlay sheet
+- Mirroring a mask twice gives the original back (within the feather)
+- Masks are generated, never committed; missing DAZ files give a clear error naming the file
+
+### T2-5 Optional plugin mesh dump
+
+Plugin action that dumps the live Person's vertices and UVs to the shared folder, and a desktop check that compares it with the .dsf UV set. Only needed if a UV set exists in VaM but not as a .dsf. Low priority.
+
+Acceptance criteria:
+- Comparison reports max UV and position difference
+- Can be skipped without blocking anything
+
+## T11 Legacy skin converter
+
+### T11-1 Route registry
+
+Routes V4, G3/G8, G8.1, G9 and G2F character UV sets with their required files and products (SPEC 15.2) and the verified tile tables (SPEC 15.5). Availability from the T2-2 scan.
+
+Acceptance criteria:
+- Each route reports available or the missing product by name
+- Tile tables are data, not code, and match SPEC 15.5 exactly
+
+### T11-2 Hop A: G2F to source layout
+
+Port the prototype (docs/phase2/converter-prototype/convert.py): rasterize G2F target tiles, interpolate source UVs for normal polygons, project hidden-polygon texels onto grafts (SPEC 15.4). Cache correspondence per route and resolution.
+
+Acceptance criteria:
+- Graft projection p99 distance under 0.05 cm on the G3 kit
+- Correspondence cache reused on the second run (log shows cache hit)
+
+### T11-3 Hop B: G8 layout to G8.1 and G9
+
+Inverse lookup per G8 UDIM tile with exact barycentrics; G9 graft through its default (G8 layout) UV set; compose with Hop A into one correspondence (SPEC 15.4). Port of chain_g8.py.
+
+Acceptance criteria:
+- Under 0.01% of texels without a source triangle on G9
+- Composed correspondence samples the source once
+
+### T11-4 Sampling, padding and diffuse end-to-end
+
+Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10).
+
+Acceptance criteria:
+- Prototype parity: mean dE under 0.5 per tile against the prototype outputs in samples/converted
+- G8.1 self-test: mean dE under 0.2 against the direct G8 route
+- Review sheets for V4, G3, G8, G9 samples generated and checked
+
+### T11-5 Source map assignment
+
+Read surface-to-image assignment from a DAZ material preset (.duf); filename and UDIM heuristics as fallback; confirmation via CLI flags (UI in T9) (SPEC 15.6).
+
+Acceptance criteria:
+- All sample skins assign correctly by heuristics
+- A .duf preset overrides the heuristics
+
+### T11-6 Other map types
+
+Specular/gloss/roughness through the same correspondence; normal maps with tangent-frame rotation; bump/height to normal in the target layout (SPEC 15.7). Depends on T1-3 and T2-3.
+
+Acceptance criteria:
+- Relit preview of a converted normal map shows no lighting flips across graft areas or tile borders
+- Bump-converted normals match the diffuse features' positions
+
+### T11-7 Fingernail fix for the G9 route
+
+Fill target nail islands with the fill engine, toned from the source fingertip nail area (SPEC 15.9). Depends on T3.
+
+Acceptance criteria:
+- Nail islands no longer soft or smeared on the G9 sample
+
+### T11-8 Genitals tile
+
+USER GATE at the end. Answer O7, then build the genitals tile from the converted torso layout plus genital islands via the kits' genitalia UV sets, or the skin's own genitals map (SPEC 15.9).
+
+Acceptance criteria:
+- O7 answered in SPEC section 13
+- Genitals tile has no seam against the torso in VaM (user check)
+
+### T11-9 Batch conversion and converter user gate
+
+Convert a folder of skins in one job; outputs go into the texture set index (T8-1 when available). USER GATE: user checks a real G8.1 skin, the G9 sample and converted normal maps in VaM.
+
+Acceptance criteria:
+- Batch run converts every skin it can and lists the ones it skipped and why
+- User approves in VaM or follow-ups logged
+
+## T3 Fill engine
+
+### T3-1 Harmonic fill
+
+Membrane (Laplace) fill of a masked region from its boundary, multigrid or CG, per channel.
+
+Acceptance criteria:
+- Fills a 300 px hole at 4K in under 3 s
+- Result has no visible edge on a smooth gradient test
+
+### T3-2 PatchMatch completion
+
+Multi-scale PatchMatch with EM voting on a stacked guide; donor constraints (same island, outside masks, radius or donor region, frame angle within 20 degrees).
+
+Acceptance criteria:
+- Removes painted dots from a procedural skin texture with no visible repetition
+- No donor texel violates a constraint (debug map)
+
+### T3-3 Multi-map sync
+
+One correspondence applied to diffuse, normal, specular and gloss detail layers; normal patch rotation; base policies replace/keep; feathered composite; re-padding.
+
+Acceptance criteria:
+- Texels outside the dilated mask are bit-identical in every map
+- With policy keep, the normal base layer is unchanged inside the mask (under 0.1 degrees)
+
+### T3-4 Seam fix-up for edits
+
+When a mask touches an island boundary with a seam partner, level that seam segment on every edited map.
+
+Acceptance criteria:
+- Synthetic edit across a seam leaves no step in the seam strip
+
+## T4 Eyebrows on normal maps
+
+### T4-1 Brow detection and spine
+
+Density map D, brow mask, spine spline with medial/lateral ends from 3D (SPEC 9.1).
+
+Acceptance criteria:
+- Correct masks and spine on all sample faces, shown in an overlay sheet
+- Medial end correct on mirrored UV layouts
+
+### T4-2 Brow removal
+
+Normal map brow removal with policy keep; optional diffuse removal; remove-only mode (SPEC 9.2).
+
+Acceptance criteria:
+- Relit preview shows no strand relief in the brow area
+- Base layer change under 1 degree (brow ridge intact)
+
+### T4-3 Flow field
+
+Parametric template plus measured structure-tensor direction with coherence blend (SPEC 9.3).
+
+Acceptance criteria:
+- Flow overlay sheet shows the herringbone pattern on a soft-brow face
+- On a detailed-brow face, flow follows the painted strands
+
+### T4-4 Strand renderer
+
+Roots, path integration, taper and profile, 2x render with max blend, slopes added to cleaned normal (SPEC 9.4 steps 1-5, 8).
+
+Acceptance criteria:
+- Same seed gives identical output
+- Normals outside the dilated brow mask change under 0.5 degrees
+- Strand length and width match the mm settings via texel size
+
+### T4-5 Diffuse-driven detail and diffuse strand layer
+
+Optional height-from-diffuse mix weighted by coherence; optional diffuse darkening layer (SPEC 9.4 steps 6-7).
+
+Acceptance criteria:
+- Both options off by default and fully covered by job.json
+
+### T4-6 Eyebrow user gate
+
+USER GATE: generate brows for three faces from samples/, including one with soft low-detail diffuse brows. Produce presets or texture files to load in VaM, plus sheets. Tune default strength with the user's feedback.
+
+Acceptance criteria:
+- User approves the result in VaM or the follow-up changes are logged as new items
+
+## T5 Tone match
+
+### T5-1 Skin mask and global tone match
+
+Robust Lab statistics over all three body tiles, per-channel transfer with clamped spread, optional joint a/b transfer, strength slider, nails untouched (SPEC 6.1).
+
+Acceptance criteria:
+- Tanned sample set moves to within mean dE 2 of the pale original over the skin mask
+- Nails bit-identical outside the feather
+
+### T5-2 Spatial mode and mix
+
+Masked frequency separation with base from O and detail from N, mix slider (SPEC 6.2).
+
+Acceptance criteria:
+- Mix 0 equals global output; mix 1 carries the original's tone map
+- No island-gutter bleed (padding check)
+
+### T5-3 Inter-tile seam check
+
+Measure dE across torso|limbs and torso|genitals before and after (SPEC 6.3).
+
+Acceptance criteria:
+- Output never worse than the new set by more than dE 0.5 on those seams
+- Check result printed in the job log
+
+## T6 Neck seam
+
+### T6-1 Seam color leveling and seam strip
+
+Band sampling, smoothed delta, distance-based falloff with face share (SPEC 7.1); seam strip sheet (SPEC 7.4).
+
+Acceptance criteria:
+- Mean dE along the neck seam under 1.5 after leveling on the samples
+- Seam strip before/after generated
+
+### T6-2 Detail and normal leveling
+
+Detail strength gain and normal base leveling across the neck band (SPEC 7.2), also for specular and gloss.
+
+Acceptance criteria:
+- Detail strength ratio at the seam within 15% after leveling
+- Relit seam strip shows no line
+
+### T6-3 Material equalization
+
+Per-group material handling when writing the preset (SPEC 7.3), remembered per favorite set.
+
+Acceptance criteria:
+- Generated preset differs from the original only in texture paths and the chosen material groups (diff test)
+
+### T6-4 Body swap user gate
+
+USER GATE: full pipeline (tone match, neck seam, preset) on the user's sample looks; load in VaM.
+
+Acceptance criteria:
+- User approves in VaM or follow-ups logged
+
+## T7 Cleanup detection
+
+### T7-1 Diffuse blemish detection
+
+DoG candidates on L and a*, exclusions, candidate list output (SPEC 8.2).
+
+Acceptance criteria:
+- Candidate sheet on samples; false positives on features under 10% after exclusions
+
+### T7-2 Normal blemish detection
+
+Curvature blobs, cross-reference with diffuse candidates, source tags (SPEC 8.3).
+
+Acceptance criteria:
+- Moles present only in the normal map are found on the samples
+- Each candidate tagged diffuse/normal/both
+
+### T7-3 Pubic hair detection
+
+Darkness, high-frequency energy and coherence score in pubic_search on torso and genitals, diffuse and normal (SPEC 8.4).
+
+Acceptance criteria:
+- Mask covers the hair on the samples with a threshold slider
+- Mask spans both tiles where the hair crosses the seam
+
+### T7-4 Clean command
+
+vmtex clean: candidates plus user masks, fill policies per task, all maps of the tile set, seam fix-up, sheets.
+
+Acceptance criteria:
+- One command cleans diffuse, normal, specular and gloss consistently
+- Relit preview shows no bald-but-bumpy areas
+
+### T7-5 Cleanup user gate
+
+USER GATE: clean the user's sample sets (blemishes, a scar via mask, pubic hair) and load in VaM.
+
+Acceptance criteria:
+- User approves in VaM or follow-ups logged
+
+## T8 Texture sets and preset output
+
+### T8-1 Texture set index
+
+Extend the package index to detect texture sets (zone -> map paths, resolution, UV set) in presets, scenes and Custom folders; favorites; thumbnails.
+
+Acceptance criteria:
+- Sets found in sample packages with correct zones
+- Favorites persist across rescans
+
+### T8-2 Generated look output
+
+Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with hash names, write the textured preset via the Phase 1 preset writer, store job.json alongside. Per the T0-1 decision, outputs are written to a staging folder and reach VaM through the pending changes queue; the preset text comes from PresetTransform (SPEC 10, 12).
+
+Acceptance criteria:
+- Preset loads in VaM with the new textures (user check)
+- Re-running the job.json reproduces the files
+
+## T9 Texture Studio UI
+
+### T9-1 Screen shell and pickers
+
+Texture Studio screen: look picker, body set picker (favorites first), tabs Body swap / Cleanup / Brows / Convert (route availability, source assignment, review sheet), in Phase 1's UI framework and theme.
+
+Acceptance criteria:
+- Builds a valid job.json from the UI for each tab
+
+### T9-2 Mask view and brush
+
+Tile view with zoom, mask overlay, brush and eraser, candidate list with toggles, donor-region brush. Paint over a generated region mask (add, subtract, replace) and a Mirror button that copies the mask to the other side of the body (SPEC 4.3).
+
+Acceptance criteria:
+- Brush masks save into the job and reload
+- Mirror copies a painted mask to the other side of the body
+
+### T9-3 Previews
+
+Relit preview with draggable light, before/after slider, seam strip view.
+
+Acceptance criteria:
+- Preview updates within 1 s for a crop after a parameter change
+
+### T9-4 Generate and history
+
+Run jobs with progress and cancel; per-look job history; re-run after a package update.
+
+Acceptance criteria:
+- Cancel leaves no partial outputs
+- History lists jobs per look and re-runs them
+
+## T10 Optional extras
+
+### T10-1 LaMa fill (ONNX)
+
+Optional ML fill for large regions, on native-resolution crops, as an alternative detail fill. Needs a runtime package (ONNX Runtime): ask the user before starting (CLAUDE.md, no runtime NuGet packages without approval).
+
+Acceptance criteria:
+- Off by default; model downloaded on demand; same sync rules as T3-3
+
+### T10-3 Poisson seam correction
+
+Replace falloff-based seam correction with a Poisson membrane if T6 shows artifacts.
+
+Acceptance criteria:
+- Only built if T6-4 feedback asks for it
