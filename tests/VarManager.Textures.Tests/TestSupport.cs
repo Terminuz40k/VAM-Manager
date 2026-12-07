@@ -31,10 +31,16 @@ internal sealed class TempDir : IDisposable
 /// </summary>
 internal static class Samples
 {
+    /// <summary>
+    /// samples/ in the repo root, or the folder in the VM_SAMPLES environment variable (for a
+    /// second checkout, such as a git worktree, that has no samples/ of its own).
+    /// </summary>
     public static string? Root
     {
         get
         {
+            if (Environment.GetEnvironmentVariable("VM_SAMPLES") is { Length: > 0 } configured)
+                return Directory.Exists(configured) ? configured : null;
             for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
             {
                 if (System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "VarManager.slnx")))
