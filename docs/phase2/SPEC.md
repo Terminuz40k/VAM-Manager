@@ -1,0 +1,462 @@
+# Var Manager Phase 2: Texture Studio
+
+Skin texture tools for VaM 1.x Person atoms, built into the Var Manager desktop app, with a small addition to the VaM plugin. Everything runs locally. Nothing in this phase modifies a `.var` or a source texture.
+
+Backlog: `docs/phase2/BACKLOG.md`. Rules: `docs/phase2/CLAUDE-additions.md` (merged into `CLAUDE.md` in T0-1).
+
+## 1. Goals
+
+1. **Body swap that keeps the face.** Keep a character's face diffuse map and swap in the torso, limbs and genital maps from another texture set.
+   - **a. Neck seam:** no visible seam where the face tile meets the torso tile.
+   - **b. Skin tone:** the swapped body keeps the original character's skin tone (a tanned set swapped onto a pale character stays pale), while its detail (pores, texture, normal, specular and gloss) comes from the new set.
+2. **Cleanup.** Remove blemishes, scars and pubic hair from diffuse, normal, specular and gloss maps, with UV island borders and texture quality preserved.
+3. **Normal maps.**
+   - **a.** Remove blemishes (moles, melanomas) that show in the normal map, including ones that don't show in the diffuse.
+   - **b.** Remove pubic hair from the normal map.
+   - **c.** Remove the existing eyebrows from the normal map and generate new eyebrow normals guided by the diffuse map. This must give a good result even when the diffuse brows are soft or low-detail.
+
+4. **Legacy skin converter.** Convert skins made for Victoria 4, Genesis 3, Genesis 8, Genesis 8.1 and Genesis 9 Female, and G2F character UV sets, into VaM's G2F layout. Section 15. The method is proven by a working prototype (`docs/phase2/converter-prototype/`), checked in VaM for V4, G3 and G8.
+
+Non-goals for this phase: a 3D preview, GPU processing, ML models (optional in T10).
+
+## 2. Architecture
+
+| Part | What | Notes |
+| --- | --- | --- |
+| `src/VarManager.Textures` | Image processing library | Desktop only. Not in `Shared`. |
+| `src/VarManager.Textures.Cli` | `vmtex` command-line harness | Every algorithm is reachable here before any UI exists. |
+| DAZ `.dsf` reader | Reads figure geometry, UV sets and geografts from the user's DAZ library | Desktop only. Section 15.3. |
+| Plugin: mesh dump (optional) | Verifies a VaM UV set against its `.dsf` | Follows the plugin/Shared constraints in `CLAUDE.md`. |
+| Desktop UI: Texture Studio | New screen (T9) | Built in Phase 1's UI framework. |
+
+Integration points with Phase 1 are listed in section 12. T0-1 fills that section in from the real code before any Phase 2 code is written.
+
+**Image library.** WPF's built-in codecs (`System.Windows.Media.Imaging`: `PngBitmapDecoder`/`Encoder`, `JpegBitmapDecoder`, 8- and 16-bit formats) for decoding and encoding, so Phase 2 adds no runtime NuGet package (user decision, T0-1). `VarManager.Textures` and `vmtex` therefore target `net10.0-windows`. Do all processing in our own planar `float[]` buffers, never in WPF bitmap types.
+
+**Processing model.** Every operation is a pure function from input maps plus parameters to output maps. A **job file** (`job.json`) records the inputs, all parameters and the random seed. The same job file gives identical output. The UI only builds job files and runs them.
+
+## 3. Conventions
+
+- **Resolution scale.** Pixel parameters in this spec are given for a 4096 px tile. Scale them by `s = tileWidth / 4096`.
+- **Color.** Diffuse maps are sRGB. Convert sRGB → linear → XYZ (D65) → CIELAB for color statistics and tone work. Specular and gloss maps are single-channel and treated as linear data.
+- **Internal precision.** `float32` per channel.
+- **Output.** Lossless PNG. 8-bit by default (VaM shows 8-bit anyway), with a 16-bit option once open check O4 is answered. Pixels outside the edit mask are copied bit-identical from the source. Only edited pixels are re-quantized, with light triangular dither on diffuse maps to avoid banding.
+- **File names.** Outputs get new names with a short content hash, for example `torso_D_3fa91c.png`. VaM caches compressed textures by path, so reusing a name can show a stale cached texture.
+- **Tiles.** "Tile" means one VaM skin zone map: face, torso, limbs, genitals. "Set" means a group of tiles (diffuse, specular, gloss, normal per zone) from one creator's texture set.
+
+## 4. UV data
+
+All seam, mask and orientation work depends on knowing the mesh's UV layout. G2F and G2M topology is fixed, but VaM base characters use different **UV sets** (for example Base Female, Olympia, Victoria 7). All UV data is stored per UV set.
+
+### 4.1 Mesh and UV source: DAZ `.dsf` files
+
+The mesh and UV data come from the user's own DAZ library, read directly from DAZ's `.dsf` files. No export step, and nothing from DAZ is ever shipped with the app or committed to git.
+
+- G2F geometry: `data/DAZ 3D/Genesis 2/Female/Genesis2Female.dsf` (21,556 vertices, 21,098 polygons, 28 material groups)
+- VaM's base layout: `data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf`
+- other G2F UV sets (Victoria 5, Victoria 6, character UVs): any `.dsf` under `Genesis 2/Female/UV Sets/`
+
+DAZ's G2F vertex order matches VaM's. That's confirmed: textures converted through these files load correctly aligned in VaM. The `.dsf` format is described in 15.3; the reader is shared by every Phase 2 feature.
+
+VaM tile membership per G2F material group (VaM's own UV templates confirm it):
+
+| VaM tile | Material groups |
+| --- | --- |
+| face | Face, Lips, Nostrils |
+| torso | Ears, Head, Hips, Neck, Nipples, Torso |
+| limbs | Feet, Fingernails, Forearms, Hands, Legs, Shoulders, Toenails |
+| genitals | the G2F genitalia mesh; layout is torso-like (open check O7) |
+
+**Plugin mesh dump (optional, T2-5).** A plugin action that dumps the live Person's vertex positions and UVs to the shared folder, used only to verify that a VaM UV set matches its `.dsf` (and for UV sets that exist only in VaM, if any turn up).
+
+### 4.2 Derived UV data (desktop)
+
+Built once per UV set and per tile resolution, then cached in app data:
+
+- **Island map:** per texel, the UV island id (`-1` for the gutter). Rasterized from the triangles.
+- **Surface map:** per texel, the surface id. Gives free masks for fingernails, toenails, lips and anything else the mesh separates.
+- **Position map:** per texel, the 3D position on the G2F mesh (interpolated from its triangle). Used to generate region masks and to mirror masks (4.3).
+- **Frame map:** per texel, the 3D directions of +U and +V (from the triangle containing it), plus **texel size in mm** (from 3D triangle area ÷ UV area). Used for tangent-aware patch donors, eyebrow flow direction ("up" on the face) and physical strand sizes.
+- **Seam table:** every UV boundary edge whose mesh edge has a partner on another island, within the same tile or across tiles. It's stored as pairs of sample points along the edge at about 1-texel spacing: `(tileA, uvA, tileB, uvB, arcLength, seamId)`. Seams are named; the important ones are `face|torso` (neck), `torso|limbs` (shoulders, hips), `torso|genitals`.
+- **Edge padding:** after any edit, island content is dilated into the gutter (8 px × s) so mipmapping doesn't pull gutter color into the edges. Applied to every output map.
+
+### 4.3 Region masks
+
+Region masks tell the tools where to look: brows on the face tile, the pubic area, the areolas. They are **generated** per UV set and tile resolution from the `.dsf` geometry, not hand-painted and not shipped (user decision, T0-1): nothing derived from DAZ content goes into git or the app. They're cached in app data with the other derived UV data.
+
+**Generated masks.** Each mask is defined by rules over the G2F mesh in 3D: material groups, plus distances and directions from landmarks such as the eye, nipple and navel vertices. The rules are rasterized through the UV set (the position map in 4.2), then feathered. The rules live in a data file, measured in cm on the mesh, never in texture pixels, so one rule works for every UV set and character. They describe search areas, not exact shapes: detection (sections 8 and 9) finds the exact brow or hair inside them. Exact rules are worked out in T2-6 and checked on overlay sheets.
+
+| Mask | Tile | Used by | Rule (starting point, tuned in T2-6) |
+| --- | --- | --- | --- |
+| `areola` | torso | tone stats exclusion | the Nipples group grown by a radius around each nipple |
+| `genital_mucosa` | genitals | tone stats exclusion | inner genital surfaces (needs O7) |
+| `pubic_search` | torso + genitals | pubic hair detection | front of the body between the hips, below the navel, down onto the genitals |
+| `brow_search_L`, `brow_search_R` | face | brow detection | above each eye, from the nose bridge to the temple, up into the forehead |
+| `face_features` (eyes, lips, nostrils, brows) | face | blemish detection exclusion | Lips and Nostrils groups, eye openings grown by a margin, the brow search areas |
+
+Fingernails, toenails and lips come straight from the surface map where the mesh has those surfaces.
+
+**Manual masks.** The user can paint any mask by hand instead of, or on top of, a generated one: with the brush (UI, T9-2) or as a PNG (CLI). A painted mask either **adds** to the generated one, **subtracts** from it, or **replaces** it. Painted masks are the user's data: they're stored in app data per UV set, or per look when they belong to one character (for example a scar), and never in git. The same applies to edit masks for cleanup (8.1).
+
+**Mirror.** Any mask, generated, painted or an edit mask, can be mirrored to the other side of the body: mask one nipple, mirror it, and the other nipple is masked too. Mirroring works on the surface, not the image: each texel's 3D position (position map, 4.2) is reflected across the body's center plane (x → −x), and the mask value is read at the mirrored surface point on the same UV set. So it works when the two sides sit on different islands or tiles, or when the layout isn't symmetric. Modes: **add** the mirrored copy to the mask (default), or **replace** the other side with it. A texel near the center line maps onto itself. Available in the UI (T9-2) and as `vmtex mask mirror`.
+
+`vmtex uv-wire` exports a UV wireframe PNG per tile, for painting masks and checking them.
+
+## 5. Shared building blocks
+
+### 5.1 Frequency separation
+
+- **Masked Gaussian (normalized convolution):** blur `(I·W) / blur(W)` where W is the valid-texel weight (inside the island and not excluded). Blurs never mix across islands or pull in gutter or excluded pixels.
+- **Base and detail:** `base = maskedBlur(I, σ)`, `detail = I − base`. Diffuse in Lab, specular and gloss as single channel, normals in slope space (5.2).
+
+### 5.2 Normal map representation
+
+- **Decode:** `n = 2·rgb − 1`, OpenGL convention (green = +V). A per-set "DirectX normal map" toggle flips green on decode and encode.
+- **Slope space:** `p = −nx/nz`, `q = −ny/nz`, with `nz` clamped at ≥ 0.05. Slopes are additive, so frequency separation, blending, filling and strand addition all happen in `(p, q)`.
+- **Encode:** `n = normalize(−p, −q, 1)`, then `rgb = (n + 1)/2`.
+- **Detail normals:** `detail = (p, q) − maskedBlur((p, q), σ_shape)`, with σ_shape = 40 px × s by default. The base layer holds shape: brow ridge, mons, muscle definition. Hair, pores and small moles are in the detail layer.
+- **Curvature:** `κ = ∂p/∂x + ∂q/∂y` (Laplacian of the implied height). Used for blob detection.
+- **Rotation:** to move a normal-detail patch between areas whose UV frames differ by angle φ in the surface plane, rotate `(p, q)` by φ.
+
+### 5.3 Fill engine
+
+Used by cleanup, normal cleanup and brow removal. Inputs: a set of aligned maps for one tile (any of diffuse, normal, specular, gloss), an edit mask, a per-map policy, and donor constraints.
+
+1. **Mask prep:** dilate the mask by 3 px × s and feather it over 4 px × s.
+2. **Split** each map into base and detail (σ_base = 24 px × s for diffuse, specular and gloss; σ_shape for normals).
+3. **Base layer, per policy:**
+   - `replace`: harmonic (membrane) fill. Solve Laplace's equation inside the mask with the surrounding base as the boundary condition, using a multigrid or conjugate gradient solver. This removes the blemish's or hair's color and keeps the tone continuous.
+   - `keep`: leave the base as is. Used for normals when removing hair or brows, so shape survives.
+4. **Detail layer:** PatchMatch-based completion (Barnes et al. 2009, with Wexler-style multi-scale EM voting). It runs on a **guide** that stacks the detail layers of all supplied maps, weighted so diffuse L and normal slopes dominate.
+   - Patch size: 9 px × s. Pyramid: until the mask is about 16 px across.
+   - Donors must be: on the same island, outside every edit and exclusion mask, within the donor radius (default 10% of tile width, or a user-drawn donor region), and with a frame angle within 20° of the target (from the frame map).
+5. **Sync:** one correspondence field (offset map) is computed and then applied to **every** map's detail layer. Normal-detail patches are rotated by the frame-angle difference. That keeps diffuse, normal, specular and gloss consistent: no bald-but-bumpy skin.
+6. **Recombine** base and detail, blend across the feather, renormalize normals, composite only masked texels over the source, and re-pad islands.
+7. **Seam fix-up:** if the mask touches an island boundary that has a partner in the seam table, run seam leveling (7.1) on that seam segment, with both sides leveled to their mean, on every edited map.
+
+## 6. Tone match (goal 1b)
+
+Inputs: the original character's body diffuse tiles O (torso, limbs, genitals) and the new set's body diffuse tiles N. They must be on the same UV set; otherwise convert the new set first with the legacy converter (section 15; G2F character UV sets are a same-mesh route). Specular, gloss and normal maps come from N unchanged.
+
+**Skin mask for statistics:** island texels minus fingernails, toenails, `areola` and `genital_mucosa`, minus outliers more than 2.5 robust standard deviations from the median in L or chroma (tattoos, makeup, tan-line edges, leftover hair).
+
+### 6.1 Global mode (default)
+
+- Compute robust statistics (5% trimmed mean, MAD-based spread) in Lab over the skin mask of **all three body tiles together**, for O and for N.
+- Transform: `x' = μO + (x − μN) · clamp(σO/σN, 0.7, 1.3)` per channel. Option: a joint linear (Monge–Kantorovich) transfer on (a, b) for better hue matching.
+- **Strength** slider 0–1 (default 1) blends between N and the transformed result.
+- The **same transform** applies to every texel of all three tiles. One transform keeps the new set's own torso/limbs/genitals seams matched. Nails are masked out (feathered) and left unchanged. Areolas and mucosa get the transform too; they're only excluded from the statistics.
+
+### 6.2 Spatial mode
+
+- `out = base(O) + detail(N)`, with masked frequency separation (5.1) per tile at σ_tone = 60 px × s.
+- This carries the original's tone distribution across (blush, tan lines or none) and drops the new set's tan lines. Large blotches in O carry across too, which is why it isn't the default.
+- **Mix** slider between global and spatial (default 0 = global only).
+
+### 6.3 Check
+
+Measure the mean ΔE across the `torso|limbs` and `torso|genitals` seams in N and in the output. The output must not be worse than N by more than ΔE 0.5.
+
+## 7. Neck seam (goal 1a)
+
+Runs after tone match. Inputs: the kept face tile maps (from the character) and the new torso tile maps (tone-matched diffuse plus the new set's normal, specular and gloss).
+
+### 7.1 Seam leveling (diffuse, specular, gloss)
+
+1. For each `face|torso` seam sample, average the base layer over a band 6 px × s deep on each side, inward along its own island. That gives `Δ(t) = torso − face` in Lab (or single-channel for specular and gloss), with t = arc length.
+2. Smooth Δ(t) along the seam (Gaussian, 20 px × s).
+3. Spread the correction into each side with a smooth falloff over distance d from the seam (smoothstep from 1 at the seam to 0 at D = 120 px × s). Face side gets `+α·Δ`, torso side gets `−(1−α)·Δ`. Default face share α = 0.7.
+4. Nearest-seam lookup uses a distance transform that stores the nearest seam sample per texel.
+5. Upgrade path, only if 3–4 shows artifacts: solve for the correction as a Poisson membrane (T10-3).
+
+### 7.2 Detail and normal leveling
+
+- **Detail strength:** compare the standard deviation of the detail layer in each band. Scale the face detail with a gain that goes from `(σ_torso/σ_face)^β` at the seam to 1 at D (β default 0.5, meaning meet halfway), and the torso side the opposite way.
+- **Normals:** the same gain on the slope-space detail, plus leveling of the base slopes (7.1 applied to p and q). Then renormalize.
+
+### 7.3 Material equalization
+
+When writing the preset (section 10), the face and torso skin material settings are handled per group:
+
+- **Color and tint:** from the character (default).
+- **Specular, gloss and bump strength:** from the character or from the new set, chosen per set; the choice is remembered per favorite set.
+- **Face vs torso:** option to copy the torso's values onto the face so both zones render the same, on by default.
+
+The VaM storable IDs and parameter names for skin materials are found in T0-2 from real presets and listed in section 12.
+
+### 7.4 Check: seam strip
+
+The `seam-strip` sheet straightens the neck seam. For each seam sample t, it draws the band from the face tile above and the band from the torso tile below, next to each other. Any color or detail mismatch shows as a horizontal line. Before and after are shown stacked, with a ΔE plot along t.
+
+## 8. Cleanup: diffuse and normal (goals 2, 3a, 3b)
+
+### 8.1 Masks
+
+Sources, all merged into one edit mask per tile:
+
+- auto-detected candidates (8.2–8.4), each one a toggle
+- user-supplied mask PNGs (CLI) or the brush (UI, T9), optionally mirrored to the other side (4.3)
+
+### 8.2 Blemishes in the diffuse map
+
+- Difference-of-Gaussians on L and a* at scales 2–12 px × s.
+- Candidates: a blob darker than its surroundings by more than ΔL 4, **or** redder by more than Δa* 4; area between 4 and 1500 px² × s²; roughly round (circularity > 0.4).
+- Excluded: `face_features`, `areola`, nails, `pubic_search` (handled by 8.4).
+- Output: candidate list (id, tile, bounding box, score, source = `diffuse`).
+
+### 8.3 Blemishes in the normal map
+
+- Blob detection on curvature κ (5.2) at the same scales. A raised mole is a strong negative-curvature blob (positive for a pit; both count).
+- Threshold: more than 4 robust standard deviations above the tile's curvature noise.
+- **Cross-reference** with 8.2 within a 4 px × s radius. Each candidate is tagged `diffuse`, `normal` or `both`.
+- Fill policy for normal-map moles: `replace` on the base layer as well (a mole is a local bump, not shape).
+
+### 8.4 Pubic hair
+
+- Within `pubic_search` on the torso and genitals tiles.
+- Diffuse features: darkness relative to the masked local base (σ 24 px × s), high-frequency energy, and orientation coherence from the structure tensor. Hair is dark, busy and oriented; pores aren't oriented.
+- Normal features: high-frequency energy of the slope detail and its coherence.
+- Combine into a score, threshold it (slider), close and dilate (3 px × s), and keep the connected regions.
+- Fill policy: diffuse, specular and gloss `replace`; normal `keep` (the mons stays). Donors: lower abdomen and inner thigh by default.
+- This region crosses the `torso|genitals` seam, so both tiles are edited in one job and the seam fix-up (5.3 step 7) runs.
+
+### 8.5 Scars
+
+Brush only (UI) or a user mask PNG (CLI). Fill policy as for blemishes. Raised or sunken scars also show on the normal map, so the normal map is always included in the fill when present.
+
+## 9. Eyebrows on the normal map (goal 3c)
+
+### 9.1 Brow detection
+
+- In `brow_search_L/R` on the face diffuse: darkness relative to the local skin base, `D = clamp((L_base − L)/ΔL_ref, 0, 1)` with ΔL_ref = 25, smoothed by 2 px × s.
+- Brow mask: D > 0.15, closed, holes filled, largest component per side.
+- **Spine:** a smooth curve through the D-weighted centroid of slices along the mask's main axis (cubic spline, 8 control points), parametrized t = 0 at the medial end (head, near the nose) to 1 at the lateral end (tail). The medial end is the one nearer the face tile's midline, worked out in 3D through the frame map, so mirrored UV layouts work.
+
+### 9.2 Brow removal on the normal map
+
+- Edit mask: the brow mask dilated by 12 px × s. Brow relief in normal maps usually extends past the painted brow.
+- Fill engine, normal policy `keep`: the brow ridge stays and only the strand detail is replaced. Donors: forehead and brow-bone skin outside the mask.
+- Option "also remove from diffuse" (default off): useful when the look uses eyebrow hair items or a decal. Diffuse policy `replace`.
+- Mode "remove only" skips generation.
+
+### 9.3 Flow field
+
+Hair direction θ(x) is built from a parametric template and overridden by measured direction where the diffuse shows strands.
+
+- **Surface frame:** "up" is the UV direction whose 3D direction is closest to +Y (head up), and "lateral" points from the spine's head to its tail. Both come from the frame map.
+- **Template:** angle relative to the spine tangent, as a function of t and of which side of the spine the point is on:
+  - head (t < 0.15): 60–85° from the spine, pointing upward and slightly lateral
+  - body (0.15–0.8): hairs below the spine point up and out (+25°), hairs above the spine point down and out (−20°), so they converge along the spine (the real herringbone pattern)
+  - tail (t > 0.8): along the spine, pointing laterally and slightly down (−5° to −10°)
+  - angles interpolate smoothly between zones; every parameter is in the job file
+- **Measured:** structure-tensor orientation of the diffuse L detail (σ 1.5 px × s, integration 4 px × s), with coherence c ∈ [0, 1]. Orientation is ambiguous by 180°; take the sign that agrees with the template.
+- **Blend:** `θ = slerp(template, measured, w)`, with `w = clamp((c − 0.3)/0.4, 0, 1) · fidelity` and the fidelity slider defaulting to 1.
+
+### 9.4 Strand synthesis
+
+1. **Roots:** Poisson-disk sampling inside the brow mask with density ∝ D^γ (γ = 1.2). Default count about 300 per brow, scaled by brow area in mm² (from the frame map). A sparse ring of roots in a 4 px × s feather outside the mask avoids a hard edge.
+2. **Paths:** integrate θ from each root (RK2, step 0.5 px) for length L ~ U(6, 10) mm, converted to px through the texel size. Add per-strand angle jitter (±8°) and a slight constant bend.
+3. **Profile:** width w0 = max(0.08 mm, 1.0 px) at the root, tapering to 0.3·w0 at the tip. Cross-section height `h = h0 · taper · sqrt(1 − (d/r)²)`, h0 ~ U(0.8, 1.0).
+4. **Render** into a height buffer at 2× resolution with max-blending (overlapping hairs don't stack), then downsample.
+5. **To normals:** slopes = gradient of the height × strength (slider, default tuned in T4-6), added to the cleaned normal's slopes inside the brow region, then encoded.
+6. **Diffuse-driven detail (optional):** where coherence is high, mix in height from the high-pass diffuse L (σ 1 px × s), weighted by w from 9.3, so the relief lines up with painted hairs.
+7. **Diffuse strand layer (optional, default off):** darken the diffuse L by `k · coverage` (k slider) so the color matches the new relief.
+8. **Determinism:** the seed is stored in the job file and in the per-character settings.
+
+Sliders: density, length, thickness, strength, fidelity (template ↔ measured), the two optional layers, seed.
+
+### 9.5 Checks
+
+- The relit preview shows individual strands following the brow flow.
+- Outside the dilated brow mask, normals change by less than 0.5°.
+- The base (shape) layer inside the brow region changes by less than 1° (brow ridge intact).
+
+## 10. Outputs and presets
+
+- **Texture files:** a job writes into a staging folder in app data, never straight into VaM. The files are then staged as pending changes (Phase 1's queue) that copy them to `<VaM>/Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/`, hash-named (section 3); the user reviews and applies them like any other change (user decision, T0-1). The preset and `job.json` go the same way.
+- **Preset:** a copy of the look's appearance preset (from Phase 1's index or preset generator), with:
+  - texture paths replaced per zone and map type with the generated or chosen files
+  - material settings handled per 7.3
+  - everything else (morphs, hair, clothing, physics) untouched
+- The exact path format VaM uses for local Custom files in presets is confirmed in T0-2.
+- Each generated look keeps its `job.json` next to its textures, so it can be re-run when a source package updates.
+
+## 11. Review tools
+
+- **Relit preview:** a tile rendered in UV space with Lambert plus Blinn-Phong specular, using the diffuse as albedo optionally, lit from 4 azimuths at 35° elevation (sheet) or a draggable light (UI). The tangent frame is taken as the UV frame, which is good enough for judging local relief.
+- **Comparison sheet:** for each named region (neck band, each brow, pubic area, each blemish candidate up to 40), a before/after crop of diffuse and relit normal, plus a difference heatmap (ΔE for diffuse, angle for normals).
+- **Seam strip:** 7.4.
+- **UV wireframe overlay:** island and seam outlines drawn on a tile, for checking masks.
+
+All sheets go to `out/review/<job or item>/` as PNGs.
+
+## 12. Integration with Phase 1 (filled in by T0-1/T0-2)
+
+Filled in by T0-1 from the Phase 1 code at version 0.9.5. Rows marked T0-2 come from real presets.
+
+| Item | Phase 1 reality | Notes |
+| --- | --- | --- |
+| Solution and project layout, target framework | `VarManager.slnx`. `src/VarManager.App` (WPF, `net10.0-windows`, `UseWPF`, published as one self-contained single-file exe named `VarManager.exe`), `src/VarManager.Core` (`net10.0`, no UI), `src/VarManager.Core/Shared` (its own project `VarManager.Core.Shared.csproj`, plugin-compatible C# 7.3, nullable off), `src/VarManager.Plugin` (compiled by VaM from source). Tests: `tests/VarManager.Core.Tests`, `tests/VarManager.App.Tests` (xUnit), `tests/VarManager.Plugin.Compile` (netstandard2.0, C# 7.3, VaM API stubs), `tests/Fixtures` (synthetic `.var` generator). `Directory.Build.props`: nullable on, warnings as errors, deterministic, `<Version>` (0.9.5). The only NuGet packages are the test packages. | New: `src/VarManager.Textures` (`net10.0`, or `net10.0-windows` if it decodes through WPF; see conflict C1) referenced by the App, and `src/VarManager.Textures.Cli` (`vmtex`). Both get added to `VarManager.slnx`. The App publish must stay one exe; `vmtex` is a second, developer-facing exe. |
+| `.var` reading API (to load textures by package path) | `VarManager.Core.Packages.VarReader.Read(path)` returns `VarReadResult` (name, status, `meta.json` summary, `Entries` as `VarEntry(Path, Length)`, `ContentSummary`); it never throws on a broken package. There is **no** shared "open one entry" helper: features open the zip themselves with `System.IO.Compression.ZipFile.OpenRead` and `GetEntry` (for example `Debloat/AssetHashCache.cs`, `Files/FileOps.cs` for Extract). Entry paths use `/`. VaM-style references (`Creator.Package.Version:/path`, `SELF:/`) are parsed by `Shared/PackageReference.cs` and `Shared/ReferenceScanner.cs`; package names by `Shared/PackageName.cs`. | T1-4 adds a small read-only `PackageEntryReader` (open by package path or `Creator.Package.Version:/entry` resolved through the index) in Core rather than in Textures, so it sits next to `VarReader`. `ContentSummary` already counts images under `Custom/Atom/Person/Textures/` (`IndexContent.Textures`). |
+| Package index (to extend with texture sets, T8-1) | `VarManager.Core.Index`: `IndexRecord` (one per physical `.var`: path, `PackageLocation` AddonPackages/Archive/Inbox/Keep, name parts, size, mtime, lazy SHA-256, meta summary, dependencies, `IndexContent`), `PackageIndex` (by path, full name, package id), `IndexStore` (`VarManagerData/index.json`, `IndexFile` schema 1, saved compact through `Data/DataFile.cs`), `LibraryScanner` (full scan and incremental refresh by path + size + mtime), `LibraryService` (owns the index, runs refreshes off the UI thread). Re-reading after an update is triggered by `IndexRecord.NeedsReread`. User data (favorites, tags, ratings, hidden) is in `User/UserStore.cs` (`user.json`), keyed by `Creator.Package`. Loose (non-package) files under the VaM folder are indexed by `OwnContent/OwnContent.cs` (`OwnContentScanner`, own data file). | T8-1 adds fields to `IndexContent` (additive, no schema bump; old records reread once via `NeedsReread`) or a separate rebuildable `texturesets.json`; favorites of texture sets go in `user.json` as new fields. Compatibility rules in `CLAUDE.md` apply. |
+| Shared folder protocol (mesh dump output) | `<VaM>/Saves/PluginData/VarManager/` (`Settings/VamFolders.PluginData`), documented in `docs/bridge.md`. Files: `index.json` (desktop → plugin, `Bridge/BridgeExport.cs`), `queue.json` (plugin → desktop, `Bridge/BridgeQueue.cs`, `Shared/PluginQueue.cs`), `queue-done.json` (desktop → plugin). UTF-8 JSON with `schemaVersion`; desktop writes atomically. Each side writes only its own files. The plugin writes with VaM's `FileManagerSecure` (allowed under `Saves/` and `Custom/`); requests are read only at start-up and Refresh (no file watching). | The mesh dump (T2-5) becomes a new plugin-written file, for example `meshdump-<uvset>.json`, added to `docs/bridge.md`. A 21,556-vertex dump as JSON is a few MB; fine. Additive, no schema bump of existing files. |
+| Preset writer (to produce the textured preset) | **No desktop preset writer.** Presets are made by the plugin: `Shared/PresetTransform.Extract(sceneJson, atomId, package, physicsDefaults)` turns a scene's Person atom into appearance (`.vap`) and physics preset text (storables kept by an explicit list: `geometry`, `skin`, `textures`, eye and mouth materials, anatomy, hair and clothing item storables), rewriting `SELF:/` to `Creator.Package.Version:/`. `Shared/PresetGeneration` plans targets: `Custom/Atom/Person/Appearance/<Creator>/<Package>/Preset_<Scene>_<Atom>.vap`. The plugin writes the files with `FileManagerSecure`; the desktop only finds them afterwards (`OwnContent/GeneratedPresets.cs`). Preset JSON is parsed in Shared with `Shared/JsonLite.cs` (desktop code uses System.Text.Json). | Desktop T8-2 can reuse `PresetTransform` (pure, callable from Core) to get the appearance preset text, then replace texture paths in the `textures` storable and material values in `skin`. Writing the preset and textures into the VaM folder is a desktop file write: see conflict C2. |
+| UI framework and theme (Texture Studio screen) | WPF with `ThemeMode="System"` (built-in Fluent, light/dark) in `App.xaml`, plus `Themes/Shell.xaml`. MVVM: `Mvvm/ObservableObject.cs`, `Mvvm/RelayCommand.cs`. A screen is a `Shell/SectionViewModel` subclass (key, title, glyph, badge, detail pane, `QuickApply` for "Apply now" notices) with a `DataTemplate` in `MainWindow.xaml`; sections are created and wired in `App.xaml.cs` and listed in `ShellViewModel`. Long work runs off the UI thread with `IProgress<T>` + `CancellationToken` (see `Shell/ScanStatusViewModel.cs`). Image display today: `Thumbnails/ThumbnailLoader.cs` (WPF `BitmapImage`). Folder settings: `Settings/AppSettings.cs` (`FolderSettings`), validated in `Settings/FolderValidator.cs`, edited through `Sections/SettingsSectionViewModel.cs` + `FolderSettingViewModel.cs`. UI conventions: `docs/UI.md`. | Texture Studio = a new `TextureStudioSectionViewModel` and view (T9). DAZ library path (T2-2) = a new `FolderSettings.DazLibrary` (null default, old behavior unchanged) plus a `FolderField` row in Settings. |
+| Skin material storable IDs and parameter names | T0-2 | from real presets. Phase 1 already knows the storable ids `skin` and `textures` from appearance presets (`PresetTransform.AppearanceIds`), not their parameters. |
+| How a preset or scene records the character / UV set | T0-2 | from real presets |
+| Texture path format for local Custom files | T0-2 | from real presets |
+
+Phase 1 data that Phase 2 adds to (all additive): `settings.json` (DAZ library path, texture output root), `user.json` (texture set favorites, per-character brow and material choices), new rebuildable caches in `VarManagerData/` (UV maps, correspondences; safe to delete, never backed up by `UpgradeBackup`).
+
+## 13. Open checks
+
+| # | Question | When | Fallback |
+| --- | --- | --- | --- |
+| O1 | ~~Can the plugin read the mesh?~~ No longer blocking: UV data comes from `.dsf` files (4.1). The optional dump (T2-5) still needs plugin mesh access. | T2-5 | skip the dump |
+| O2 | Which UV set does each base character use, and how is it recorded in presets and scenes? | T0-2 | user picks the UV set per look |
+| O7 | Which genitalia mesh and UV layout does VaM use for the genitals tile? The user's `VAM Template for G2 Genitalia` PSD and the "GENS" vs "GENS HIGH RES" templates are the starting point. | T11-8 | genitals tile = converted torso tile (current stopgap) |
+| O3 | Texture slots per zone, path format, skin material storables | T0-2 | — |
+| O4 | Does VaM load 16-bit PNG correctly? | T1-1, user test | 8-bit output only |
+| O5 | VaM normal map convention (assumed OpenGL, green = +V) | T1-3, user test | flip default |
+| O6 | ~~ImageSharp license acceptable?~~ Answered in T0-1: no ImageSharp; WPF's built-in codecs (section 2). | — | — |
+
+## 14. User gates
+
+Some backlog items end with **"User gate"**. Claude Code stops there, lists the outputs to load in VaM and what to look for, and waits. Gate items:
+
+- T11-8 (genitals tile in VaM)
+- T11-9 (converted skins in VaM, including a real G8.1 skin and normal maps)
+- T4-6 (eyebrows on three faces, including one with soft brows)
+- T6-4 (neck seam and tone in VaM)
+- T7-5 (cleanup on real maps)
+
+## 15. Legacy skin converter (goal 4)
+
+Converts skins made for older or newer DAZ figures into VaM's G2F layout. A Python prototype proved every route on real skins (`docs/phase2/converter-prototype/`). The V4, G3 and G8 results were checked in VaM: aligned, no visible seams.
+
+### 15.1 Principle
+
+The converter **never matches images against each other**. For every target texel it finds the point on the G2F mesh that texel belongs to, follows that point through meshes that carry both UV layouts, and reads the source texel at the same surface point. The source is sampled **once**, even when the route has two steps. Different tile splits, island shapes and seam positions between generations don't matter.
+
+Where a source layout can't be expressed on the G2F mesh (a G2F polygon would straddle a source seam), the third-party UV kits use **geografts**: small replacement mesh patches cut along the source seams, carrying their own UVs. The converter treats a graft as extra mesh: wherever a graft hides G2F polygons, the correspondence comes from the graft.
+
+### 15.2 Routes and required files
+
+Paths are relative to the user's DAZ library (`data/...`), configured once in settings. The app scans the library, shows which routes are available, and names the missing product for each unavailable one. **These files are the user's licensed content: read them in place, never copy them into the repo or ship them.**
+
+| Source | Route | Files needed | Product |
+| --- | --- | --- | --- |
+| G2F character UVs | same mesh | the UV set `.dsf` under `Genesis 2/Female/UV Sets/` | (the character) |
+| Victoria 4 | same mesh, one hop | `Genesis 2/Female/UV Sets/DAZ 3D/Victoria 4/Victoria 4.dsf` | Victoria 4 for Genesis 2 Female (DAZ 16559) |
+| Genesis 3, Genesis 8 | G3 kit on G2F, 5 grafts | `Genesis 2/Female/UV Sets/Cayman/Genesis 3 UVs/Genesis 3 Female.dsf`; `Cayman/Genesis 3 UVs/Geograft_{Head,Shldr_L,Shldr_R,Leg_L,Leg_R}/gg_*.dsf` and each graft's `UV Sets/Cayman/Base/Genesis 3 Female.dsf` | Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371) |
+| Genesis 8.1 | G8.1 → G8 on the G8 mesh, then the G3 route | `Genesis 8/Female/Genesis8Female.dsf`, `Genesis 8/Female/UV Sets/DAZ 3D/Base/Base Female.dsf`, `Genesis 8/Female 8_1/UV Sets/DAZ 3D/Base/Base 8.1 Female.dsf` | G8 and G8.1 Starter Essentials (free) + the G3 kit |
+| Genesis 9 | G9 kit on G8 (1 graft), then the G3 route | G8 files above; `Genesis 8/Female/UV Sets/Cayman/Genesis 9 UVs for Genesis 8/Genesis 9.dsf`; `Cayman/Genesis 9 UVs for Genesis 8/Genesis 9 UVs - Geografts/Geograft_G8F_BASE_1144.dsf` with its `UV Sets/Cayman/Base/default.dsf` (G8 layout) and `Genesis 9.dsf` | Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834) + the G3 kit |
+
+Facts verified on the user's files:
+
+- G3 and G8 share one base UV layout.
+- The G8.1 figure (`Genesis8_1Female.dsf`) is the G8 mesh: same 16,556 vertices, same polygon order, identical positions. Only the UV layout and material groups differ.
+- Graft vertices lie on the base surface: projection distance p99 < 0.03 cm.
+
+### 15.3 DSF format (what the reader must handle)
+
+- Files are JSON, sometimes gzip-compressed. Detect by trying gzip first.
+- `geometry_library[0]`:
+  - `vertices.values`: [x, y, z] in cm
+  - `polylist.values`: `[polygon_group, material_group, v0, v1, v2(, v3)]`, triangles and quads
+  - `polygon_material_groups.values`: names
+  - `default_uv_set`
+- `uv_set_library[0]`:
+  - `uvs.values`: [u, v] list
+  - `polygon_vertex_indices`: `[poly, vertex, uv_index]` overrides for seam-split corners; every other corner uses uv index = vertex index
+  - UDIM tiles are encoded as integer offsets in u (G8: u in 0–4)
+- A graft geometry also has `graft.vertex_count` and `graft.poly_count` (the target figure's counts, used for validation), `graft.vertex_pairs` (graft vertex → figure vertex) and `graft.hidden_polys` (figure polygons the graft replaces).
+- Quads triangulate as (0,1,2) and (0,2,3).
+
+### 15.4 Correspondence
+
+**Hop A, G2F texel → source layout** (all routes):
+
+1. Per VaM tile, rasterize the G2F `Base Female` UV triangles. Each texel gets a G2F polygon and barycentric coordinates.
+2. **Polygon not hidden by a graft:** interpolate the polygon's source-layout UVs with those barycentrics. The source tile comes from the tile tables (15.5).
+3. **Polygon hidden by a graft:** interpolate the 3D position on the G2F mesh, find the closest point on the graft triangles, and interpolate the graft's source UVs there. The source tile comes from the graft's material group. The prototype found candidates from the 8 nearest graft triangle centroids, then did a plane projection with clamped barycentrics; a BVH is fine too.
+
+**Hop B, G8 layout → G8.1 or G9 layout** (on the G8 mesh):
+
+1. Build an inverse lookup per G8 UDIM tile: an image at 4096 storing the id of the G8 triangle that covers each texel, dilated 3 px so edge queries still find a triangle.
+2. Exclude G8 polygons hidden by the G9 graft. Add the graft's triangles using its `default` UV set, which is already in G8 layout, so no projection is needed.
+3. For each Hop-A result in G8 layout, look up the triangle, compute **exact** barycentrics from the triangle's G8 UVs, and interpolate its G8.1 or G9 UVs. The target tile comes from the UDIM offset (G8.1) or the tile table (G9).
+4. Hop A for these routes is the G3 route. Its source tiles map to G8 UDIM tiles as head 0, body 1, legs 2, arms 3.
+
+**Caching.** A route's correspondence (per target tile: source tile id plus float32 u, v per texel) depends only on the route and the output resolution. Compute it once, cache it in app data, and reuse it for every skin on that route. Batch conversion then only samples.
+
+### 15.5 Tile tables (verified, do not auto-detect)
+
+Never decide a surface's source tile from image content. The prototype tried and failed: a skin with a pale background fill sent the Neck surface to the wrong map.
+
+**V4 source** (FACE, TORSO, LIMBS maps): the same grouping as the VaM target table in 4.1.
+
+**G3 kit on G2F** (head, body, arms, legs maps):
+
+| Source map | G2F material groups | Graft material groups |
+| --- | --- | --- |
+| head | Face, Lips, Nostrils, Ears | Face |
+| body | Head, Neck, Torso, Nipples, Hips | Torso |
+| arms | Shoulders, Forearms, Hands, Fingernails | Arms |
+| legs | Legs, Feet, Toenails | Legs |
+
+**G8 base UDIM:** 1001 head (Face, Lips, Ears, EyeSocket), 1002 torso, 1003 legs (+ toenails), 1004 arms (+ fingernails).
+
+**G8.1 base UDIM:** 1001 face, 1002 head (scalp and back of head, new in 8.1), 1003 body, 1004 legs, 1005 arms. 1006 is the mouth and 1007 the eyes, both ignored.
+
+**G9 kit on G8** (head, body, arms, legs maps):
+
+| Source map | G8 material groups | Graft material groups |
+| --- | --- | --- |
+| head | Face, Lips, Ears, EyeSocket | Head |
+| body | Torso | Body |
+| arms | Arms, Fingernails | Arms |
+| legs | Legs, Toenails | — |
+
+The graft's `Mouth Cavity` group is ignored.
+
+### 15.6 Source map assignment
+
+1. If the user gives a DAZ material preset (`.duf`), read the image path per surface and channel from it.
+2. Otherwise use filename heuristics: `Head`/`Face`, `Body`/`Torso`, `Arms`, `Legs`, `Limbs`, and UDIM suffixes `_1001`–`_1005`.
+3. The user confirms the assignment (CLI flags first, then UI) before converting. A wrong assignment is obvious in the review sheet, but it's cheaper to confirm first.
+
+### 15.7 Map types
+
+- **Diffuse:** bicubic sampling.
+- **Specular, gloss, roughness:** the same mapping, single channel, linear data.
+- **Normal maps:** remap the vectors, then rotate each tangent-space normal's XY by the in-plane angle between the source and target UV frames at that surface point (frame maps from 4.2, built for both layouts), then renormalize.
+- **Bump/height maps** (V4 and G3-era skins): remap as height, then convert to a normal map in the target layout with the slope tools (5.2), with a strength slider.
+- Translucency, SSS and makeup layers are out of scope for v1.
+
+### 15.8 Sampling, padding, coverage
+
+1. Pad each source map inside its own islands before sampling: rasterize the source-layout triangles of that map, then push-pull fill everything outside them. Otherwise gutter colour bleeds in at source seams.
+2. Sample with bicubic filtering, once per texel, from the composed correspondence.
+3. Pad the output islands (4.2 edge padding).
+4. Report target texels that found no source (the prototype had about 45 of 30 million on the G9 route). Fill them by padding; flag the job if there are more than 0.01%.
+5. Output resolution: default 4096, 8192 optional. Warn when the source is much smaller (V4 skins are often 2000 px).
+
+### 15.9 Known gaps
+
+- **G9 fingernails.** G9 paints its nails onto the fingertip skin, while G8 and G2F have separate nail polygons, which land in an empty area of the G9 arms map and come out soft. Fix: fill the target nail islands with the fill engine, toned from the source fingertip nail area. That's T11-7.
+- **Genitals tile.** Needs O7. Then build it as the converted torso layout, plus the genital islands mapped through the kits' genitalia UV sets:
+  - V4 kit: `Genesis 2/Female Genitalia/UV Sets/DAZ 3D/Victoria 4/`
+  - G3 kit: `Genesis 2/Female Genitalia/UV Sets/Cayman/Genesis 3 UVs/`
+  - G9 kit: `Genesis 8/Female Genitalia/UV Sets/Cayman/...`
+  - G8 and G9 skins often ship their own genitals map (for example `G9River_Gens_D`)
+- **G9 eyebrows.** Many G9 skins put brows on separate attachments, so they come out browless. The brow tools (section 9) can add relief, and optionally a painted strand layer.
+- **Eyes, mouth, lashes:** out of scope for v1.
+
+### 15.10 Checks
+
+- **Review sheet per conversion:** full tiles with gutters darkened, plus crops of the graft areas (neck/jaw, both shoulders, both thighs), the face, and the hands with nails.
+- **Self-test (no real skin needed):** remap any G8 skin into the G8.1 layout (same mesh), convert that through the G8.1 route, and compare it with the direct G8 route. Prototype result: mean ΔE 0.09 face, 0.03 torso, 0.02 limbs; no texel over ΔE 5. The port must match that within mean ΔE 0.2.
+- **Prototype parity:** for the sample skins, C# output vs prototype output, mean ΔE < 0.5 per tile.
+- **Graft projection:** p99 distance < 0.05 cm, else fail the route with a clear message (wrong or modified kit files).
+- **Performance:** the prototype takes about 60 s per skin at 4096 in Python. Target for the C# version: under 15 s per skin with a cached correspondence.
