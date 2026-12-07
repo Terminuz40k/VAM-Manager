@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Which DAZ files each converter route needs (SPEC 15.2): data, not code (texture hard rule 10). -->
+    <EmbeddedResource Include="Daz\daz-requirements.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="VarManager.Textures.Tests" />
   </ItemGroup>
 

@@ -344,6 +344,8 @@ Where a source layout can't be expressed on the G2F mesh (a G2F polygon would st
 
 Paths are relative to the user's DAZ library (`data/...`), configured once in settings. The app scans the library, shows which routes are available, and names the missing product for each unavailable one. **These files are the user's licensed content: read them in place, never copy them into the repo or ship them.**
 
+The app reads this table from a data file, `src/VarManager.Textures/Daz/daz-requirements.json` (T2-2). Each path there is matched as a case-insensitive suffix of the `.dsf` files found in the library, so a product is found whatever content folder it's installed in.
+
 | Source | Route | Files needed | Product |
 | --- | --- | --- | --- |
 | G2F character UVs | same mesh | the UV set `.dsf` under `Genesis 2/Female/UV Sets/` | (the character) |

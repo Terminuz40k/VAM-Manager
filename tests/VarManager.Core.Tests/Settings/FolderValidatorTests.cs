@@ -1,4 +1,4 @@
-using VarManager.Core.Settings;
+﻿using VarManager.Core.Settings;
 using VarManager.Fixtures;
 
 namespace VarManager.Core.Tests.Settings;
@@ -29,6 +29,22 @@ public class FolderValidatorTests : IDisposable
         Assert.Equal(Path.Combine(_vam, "AddonPackages"), result.Vam!.AddonPackages);
         Assert.Equal(Path.Combine(_vam, "Saves"), result.Vam.Saves);
         Assert.Equal(Path.Combine(_vam, "Custom"), result.Vam.Custom);
+    }
+
+    [Fact]
+    public void The_DAZ_library_is_optional_and_its_problem_never_blocks_scanning()
+    {
+        var daz = Directory.CreateDirectory(_temp.Combine("DAZ")).FullName;
+        var ok = FolderValidator.Validate(new FolderSettings { VamRoot = _vam, DazLibrary = daz });
+        Assert.Equal(daz, ok.DazLibrary);
+        Assert.True(ok.IsValid);
+
+        var missing = FolderValidator.Validate(new FolderSettings { VamRoot = _vam, DazLibrary = _temp.Combine("gone") });
+        Assert.Equal("This folder doesn't exist.", missing.ProblemFor(FolderField.DazLibrary));
+        Assert.Null(missing.DazLibrary);
+        Assert.True(missing.IsValid);
+
+        Assert.False(FolderValidator.Validate(new FolderSettings { DazLibrary = daz }).IsValid);
     }
 
     [Fact]

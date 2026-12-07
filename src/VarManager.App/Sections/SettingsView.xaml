@@ -1,4 +1,4 @@
-<UserControl x:Class="VarManager.App.Sections.SettingsView"
+﻿<UserControl x:Class="VarManager.App.Sections.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -83,7 +83,7 @@
                                 </Grid>
                                 <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" Text="{Binding Problem}"
                                            Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
-                                <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" FontSize="12" Text="{Binding Note}"
+                                <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" FontSize="12" Text="{Binding Note}" TextWrapping="Wrap"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             </StackPanel>
                         </Border>

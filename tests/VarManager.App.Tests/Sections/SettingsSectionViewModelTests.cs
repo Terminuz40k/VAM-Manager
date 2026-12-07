@@ -1,4 +1,4 @@
-using VarManager.App.Sections;
+﻿using VarManager.App.Sections;
 using VarManager.Core.Settings;
 using VarManager.Fixtures;
 
@@ -118,6 +118,33 @@ public class SettingsSectionViewModelTests : IDisposable
         Row(vm, FolderField.VamRoot).Path = _vam;
 
         Assert.Contains("disk full", vm.SaveError);
+    }
+
+    [Fact]
+    public async Task Choosing_a_DAZ_library_scans_it_and_reports_what_is_missing()
+    {
+        var daz = Directory.CreateDirectory(_temp.Combine("DAZ")).FullName;
+        var figure = Path.Combine(daz, "data", "DAZ 3D", "Genesis 2", "Female");
+        Directory.CreateDirectory(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base"));
+        File.WriteAllBytes(Path.Combine(figure, "Genesis2Female.dsf"), []);
+        File.WriteAllBytes(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), []);
+        var vm = Create();
+        Row(vm, FolderField.VamRoot).Path = _vam;
+
+        Row(vm, FolderField.DazLibrary).Path = daz;
+        await vm.DazScanTask;
+
+        Assert.True(vm.DazScan!.Route("g2f")!.Available);
+        var note = Row(vm, FolderField.DazLibrary).Note;
+        Assert.Contains("G2F character UVs: available", note);
+        Assert.Contains("Victoria 4: missing Victoria 4 for Genesis 2 Female (DAZ 16559)", note);
+        Assert.Contains("G2F UV sets: DAZ 3D/Base/Base Female", note);
+        Assert.True(vm.CanScan);
+        Assert.Equal(daz, _settings.Folders.DazLibrary);
+
+        Row(vm, FolderField.DazLibrary).Path = "";
+        Assert.Null(vm.DazScan);
+        Assert.Null(Row(vm, FolderField.DazLibrary).Note);
     }
 
     private SettingsSectionViewModel Create() =>
