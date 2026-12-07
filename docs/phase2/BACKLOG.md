@@ -131,8 +131,8 @@ Acceptance criteria:
 Routes V4, G3/G8, G8.1, G9 and G2F character UV sets with their required files and products (SPEC 15.2) and the verified tile tables (SPEC 15.5). Availability from the T2-2 scan.
 
 Acceptance criteria:
-- Each route reports available or the missing product by name
-- Tile tables are data, not code, and match SPEC 15.5 exactly
+- [x] Each route reports available or the missing product by name
+- [x] Tile tables are data, not code, and match SPEC 15.5 exactly
 
 ### T11-2 Hop A: G2F to source layout
 

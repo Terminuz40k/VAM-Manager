@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "comment": "Which source map each surface reads from, per converter route (docs/phase2/SPEC.md 15.5). Verified by hand on the user's files: never decide a source tile from image content (texture hard rule 10). Material group names are the meshes' own group names; graftGroups are the geograft's groups. A route may also list its source layout's UDIM tiles (udim -> map), and UDIM tiles or graft groups it ignores.",
+  "routes": [
+    {
+      "id": "g2f",
+      "comment": "A G2F character UV set paints the same surfaces as VaM's own tiles (SPEC 4.1).",
+      "maps": [
+        { "map": "face", "figureGroups": [ "Face", "Lips", "Nostrils" ] },
+        { "map": "torso", "figureGroups": [ "Ears", "Head", "Hips", "Neck", "Nipples", "Torso" ] },
+        { "map": "limbs", "figureGroups": [ "Feet", "Fingernails", "Forearms", "Hands", "Legs", "Shoulders", "Toenails" ] }
+      ]
+    },
+    {
+      "id": "v4",
+      "comment": "V4 source maps FACE, TORSO, LIMBS: the same grouping as the VaM target table (SPEC 4.1).",
+      "maps": [
+        { "map": "face", "figureGroups": [ "Face", "Lips", "Nostrils" ] },
+        { "map": "torso", "figureGroups": [ "Ears", "Head", "Hips", "Neck", "Nipples", "Torso" ] },
+        { "map": "limbs", "figureGroups": [ "Feet", "Fingernails", "Forearms", "Hands", "Legs", "Shoulders", "Toenails" ] }
+      ]
+    },
+    {
+      "id": "g3",
+      "comment": "G3 kit on G2F. Also the last hop of the G8, G8.1 and G9 routes: G3 and G8 share one base layout.",
+      "maps": [
+        { "map": "head", "figureGroups": [ "Face", "Lips", "Nostrils", "Ears" ], "graftGroups": [ "Face" ] },
+        { "map": "body", "figureGroups": [ "Head", "Neck", "Torso", "Nipples", "Hips" ], "graftGroups": [ "Torso" ] },
+        { "map": "arms", "figureGroups": [ "Shoulders", "Forearms", "Hands", "Fingernails" ], "graftGroups": [ "Arms" ] },
+        { "map": "legs", "figureGroups": [ "Legs", "Feet", "Toenails" ], "graftGroups": [ "Legs" ] }
+      ],
+      "udim": [
+        { "tile": 1001, "map": "head" },
+        { "tile": 1002, "map": "body" },
+        { "tile": 1003, "map": "legs" },
+        { "tile": 1004, "map": "arms" }
+      ],
+      "udimComment": "G8 base UDIM: 1001 head (Face, Lips, Ears, EyeSocket), 1002 torso, 1003 legs (+ toenails), 1004 arms (+ fingernails)."
+    },
+    {
+      "id": "g81",
+      "comment": "G8.1 source layout on the G8 mesh, then the G3 route.",
+      "maps": [],
+      "udim": [
+        { "tile": 1001, "map": "face" },
+        { "tile": 1002, "map": "head" },
+        { "tile": 1003, "map": "body" },
+        { "tile": 1004, "map": "legs" },
+        { "tile": 1005, "map": "arms" }
+      ],
+      "ignoredUdim": [ 1006, 1007 ],
+      "udimComment": "1002 is the scalp and back of the head, new in 8.1. 1006 is the mouth and 1007 the eyes."
+    },
+    {
+      "id": "g9",
+      "comment": "G9 kit on G8 (one graft), then the G3 route.",
+      "maps": [
+        { "map": "head", "figureGroups": [ "Face", "Lips", "Ears", "EyeSocket" ], "graftGroups": [ "Head" ] },
+        { "map": "body", "figureGroups": [ "Torso" ], "graftGroups": [ "Body" ] },
+        { "map": "arms", "figureGroups": [ "Arms", "Fingernails" ], "graftGroups": [ "Arms" ] },
+        { "map": "legs", "figureGroups": [ "Legs", "Toenails" ], "graftGroups": [] }
+      ],
+      "ignoredGraftGroups": [ "Mouth Cavity" ]
+    }
+  ]
+}
