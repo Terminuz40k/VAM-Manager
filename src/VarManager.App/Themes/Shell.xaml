@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:app="clr-namespace:VarManager.App"
-                    xmlns:sections="clr-namespace:VarManager.App.Sections">
+                    xmlns:sections="clr-namespace:VarManager.App.Sections"
+                    xmlns:shell="clr-namespace:VarManager.App.Shell">
 
     <!--
         Shell styles. Colors come only from the Fluent theme's resources (DynamicResource), so the
@@ -177,6 +178,33 @@
     </DataTemplate>
 
     <!--
+        A planned feature (U1-3): the same row as a section, in the theme's disabled text color. It is
+        not a button: it can't be clicked, selected or reached with Tab. Hovering shows "Planned · phase".
+    -->
+    <DataTemplate x:Key="NavPlannedItemTemplate">
+        <Grid Margin="6,1" Background="Transparent" Focusable="False" ToolTip="{Binding ToolTip}"
+              ToolTipService.InitialShowDelay="300"
+              TextElement.Foreground="{DynamicResource TextFillColorDisabledBrush}">
+            <Grid Margin="14,9,10,9">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource IconText}" Text="{Binding Glyph}"
+                           Foreground="{DynamicResource TextFillColorDisabledBrush}" />
+                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                           Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                           AutomationProperties.HelpText="{Binding ToolTip}"
+                           Foreground="{DynamicResource TextFillColorDisabledBrush}" />
+            </Grid>
+        </Grid>
+    </DataTemplate>
+
+    <shell:SidebarEntryTemplateSelector x:Key="NavEntryTemplateSelector"
+                                        SectionTemplate="{StaticResource NavItemTemplate}"
+                                        PlannedTemplate="{StaticResource NavPlannedItemTemplate}" />
+
+    <!--
         A sidebar group header (U1-1): the area's name and a chevron; clicking collapses or expands
         it. A small accent dot marks a collapsed group that holds the open section.
     -->
@@ -223,12 +251,12 @@
         </Setter>
     </Style>
 
-    <!-- One sidebar group: its header and, while expanded, its sections. -->
+    <!-- One sidebar group: its header and, while expanded, its sections and planned entries. -->
     <DataTemplate x:Key="NavGroupTemplate">
         <StackPanel>
             <ToggleButton Style="{StaticResource NavGroupHeader}" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
                           AutomationProperties.Name="{Binding Title}" />
-            <ItemsControl ItemsSource="{Binding Sections}" ItemTemplate="{StaticResource NavItemTemplate}" Focusable="False"
+            <ItemsControl ItemsSource="{Binding Entries}" ItemTemplateSelector="{StaticResource NavEntryTemplateSelector}" Focusable="False"
                           Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}" />
         </StackPanel>
     </DataTemplate>

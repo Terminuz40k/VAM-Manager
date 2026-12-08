@@ -12,7 +12,7 @@ All files are UTF-8 JSON with a `schemaVersion` field. A reader that finds a new
 
 ## index.json (desktop → plugin)
 
-Written after every Refresh and whenever your tags, favorites, ratings, collections or look overrides change. It lists **looks only** (the D6 heuristic plus your overrides), one entry per `Creator.Package.Version`: the installed copy, or the archive copy when the look isn't installed.
+Written after every Refresh and whenever your tags, favorites, ratings, collections, notes or look overrides change. It lists **looks only** (the D6 heuristic plus your overrides), one entry per `Creator.Package.Version`: the installed copy, or the archive copy when the look isn't installed.
 
 ```json
 {
@@ -39,7 +39,8 @@ Written after every Refresh and whenever your tags, favorites, ratings, collecti
       "favorite": true,
       "rating": 4,
       "tags": [ "blonde" ],
-      "collections": [ "Keepers" ]
+      "collections": [ "Keepers" ],
+      "note": "Skin normal map missing, otherwise fine"
     }
   ],
   "tags": [ "blonde" ],
@@ -73,6 +74,7 @@ Written after every Refresh and whenever your tags, favorites, ratings, collecti
 | `missingDependencies` | References at any depth that nothing in AddonPackages satisfies (VaM shows the package red for these). |
 | `restorableFromArchive` | Missing references the archive holds a package for; the plugin can ask for a restore. |
 | `rating` | 1 to 5; 0 for no rating. |
+| `note` | The user's note on this version (D16-2): the version's own note, else the note for every version of the package; `null` for none. Free text, may hold line breaks. Added without a schema change: older indexes lack it and older plugins ignore it. |
 | `installedPackages` | Full name of every package in AddonPackages at export, looks or not. The plugin compares it with the packages VaM has to count new ones (P2-4). Added without a schema change: older indexes lack it, and the plugin then asks for a newer desktop app. |
 | `assets` | Every hair and clothing item in AddonPackages (the Assets section, D15), from the newest installed version of each package, sorted by package and path (P7-1). Added without a schema change, like `installedPackages`. |
 | `assets[].id` | The id VaM wears the item by, `<package>:/<path>`; its thumbnail is the same with `.jpg` instead of `.vam`. |

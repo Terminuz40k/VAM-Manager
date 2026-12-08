@@ -81,6 +81,7 @@ public sealed class PackageDetailViewModel
                 actions is null ? null : new RelayCommand(() => actions.ShowVersion(r))))
             .ToList();
         Contents = ContentsText(record.Content);
+        NoteEditor = actions?.NewNoteEditor([row]);
         GeneratedPresets = row.GeneratedPresets
             .Select(p => new PackageLinkViewModel(System.IO.Path.GetFileName(p), "Generated", PackageLinkState.Installed, actions?.ShowFileCommand(p)))
             .ToList();
@@ -193,6 +194,11 @@ public sealed class PackageDetailViewModel
     public string? UsedByMore => UsedByCount > UsedBy.Count ? $"and {UsedByCount - UsedBy.Count:N0} more" : null;
 
     public bool HasIndirectMissing => IndirectMissing.Count > 0;
+
+    /// <summary>The package's note (D16-2), saved at once; null without user data.</summary>
+    public NoteEditorViewModel? NoteEditor { get; }
+
+    public bool HasNoteEditor => NoteEditor is not null;
 
     /// <summary>Stripping dependencies from meta.json (D11-2); null when the package can't be stripped.</summary>
     public StripPanelViewModel? Strip { get; }
