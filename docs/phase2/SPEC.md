@@ -188,6 +188,17 @@ Runs after tone match. Inputs: the kept face tile maps (from the character) and 
 4. Nearest-seam lookup uses a distance transform that stores the nearest seam sample per texel.
 5. Upgrade path, only if 3–4 shows artifacts: solve for the correction as a Poisson membrane (T10-3).
 
+As built (T6-1, job `neck-seam`, `src/VarManager.Textures/NeckSeam/`):
+
+- Every `face|torso` sample is leveled (neck, ear and hairline parts), so the whole face border moves together; the check measures the `neck` part.
+- **Distances are 3D on the mesh**, not in UV. Band, nearest sample and falloff all use the 3D distance from each texel's surface point to the nearest seam sample (a k-d tree over the samples). UV cuts inside a tile (ears and scalp, scalp and neck) join two points that are the same on the mesh, so both sides of a cut get the same weight and Δ. Measuring in UV added steps of up to 4.7 ΔE on those cuts.
+- **Each tile keeps its own scale**: band and D are × s texels of that tile, turned into mm through the tile's own texel size along the seam. The face tile is denser, so the face side reaches 120 × s face texels and the kept face stays as it was beyond that. A cut inside one tile has both sides at that tile's scale, so it stays continuous.
+- Base layer: a masked Gaussian (σ = band) over the seam's own islands. A sample's band is the texels of its own island within the band whose nearest sample it is. Samples with an empty band take Δ from the smoothing.
+- Smoothing along the seam uses 3D distance between samples, with σ = 20 px × s, so seam parts and branches join without an arc-length order.
+- Gutter texels within 64 px × s of an island take the correction of their nearest island texel, faded by 1 − smoothstep(distance / 64 px × s); farther gutter is left alone. Many maps paint skin into the gutter, and a gutter left at the old tone shows at lower mip levels. Then the edit is re-padded, and only gutter texels whose nearest island texel was edited take the padded value. Everything else stays bit-identical.
+- Specular and gloss maps given with the diffuse take the same geometry, per channel in their stored values; alpha is never touched.
+- **Check** (`SeamCheck`, reusable for any seam, for example T5-3's): per seam sample, the mean of the first few texels inward on each side's tile (bilinear, along the seam's inward direction), in Lab, ΔE76 between the sides, averaged. It reads the texels, not the leveling's own band means. The report gives it at 4 × s texels deep and at 1 texel (the partner texels). It also gives the 1-texel step on every other face/torso seam within the falloff, which must not grow by more than 0.5 on average.
+
 ### 7.2 Detail and normal leveling
 
 - **Detail strength:** compare the standard deviation of the detail layer in each band. Scale the face detail with a gain that goes from `(σ_torso/σ_face)^β` at the seam to 1 at D (β default 0.5, meaning meet halfway), and the torso side the opposite way.
@@ -205,7 +216,7 @@ The VaM storable IDs and parameter names for skin materials are found in T0-2 fr
 
 ### 7.4 Check: seam strip
 
-The `seam-strip` sheet straightens the neck seam. For each seam sample t, it draws the band from the face tile above and the band from the torso tile below, next to each other. Any color or detail mismatch shows as a horizontal line. Before and after are shown stacked, with a ΔE plot along t.
+The seam strip sheet (`SeamStrip`; the `neck-seam` job writes it with `strip: true`) straightens the neck seam. For each seam sample t, it draws the band from the face tile above and the band from the torso tile below, next to each other. Any color or detail mismatch shows as a horizontal line. Before and after are shown stacked, with a ΔE plot along t.
 
 ## 8. Cleanup: diffuse and normal (goals 2, 3a, 3b)
 
