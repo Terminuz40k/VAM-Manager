@@ -227,8 +227,8 @@ Acceptance criteria:
 Multi-scale PatchMatch with EM voting on a stacked guide; donor constraints (same island, outside masks, radius or donor region, frame angle within 20 degrees).
 
 Acceptance criteria:
-- Removes painted dots from a procedural skin texture with no visible repetition
-- No donor texel violates a constraint (debug map)
+- [x] Removes painted dots from a procedural skin texture with no visible repetition
+- [x] No donor texel violates a constraint (debug map)
 
 ### T3-3 Multi-map sync
 
@@ -237,6 +237,8 @@ One correspondence applied to diffuse, normal, specular and gloss detail layers;
 Acceptance criteria:
 - Texels outside the dilated mask are bit-identical in every map
 - With policy keep, the normal base layer is unchanged inside the mask (under 0.1 degrees)
+- The cleanup job passes the tile's frame map to the donor rules (frame angle within 20 degrees), with a test that a donor across a frame turn is refused
+- The cleanup job passes the other edit masks and the exclusion masks to the donor rules, with a test that no donor lies in any of them
 
 ### T3-4 Seam fix-up for edits
 
