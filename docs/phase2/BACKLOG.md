@@ -278,8 +278,10 @@ As built: `BrowRemoval` (library) and job `brow-remove` (inputs: figure .dsf, UV
 Parametric template plus measured structure-tensor direction with coherence blend (SPEC 9.3).
 
 Acceptance criteria:
-- Flow overlay sheet shows the herringbone pattern on a soft-brow face
-- On a detailed-brow face, flow follows the painted strands
+- [x] Flow overlay sheet shows the herringbone pattern on a soft-brow face
+- [x] On a detailed-brow face, flow follows the painted strands
+
+As built: job `brow-flow` (SPEC 9.3 "As built"). Deviation: the measured direction also needs strand contrast relative to the surrounding skin, not only coherence, so a soft airbrushed brow keeps the herringbone template; T4-6 should revisit the gate's defaults.
 
 ### T4-4 Strand renderer
 
