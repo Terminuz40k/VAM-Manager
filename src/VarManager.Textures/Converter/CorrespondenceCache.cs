@@ -88,6 +88,71 @@ public sealed class CorrespondenceCache
     public bool Contains(HopBSource source, VamTile tile, int resolution) =>
         TryLoad(PathFor(source, tile, resolution, out var key), key) is not null;
 
+    /// <summary>
+    /// The cached source islands of a hop A route (T11-4 source padding), built and saved on a miss.
+    /// They depend on the route's files and tile table only, not on a tile or resolution.
+    /// </summary>
+    public SourceIslands GetOrBuildIslands(HopASource source)
+    {
+        CheckFolder(source.AllPaths);
+        var key = $"v{FormatVersion}|islands v{SourceIslands.AlgorithmVersion}|{TableSignature(source.Tiles)}|{source.Identity}";
+        return GetOrBuildIslands(source.RouteId, key, () => SourceIslands.Build(source));
+    }
+
+    /// <summary>The cached source islands of a hop B route (its target layout), built and saved on a miss.</summary>
+    public SourceIslands GetOrBuildIslands(HopBSource source)
+    {
+        CheckFolder(source.AllPaths);
+        var key = $"v{FormatVersion}|islands v{SourceIslands.AlgorithmVersion}|hopB v{HopB.AlgorithmVersion}|{TableSignature(source.Tiles)}|{TableSignature(source.HopA.Tiles)}|{source.Identity}";
+        return GetOrBuildIslands(source.RouteId, key, () => SourceIslands.Build(source, _log));
+    }
+
+    private SourceIslands GetOrBuildIslands(string routeId, string key, Func<SourceIslands> build)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
+        var safe = string.Concat(routeId.Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '_'));
+        var path = Path.Combine(Folder, $"islands-{safe}-{hash}.bin");
+        if (TryLoad(path, key, IslandMagic, ReadIslands) is { } cached)
+        {
+            _log?.Invoke($"source islands cache hit: route {routeId} ({Path.GetFileName(path)})");
+            return cached;
+        }
+        var built = build();
+        Save(path, key, IslandMagic, writer =>
+        {
+            writer.Write(built.RouteId);
+            WriteStrings(writer, built.Maps);
+            for (var m = 0; m < built.Maps.Count; m++)
+            {
+                var triangles = built.Triangles(m);
+                writer.Write(triangles.Length);
+                writer.Flush();
+                writer.BaseStream.Write(MemoryMarshal.AsBytes(triangles.AsSpan()));
+            }
+        });
+        _log?.Invoke($"source islands cache miss: route {routeId} built and saved ({Path.GetFileName(path)})");
+        return built;
+    }
+
+    private static readonly byte[] IslandMagic = "VMISLE01"u8.ToArray();
+
+    private static SourceIslands? ReadIslands(BinaryReader reader)
+    {
+        var route = reader.ReadString();
+        var maps = ReadStrings(reader);
+        var triangles = new float[maps.Length][];
+        for (var m = 0; m < maps.Length; m++)
+        {
+            var count = reader.ReadInt32();
+            if (count < 0 || count % 6 != 0 || count > 60_000_000)
+                return null;
+            triangles[m] = new float[count];
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(triangles[m].AsSpan()));
+        }
+        // The constructor refuses non-finite values (InvalidDataException): a miss, never bad data.
+        return new SourceIslands(route, maps, triangles);
+    }
+
     internal string PathFor(HopASource source, VamTile tile, int resolution, out string key)
     {
         CheckFolder(source.AllPaths);
@@ -129,68 +194,82 @@ public sealed class CorrespondenceCache
         + ":udim=" + string.Join(",", table.Udim.Select(u => $"{u.Tile}={u.Map}")) + ":ignoredUdim=" + string.Join(",", table.IgnoredUdim)
         + ":ignored=" + string.Join(",", table.IgnoredGraftGroups);
 
-    private static TileCorrespondence? TryLoad(string path, string key)
+    private static TileCorrespondence? TryLoad(string path, string key) =>
+        TryLoad(path, key, Magic, ReadCorrespondence);
+
+    private static TileCorrespondence? ReadCorrespondence(BinaryReader reader)
+    {
+        var route = reader.ReadString();
+        var tile = reader.ReadString();
+        var resolution = reader.ReadInt32();
+        var maps = ReadStrings(reader);
+        var grafts = ReadStrings(reader);
+        var unmapped = reader.ReadInt32();
+        var stats = new GraftProjectionStats(reader.ReadInt32(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble());
+        if (resolution <= 0)
+            return null;
+        var n = checked(resolution * resolution);
+        if (unmapped < 0 || unmapped > n || stats.Texels < 0 || stats.Texels > n)
+            return null;
+        var map = new sbyte[n];
+        var graft = new sbyte[n];
+        reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(map.AsSpan()));
+        reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(graft.AsSpan()));
+        var mapped = 0;
+        for (var i = 0; i < n; i++)
+        {
+            if (map[i] < -1 || map[i] >= maps.Length || graft[i] < -1 || graft[i] >= grafts.Length)
+                return null;
+            if (map[i] >= 0)
+                mapped++;
+        }
+        var packedU = new float[mapped];
+        var packedV = new float[mapped];
+        reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedU.AsSpan()));
+        reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedV.AsSpan()));
+        var u = new float[n];
+        var v = new float[n];
+        for (int i = 0, j = 0; i < n; i++)
+        {
+            if (map[i] >= 0)
+            {
+                u[i] = packedU[j];
+                v[i] = packedV[j++];
+            }
+            else
+            {
+                u[i] = v[i] = float.NaN;
+            }
+        }
+        return new TileCorrespondence(route, tile, resolution, maps, map, u, v, grafts, graft, unmapped, stats);
+    }
+
+    /// <summary>
+    /// Reads a cache file: the magic, the SHA-256 of the payload, then the deflated payload starting
+    /// with the full key. Anything wrong (other format, damage, another key, a reader that refuses
+    /// the values) is a miss, never an exception.
+    /// </summary>
+    private static T? TryLoad<T>(string path, string key, byte[] magic, Func<BinaryReader, T?> read)
+        where T : class
     {
         if (!File.Exists(path))
             return null;
         try
         {
             using var file = File.OpenRead(path);
-            var header = new byte[Magic.Length + HashLength];
+            var header = new byte[magic.Length + HashLength];
             file.ReadExactly(header);
-            if (!header.AsSpan(0, Magic.Length).SequenceEqual(Magic))
+            if (!header.AsSpan(0, magic.Length).SequenceEqual(magic))
                 return null;
             // Raw deflate has no checksum: the SHA-256 of the payload after the header catches any damage.
-            if (!SHA256.HashData(file).AsSpan().SequenceEqual(header.AsSpan(Magic.Length)))
+            if (!SHA256.HashData(file).AsSpan().SequenceEqual(header.AsSpan(magic.Length)))
                 return null;
             file.Position = header.Length;
             using var deflate = new DeflateStream(file, CompressionMode.Decompress);
             using var reader = new BinaryReader(new BufferedStream(deflate, 1 << 20));
             if (reader.ReadString() != key)
                 return null;
-            var route = reader.ReadString();
-            var tile = reader.ReadString();
-            var resolution = reader.ReadInt32();
-            var maps = ReadStrings(reader);
-            var grafts = ReadStrings(reader);
-            var unmapped = reader.ReadInt32();
-            var stats = new GraftProjectionStats(reader.ReadInt32(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble());
-            if (resolution <= 0)
-                return null;
-            var n = checked(resolution * resolution);
-            if (unmapped < 0 || unmapped > n || stats.Texels < 0 || stats.Texels > n)
-                return null;
-            var map = new sbyte[n];
-            var graft = new sbyte[n];
-            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(map.AsSpan()));
-            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(graft.AsSpan()));
-            var mapped = 0;
-            for (var i = 0; i < n; i++)
-            {
-                if (map[i] < -1 || map[i] >= maps.Length || graft[i] < -1 || graft[i] >= grafts.Length)
-                    return null;
-                if (map[i] >= 0)
-                    mapped++;
-            }
-            var packedU = new float[mapped];
-            var packedV = new float[mapped];
-            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedU.AsSpan()));
-            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedV.AsSpan()));
-            var u = new float[n];
-            var v = new float[n];
-            for (int i = 0, j = 0; i < n; i++)
-            {
-                if (map[i] >= 0)
-                {
-                    u[i] = packedU[j];
-                    v[i] = packedV[j++];
-                }
-                else
-                {
-                    u[i] = v[i] = float.NaN;
-                }
-            }
-            return new TileCorrespondence(route, tile, resolution, maps, map, u, v, grafts, graft, unmapped, stats);
+            return read(reader);
         }
         catch (Exception)
         {
@@ -201,7 +280,41 @@ public sealed class CorrespondenceCache
 
     private const int HashLength = 32;
 
-    private static void Save(string path, string key, TileCorrespondence c)
+    private static void Save(string path, string key, TileCorrespondence c) =>
+        Save(path, key, Magic, writer =>
+        {
+            writer.Write(c.RouteId);
+            writer.Write(c.Tile);
+            writer.Write(c.Resolution);
+            WriteStrings(writer, c.Maps);
+            WriteStrings(writer, c.Grafts);
+            writer.Write(c.UnmappedTexels);
+            var s = c.Projection;
+            writer.Write(s.Texels);
+            writer.Write(s.MeanCm);
+            writer.Write(s.P50Cm);
+            writer.Write(s.P99Cm);
+            writer.Write(s.MaxCm);
+            writer.Flush();
+            writer.BaseStream.Write(MemoryMarshal.AsBytes(c.Map.AsSpan()));
+            writer.BaseStream.Write(MemoryMarshal.AsBytes(c.Graft.AsSpan()));
+            var mapped = c.MappedTexels;
+            var packedU = new float[mapped];
+            var packedV = new float[mapped];
+            for (int i = 0, j = 0; i < c.TexelCount; i++)
+            {
+                if (c.Map[i] >= 0)
+                {
+                    packedU[j] = c.U[i];
+                    packedV[j++] = c.V[i];
+                }
+            }
+            writer.BaseStream.Write(MemoryMarshal.AsBytes(packedU.AsSpan()));
+            writer.BaseStream.Write(MemoryMarshal.AsBytes(packedV.AsSpan()));
+        });
+
+    /// <summary>Writes a cache file through a temp file (see <see cref="TryLoad{T}"/> for the layout).</summary>
+    private static void Save(string path, string key, byte[] magic, Action<BinaryWriter> write)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -209,45 +322,18 @@ public sealed class CorrespondenceCache
         {
             using (var file = File.Create(temp))
             {
-                file.Write(Magic);
+                file.Write(magic);
                 file.Write(new byte[HashLength]); // filled in below, once the payload is written
                 using var deflate = new DeflateStream(file, CompressionLevel.Fastest, leaveOpen: true);
                 using var writer = new BinaryWriter(new BufferedStream(deflate, 1 << 20));
                 writer.Write(key);
-                writer.Write(c.RouteId);
-                writer.Write(c.Tile);
-                writer.Write(c.Resolution);
-                WriteStrings(writer, c.Maps);
-                WriteStrings(writer, c.Grafts);
-                writer.Write(c.UnmappedTexels);
-                var s = c.Projection;
-                writer.Write(s.Texels);
-                writer.Write(s.MeanCm);
-                writer.Write(s.P50Cm);
-                writer.Write(s.P99Cm);
-                writer.Write(s.MaxCm);
-                writer.Flush();
-                writer.BaseStream.Write(MemoryMarshal.AsBytes(c.Map.AsSpan()));
-                writer.BaseStream.Write(MemoryMarshal.AsBytes(c.Graft.AsSpan()));
-                var mapped = c.MappedTexels;
-                var packedU = new float[mapped];
-                var packedV = new float[mapped];
-                for (int i = 0, j = 0; i < c.TexelCount; i++)
-                {
-                    if (c.Map[i] >= 0)
-                    {
-                        packedU[j] = c.U[i];
-                        packedV[j++] = c.V[i];
-                    }
-                }
-                writer.BaseStream.Write(MemoryMarshal.AsBytes(packedU.AsSpan()));
-                writer.BaseStream.Write(MemoryMarshal.AsBytes(packedV.AsSpan()));
+                write(writer);
             }
             using (var file = new FileStream(temp, FileMode.Open, FileAccess.ReadWrite))
             {
-                file.Position = Magic.Length + HashLength;
+                file.Position = magic.Length + HashLength;
                 var hash = SHA256.HashData(file);
-                file.Position = Magic.Length;
+                file.Position = magic.Length;
                 file.Write(hash);
             }
             File.Move(temp, path, overwrite: true);

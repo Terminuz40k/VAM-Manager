@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using VarManager.Core.Packages;
 using VarManager.Textures.Color;
+using VarManager.Textures.Converter;
+using VarManager.Textures.Daz;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
@@ -20,6 +22,9 @@ public static class Program
 
     /// <summary>Exit code when a job would break a texture safety rule (write into an input folder or a .var, overwrite).</summary>
     public const int ExitRefused = 2;
+
+    /// <summary>Exit code when vmtex convert finished but flagged its coverage (more than 0.01 % of a tile found no source).</summary>
+    public const int ExitFlagged = 3;
 
     private const string Usage = """
         vmtex - Var Manager texture tools
@@ -50,6 +55,15 @@ public static class Program
           vmtex uv-wire <figure.dsf> <uvset.dsf> [<genitalia.dsf> <genitalia-uvset.dsf>] --tile <name>
                         --out <folder> [--background <png>] [--resolution <n>] [--cache <folder>] [--no-seams]
                      UV wireframe and seam overlay of one tile (face, torso, limbs, genitals)
+          vmtex convert <skin folder or images>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
+                        [--res|--resolution 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
+                        [--uvset <name or .dsf>] [--tiles face,torso,limbs] [--name <stem>] [--16] [--no-pad]
+                        [--save <job.json>] [--confirm]
+                     convert a legacy DAZ skin's diffuse maps into VaM's tiles: prints which image is which
+                     map (preset, then file names; --map chooses a file, an empty file means none), and
+                     converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
+                     --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
+                     assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
           vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
           vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
           vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
@@ -77,6 +91,7 @@ public static class Program
                 "mask" when options.Positional.Count >= 1 => Mask(options),
                 "uv-wire" when options.Positional.Count >= 2 => UvWire(options),
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
+                "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -243,6 +258,128 @@ public static class Program
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
     }
 
+    /// <summary>
+    /// vmtex convert: assigns the skin's images to the route's maps (T11-5: a preset, file names, the
+    /// user's --map choices), prints the assignment, and with --confirm builds the convert job and runs it.
+    /// </summary>
+    private static int ConvertSkin(Options options)
+    {
+        var routeId = options.Value("--route") ?? throw new JobException("vmtex convert: give the route with --route (g2f, v4, g3, g8, g81 or g9).");
+        if (string.Equals(routeId, "g8", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("note: Genesis 8 skins use the g3 route (G3 and G8 share one UV layout).");
+            routeId = "g3";
+        }
+        var table = RouteRegistry.TilesFor(routeId)
+            ?? throw new JobException($"vmtex convert: unknown route {routeId}. Routes: {string.Join(", ", RouteRegistry.TileTables.Select(t => t.RouteId))}, g8.");
+        var dazRoots = options.Values("--daz").Select(Path.GetFullPath).ToList();
+        if (dazRoots.Count == 0)
+            throw new JobException("vmtex convert: give the folder(s) with the DAZ files with --daz (the drop-in folder, your DAZ library).");
+
+        var overrides = options.Values("--map").Select(text =>
+        {
+            SourceMapOverride o;
+            try
+            {
+                o = SourceMapOverride.Parse(text);
+            }
+            catch (FormatException e)
+            {
+                throw new JobException("vmtex convert: --map " + e.Message, e);
+            }
+            return o.File is null ? o : o with { File = Path.GetFullPath(o.File) };
+        }).ToList();
+        var assignOptions = new SourceMapOptions
+        {
+            Preset = options.FullPath("--preset") is { } preset ? DufMaterialPreset.Load(preset) : null,
+            LibraryRoots = dazRoots,
+            Overrides = overrides,
+        };
+
+        var given = options.Positional.Select(Path.GetFullPath).ToList();
+        SourceMapAssignment assignment;
+        if (given.Count == 1 && Directory.Exists(given[0]))
+        {
+            assignment = SourceMapAssigner.AssignFolder(table, given[0], assignOptions);
+        }
+        else
+        {
+            var files = new List<string>();
+            foreach (var path in given)
+            {
+                if (Directory.Exists(path))
+                    files.AddRange(Directory.EnumerateFiles(path));
+                else if (File.Exists(path))
+                    files.Add(path);
+                else
+                    throw new JobException($"vmtex convert: \"{path}\" doesn't exist.");
+            }
+            assignment = SourceMapAssigner.Assign(table, files, assignOptions);
+        }
+
+        Console.Write(assignment.Describe());
+        if (assignment.Assigned.Any(a => a.Type != MapType.Diffuse))
+            Console.WriteLine("note: only the diffuse maps are converted for now; the other map types follow (T11-6).");
+        if (!assignment.Ready)
+            throw new JobException("vmtex convert: the assignment needs your input (ERROR lines above). Choose a file with --map <map>=<file> "
+                + "(or <map>:<type>=<file>), or give the skin's material preset with --preset.");
+
+        if (!options.Has("--confirm") && !options.Has("--save"))
+        {
+            // A dry run: the assignment is all the user asked to see; no output folder needed.
+            Console.WriteLine("Check the assignment above, then run again with --out <folder> --confirm to convert.");
+            return 0;
+        }
+
+        var job = BuildJob(ConvertJob.TypeName, table.MapNames.Select(m => assignment.FileFor(m, MapType.Diffuse)!), options);
+        job.Parameters["route"] = table.RouteId;
+        job.Parameters["maps"] = string.Join(",", table.MapNames);
+        job.Parameters["daz"] = string.Join(";", dazRoots);
+        if ((options.Value("--resolution") ?? options.Value("--res")) is { } res)
+            job.Parameters["resolution"] = ParamValue(res);
+        if (options.FullPath("--cache") is { } cache)
+            job.Parameters["cache"] = cache;
+        if (options.Value("--uvset") is { } uvSet)
+            job.Parameters["uvSet"] = uvSet.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase) ? Path.GetFullPath(uvSet) : uvSet;
+        if (options.Value("--tiles") is { } tiles)
+            job.Parameters["tiles"] = tiles;
+        if (options.Value("--name") is { } name)
+            job.Parameters["name"] = name;
+        if (options.Has("--16"))
+            job.Parameters["bitDepth"] = 16;
+        if (options.Has("--no-pad"))
+            job.Parameters["padSource"] = false;
+
+        if (options.Value("--save") is { } save)
+        {
+            if (File.Exists(save))
+                throw new JobRefusedException($"\"{save}\" exists; won't overwrite a job file.");
+            job.Save(save);
+            Console.WriteLine($"wrote {save}");
+        }
+        if (!options.Has("--confirm"))
+        {
+            Console.WriteLine("Check the assignment above, then run again with --confirm to convert (or vmtex run the saved job).");
+            return 0;
+        }
+
+        var result = JobRunner.Run(job, Environment.CurrentDirectory);
+        Report(result);
+        // The job's coverage report: the only .txt it writes.
+        var report = result.Files.FirstOrDefault(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+        if (report is null)
+            return 0;
+        var text = File.ReadAllText(report.Path);
+        Console.Write(text);
+        if (ReportFlagged(text))
+            return Fail("vmtex convert: converted, but coverage is FLAGGED (see the report above); check the review sheet.", ExitFlagged);
+        return 0;
+    }
+
+    /// <summary>True when a convert job's report flags its coverage (a line starting with <see cref="ConvertJob.FlaggedLine"/>).</summary>
+    public static bool ReportFlagged(string report) =>
+        report.Split('\n').Any(line => line.StartsWith(ConvertJob.FlaggedLine, StringComparison.Ordinal));
+
     /// <summary>Runs a sheet job directly. Without --out the sheet goes to out/review/sheet under the current folder.</summary>
     private static int Sheet(Options options)
     {
@@ -317,7 +454,7 @@ public static class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

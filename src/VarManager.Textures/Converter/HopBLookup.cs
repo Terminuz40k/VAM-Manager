@@ -152,6 +152,12 @@ public sealed class HopBLookup
 
     public int TriangleCount => _map.Length;
 
+    /// <summary>6 per triangle: the corners' target-layout u, v as stored (the source islands of T11-4 padding).</summary>
+    internal ReadOnlySpan<float> TargetUvs => _target;
+
+    /// <summary>Per triangle: the target map, or −1 for a surface the route doesn't paint.</summary>
+    internal ReadOnlySpan<sbyte> TriangleMaps => _map;
+
     /// <summary>Number of base-layout UDIM tiles that hold triangles (tile index 0 = 1001).</summary>
     public int TileCount => _tiles;
 
