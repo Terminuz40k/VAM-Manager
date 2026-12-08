@@ -54,6 +54,22 @@ public class CleanupFillReview(ITestOutputHelper output)
         var hole = set.Mask.Select((v, i) => v > 0.5f && set.Islands[i] >= 0 ? 1f : 0f).ToArray();
         var grown = Morphology.Dilate(hole, set.Size, set.Size, (float)dilate);
         var reach = Morphology.Dilate(grown, set.Size, set.Size, padding, StructuringElement.Square);
+        // T3-4: the island-edge edit sits on a seam, so the seam fix-up (on by default) may also
+        // change texels next to the seam; its footprint stays close to the mask.
+        var seamFix = ImageIO.Load(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("torso_mask_seamfix_")).Path).Image[0];
+        var fix = report["seamFix"]!;
+        var fromMask = DistanceTransform.Compute(grown, set.Size, set.Size).Distance;
+        var limit = (double)fix["falloff"]! + 4 * (double)fix["band"]! + 3 * (double)fix["smoothing"]! + padding + 2;
+        for (var i = 0; i < seamFix.Length; i++)
+        {
+            if (seamFix[i] > 0.5f)
+            {
+                Assert.True(fromMask[i] <= limit, $"seam fix-up texel {i % set.Size},{i / set.Size} is {fromMask[i]:0.0} texels from the mask");
+                reach[i] = 1f;
+                grown[i] = 1f;
+            }
+        }
+        output.WriteLine($"seam fix-up: {fix.ToJsonString()}");
         foreach (var (name, path) in set.MapFiles)
         {
             var before = ImageIO.Load(path).Image;

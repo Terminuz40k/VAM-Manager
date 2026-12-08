@@ -43,7 +43,14 @@ namespace VarManager.Textures.Jobs;
 /// between donor and target. Off because patches move by UV translation and tangent-space slopes
 /// follow the UV frame, so translated slopes already match the copied diffuse (SPEC 5.2).</item>
 /// <item><c>baseCorrection</c>: at most this many passes of the keep-policy base correction, 0 (off) to 128 (default 32); it stops early once the base is back.</item>
-/// <item><c>debug</c>: true also writes <c>_donors</c>, <c>_offsets</c> and <c>_alpha</c> maps.</item>
+/// <item><c>seamFix</c>: SPEC 5.3 step 7, the seam fix-up (<see cref="SeamFixup"/>): where the
+/// edit touches an island edge with a partner in the seam table on the same tile, the step across
+/// that stretch of seam is leveled on every map. Default true with .dsf inputs (it needs the seam
+/// table); true without them is refused. A partner on another tile isn't in this job: those samples
+/// are counted in the report (<c>crossTileSkipped</c>) and left as they are.</item>
+/// <item><c>seamBand</c>, <c>seamFalloff</c>, <c>seamSmoothing</c>: texels; defaults 6, 24 and 6 px × s
+/// (band depth, fade into the island, σ along the seam).</item>
+/// <item><c>debug</c>: true also writes <c>_donors</c>, <c>_offsets</c> and <c>_alpha</c> maps (and <c>_seamfix</c>, the fix-up's footprint).</item>
 /// </list>
 /// The job's <c>seed</c> drives the random search; same job and seed, same bytes. The report holds
 /// the fill's counts plus two checks made straight from the inputs: <c>donorsInMasks</c> (filled
@@ -63,6 +70,7 @@ public sealed class CleanupFillJob : IJobHandler
         "roles", "tile", "cache", "diffusePolicy", "normalPolicy", "specularPolicy", "glossPolicy", "normalConvention",
         "dilate", "feather", "padding", "patchSize", "donorRadius", "emIterations", "searchIterations", "coarsestSize",
         "baseSigma", "shapeSigma", "tolerance", "maxAngle", "rotateNormals", "baseCorrection", "debug",
+        "seamFix", "seamBand", "seamFalloff", "seamSmoothing",
     ];
 
     public void Run(JobContext context)
@@ -123,6 +131,18 @@ public sealed class CleanupFillJob : IJobHandler
         if (!double.IsFinite(radius) || radius < 0 || radius > 1e6)
             throw new JobException($"{TypeName}: donorRadius is 0 (10% of the width) or a positive number of texels, not {radius}.");
         var debug = p.GetBool("debug", false);
+        var seamFix = p.GetBool("seamFix", dsf.Count > 0);
+        if (seamFix && dsf.Count == 0)
+            throw new JobException($"{TypeName}: seamFix needs the seam table: give the figure and UV set .dsf inputs, or set seamFix to false.");
+        var seamOptions = new SeamFixOptions
+        {
+            Band = p.Has("seamBand") ? SeamRadius(p, "seamBand", 0.5) : null,
+            Falloff = p.Has("seamFalloff") ? SeamRadius(p, "seamFalloff", 1) : null,
+            Smoothing = p.Has("seamSmoothing") ? SeamRadius(p, "seamSmoothing", 0) : null,
+            PadRadius = options.PadRadius,
+        };
+        if (!seamFix && (p.Has("seamBand") || p.Has("seamFalloff") || p.Has("seamSmoothing")))
+            throw new JobException($"{TypeName}: seamBand, seamFalloff and seamSmoothing set the seam fix-up, which is off.");
 
         // The maps first: they set the size every mask must have.
         var maps = new List<(FillMap Map, JobInput Input, int BitDepth)>();
@@ -172,11 +192,12 @@ public sealed class CleanupFillJob : IJobHandler
         // Islands and frames: from the tile (the .dsf), else from the valid mask, else one island.
         int[]? islands = null;
         PlanarImage? frame = null;
+        TileSource? tileSource = null;
         if (dsf.Count > 0)
         {
-            var tileMaps = TileMaps(context, dsf, w, h);
-            islands = tileMaps.Island;
-            frame = tileMaps.FrameMap();
+            tileSource = TileMaps(context, dsf, w, h);
+            islands = tileSource.Maps.Island;
+            frame = tileSource.Maps.FrameMap();
         }
         else if (valid is not null)
         {
@@ -243,8 +264,31 @@ public sealed class CleanupFillJob : IJobHandler
         if (frame is not null && maxFrameAngle > maxAngle + 1e-3)
             throw new JobException($"{TypeName}: a donor's frame is {maxFrameAngle:0.###} degrees from its target's, above maxAngle {maxAngle}; nothing written.");
 
+        // SPEC 5.3 step 7: level the seams the edit touches.
+        IReadOnlyList<PlanarImage> written = result.Images;
+        SeamFixResult? fix = null;
+        var crossTile = 0;
+        if (seamFix && tileSource is not null)
+        {
+            var table = SeamTable(context, tileSource, w);
+            var tileIndex = table.TileIndex(tileSource.Tile.Name);
+            if (tileIndex < 0)
+                throw new JobException($"{TypeName}: the seam table has no {tileSource.Tile.Name} tile.");
+            var edited = maps.Select((m, k) => new FillMap(m.Map.Kind, result.Images[k], m.Map.Policy, m.Map.Convention)).ToList();
+            try
+            {
+                fix = SeamFixup.Fix(table, [new SeamFixTile(tileIndex, islands!, edited, maps.Select(m => m.Map.Image).ToList(), frame)], seamOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new JobException($"{TypeName}: seam fix-up: {ex.Message}", ex);
+            }
+            written = fix.Images[0];
+            crossTile = fix.SkippedSamples;
+        }
+
         for (var k = 0; k < maps.Count; k++)
-            context.Output.WritePng(maps[k].Input.Name + "_clean", result.Images[k], maps[k].BitDepth);
+            context.Output.WritePng(maps[k].Input.Name + "_clean", written[k], maps[k].BitDepth);
 
         var report = new JsonObject
         {
@@ -276,6 +320,26 @@ public sealed class CleanupFillJob : IJobHandler
             ["shapeSigma"] = result.ShapeSigma,
             ["baseIterations"] = result.BaseStats.Iterations,
             ["baseResidual"] = result.BaseStats.RelativeResidual,
+            ["seamFix"] = fix is null ? null : new JsonObject
+            {
+                ["samples"] = fix.Samples.Length,
+                ["crossTileSkipped"] = crossTile,
+                ["fixedTexels"] = fix.FixedTexels,
+                ["paddedTexels"] = fix.PaddedTexels,
+                ["band"] = fix.Band,
+                ["falloff"] = fix.Falloff,
+                ["smoothing"] = fix.Smoothing,
+                ["maps"] = new JsonArray(fix.Maps.Select(m => (JsonNode)new JsonObject
+                {
+                    ["kind"] = m.Kind.ToString().ToLowerInvariant(),
+                    ["unit"] = m.Kind == FillMapKind.Normal ? "degrees" : "8-bit levels",
+                    ["meanStepSource"] = Math.Round(m.MeanSource, 4),
+                    ["meanStepBefore"] = Math.Round(m.MeanBefore, 4),
+                    ["maxStepBefore"] = Math.Round(m.MaxBefore, 4),
+                    ["meanStepAfter"] = Math.Round(m.MeanAfter, 4),
+                    ["maxStepAfter"] = Math.Round(m.MaxAfter, 4),
+                }).ToArray()),
+            },
         };
         context.Output.Write(maskInput.Name + "_clean-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         if (debug)
@@ -284,6 +348,8 @@ public sealed class CleanupFillJob : IJobHandler
             context.Output.WritePng(maskInput.Name + "_donors", DonorDebug.Render(check, w, h, background));
             context.Output.WritePng(maskInput.Name + "_offsets", DonorDebug.Offsets(match.Correspondence, match.DonorRadius, background));
             context.Output.WritePng(maskInput.Name + "_alpha", PlanarImage.FromPlanes(w, h, result.Alpha));
+            if (fix is not null)
+                context.Output.WritePng(maskInput.Name + "_seamfix", PlanarImage.FromPlanes(w, h, fix.Footprints[0]));
         }
     }
 
@@ -367,7 +433,26 @@ public sealed class CleanupFillJob : IJobHandler
             var other => throw new JobException($"{TypeName}: {name} is replace or keep, not \"{other}\"."),
         };
 
-    private static UvTileMaps TileMaps(JobContext context, List<JobInput> dsf, int w, int h)
+    private static float SeamRadius(JobParameters p, string name, double min)
+    {
+        var value = p.GetDouble(name, 0);
+        if (!double.IsFinite(value) || value < min || value > SeamFixOptions.MaxRadius)
+            throw new JobException($"{TypeName}: {name} is {min} to {SeamFixOptions.MaxRadius} texels, not {value}.");
+        return (float)value;
+    }
+
+    private sealed record TileSource(UvTileMaps Maps, VamTile Tile, UvMapSource Figure, UvMapSource? Genitalia);
+
+    /// <summary>The seam table of the job's UV set(s) at the maps' resolution, cached when a cache folder is given.</summary>
+    private static SeamTable SeamTable(JobContext context, TileSource source, int resolution)
+    {
+        var cache = MaskJobInputs.Folder(context, TypeName, "cache");
+        return cache is null
+            ? SeamTableBuilder.Build(source.Figure.Geometry, source.Figure.UvSet, VamTileTable.Default, resolution, source.Genitalia?.Geometry, source.Genitalia?.UvSet)
+            : new SeamTableCache(cache).GetOrBuild(source.Figure, VamTileTable.Default, resolution, source.Genitalia);
+    }
+
+    private static TileSource TileMaps(JobContext context, List<JobInput> dsf, int w, int h)
     {
         foreach (var input in dsf)
         {
@@ -394,7 +479,7 @@ public sealed class CleanupFillJob : IJobHandler
             ? genitalia ?? throw new JobException($"{TypeName}: the genitals tile needs the genitalia graft .dsf and its UV set as the third and fourth .dsf inputs.")
             : figure;
         var cache = MaskJobInputs.Folder(context, TypeName, "cache");
-        return MaskJobInputs.Maps(source, tile, w, cache, TypeName);
+        return new TileSource(MaskJobInputs.Maps(source, tile, w, cache, TypeName), tile, figure, genitalia);
     }
 
     /// <summary>The larger of the angles between the target's and donor's +U, and their +V, in degrees.</summary>
