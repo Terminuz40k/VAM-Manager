@@ -23,6 +23,9 @@ public class NeckSeamRealFileTests(ITestOutputHelper output)
     /// <summary>The T6-1 acceptance bound: mean ΔE along the neck seam after leveling.</summary>
     private const double MaxMeanDeltaE = 1.5;
 
+    /// <summary>The most the leveling may worsen another seam within its reach (mean ΔE, partner texels).</summary>
+    private const double MaxAddedOnOtherSeams = 0.5;
+
     private static string? FindPath(string suffix)
     {
         if (Samples.Root is not { } root)
@@ -73,7 +76,7 @@ public class NeckSeamRealFileTests(ITestOutputHelper output)
     }
 
     [SamplesFact]
-    public void SwappedFaceAndTorso_MeanDeltaEAlongTheNeck_IsUnder1Point5()
+    public void SwappedFaceAndTorso_NeckUnder1Point5_OtherSeamsNoWorse()
     {
         var sets = DiffuseSets();
         Assert.True(sets.Count >= 2, $"Need at least two G2F diffuse sets under samples/, found {sets.Count}.");
@@ -98,39 +101,59 @@ public class NeckSeamRealFileTests(ITestOutputHelper output)
             var pair = new SeamMapPair(SeamMapKind.Diffuse, ImageIO.Load(sets[faceSet].Face).Image, ImageIO.Load(sets[torsoSet].Torso).Image);
             watch.Restart();
             var result = NeckSeamLeveler.Level(table, faceMaps, torsoMaps, [pair]);
+            var elapsed = watch.ElapsedMilliseconds;
+            // The step from the texels on both sides (SeamCheck): 4 texels deep, and the partner texels alone.
             var before = result.MeanStep(SeamMapKind.Diffuse, after: false);
             var after = result.MeanStep(SeamMapKind.Diffuse, after: true);
-            var beforeAll = result.MeanStep(SeamMapKind.Diffuse, after: false, measuredOnly: false);
-            var afterAll = result.MeanStep(SeamMapKind.Diffuse, after: true, measuredOnly: false);
-            output.WriteLine($"{label}: neck mean dE {before:0.00} -> {after:0.00}; all face|torso {beforeAll:0.00} -> {afterAll:0.00} "
-                + $"({result.MeasuredSamples().Length} of {result.Samples.Length} samples on the neck, sigma {result.SmoothSigmaMm:0.00} mm, {watch.ElapsedMilliseconds} ms)");
-            if (!(after < MaxMeanDeltaE))
-                failures.Add($"{label}: {after:0.00}");
+            var map = result.Maps[0];
+            var before1 = SeamCheck.Mean(SeamCheck.DeltaE(result.Face.Placement, pair.Face, result.Torso.Placement, pair.Torso, 1), result.Measured);
+            var after1 = SeamCheck.Mean(SeamCheck.DeltaE(result.Face.Placement, map.Face, result.Torso.Placement, map.Torso, 1), result.Measured);
+            var others = NeckSeamLeveler.OtherSeams(result, pair);
+            var line = string.Create(CultureInfo.InvariantCulture,
+                $"{label}: neck mean dE (4 texels) {before:0.00} -> {after:0.00}; (1 texel) {before1:0.00} -> {after1:0.00}; "
+                + $"all face|torso {result.MeanStep(SeamMapKind.Diffuse, false, false):0.00} -> {result.MeanStep(SeamMapKind.Diffuse, true, false):0.00} ({elapsed} ms)");
+            output.WriteLine(line);
+            var otherLines = others.Select(o => string.Create(CultureInfo.InvariantCulture,
+                $"    {o.Label}: {o.Samples} samples within reach, 1-texel dE {o.MeanBefore:0.00} -> {o.MeanAfter:0.00} (added {o.MeanAdded:+0.00;-0.00;0.00}, max per sample {o.MaxAdded:0.00})")).ToList();
+            foreach (var o in otherLines)
+                output.WriteLine(o);
+            if (!(after < MaxMeanDeltaE) || !(after1 < MaxMeanDeltaE))
+                failures.Add($"{label}: neck {after:0.00} / {after1:0.00}");
+            foreach (var o in others.Where(o => !(o.MeanAdded < MaxAddedOnOtherSeams)))
+                failures.Add($"{label}: {o.Label} got worse by {o.MeanAdded:0.00}");
 
             if (review is not null)
             {
                 var name = $"pair{p + 1}";
                 ImageIO.SavePng(SeamStrip.Render(string.Create(CultureInfo.InvariantCulture, $"T6-1 neck seam strip, {label}: mean dE {before:0.00} -> {after:0.00}"), result, [pair]),
                     Path.Combine(review, $"{name}_strip.png"));
-                ImageIO.SavePng(CloseUps($"T6-1 neck close-ups, {label}", result, pair), Path.Combine(review, $"{name}_closeups.png"));
-                File.AppendAllText(Path.Combine(review, "numbers.txt"),
-                    string.Create(CultureInfo.InvariantCulture, $"{name} ({label}): neck mean dE {before:0.00} -> {after:0.00}; all face|torso {beforeAll:0.00} -> {afterAll:0.00}{Environment.NewLine}"));
+                ImageIO.SavePng(CloseUps($"T6-1 neck close-ups, {label}", result, pair, "neck", 160), Path.Combine(review, $"{name}_closeups.png"));
+                ImageIO.SavePng(CloseUps($"T6-1 ear and back of the head (UV cuts inside the torso tile), {label}", result, pair, "ear", 220),
+                    Path.Combine(review, $"{name}_ear.png"));
+                ImageIO.SavePng(CloseUps($"T6-1 hairline (scalp and neck cuts), {label}", result, pair, "hairline", 220),
+                    Path.Combine(review, $"{name}_hairline.png"));
+                File.AppendAllLines(Path.Combine(review, "numbers.txt"), [$"{name} " + line, .. otherLines]);
             }
         }
-        Assert.True(failures.Count == 0, "Mean dE along the neck at or above 1.5 after leveling: " + string.Join("; ", failures));
+        Assert.True(failures.Count == 0, string.Join("; ", failures));
     }
 
-    /// <summary>Before, after and the change (ΔE heatmap, 0 to 10) around the neck seam on each tile.</summary>
-    private static PlanarImage CloseUps(string title, NeckSeamResult result, SeamMapPair pair)
+    /// <summary>
+    /// Before, after and the change (ΔE heatmap, 0 to 10) on each tile around the first seam with the
+    /// given part (neck, ear, hairline).
+    /// </summary>
+    private static PlanarImage CloseUps(string title, NeckSeamResult result, SeamMapPair pair, string part, int margin)
     {
-        var sheet = new ReviewSheet(title, columns: 3, cellSize: 768);
+        var table = result.Table;
+        var seam = table.Seams.Where(s => s.Name == NeckSeamOptions.SeamName && s.Part == part).OrderBy(s => s.Id).First();
+        var index = result.Samples.Select((sample, k) => (sample, k)).ToDictionary(t => t.sample, t => t.k);
+        var ks = table.SamplesOf(seam).Select(i => index[i]).ToList();
+        var sheet = new ReviewSheet(title + $" ({seam.Label})", columns: 3, cellSize: 768);
         var map = result.Maps[0];
-        foreach (var (side, before, after) in new[] { (result.Face, pair.Face, map.Face), (result.Torso, pair.Torso, map.Torso) })
+        foreach (var (side, before, after) in new[] { (result.Face.Placement, pair.Face, map.Face), (result.Torso.Placement, pair.Torso, map.Torso) })
         {
-            var measured = result.MeasuredSamples();
-            var margin = 160;
-            int x0 = (int)measured.Min(k => side.X[k]) - margin, x1 = (int)measured.Max(k => side.X[k]) + margin;
-            int y0 = (int)measured.Min(k => side.Y[k]) - margin, y1 = (int)measured.Max(k => side.Y[k]) + margin;
+            int x0 = (int)ks.Min(k => side.X[k]) - margin, x1 = (int)ks.Max(k => side.X[k]) + margin;
+            int y0 = (int)ks.Min(k => side.Y[k]) - margin, y1 = (int)ks.Max(k => side.Y[k]) + margin;
             var b = SheetImages.Crop(before, x0, y0, x1 - x0, y1 - y0);
             var a = SheetImages.Crop(after, x0, y0, x1 - x0, y1 - y0);
             sheet.Add($"{side.Tile} before", b);

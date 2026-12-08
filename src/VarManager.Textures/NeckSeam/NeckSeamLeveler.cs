@@ -19,11 +19,11 @@ public static class SeamMapKind
 /// <summary>One map type of the two tiles: the kept face tile's map and the new torso tile's map.</summary>
 public sealed record SeamMapPair(string Kind, PlanarImage Face, PlanarImage Torso);
 
-/// <summary>One map leveled: the new face and torso maps, and the band means along the seam before and after.</summary>
+/// <summary>One map leveled: the new face and torso maps, the band means the correction came from, and the measured step.</summary>
 public sealed class LeveledMap
 {
     internal LeveledMap(string kind, PlanarImage face, PlanarImage torso, float[] faceBefore, float[] torsoBefore,
-        float[] faceAfter, float[] torsoAfter, float[] delta, int channels)
+        float[] faceAfter, float[] torsoAfter, float[] delta, int channels, float[] stepBefore, float[] stepAfter)
     {
         Kind = kind;
         Face = face;
@@ -34,6 +34,8 @@ public sealed class LeveledMap
         TorsoAfter = torsoAfter;
         SmoothedDelta = delta;
         Channels = channels;
+        StepBefore = stepBefore;
+        StepAfter = stepAfter;
     }
 
     public string Kind { get; }
@@ -58,43 +60,30 @@ public sealed class LeveledMap
     public float[] SmoothedDelta { get; }
 
     /// <summary>
-    /// Per sample: the step across the seam, ΔE76 for diffuse, else the largest channel difference in
-    /// 8-bit levels (0..255). NaN where either band is empty.
+    /// Per sample: the step across the seam measured from the texels (<see cref="SeamCheck"/>, ΔE76,
+    /// grey maps as R = G = B, depth <see cref="SeamCheck.DefaultDepth"/>), before leveling.
     /// </summary>
-    public float[] Step(bool after)
-    {
-        var face = after ? FaceAfter : FaceBefore;
-        var torso = after ? TorsoAfter : TorsoBefore;
-        var n = face.Length / Channels;
-        var result = new float[n];
-        for (var k = 0; k < n; k++)
-        {
-            double sum = 0, max = 0;
-            for (var c = 0; c < Channels; c++)
-            {
-                var d = (double)torso[k * Channels + c] - face[k * Channels + c];
-                sum += d * d;
-                max = Math.Max(max, Math.Abs(d));
-            }
-            result[k] = Kind == SeamMapKind.Diffuse ? (float)Math.Sqrt(sum) : (float)(max * 255);
-        }
-        return result;
-    }
+    public float[] StepBefore { get; }
+
+    /// <summary>The same after leveling.</summary>
+    public float[] StepAfter { get; }
 }
 
 /// <summary>The result of <see cref="NeckSeamLeveler.Level"/>.</summary>
 public sealed class NeckSeamResult
 {
-    internal NeckSeamResult(SeamTable table, int[] samples, bool[] measured, SeamSide face, SeamSide torso, IReadOnlyList<LeveledMap> maps,
-        float smoothSigmaMm)
+    internal NeckSeamResult(SeamTable table, int[] samples, bool[] measured, float[] positionsCm, SeamSide face, SeamSide torso,
+        IReadOnlyList<LeveledMap> maps, float smoothSigmaMm, float falloffMm)
     {
         Table = table;
         Samples = samples;
         Measured = measured;
+        PositionsCm = positionsCm;
         Face = face;
         Torso = torso;
         Maps = maps;
         SmoothSigmaMm = smoothSigmaMm;
+        FalloffMm = falloffMm;
     }
 
     public SeamTable Table { get; }
@@ -105,6 +94,9 @@ public sealed class NeckSeamResult
     /// <summary>Per sample: on the measured part (the neck), or every sample when the table has no neck part.</summary>
     public bool[] Measured { get; }
 
+    /// <summary>x, y, z in cm per sample.</summary>
+    public float[] PositionsCm { get; }
+
     public SeamSide Face { get; }
 
     public SeamSide Torso { get; }
@@ -114,26 +106,19 @@ public sealed class NeckSeamResult
     /// <summary>σ of the smoothing along the seam, in mm on the mesh.</summary>
     public float SmoothSigmaMm { get; }
 
+    /// <summary>D, the reach of the correction, in mm on the mesh (3D distance).</summary>
+    public float FalloffMm { get; }
+
     public LeveledMap? Map(string kind) => Maps.FirstOrDefault(m => m.Kind == kind);
 
     /// <summary>The indices (into <see cref="Samples"/>) of the measured part, in order.</summary>
     public int[] MeasuredSamples() => Enumerable.Range(0, Samples.Length).Where(k => Measured[k]).ToArray();
 
-    /// <summary>Mean <see cref="LeveledMap.Step"/> over the measured samples (NaN steps skipped).</summary>
+    /// <summary>Mean measured step (<see cref="LeveledMap.StepBefore"/> / <see cref="LeveledMap.StepAfter"/>) over the neck, or every sample.</summary>
     public double MeanStep(string kind, bool after, bool measuredOnly = true)
     {
         var map = Map(kind) ?? throw new ArgumentException($"No {kind} map was leveled.", nameof(kind));
-        var steps = map.Step(after);
-        double sum = 0;
-        var count = 0;
-        for (var k = 0; k < steps.Length; k++)
-        {
-            if ((measuredOnly && !Measured[k]) || float.IsNaN(steps[k]))
-                continue;
-            sum += steps[k];
-            count++;
-        }
-        return count == 0 ? double.NaN : sum / count;
+        return SeamCheck.Mean(after ? map.StepAfter : map.StepBefore, measuredOnly ? Measured : null);
     }
 }
 
@@ -146,18 +131,19 @@ public sealed class NeckSeamResult
 /// <list type="number">
 /// <item>Base layer: a masked Gaussian (σ = band) over the seam's own islands, in Lab for diffuse
 /// and in the stored values for specular and gloss.</item>
-/// <item>Each sample averages the base layer over its band: the island texels within band × s of the
-/// seam whose nearest seam sample it is. Δ = torso − face.</item>
+/// <item>Each sample averages the base layer over its band: the texels of its own island within
+/// band × s (3D, on the mesh) whose nearest seam sample it is. Δ = torso − face.</item>
 /// <item>Δ(t) is smoothed along the seam with a Gaussian of σ = smoothing × s texels, measured as 3D
-/// distance between samples on the mesh (so the neck, ear and hairline parts join up, and both sides
-/// of the seam use the same curve).</item>
-/// <item>Each texel within D = falloff × s of the seam, in its islands or in the gutter next to them (see
-/// <see cref="SeamSide.Correctable"/>), takes its nearest sample's Δ times
-/// 1 − smoothstep(d / D): the face gets +α·Δ, the torso −(1 − α)·Δ.</item>
-/// <item>Texels the correction doesn't reach are copied bit-identical; the edited islands are re-padded
-/// into the gutter around them (texture rule 4).</item>
+/// distance between samples (so the neck, ear and hairline parts join up).</item>
+/// <item>Each texel within D = falloff × s of the seam, measured in 3D on the mesh, takes its nearest
+/// sample's Δ times 1 − smoothstep(d / D): the face gets +α·Δ, the torso −(1 − α)·Δ. Because the
+/// distance is 3D, both sides of any UV cut inside a tile get the same correction. Gutter texels
+/// follow their nearest island texel (maps often paint skin into the gutter).</item>
+/// <item>Texels the correction doesn't reach are copied bit-identical; the edit is re-padded into
+/// the gutter around it (texture rule 4).</item>
 /// </list>
-/// Everything is deterministic: per-texel work in parallel, every sum in a fixed order.
+/// Texel sizes in mm come from the seam's texel size on the mesh, so "× s texels" means the same on
+/// both tiles. Everything is deterministic: per-texel work in parallel, every sum in a fixed order.
 /// </remarks>
 public static class NeckSeamLeveler
 {
@@ -214,18 +200,27 @@ public static class NeckSeamLeveler
         }
 
         var (samples, measured) = SelectSamples(table);
-        var s = NeckSeamOptions.Scale(face.Resolution);
-        float band = options.BandPixels * s, falloff = options.FalloffPixels * s;
-        var baseSigma = band;
-        var margin = Math.Max((int)MathF.Ceiling(3 * baseSigma) + 2, 2 * EdgePadding.RadiusFor(face.Resolution) + 4);
-        var faceSide = SeamSide.Build(face, table, samples, falloff, margin);
-        var torsoSide = SeamSide.Build(torso, table, samples, falloff, margin);
+        var positions = new float[3 * samples.Length];
+        for (var k = 0; k < samples.Length; k++)
+            Array.Copy(table.PositionCm, 3 * samples[k], positions, 3 * k, 3);
+        var facePlacement = SeamPlacement.Build(face, table, samples);
+        var torsoPlacement = SeamPlacement.Build(torso, table, samples);
 
-        // σ along the seam in mm: smoothing × s texels, at the texel size the seam has on the mesh.
-        var texelMm = Mean(faceSide.TexelSizeMm, torsoSide.TexelSizeMm);
-        var sigmaMm = options.SmoothPixels * s * texelMm;
-        if (!(sigmaMm > 0) || !float.IsFinite(sigmaMm))
+        // Pixel sizes in mm: × s texels at the texel size the seam has on the mesh.
+        var s = NeckSeamOptions.Scale(face.Resolution);
+        var texelMm = Mean(facePlacement.TexelSizeMm, torsoPlacement.TexelSizeMm);
+        if (!(texelMm > 0) || !float.IsFinite(texelMm))
             throw new ArgumentException("No seam sample lies on a triangle of the face or torso tile, so the seam's scale is unknown.", nameof(table));
+        var mmPerPixel = s * texelMm;
+        float bandMm = options.BandPixels * mmPerPixel, falloffMm = options.FalloffPixels * mmPerPixel, sigmaMm = options.SmoothPixels * mmPerPixel;
+        var baseSigma = options.BandPixels * s; // texels
+        // The margin is also how far painted-in gutter follows its edited island: 64 × s texels keeps
+        // the edge of the change out of reach of the mip levels down to 1/64 size.
+        var margin = Math.Max(Math.Max((int)MathF.Ceiling(3 * baseSigma) + 2, 2 * EdgePadding.RadiusFor(face.Resolution) + 4),
+            (int)MathF.Ceiling(64 * s));
+        var faceSide = SeamSide.Build(facePlacement, positions, falloffMm, margin);
+        var torsoSide = SeamSide.Build(torsoPlacement, positions, falloffMm, margin);
+        var depth = SeamCheck.DefaultDepth(face.Resolution);
 
         var results = new List<LeveledMap>();
         foreach (var pair in maps)
@@ -233,18 +228,61 @@ public static class NeckSeamLeveler
             var channels = LevelChannels(pair);
             var faceWork = Work(pair.Face, faceSide.Region, pair.Kind, channels);
             var torsoWork = Work(pair.Torso, torsoSide.Region, pair.Kind, channels);
-            var faceBefore = BandMeans(faceWork, faceSide, band, baseSigma);
-            var torsoBefore = BandMeans(torsoWork, torsoSide, band, baseSigma);
-            var delta = Smooth(table, samples, faceBefore, torsoBefore, channels, sigmaMm);
+            var faceBefore = BandMeans(faceWork, faceSide, bandMm, baseSigma);
+            var torsoBefore = BandMeans(torsoWork, torsoSide, bandMm, baseSigma);
+            var delta = Smooth(positions, faceBefore, torsoBefore, channels, sigmaMm);
 
-            var faceOut = Apply(pair.Face, faceWork, faceSide, delta, options.FaceShare, falloff, pair.Kind, channels);
-            var torsoOut = Apply(pair.Torso, torsoWork, torsoSide, delta, -(1f - options.FaceShare), falloff, pair.Kind, channels);
+            var faceOut = Apply(pair.Face, faceWork, faceSide, delta, options.FaceShare, falloffMm, pair.Kind, channels);
+            var torsoOut = Apply(pair.Torso, torsoWork, torsoSide, delta, -(1f - options.FaceShare), falloffMm, pair.Kind, channels);
 
-            var faceAfter = BandMeans(Work(faceOut, faceSide.Region, pair.Kind, channels), faceSide, band, baseSigma);
-            var torsoAfter = BandMeans(Work(torsoOut, torsoSide.Region, pair.Kind, channels), torsoSide, band, baseSigma);
-            results.Add(new LeveledMap(pair.Kind, faceOut, torsoOut, faceBefore, torsoBefore, faceAfter, torsoAfter, delta, channels));
+            var faceAfter = BandMeans(Work(faceOut, faceSide.Region, pair.Kind, channels), faceSide, bandMm, baseSigma);
+            var torsoAfter = BandMeans(Work(torsoOut, torsoSide.Region, pair.Kind, channels), torsoSide, bandMm, baseSigma);
+            var stepBefore = SeamCheck.DeltaE(facePlacement, pair.Face, torsoPlacement, pair.Torso, depth);
+            var stepAfter = SeamCheck.DeltaE(facePlacement, faceOut, torsoPlacement, torsoOut, depth);
+            results.Add(new LeveledMap(pair.Kind, faceOut, torsoOut, faceBefore, torsoBefore, faceAfter, torsoAfter, delta, channels, stepBefore, stepAfter));
         }
-        return new NeckSeamResult(table, samples, measured, faceSide, torsoSide, results, sigmaMm);
+        return new NeckSeamResult(table, samples, measured, positions, faceSide, torsoSide, results, sigmaMm, falloffMm);
+    }
+
+    /// <summary>
+    /// The other seams between the face and torso tiles (UV cuts inside a tile, and differently named
+    /// cross-tile seams) where they come within the correction's reach: their step before and after,
+    /// from the actual partner texels (<see cref="SeamCheck"/>), for one leveled map. A good leveling
+    /// leaves them as they were.
+    /// </summary>
+    /// <param name="source">The maps as given, for the same kind.</param>
+    /// <param name="depth">Texels averaged on each side; 1 = the partner texels themselves.</param>
+    public static IReadOnlyList<SeamStepChange> OtherSeams(NeckSeamResult result, SeamMapPair source, int depth = 1)
+    {
+        var leveled = result.Map(source.Kind) ?? throw new ArgumentException($"No {source.Kind} map was leveled.", nameof(source));
+        var table = result.Table;
+        int face = table.TileIndex(NeckSeamOptions.FaceTile), torso = table.TileIndex(NeckSeamOptions.TorsoTile);
+        var tree = new PointTree(result.PositionsCm.Select(v => v * 10f).ToArray());
+        var changes = new List<SeamStepChange>();
+        foreach (var seam in table.Seams)
+        {
+            if (string.Equals(seam.Name, NeckSeamOptions.SeamName, StringComparison.OrdinalIgnoreCase)
+                || (seam.TileA != face && seam.TileA != torso) || (seam.TileB != face && seam.TileB != torso))
+                continue;
+            var near = table.SamplesOf(seam).Where(i => tree.Nearest(table.PositionCm[3 * i] * 10f, table.PositionCm[3 * i + 1] * 10f,
+                table.PositionCm[3 * i + 2] * 10f, result.FalloffMm, out _) >= 0).ToList();
+            if (near.Count == 0)
+                continue;
+            (UvTileMaps, PlanarImage) Images(string tile, bool after) =>
+                string.Equals(tile, NeckSeamOptions.FaceTile, StringComparison.OrdinalIgnoreCase)
+                    ? (result.Face.Maps, after ? leveled.Face : source.Face)
+                    : (result.Torso.Maps, after ? leveled.Torso : source.Torso);
+            var before = SeamCheck.DeltaE(table, seam, near, t => Images(t, false), depth);
+            var after = SeamCheck.DeltaE(table, seam, near, t => Images(t, true), depth);
+            double maxAdded = 0;
+            for (var k = 0; k < before.Length; k++)
+            {
+                if (float.IsFinite(before[k]) && float.IsFinite(after[k]))
+                    maxAdded = Math.Max(maxAdded, after[k] - before[k]);
+            }
+            changes.Add(new SeamStepChange(seam.Label, near.Count, SeamCheck.Mean(before), SeamCheck.Mean(after), maxAdded));
+        }
+        return changes;
     }
 
     private static float Mean(float a, float b) =>
@@ -273,8 +311,11 @@ public static class NeckSeamLeveler
         return PlanarImage.FromPlanes(crop.Width, crop.Height, crop.Planes.Take(channels).ToArray());
     }
 
-    /// <summary>Per sample and channel: the mean of the base layer over the sample's band; NaN for an empty band.</summary>
-    private static float[] BandMeans(PlanarImage work, SeamSide side, float band, float baseSigma)
+    /// <summary>
+    /// Per sample and channel: the mean of the base layer over the sample's band (texels of its own
+    /// island within <paramref name="bandMm"/> whose nearest sample it is); NaN for an empty band.
+    /// </summary>
+    private static float[] BandMeans(PlanarImage work, SeamSide side, float bandMm, float baseSigma)
     {
         var n = side.SampleCount;
         var channels = work.Channels;
@@ -290,6 +331,8 @@ public static class NeckSeamLeveler
                 weight[row * region.Width + col] = side.InSeamIsland[(region.Y + row) * side.Width + region.X + col] ? 1f : 0f;
         }
         var baseLayer = MaskedGaussian.Blur(work, weight, baseSigma);
+        var island = side.Maps.Island;
+        var sampleIsland = side.Placement.Island;
         var sums = new double[n * channels];
         var counts = new int[n];
         for (var row = 0; row < region.Height; row++)
@@ -298,7 +341,7 @@ public static class NeckSeamLeveler
             {
                 var i = (region.Y + row) * side.Width + region.X + col;
                 var k = side.NearestSample[i];
-                if (k < 0 || !side.InSeamIsland[i] || !(side.Distance[i] <= band))
+                if (k < 0 || island[i] < 0 || island[i] != sampleIsland[k] || !(side.DistanceMm[i] <= bandMm))
                     continue;
                 var j = row * region.Width + col;
                 for (var c = 0; c < channels; c++)
@@ -317,9 +360,9 @@ public static class NeckSeamLeveler
     }
 
     /// <summary>Δ = torso − face per sample, smoothed with a Gaussian over 3D distance between samples (cut at 3σ).</summary>
-    private static float[] Smooth(SeamTable table, int[] samples, float[] face, float[] torso, int channels, float sigmaMm)
+    private static float[] Smooth(float[] positionsCm, float[] face, float[] torso, int channels, float sigmaMm)
     {
-        var n = samples.Length;
+        var n = positionsCm.Length / 3;
         var valid = new bool[n];
         var raw = new float[n * channels];
         for (var k = 0; k < n; k++)
@@ -328,14 +371,7 @@ public static class NeckSeamLeveler
             for (var c = 0; c < channels; c++)
                 raw[k * channels + c] = valid[k] ? torso[k * channels + c] - face[k * channels + c] : 0f;
         }
-        var pos = new float[3 * n];
-        for (var k = 0; k < n; k++)
-        {
-            // cm to mm.
-            pos[3 * k] = table.PositionCm[3 * samples[k]] * 10f;
-            pos[3 * k + 1] = table.PositionCm[3 * samples[k] + 1] * 10f;
-            pos[3 * k + 2] = table.PositionCm[3 * samples[k] + 2] * 10f;
-        }
+        var pos = positionsCm.Select(v => v * 10f).ToArray(); // mm
         var cut2 = 9.0 * sigmaMm * sigmaMm;
         var inv = 1.0 / (2.0 * sigmaMm * sigmaMm);
         var result = new float[n * channels];
@@ -364,10 +400,10 @@ public static class NeckSeamLeveler
 
     /// <summary>
     /// A copy of <paramref name="source"/> with <paramref name="share"/> · Δ · (1 − smoothstep(d / D))
-    /// added to every correctable texel within D, then re-padded around the edit. Every other texel
-    /// keeps its source value bit for bit.
+    /// added to every texel of the region within D (gutter texels by their nearest island texel), then
+    /// re-padded around the edit. Every other texel keeps its source value bit for bit.
     /// </summary>
-    private static PlanarImage Apply(PlanarImage source, PlanarImage work, SeamSide side, float[] delta, float share, float falloff,
+    private static PlanarImage Apply(PlanarImage source, PlanarImage work, SeamSide side, float[] delta, float share, float falloffMm,
         string kind, int channels)
     {
         var result = source.Clone();
@@ -382,11 +418,11 @@ public static class NeckSeamLeveler
             for (var col = 0; col < rw; col++)
             {
                 var i = (region.Y + row) * w + region.X + col;
-                var d = side.Distance[i];
+                var d = side.DistanceMm[i];
                 var k = side.NearestSample[i];
-                if (!side.Correctable[i] || k < 0 || !(d < falloff) || float.IsNaN(delta[k * channels]))
+                if (k < 0 || !(d < falloffMm) || float.IsNaN(delta[k * channels]))
                     continue;
-                var x = d / falloff;
+                var x = d / falloffMm;
                 var weight = share * (1f - x * x * (3f - 2f * x));
                 if (weight == 0f)
                     continue;
@@ -418,27 +454,24 @@ public static class NeckSeamLeveler
     }
 
     /// <summary>
-    /// Pads the edited islands into the gutter (texture rule 4): the region is padded as a whole,
-    /// then only gutter texels within the pad's reach of an edited texel take the new value.
+    /// Pads the edited islands into the gutter (texture rule 4): the region is padded as a whole, and
+    /// only edited gutter texels (whose nearest island texel took the correction) take the result.
     /// </summary>
     private static void Repad(PlanarImage result, SeamSide side, bool[] edited)
     {
         var region = side.Region;
         int rw = region.Width, rh = region.Height, w = side.Width;
-        var radius = EdgePadding.RadiusFor(w);
         var crop = SheetImages.Crop(result, region.X, region.Y, rw, rh);
         var island = new int[rw * rh];
         for (var row = 0; row < rh; row++)
             Array.Copy(side.Maps.Island, (region.Y + row) * w + region.X, island, row * rw, rw);
-        EdgePadding.Apply(crop, island, radius);
-        var near = DistanceTransform.Compute(edited, rw, rh);
-        var reach = (radius + 1) * MathF.Sqrt(2f);
+        EdgePadding.Apply(crop, island, EdgePadding.RadiusFor(w));
         for (var row = 0; row < rh; row++)
         {
             for (var col = 0; col < rw; col++)
             {
                 var j = row * rw + col;
-                if (island[j] >= 0 || !(near.Distance[j] <= reach))
+                if (island[j] >= 0 || !edited[j])
                     continue;
                 var i = (region.Y + row) * w + region.X + col;
                 for (var c = 0; c < result.Channels; c++)

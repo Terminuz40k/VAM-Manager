@@ -10,33 +10,26 @@ public readonly record struct TexelRect(int X, int Y, int Width, int Height)
 }
 
 /// <summary>
-/// One tile's side of a list of seam samples (docs/phase2/SPEC.md 7.1 steps 1 and 4): where each
-/// sample sits on the tile, which island texels belong to the seam's islands, and per texel the
-/// distance to the nearest seam sample and which sample that is (a distance transform that stores
-/// the nearest seam sample). Also the inward direction of each sample, for the seam strip (7.4).
+/// Where a list of seam samples sits on one side's tile: position, island and inward direction per
+/// sample. Cheap to build; the seam strip (SPEC 7.4) and the seam check (<see cref="SeamCheck"/>)
+/// read it.
 /// </summary>
 /// <remarks>
 /// Coordinates: a sample at (u, v) sits at X = u · width, Y = (1 − v) · height, so texel (x, y)
-/// covers [x, x + 1) × [y, y + 1) (SPEC: row 0 is v = 1). A sample marks the texel it falls in; where
-/// several fall in one texel the first in list order owns it, so results never depend on thread order.
+/// covers [x, x + 1) × [y, y + 1) (SPEC: row 0 is v = 1).
 /// </remarks>
-public sealed class SeamSide
+public sealed class SeamPlacement
 {
-    private SeamSide(UvTileMaps maps, float[] x, float[] y, int[] island, bool[] inSeamIsland, bool[] correctable, float[] distance, int[] nearest,
-        float[] inwardX, float[] inwardY, float texelSizeMm, TexelRect region)
+    private SeamPlacement(UvTileMaps maps, int[] samples, float[] x, float[] y, int[] island, float[] inwardX, float[] inwardY, float texelSizeMm)
     {
-        Correctable = correctable;
         Maps = maps;
+        Samples = samples;
         X = x;
         Y = y;
         Island = island;
-        InSeamIsland = inSeamIsland;
-        Distance = distance;
-        NearestSample = nearest;
         InwardX = inwardX;
         InwardY = inwardY;
         TexelSizeMm = texelSizeMm;
-        Region = region;
     }
 
     public UvTileMaps Maps { get; }
@@ -46,6 +39,9 @@ public sealed class SeamSide
     public int Width => Maps.Resolution;
 
     public int Height => Maps.Resolution;
+
+    /// <summary>The seam table samples, in list order; per-sample arrays follow it.</summary>
+    public int[] Samples { get; }
 
     public int SampleCount => X.Length;
 
@@ -57,22 +53,6 @@ public sealed class SeamSide
     /// <summary>Per sample: the island the sample's polygon on this side belongs to.</summary>
     public int[] Island { get; }
 
-    /// <summary>Per texel: inside one of the islands the samples touch on this side.</summary>
-    public bool[] InSeamIsland { get; }
-
-    /// <summary>
-    /// Per texel: takes the correction when near the seam. The seam's island texels, and gutter texels
-    /// whose nearest island texel is one of them: many maps paint skin into the gutter, and a gutter
-    /// left at the old tone would show as a step at lower mip levels.
-    /// </summary>
-    public bool[] Correctable { get; }
-
-    /// <summary>Per texel: distance in texels to the nearest seam sample's texel.</summary>
-    public float[] Distance { get; }
-
-    /// <summary>Per texel: the nearest sample (index into the sample list), or −1 when there are no samples.</summary>
-    public int[] NearestSample { get; }
-
     /// <summary>Per sample: unit direction (texels) from the seam into its island.</summary>
     public float[] InwardX { get; }
 
@@ -81,114 +61,42 @@ public sealed class SeamSide
     /// <summary>Mean edge length of one texel on the mesh along the seam, in mm (NaN when no sample lies on a triangle).</summary>
     public float TexelSizeMm { get; }
 
-    /// <summary>The texels within the falloff of a sample, in its islands, grown by the margin given at build time.</summary>
-    public TexelRect Region { get; }
-
     /// <summary>
     /// Places <paramref name="samples"/> (indices into <paramref name="table"/>) on the tile of
-    /// <paramref name="maps"/>; each sample must have one side on that tile.
+    /// <paramref name="maps"/>. <paramref name="sideA"/> picks side A or B of each sample; null takes
+    /// whichever side is on the tile (A when both are, as on a seam inside one tile).
     /// </summary>
-    /// <param name="reach">Texels farther than this from every sample are left out of <see cref="Region"/>.</param>
-    /// <param name="margin">Texels added around the region on each side (for blurs and padding).</param>
-    public static SeamSide Build(UvTileMaps maps, SeamTable table, IReadOnlyList<int> samples, float reach, int margin)
+    public static SeamPlacement Build(UvTileMaps maps, SeamTable table, IReadOnlyList<int> samples, bool? sideA = null)
     {
         var tile = table.TileIndex(maps.Tile);
         if (tile < 0)
             throw new ArgumentException($"The seam table has no tile \"{maps.Tile}\".", nameof(maps));
-        int w = maps.Resolution, h = maps.Resolution, n = samples.Count;
+        int w = maps.Resolution, n = samples.Count;
         var x = new float[n];
         var y = new float[n];
         var island = new int[n];
-        var islandUsed = new bool[maps.IslandCount];
-        var owner = new int[w * h];
-        Array.Fill(owner, -1);
         double sizeSum = 0;
         var sizeCount = 0;
         for (var k = 0; k < n; k++)
         {
             var s = samples[k];
-            float u, v;
-            if (table.TileA[s] == tile)
-            {
-                (u, v, island[k]) = (table.UvA[2 * s], table.UvA[2 * s + 1], table.IslandA[s]);
-            }
-            else if (table.TileB[s] == tile)
-            {
-                (u, v, island[k]) = (table.UvB[2 * s], table.UvB[2 * s + 1], table.IslandB[s]);
-            }
-            else
-            {
-                throw new ArgumentException($"Seam sample {s} has no side on the {maps.Tile} tile.", nameof(samples));
-            }
+            var useA = sideA ?? table.TileA[s] == tile;
+            if ((useA ? table.TileA[s] : table.TileB[s]) != tile)
+                throw new ArgumentException($"Seam sample {s} has no side {(useA ? "A" : "B")} on the {maps.Tile} tile.", nameof(samples));
+            var uv = useA ? table.UvA : table.UvB;
+            float u = uv[2 * s], v = uv[2 * s + 1];
+            island[k] = useA ? table.IslandA[s] : table.IslandB[s];
             x[k] = u * w;
-            y[k] = (1f - v) * h;
-            if ((uint)island[k] < (uint)islandUsed.Length)
-                islandUsed[island[k]] = true;
-            int tx = Math.Clamp((int)MathF.Floor(x[k]), 0, w - 1), ty = Math.Clamp((int)MathF.Floor(y[k]), 0, h - 1);
-            if (owner[ty * w + tx] < 0)
-                owner[ty * w + tx] = k;
+            y[k] = (1f - v) * w;
             if (maps.TryLocate(u, v, out var t, out _, out _, out _, 1e-4f))
             {
                 sizeSum += maps.TexelSizeMm[t];
                 sizeCount++;
             }
         }
-
-        var inSeamIsland = new bool[w * h];
-        var sources = new bool[w * h];
-        Parallel.For(0, h, row =>
-        {
-            for (int i = row * w, end = i + w; i < end; i++)
-            {
-                var id = maps.Island[i];
-                inSeamIsland[i] = id >= 0 && islandUsed[id];
-                sources[i] = owner[i] >= 0;
-            }
-        });
-        var field = DistanceTransform.Compute(sources, w, h);
-        var islands = DistanceTransform.Compute(Array.ConvertAll(maps.Island, id => id >= 0), w, h);
-        var correctable = new bool[w * h];
-        Parallel.For(0, h, row =>
-        {
-            for (int i = row * w, end = i + w; i < end; i++)
-                correctable[i] = inSeamIsland[i] || (maps.Island[i] < 0 && islands.Nearest[i] >= 0 && inSeamIsland[islands.Nearest[i]]);
-        });
-        var nearest = new int[w * h];
-        Parallel.For(0, h, row =>
-        {
-            for (int i = row * w, end = i + w; i < end; i++)
-                nearest[i] = field.Nearest[i] < 0 ? -1 : owner[field.Nearest[i]];
-        });
-
-        int x0 = w, y0 = h, x1 = -1, y1 = -1;
-        for (var row = 0; row < h; row++)
-        {
-            for (int col = 0, i = row * w; col < w; col++, i++)
-            {
-                if (!correctable[i] || !(field.Distance[i] <= reach))
-                    continue;
-                x0 = Math.Min(x0, col);
-                x1 = Math.Max(x1, col);
-                y0 = Math.Min(y0, row);
-                y1 = Math.Max(y1, row);
-            }
-        }
-        var region = x1 < 0
-            ? new TexelRect(0, 0, 0, 0)
-            : Grow(x0, y0, x1, y1, margin, w, h);
-
         var (inwardX, inwardY) = Inward(table, samples, x, y, island, maps);
-        return new SeamSide(maps, x, y, island, inSeamIsland, correctable, field.Distance, nearest, inwardX, inwardY,
-            sizeCount == 0 ? float.NaN : (float)(sizeSum / sizeCount), region);
-    }
-
-    private static TexelRect Grow(int x0, int y0, int x1, int y1, int margin, int w, int h)
-    {
-        x0 = Math.Max(0, x0 - margin);
-        y0 = Math.Max(0, y0 - margin);
-        x1 = Math.Min(w - 1, x1 + margin);
-        y1 = Math.Min(h - 1, y1 + margin);
-        return new TexelRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        return new SeamPlacement(maps, samples.ToArray(), x, y, island, inwardX, inwardY,
+            sizeCount == 0 ? float.NaN : (float)(sizeSum / sizeCount));
     }
 
     /// <summary>
@@ -251,5 +159,166 @@ public sealed class SeamSide
                 score++;
         }
         return score;
+    }
+}
+
+/// <summary>
+/// One tile's side of the leveled seam samples (docs/phase2/SPEC.md 7.1 steps 1 and 4): per texel,
+/// the nearest seam sample and its distance, both measured in 3D on the mesh.
+/// </summary>
+/// <remarks>
+/// Distances are 3D, not in UV: a UV cut inside the tile (ear and scalp, scalp and neck) puts the
+/// two sides of one surface line far apart in UV, but on the mesh they are the same points, so in
+/// 3D both sides get the same weight and the same Δ and the cut stays seamless. A gutter texel
+/// takes the nearest sample and distance of its nearest island texel, so painted-in gutter moves
+/// with its island. The nearest-sample search is a k-d tree; ties go to the lower sample index.
+/// </remarks>
+public sealed class SeamSide
+{
+    private SeamSide(SeamPlacement placement, bool[] inSeamIsland, float[] distanceMm, int[] nearest, TexelRect region)
+    {
+        Placement = placement;
+        InSeamIsland = inSeamIsland;
+        DistanceMm = distanceMm;
+        NearestSample = nearest;
+        Region = region;
+    }
+
+    public SeamPlacement Placement { get; }
+
+    public UvTileMaps Maps => Placement.Maps;
+
+    public string Tile => Placement.Tile;
+
+    public int Width => Placement.Width;
+
+    public int Height => Placement.Height;
+
+    public int SampleCount => Placement.SampleCount;
+
+    /// <summary>Per texel: inside one of the islands the samples touch on this side (the base layer's weight).</summary>
+    public bool[] InSeamIsland { get; }
+
+    /// <summary>
+    /// Per texel: 3D distance in mm to the nearest seam sample, for texels within the reach given at
+    /// build time; +∞ elsewhere. Gutter texels take their nearest island texel's value.
+    /// </summary>
+    public float[] DistanceMm { get; }
+
+    /// <summary>Per texel: the nearest sample (index into the sample list) within reach, or −1.</summary>
+    public int[] NearestSample { get; }
+
+    /// <summary>The island texels within reach, grown by the margin given at build time.</summary>
+    public TexelRect Region { get; }
+
+    /// <summary>
+    /// Finds, for every texel of the placement's tile within <paramref name="reachMm"/> (3D) of a
+    /// sample, the nearest one.
+    /// </summary>
+    /// <param name="positionsCm">x, y, z in cm per sample (3 values each), in list order.</param>
+    /// <param name="margin">Texels added around the region on each side (for blurs and padding).</param>
+    public static SeamSide Build(SeamPlacement placement, float[] positionsCm, float reachMm, int margin)
+    {
+        if (positionsCm.Length != 3 * placement.SampleCount)
+            throw new ArgumentException("One position per sample is needed.", nameof(positionsCm));
+        var maps = placement.Maps;
+        int w = maps.Resolution, h = maps.Resolution;
+        var islandUsed = new bool[maps.IslandCount];
+        foreach (var id in placement.Island)
+        {
+            if ((uint)id < (uint)islandUsed.Length)
+                islandUsed[id] = true;
+        }
+        var inSeamIsland = new bool[w * h];
+        Parallel.For(0, h, row =>
+        {
+            for (int i = row * w, end = i + w; i < end; i++)
+                inSeamIsland[i] = maps.Island[i] >= 0 && islandUsed[maps.Island[i]];
+        });
+
+        var mm = new float[positionsCm.Length];
+        for (var i = 0; i < mm.Length; i++)
+            mm[i] = positionsCm[i] * 10f;
+        var tree = new PointTree(mm);
+
+        // Triangles that come within reach: the centroid within reach + the triangle's radius.
+        var p = maps.TrianglePositions;
+        var near = new bool[maps.TriangleCount];
+        Parallel.For(0, maps.TriangleCount, t =>
+        {
+            var o = 9 * t;
+            float cx = (p[o] + p[o + 3] + p[o + 6]) / 3f, cy = (p[o + 1] + p[o + 4] + p[o + 7]) / 3f, cz = (p[o + 2] + p[o + 5] + p[o + 8]) / 3f;
+            float radius = 0;
+            for (var c = 0; c < 3; c++)
+            {
+                float dx = p[o + 3 * c] - cx, dy = p[o + 3 * c + 1] - cy, dz = p[o + 3 * c + 2] - cz;
+                radius = MathF.Max(radius, MathF.Sqrt(dx * dx + dy * dy + dz * dz));
+            }
+            near[t] = tree.Nearest(cx * 10f, cy * 10f, cz * 10f, reachMm + radius * 10f + 1f, out _) >= 0;
+        });
+
+        var distance = new float[w * h];
+        var nearest = new int[w * h];
+        Array.Fill(distance, float.PositiveInfinity);
+        Array.Fill(nearest, -1);
+        Parallel.For(0, h, row =>
+        {
+            for (var col = 0; col < w; col++)
+            {
+                var i = row * w + col;
+                var t = maps.Triangle[i];
+                if (t < 0 || !near[t] || !maps.TryGetBarycentric(col, row, out var w0, out var w1, out var w2))
+                    continue;
+                var o = 9 * t;
+                var x = (w0 * p[o] + w1 * p[o + 3] + w2 * p[o + 6]) * 10f;
+                var y = (w0 * p[o + 1] + w1 * p[o + 4] + w2 * p[o + 7]) * 10f;
+                var z = (w0 * p[o + 2] + w1 * p[o + 5] + w2 * p[o + 8]) * 10f;
+                var k = tree.Nearest(x, y, z, reachMm, out var d);
+                if (k >= 0)
+                {
+                    nearest[i] = k;
+                    distance[i] = d;
+                }
+            }
+        });
+
+        // Gutter texels follow their nearest island texel.
+        var islands = DistanceTransform.Compute(Array.ConvertAll(maps.Island, id => id >= 0), w, h);
+        Parallel.For(0, h, row =>
+        {
+            for (int i = row * w, end = i + w; i < end; i++)
+            {
+                if (maps.Island[i] >= 0 || islands.Nearest[i] < 0)
+                    continue;
+                var j = islands.Nearest[i];
+                nearest[i] = nearest[j];
+                distance[i] = distance[j];
+            }
+        });
+
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (var row = 0; row < h; row++)
+        {
+            for (int col = 0, i = row * w; col < w; col++, i++)
+            {
+                if (maps.Island[i] < 0 || nearest[i] < 0)
+                    continue;
+                x0 = Math.Min(x0, col);
+                x1 = Math.Max(x1, col);
+                y0 = Math.Min(y0, row);
+                y1 = Math.Max(y1, row);
+            }
+        }
+        var region = x1 < 0 ? new TexelRect(0, 0, 0, 0) : Grow(x0, y0, x1, y1, margin, w, h);
+        return new SeamSide(placement, inSeamIsland, distance, nearest, region);
+    }
+
+    private static TexelRect Grow(int x0, int y0, int x1, int y1, int margin, int w, int h)
+    {
+        x0 = Math.Max(0, x0 - margin);
+        y0 = Math.Max(0, y0 - margin);
+        x1 = Math.Min(w - 1, x1 + margin);
+        y1 = Math.Min(h - 1, y1 + margin);
+        return new TexelRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 }

@@ -27,7 +27,9 @@ namespace VarManager.Textures.Jobs;
 /// it is byte-identical only on the same machine, SPEC 11).</item>
 /// </list>
 /// Writes <c>&lt;input&gt;_neckseam_&lt;hash&gt;.png</c> per map and <c>neck-seam_report</c> (.json):
-/// the mean step along the neck before and after, per map (ΔE for diffuse, 8-bit levels otherwise).
+/// per map, the mean step along the neck before and after, measured from the texels on both sides
+/// (<see cref="SeamCheck"/>, ΔE76, at 4 × s texels deep and at 1 texel), and the step on the other
+/// face/torso seams within reach. Nothing is written until everything has been computed.
 /// </remarks>
 public sealed class NeckSeamJob : IJobHandler
 {
@@ -51,11 +53,6 @@ public sealed class NeckSeamJob : IJobHandler
         catch (FileNotFoundException e)
         {
             throw new JobException("neck-seam: " + e.Message, e);
-        }
-        catch (InvalidOperationException e)
-        {
-            // The UV caches refuse a folder that overlaps the DAZ library (texture rule 1).
-            throw new JobRefusedException("neck-seam: " + e.Message);
         }
         catch (ArgumentException e)
         {
@@ -106,6 +103,18 @@ public sealed class NeckSeamJob : IJobHandler
             throw new JobException($"neck-seam: the maps are {resolution} texels wide; 16 to 16384 are supported.");
 
         var figure = new UvMapSource(dsf[0].FilePath!, dsf[1].FilePath!);
+        if (cacheFolder is not null)
+        {
+            try
+            {
+                // The UV caches refuse a folder that overlaps the DAZ library (texture rule 1).
+                CacheFile.CheckFolder(cacheFolder, [figure.GeometryPath, figure.UvSetPath]);
+            }
+            catch (InvalidOperationException e)
+            {
+                throw new JobRefusedException("neck-seam: " + e.Message);
+            }
+        }
         var tiles = VamTileTable.Default;
         UvTileMaps faceMaps, torsoMaps;
         SeamTable table;
@@ -139,27 +148,46 @@ public sealed class NeckSeamJob : IJobHandler
             ["falloff"] = options.FalloffPixels,
             ["smoothingSigmaMm"] = Math.Round(result.SmoothSigmaMm, 4),
         };
+        // Everything is computed and encoded before the first file is written, so a failure writes nothing.
+        var files = new List<(string Name, string Extension, byte[] Bytes)>();
         var perMap = new JsonObject();
+        var depth = SeamCheck.DefaultDepth(resolution);
         for (var p = 0; p < kinds.Length; p++)
         {
             var leveled = result.Maps[p];
             var faceDepth = bitDepthParameter ?? loaded[2 * p].Loaded.BitDepth;
             var torsoDepth = bitDepthParameter ?? loaded[2 * p + 1].Loaded.BitDepth;
-            context.Output.WritePng(loaded[2 * p].Input.Name + "_neckseam", leveled.Face, faceDepth);
-            context.Output.WritePng(loaded[2 * p + 1].Input.Name + "_neckseam", leveled.Torso, torsoDepth);
+            files.Add((loaded[2 * p].Input.Name + "_neckseam", ".png", ImageIO.EncodePng(leveled.Face, faceDepth)));
+            files.Add((loaded[2 * p + 1].Input.Name + "_neckseam", ".png", ImageIO.EncodePng(leveled.Torso, torsoDepth)));
+            var texelBefore = SeamCheck.DeltaE(result.Face.Placement, pairs[p].Face, result.Torso.Placement, pairs[p].Torso, 1);
+            var texelAfter = SeamCheck.DeltaE(result.Face.Placement, leveled.Face, result.Torso.Placement, leveled.Torso, 1);
+            var others = NeckSeamLeveler.OtherSeams(result, pairs[p]);
             perMap[leveled.Kind] = new JsonObject
             {
-                ["unit"] = leveled.Kind == SeamMapKind.Diffuse ? "deltaE76" : "levels8",
+                ["unit"] = "deltaE76 from the texels on both sides of each seam sample",
+                ["depth"] = depth,
                 ["meanStepBefore"] = Round(result.MeanStep(leveled.Kind, after: false)),
                 ["meanStepAfter"] = Round(result.MeanStep(leveled.Kind, after: true)),
+                ["meanStepBeforeOneTexel"] = Round(SeamCheck.Mean(texelBefore, result.Measured)),
+                ["meanStepAfterOneTexel"] = Round(SeamCheck.Mean(texelAfter, result.Measured)),
                 ["meanStepBeforeAllParts"] = Round(result.MeanStep(leveled.Kind, after: false, measuredOnly: false)),
                 ["meanStepAfterAllParts"] = Round(result.MeanStep(leveled.Kind, after: true, measuredOnly: false)),
+                ["otherSeams"] = new JsonArray(others.Select(o => (JsonNode)new JsonObject
+                {
+                    ["seam"] = o.Label,
+                    ["samples"] = o.Samples,
+                    ["meanBefore"] = Round(o.MeanBefore),
+                    ["meanAfter"] = Round(o.MeanAfter),
+                    ["maxAdded"] = Round(o.MaxAdded),
+                }).ToArray()),
             };
         }
         report["maps"] = perMap;
-        context.Output.Write("neck-seam_report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        files.Add(("neck-seam_report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }))));
         if (strip)
-            context.Output.WritePng("neck-seam_strip", SeamStrip.Render("neck seam strip", result, pairs));
+            files.Add(("neck-seam_strip", ".png", ImageIO.EncodePng(SeamStrip.Render("neck seam strip", result, pairs))));
+        foreach (var (name, extension, bytes) in files)
+            context.Output.Write(name, extension, bytes);
     }
 
     private static JsonNode? Round(double value) => double.IsFinite(value) ? JsonValue.Create(Math.Round(value, 4)) : null;

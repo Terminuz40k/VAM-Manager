@@ -31,7 +31,7 @@ public static class SeamStrip
     /// texels inward (or, with <paramref name="seamAtBottom"/>, the rows run the other way so the seam
     /// is the last row). Bilinear, clamped at the tile's edge.
     /// </summary>
-    public static PlanarImage Extract(PlanarImage image, SeamSide side, IReadOnlyList<int> samples, int depth, bool seamAtBottom)
+    public static PlanarImage Extract(PlanarImage image, SeamPlacement side, IReadOnlyList<int> samples, int depth, bool seamAtBottom)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(depth);
         if (samples.Count == 0)
@@ -72,8 +72,8 @@ public static class SeamStrip
     /// </summary>
     public static PlanarImage Pair(PlanarImage face, PlanarImage torso, NeckSeamResult result, IReadOnlyList<int> samples, int depth)
     {
-        var top = SheetImages.ToRgb(Extract(face, result.Face, samples, depth, seamAtBottom: true));
-        var bottom = SheetImages.ToRgb(Extract(torso, result.Torso, samples, depth, seamAtBottom: false));
+        var top = SheetImages.ToRgb(Extract(face, result.Face.Placement, samples, depth, seamAtBottom: true));
+        var bottom = SheetImages.ToRgb(Extract(torso, result.Torso.Placement, samples, depth, seamAtBottom: false));
         var pair = new PlanarImage(samples.Count, 2 * depth, 3);
         for (var c = 0; c < 3; c++)
         {
@@ -86,7 +86,7 @@ public static class SeamStrip
     /// <summary>
     /// The seam strip sheet: per segment of up to <see cref="SegmentLength"/> samples of the measured
     /// part, for each leveled map a before strip and an after strip, then a plot of the step along t
-    /// (ΔE for diffuse, levels for the others; before in red, after in green, the 1.5 mark in grey).
+    /// (<see cref="SeamCheck"/> ΔE from the texels; before in red, after in green, the 1.5 mark in grey).
     /// </summary>
     /// <param name="sources">The maps as given (face, torso) per kind, in the result's map order.</param>
     /// <param name="depth">Rows per side; default 24 × s.</param>
@@ -100,8 +100,8 @@ public static class SeamStrip
         var mapsShown = result.Maps.Select(m => (Leveled: m, Source: sources.First(p => p.Kind == m.Kind))).ToList();
         var diffuse = result.Map(SeamMapKind.Diffuse);
         var plotMap = diffuse ?? result.Maps[0];
-        var stepBefore = plotMap.Step(after: false);
-        var stepAfter = plotMap.Step(after: true);
+        var stepBefore = plotMap.StepBefore;
+        var stepAfter = plotMap.StepAfter;
 
         var segments = new List<int[]>();
         for (var start = 0; start < measured.Length; start += SegmentLength)
@@ -129,11 +129,10 @@ public static class SeamStrip
                 Paste(sheet, Pair(leveled.Face, leveled.Torso, result, segment, depth), Padding, y);
                 y += 2 * depth + Padding;
             }
-            var unit = plotMap.Kind == SeamMapKind.Diffuse ? "dE" : "levels";
             var before = segment.Select(k => stepBefore[k]).ToArray();
             var after = segment.Select(k => stepAfter[k]).ToArray();
             var scale = Math.Max(3f, MathF.Ceiling(before.Concat(after).Where(float.IsFinite).DefaultIfEmpty(0f).Max()));
-            DrawText(sheet, string.Create(CultureInfo.InvariantCulture, $"{plotMap.Kind} step along t ({unit}, 0 to {scale:0}): red before, mean {MeanOf(before):0.00}; green after, mean {MeanOf(after):0.00}; grey line 1.5"),
+            DrawText(sheet, string.Create(CultureInfo.InvariantCulture, $"{plotMap.Kind} step along t (dE from the texels, 0 to {scale:0}): red before, mean {MeanOf(before):0.00}; green after, mean {MeanOf(after):0.00}; grey line 1.5"),
                 Padding, y + 3, LabelSize);
             y += LabelHeight;
             Plot(sheet, Padding, y, segment.Length, PlotHeight, before, after, scale);
@@ -168,7 +167,7 @@ public static class SeamStrip
         for (var j = 0; j < values.Length; j++)
         {
             if (!float.IsFinite(values[j]))
-                continue; // a sample with an empty band: the line joins its neighbours
+                continue;
             var row = height - 1 - (int)MathF.Round(Math.Clamp(values[j] / scale, 0f, 1f) * (height - 1));
             int from = previous < 0 ? row : Math.Min(row, previous), to = previous < 0 ? row : Math.Max(row, previous);
             for (var r = from; r <= to; r++)
