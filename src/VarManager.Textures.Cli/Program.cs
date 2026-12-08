@@ -23,6 +23,9 @@ public static class Program
     /// <summary>Exit code when a job would break a texture safety rule (write into an input folder or a .var, overwrite).</summary>
     public const int ExitRefused = 2;
 
+    /// <summary>Exit code when vmtex convert finished but flagged its coverage (more than 0.01 % of a tile found no source).</summary>
+    public const int ExitFlagged = 3;
+
     private const string Usage = """
         vmtex - Var Manager texture tools
 
@@ -52,13 +55,15 @@ public static class Program
           vmtex uv-wire <figure.dsf> <uvset.dsf> [<genitalia.dsf> <genitalia-uvset.dsf>] --tile <name>
                         --out <folder> [--background <png>] [--resolution <n>] [--cache <folder>] [--no-seams]
                      UV wireframe and seam overlay of one tile (face, torso, limbs, genitals)
-          vmtex convert <skin folder or images>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... --out <folder>
-                        [--res 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
+          vmtex convert <skin folder or images>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
+                        [--res|--resolution 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
                         [--uvset <name or .dsf>] [--tiles face,torso,limbs] [--name <stem>] [--16] [--no-pad]
                         [--save <job.json>] [--confirm]
                      convert a legacy DAZ skin's diffuse maps into VaM's tiles: prints which image is which
                      map (preset, then file names; --map chooses a file, an empty file means none), and
-                     converts once you add --confirm; --daz names the DAZ files folder(s), --save keeps the job
+                     converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
+                     --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
+                     assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
           vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
           vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
           vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
@@ -319,11 +324,18 @@ public static class Program
             throw new JobException("vmtex convert: the assignment needs your input (ERROR lines above). Choose a file with --map <map>=<file> "
                 + "(or <map>:<type>=<file>), or give the skin's material preset with --preset.");
 
+        if (!options.Has("--confirm") && !options.Has("--save"))
+        {
+            // A dry run: the assignment is all the user asked to see; no output folder needed.
+            Console.WriteLine("Check the assignment above, then run again with --out <folder> --confirm to convert.");
+            return 0;
+        }
+
         var job = BuildJob(ConvertJob.TypeName, table.MapNames.Select(m => assignment.FileFor(m, MapType.Diffuse)!), options);
         job.Parameters["route"] = table.RouteId;
         job.Parameters["maps"] = string.Join(",", table.MapNames);
         job.Parameters["daz"] = string.Join(";", dazRoots);
-        if (options.Value("--res") is { } res)
+        if ((options.Value("--resolution") ?? options.Value("--res")) is { } res)
             job.Parameters["resolution"] = ParamValue(res);
         if (options.FullPath("--cache") is { } cache)
             job.Parameters["cache"] = cache;
@@ -347,8 +359,7 @@ public static class Program
         }
         if (!options.Has("--confirm"))
         {
-            Console.WriteLine("Check the assignment above, then run again with --confirm to convert"
-                + (options.Has("--save") ? " (or vmtex run the saved job)." : "."));
+            Console.WriteLine("Check the assignment above, then run again with --confirm to convert (or vmtex run the saved job).");
             return 0;
         }
 
@@ -356,10 +367,18 @@ public static class Program
         Report(result);
         // The job's coverage report: the only .txt it writes.
         var report = result.Files.FirstOrDefault(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
-        if (report is not null)
-            Console.Write(File.ReadAllText(report.Path));
+        if (report is null)
+            return 0;
+        var text = File.ReadAllText(report.Path);
+        Console.Write(text);
+        if (ReportFlagged(text))
+            return Fail("vmtex convert: converted, but coverage is FLAGGED (see the report above); check the review sheet.", ExitFlagged);
         return 0;
     }
+
+    /// <summary>True when a convert job's report flags its coverage (a line starting with <see cref="ConvertJob.FlaggedLine"/>).</summary>
+    public static bool ReportFlagged(string report) =>
+        report.Split('\n').Any(line => line.StartsWith(ConvertJob.FlaggedLine, StringComparison.Ordinal));
 
     /// <summary>Runs a sheet job directly. Without --out the sheet goes to out/review/sheet under the current folder.</summary>
     private static int Sheet(Options options)

@@ -22,8 +22,10 @@ internal sealed class SyntheticSkinLibrary
         Groups.Concat(VarManager.Textures.Uv.VamTileTable.Default.Tiles.Where(t => t.Mesh == VarManager.Textures.Uv.VamTile.FigureMesh)
             .SelectMany(t => t.MaterialGroups)).Distinct().ToArray();
 
-    public SyntheticSkinLibrary(string root)
+    /// <param name="omitGroup">A tile's material group to leave out of the figure, so building that tile fails.</param>
+    public SyntheticSkinLibrary(string root, string? omitGroup = null)
     {
+        var groups = AllGroups.Where(g => !string.Equals(g, omitGroup, StringComparison.OrdinalIgnoreCase)).ToArray();
         Root = root;
         var g2f = Path.Combine(root, "data", "DAZ 3D", "Genesis 2", "Female");
         Directory.CreateDirectory(Path.Combine(g2f, "UV Sets", "DAZ 3D", "Base"));
@@ -46,7 +48,7 @@ internal sealed class SyntheticSkinLibrary
         File.WriteAllText(Path.Combine(g2f, "Genesis2Female.dsf"), $$"""
             { "geometry_library": [ { "id": "Genesis2Female",
               "vertices": { "values": [ {{string.Join(", ", vertices)}} ] },
-              "polygon_material_groups": { "values": [ "{{string.Join("\", \"", AllGroups)}}" ] },
+              "polygon_material_groups": { "values": [ "{{string.Join("\", \"", groups)}}" ] },
               "polylist": { "values": [ {{string.Join(", ", polys)}} ] } } ] }
             """, Encoding.UTF8);
         WriteUvSet(Path.Combine(g2f, "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), baseUv);

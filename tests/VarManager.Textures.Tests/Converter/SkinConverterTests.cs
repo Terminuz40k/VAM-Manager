@@ -279,6 +279,34 @@ public class SkinConverterTests : IDisposable
         Assert.Contains("Geograft_Head", g9);
     }
 
+    [Fact]
+    public void Texels_without_a_source_are_padded_counted_and_flag_the_tile_over_0_01_percent()
+    {
+        const int n = 64;
+        var map = new sbyte[n * n];
+        var u = new float[n * n];
+        var v = new float[n * n];
+        for (var i = 0; i < map.Length; i++)
+        {
+            u[i] = (i % n + 0.5f) / n;
+            v[i] = 1 - (i / n + 0.5f) / n;
+        }
+        // Ten texels with a damaged (non-finite) UV: no source, out of 4096 island texels.
+        for (var k = 0; k < 10; k++)
+            u[1000 + 7 * k] = float.NaN;
+        var c = new TileCorrespondence("test", "face", n, ["a"], map, u, v, [], Enumerable.Repeat((sbyte)-1, n * n).ToArray(), 0, GraftProjectionStats.None);
+        var islands = new SourceIslands("test", ["a"], [[0, 0, 1, 0, 0, 1]]);
+        var tile = SkinConverter.SampleTile(c, new VamTile("face", VamTile.FigureMesh, []), [SyntheticSkinLibrary.Ramp(32, 0.5f)], islands);
+
+        Assert.Equal(n * n, tile.Coverage.IslandTexels);
+        Assert.Equal(10, tile.Coverage.NoSourceTexels);
+        Assert.True(tile.Coverage.Flagged);
+        Assert.Contains("FLAGGED", tile.Coverage.ToString());
+        Assert.All(Enumerable.Range(0, 10), k => Assert.InRange(tile.Image[2][1000 + 7 * k], 0.45f, 0.55f)); // filled by padding
+        Assert.True(Program.ReportFlagged("coverage\n  face: ...\n" + ConvertJob.FlaggedLine + " more than 0.01 %\n"));
+        Assert.False(Program.ReportFlagged("coverage\n  face: 0 without a source\n"));
+    }
+
     // ---- the convert job ----
 
     private JobFile Job(SyntheticSkinLibrary library, IReadOnlyList<string> skin, string output, Action<JsonObject>? edit = null)
@@ -369,6 +397,44 @@ public class SkinConverterTests : IDisposable
         }), _temp.Path));
         Assert.Contains("Genesis 3 Female.dsf", missing.Message);
     }
+
+    [Fact]
+    public void A_tile_that_fails_leaves_no_output_of_the_tiles_before_it()
+    {
+        // The limbs tile names Toenails; without it the third tile fails after face and torso succeeded.
+        var library = new SyntheticSkinLibrary(_temp.File("daz"), omitGroup: "Toenails");
+        var skin = SyntheticSkinLibrary.WriteSkin(_temp.File("skin"));
+        var e = Assert.Throws<JobException>(() => JobRunner.Run(Job(library, skin, _temp.File("out")), _temp.Path));
+        Assert.Contains("Toenails", e.Message);
+        Assert.False(Directory.Exists(_temp.File("out")) && Directory.EnumerateFileSystemEntries(_temp.File("out")).Any(),
+            "a failed conversion wrote files");
+    }
+
+    [Fact]
+    public void Output_is_refused_in_the_folder_of_a_character_uv_set_outside_the_daz_folders()
+    {
+        var library = Library();
+        var skin = SyntheticSkinLibrary.WriteSkin(_temp.File("skin"));
+        var characterFolder = _temp.File("character");
+        Directory.CreateDirectory(characterFolder);
+        var uvSet = Path.Combine(characterFolder, "Character.dsf");
+        File.Copy(Path.Combine(library.Root, "data", "DAZ 3D", "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Victoria 4", "Victoria 4.dsf"), uvSet);
+        void G2f(JsonObject p)
+        {
+            p["route"] = "g2f";
+            p["uvSet"] = uvSet;
+        }
+
+        Assert.Throws<JobRefusedException>(() => JobRunner.Run(Job(library, skin, Path.Combine(characterFolder, "out"), G2f), _temp.Path));
+        Assert.Throws<JobRefusedException>(() => JobRunner.Run(Job(library, skin, _temp.File("out"), p =>
+        {
+            G2f(p);
+            p["cache"] = Path.Combine(characterFolder, "cache");
+        }), _temp.Path));
+        Assert.False(Directory.Exists(Path.Combine(characterFolder, "out")));
+        // The same job with the output elsewhere runs.
+        Assert.NotEmpty(JobRunner.Run(Job(library, skin, _temp.File("out"), G2f), _temp.Path).Files);
+    }
 }
 
 /// <summary>vmtex convert through Main: the assignment it prints, the confirmation flags and the job it runs.</summary>
@@ -403,7 +469,13 @@ public class ConvertCliTests : IDisposable
         var library = new SyntheticSkinLibrary(_temp.File("daz"));
         SyntheticSkinLibrary.WriteSkin(_temp.File("skin"));
         File.WriteAllText(_temp.File(Path.Combine("skin", "readme.txt")), "not an image");
-        string[] common = ["convert", _temp.File("skin"), "--route", "v4", "--daz", library.Root, "--out", _temp.File("out"), "--res", "64"];
+        string[] common = ["convert", _temp.File("skin"), "--route", "v4", "--daz", library.Root, "--out", _temp.File("out"), "--resolution", "64"];
+
+        // A dry run needs no output folder.
+        var noOut = Main("convert", _temp.File("skin"), "--route", "v4", "--daz", library.Root);
+        Assert.Equal(0, noOut.Code);
+        Assert.Contains("Route v4: ready", noOut.Out);
+        Assert.Equal(Program.ExitError, Main("convert", _temp.File("skin"), "--route", "v4", "--daz", library.Root, "--confirm").Code); // --confirm needs --out
 
         var dry = Main(common);
         Assert.Equal(0, dry.Code);

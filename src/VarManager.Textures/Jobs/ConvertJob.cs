@@ -38,6 +38,9 @@ public sealed class ConvertJob : IJobHandler
 {
     public const string TypeName = "convert";
 
+    /// <summary>The start of the report line that flags coverage (vmtex convert exits with its own code then).</summary>
+    public const string FlaggedLine = "FLAGGED:";
+
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
@@ -151,14 +154,17 @@ public sealed class ConvertJob : IJobHandler
                 + (scan.G2fUvSets.Count == 0 ? "No G2F UV sets were found in the DAZ folders." : $"Found: {string.Join(", ", scan.G2fUvSets.Select(u => u.Name))}."));
         }
         var source = ConverterSource.FromScan(scan, table.RouteId, uvSet);
+        // Texture rule 1: the outputs stay out of every .dsf's folder too, including a character UV
+        // set given by path outside the DAZ folders.
+        var dsfFolders = source.AllPaths.Select(d => Path.GetDirectoryName(Path.GetFullPath(d))!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        OutputRules.CheckFolder(context.Job.Output, dsfFolders);
         if (cacheFolder is not null)
         {
             // Texture rule 1: derived data never goes into, or around, a folder of the .dsf files.
-            foreach (var dsf in source.AllPaths)
+            foreach (var folder in dsfFolders)
             {
-                var folder = Path.GetDirectoryName(Path.GetFullPath(dsf))!;
                 if (OutputGuard.IsInside(cacheFolder, folder) || OutputGuard.IsInside(folder, cacheFolder))
-                    throw new JobRefusedException($"convert: the cache folder \"{cacheFolder}\" overlaps the folder of {dsf}; keep caches in app data.");
+                    throw new JobRefusedException($"convert: the cache folder \"{cacheFolder}\" overlaps the DAZ file folder \"{folder}\"; keep caches in app data.");
             }
         }
 
@@ -178,9 +184,12 @@ public sealed class ConvertJob : IJobHandler
         var uvMaps = cacheFolder is null ? null : new UvMapCache(cacheFolder);
         var sheet = review ? new ConversionSheet($"convert {route.Route.Id} ({route.Route.Name}), {resolution} px: {name}") : null;
         var options = new ConversionOptions { Resolution = resolution, Tiles = tiles, PadSource = padSource };
+        // Tiles are encoded as they finish but written only once every tile has succeeded, so a
+        // failing tile (a kit check, a damaged file) never leaves a partial set on disk.
+        var encoded = new List<(string Name, byte[] Png)>();
         var summary = SkinConverter.Convert(source, diffuse, options, tile =>
         {
-            context.Output.WritePng($"{name}_{tile.Tile.Name}_D", tile.Image, bitDepth);
+            encoded.Add(($"{name}_{tile.Tile.Name}_D", ImageIO.EncodePng(tile.Image, bitDepth)));
             if (sheet is not null)
             {
                 var tileMaps = uvMaps?.GetOrBuild(source.Target, tile.Tile, resolution)
@@ -193,14 +202,17 @@ public sealed class ConvertJob : IJobHandler
         foreach (var c in summary.Coverage)
             report.AppendLine("  " + c);
         if (summary.Flagged)
-            report.AppendLine(Invariant($"FLAGGED: more than {TileCoverage.FlagPercent} % of a tile's texels found no source. Check the review sheet."));
+            report.AppendLine(Invariant($"{FlaggedLine} more than {TileCoverage.FlagPercent} % of a tile's texels found no source. Check the review sheet."));
         if (!padSource)
             report.AppendLine("note: source padding is off; gutter colour can bleed in at source seams.");
         foreach (var warning in summary.Warnings)
             report.AppendLine("warning: " + warning);
 
-        if (sheet is not null)
-            context.Output.WritePng($"{name}_review", sheet.Render());
+        var sheetPng = sheet is null ? null : ImageIO.EncodePng(sheet.Render());
+        foreach (var (pngName, png) in encoded)
+            context.Output.Write(pngName, ".png", png);
+        if (sheetPng is not null)
+            context.Output.Write($"{name}_review", ".png", sheetPng);
         context.Output.Write($"{name}_report", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
     }
 

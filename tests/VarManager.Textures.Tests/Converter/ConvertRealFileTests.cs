@@ -40,19 +40,31 @@ public class ConvertRealFileTests(ITestOutputHelper output) : IDisposable
         var v4 = Path.Combine(root, "kits", "v4-g2f", "Content");
         if (!Directory.Exists(v4))
         {
-            // Read V4's one UV set from the product zip into a temp folder, deleted after the test.
+            // Read V4's one UV set from the product zip into a fixed folder next to the test cache,
+            // with the zip entry's own time, so the cache key (path, size, time) stays the same from
+            // run to run and the cache keeps hitting. Extracted again only when it differs.
             var zip = Samples.Find("Victoria4", "*.zip");
             Assert.True(zip is not null, "samples/Victoria4 has no product zip (and samples/kits/v4-g2f is missing).");
             using var archive = ZipFile.OpenRead(zip!);
             var entry = archive.Entries.First(e => e.FullName.Replace('\\', '/').EndsWith("Genesis 2/Female/UV Sets/DAZ 3D/Victoria 4/Victoria 4.dsf", StringComparison.OrdinalIgnoreCase));
-            v4 = _temp.File("v4");
+            v4 = Path.Combine(Path.GetTempPath(), "vmtex-test-cache", "v4-uv");
             var target = Path.Combine(v4, "data", "DAZ 3D", "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Victoria 4", "Victoria 4.dsf");
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            entry.ExtractToFile(target);
+            var info = new FileInfo(target);
+            if (!info.Exists || info.Length != entry.Length || info.LastWriteTimeUtc != entry.LastWriteTime.UtcDateTime)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                lock (V4Lock)
+                {
+                    entry.ExtractToFile(target, overwrite: true);
+                    File.SetLastWriteTimeUtc(target, entry.LastWriteTime.UtcDateTime);
+                }
+            }
         }
         roots.Add(v4);
         return roots;
     }
+
+    private static readonly object V4Lock = new();
 
     private ConverterSource Source(string route)
     {
@@ -172,23 +184,74 @@ public class ConvertRealFileTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
+    /// Control for the self-test setup (reviewer's request): the G8.1 maps made at 2048 (the literal
+    /// reading of make_g81 with RES 2048), against the G8 skin redrawn into its own G8 layout at
+    /// 2048 (no layout change, only the extra resampling) run through the g3 route. Both are compared
+    /// with the direct g3 route from the 4096 G8 maps. If the control alone shows the same gap, the
+    /// gap is the second resampling of the skin, not hop B.
+    /// </summary>
+    [SamplesFact]
+    public void Self_test_gap_with_2048_maps_is_the_second_resampling_alone()
+    {
+        const int resolution = 2048;
+        var cache = new CorrespondenceCache(CacheFolder);
+        var g3 = Source("g3");
+        var g81 = Source("g81");
+        var (g8Maps, _) = Skin("Genesis8female", "g3");
+        var g3Islands = g3.Islands(cache);
+        foreach (var (name, image) in g8Maps)
+            SkinConverter.PadSource(image, g3Islands, g3Islands.IndexOf(name));
+
+        var direct = new Dictionary<string, ConvertedTile>();
+        SkinConverter.Convert(g3, g8Maps, new ConversionOptions { Resolution = resolution, PadSource = false }, t => direct[t.Tile.Name] = t, cache);
+
+        var g81At2048 = new Dictionary<string, double>();
+        SkinConverter.Convert(g81, MakeG81(g81.HopB!, g8Maps, resolution), new ConversionOptions { Resolution = resolution }, t =>
+        {
+            var d = direct[t.Tile.Name];
+            g81At2048[t.Tile.Name] = DeltaE(t.Image, d.Image, i => t.Map[i] >= 0 && d.Map[i] >= 0).Mean;
+        }, cache);
+
+        var hop = g81.HopB!;
+        var control = Relayout(hop.Figure, hop.BaseUvSet, hop.BaseUvSet, RouteRegistry.TilesFor("g3")!.Udim, g8Maps, resolution);
+        var controlAt2048 = new Dictionary<string, double>();
+        SkinConverter.Convert(g3, control, new ConversionOptions { Resolution = resolution }, t =>
+        {
+            var d = direct[t.Tile.Name];
+            controlAt2048[t.Tile.Name] = DeltaE(t.Image, d.Image, i => t.Map[i] >= 0 && d.Map[i] >= 0).Mean;
+        }, cache);
+
+        foreach (var tile in g81At2048.Keys)
+        {
+            output.WriteLine($"{tile}: G8.1 maps at 2048 mean dE {g81At2048[tile]:0.000}; control (G8 layout redrawn at 2048, g3 route) mean dE {controlAt2048[tile]:0.000}");
+            // The control alone accounts for the gap: within 0.1 of it, and well over the 0.2 criterion.
+            Assert.True(Math.Abs(g81At2048[tile] - controlAt2048[tile]) < 0.1, $"{tile}: G8.1 {g81At2048[tile]:0.000} vs control {controlAt2048[tile]:0.000}");
+        }
+    }
+
+    /// <summary>
     /// The prototype's make_g81: for each G8.1 UDIM tile, rasterize the G8.1 layout of the painted
     /// G8 surfaces, interpolate the same corners' G8 base UVs, and read the G8 map that base tile
     /// holds (bicubic); then push-pull the gutter. Tables from tile-tables.json, not from images.
     /// </summary>
-    private static Dictionary<string, PlanarImage> MakeG81(HopBSource g81, Dictionary<string, PlanarImage> g8Maps, int resolution)
+    private static Dictionary<string, PlanarImage> MakeG81(HopBSource g81, Dictionary<string, PlanarImage> g8Maps, int resolution) =>
+        Relayout(g81.Figure, g81.BaseUvSet, g81.TargetUvSet, RouteRegistry.TilesFor("g81")!.Udim, g8Maps, resolution);
+
+    /// <summary>
+    /// The G8 skin redrawn in <paramref name="targetSet"/>'s layout on the G8 mesh, one image per
+    /// target UDIM tile in <paramref name="targetTiles"/>, at <paramref name="resolution"/>. With the
+    /// G8 base set as the target it is the same layout, only resampled (the control).
+    /// </summary>
+    private static Dictionary<string, PlanarImage> Relayout(DsfGeometry figure, DsfUvSet baseSet, DsfUvSet targetSet,
+        IReadOnlyList<UdimTile> targetTiles, Dictionary<string, PlanarImage> g8Maps, int resolution)
     {
-        var figure = g81.Figure;
-        var baseSet = g81.BaseUvSet;
-        var targetSet = g81.TargetUvSet;
         var baseCorners = baseSet.CornerUvIndices(figure);
         var targetCorners = targetSet.CornerUvIndices(figure);
         var triangles = figure.Triangulate();
         var painted = RouteRegistry.TilesFor("g9")!.Maps.SelectMany(m => m.FigureGroups).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var g3Table = RouteRegistry.TilesFor("g3")!;
-        var g81Table = RouteRegistry.TilesFor("g81")!;
         var result = new Dictionary<string, PlanarImage>(StringComparer.OrdinalIgnoreCase);
-        foreach (var udim in g81Table.Udim)
+        foreach (var udim in targetTiles)
         {
             var tile = udim.Tile - 1001;
             var image = new PlanarImage(resolution, resolution, 3);

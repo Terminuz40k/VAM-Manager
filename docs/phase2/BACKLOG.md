@@ -173,7 +173,7 @@ Acceptance criteria:
 - [x] `vmtex convert` builds or loads the Hop A correspondence (T11-2) from the job file (route, tile, resolution; cache in app data)
 - [x] The G3 kit's crown reads the body map at about 7x magnification (seen in T11-2's sheets): the G3 and G8 review sheets show the crown, checked for a bald look
 
-Measured (4096, samples/): parity mean dE 0.27 to 0.41 per tile (V4 highest: 2000 px sources; the prototype truncated to 8 bits where the port rounds). G8.1 self-test at 2048: face 0.028, torso 0.004, limbs 0.001, with the G8.1 maps made at the G8 maps' own 4096 (made at 2048 they add a second resampling of the skin and measure about 0.4). A conversion with a cached correspondence takes 7 to 13 s per skin, PNGs and review sheet included.
+Note, as run (criteria wording unchanged): parity at 4096 against samples/converted, mean dE 0.27 to 0.41 per tile (V4 highest: 2000 px sources; the prototype truncated to 8 bits where the port rounds). G8.1 self-test at a 2048 output with the remapped G8.1 maps made at the G8 maps' own 4096: face 0.028, torso 0.004, limbs 0.001. With the G8.1 maps made at 2048 it measures 0.427, 0.392, 0.412; a control (the G8 skin redrawn into its own G8 layout at 2048, through the g3 route) measures 0.497, 0.423, 0.412, so that gap is the second resampling of the skin, not hop B (SPEC 15.10 note). A conversion with a cached correspondence takes 7 to 13 s per skin, PNGs and review sheet included.
 
 ### T11-5 Source map assignment
 

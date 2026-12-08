@@ -519,7 +519,9 @@ As built (T11-4): the source island mask is the map's source-layout triangles ra
 ### 15.10 Checks
 
 - **Review sheet per conversion:** full tiles with gutters darkened, plus crops of the graft areas (neck/jaw, both shoulders, both thighs), the face, and the hands with nails.
-- **Self-test (no real skin needed):** remap any G8 skin into the G8.1 layout (same mesh), convert that through the G8.1 route, and compare it with the direct G8 route. Prototype result: mean ΔE 0.09 face, 0.03 torso, 0.02 limbs; no texel over ΔE 5. The port must match that within mean ΔE 0.2. Make the G8.1 maps at the G8 maps' own resolution: made smaller, they resample the skin a second time and that alone costs about 0.4 (T11-4 measured face 0.028, torso 0.004, limbs 0.001 with 4096 maps and 2048 output).
+- **Self-test (no real skin needed):** remap any G8 skin into the G8.1 layout (same mesh), convert that through the G8.1 route, and compare it with the direct G8 route. Prototype result: mean ΔE 0.09 face, 0.03 torso, 0.02 limbs; no texel over ΔE 5. The port must match that within mean ΔE 0.2.
+
+  *Note, T11-4 as run (the check above is unchanged):* the remapped G8.1 maps were made at the G8 maps' own 4096 and converted at 2048: mean ΔE face 0.028, torso 0.004, limbs 0.001. With the G8.1 maps made at 2048 the result is face 0.427, torso 0.392, limbs 0.412. A control proves that gap is the second resampling of the skin, not hop B: the G8 skin redrawn into its own, unchanged G8 layout at 2048 and run through the g3 route gives face 0.497, torso 0.423, limbs 0.412 against the same direct route (test `Self_test_gap_with_2048_maps_is_the_second_resampling_alone`).
 - **Prototype parity:** for the sample skins, C# output vs prototype output, mean ΔE < 0.5 per tile.
 - **Graft projection:** p99 distance < 0.05 cm, else fail the route with a clear message (wrong or modified kit files).
 - **Performance:** the prototype takes about 60 s per skin at 4096 in Python. Target for the C# version: under 15 s per skin with a cached correspondence.
