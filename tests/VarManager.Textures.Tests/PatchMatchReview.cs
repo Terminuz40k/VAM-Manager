@@ -58,13 +58,13 @@ public class PatchMatchReview
     [ReviewFact(NeedsSamples = true)]
     public void Write_torso_sheet()
     {
-        if (Samples.Find(Path.Combine("Genesis2female", "Diffuse"), "TorsoD.jpg") is not { } torsoPath)
-            return;
+        var torsoPath = Samples.Find(Path.Combine("Genesis2female", "Diffuse"), "TorsoD.jpg");
+        Assert.True(torsoPath is not null, $"samples/ is at {Samples.Root} but has no Genesis2female/Diffuse/TorsoD.jpg, which this sheet needs.");
         var outDir = OutDir();
         var inputs = Path.Combine(Path.GetDirectoryName(outDir)!, "T3-2-inputs");
         Directory.CreateDirectory(inputs);
 
-        var torso = ImageIO.Load(torsoPath).Image;
+        var torso = ImageIO.Load(torsoPath!).Image;
         int w = torso.Width, h = torso.Height;
         var s = w / 4096f;
         // The same blemishes, 300 px hole and island-edge hole as the T3-1 sheets, for comparison.

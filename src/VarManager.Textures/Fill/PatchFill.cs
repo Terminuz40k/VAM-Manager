@@ -122,14 +122,20 @@ public static class PatchFill
 
         // Base and detail, the base blurred from known texels only so the blemish doesn't leak into it.
         var known = new float[n];
-        for (var i = 0; i < n; i++)
-            known[i] = rules.IsTarget(i) || rules.Island(i) < 0 ? 0f : 1f;
-        var sigma = options.BaseSigma > 0 ? options.BaseSigma : PatchFillOptions.DefaultBaseSigma(w);
-        var layers = islands is null ? FrequencySeparation.Split(image, known, sigma) : SplitPerIsland(image, known, islands, rules, sigma);
-
         var targetPlane = new float[n];
-        for (var i = 0; i < n; i++)
-            targetPlane[i] = rules.IsTarget(i) ? 1f : 0f;
+        Parallel.For(0, h, y =>
+        {
+            for (int i = y * w, end = i + w; i < end; i++)
+            {
+                var target = rules.IsTarget(i);
+                targetPlane[i] = target ? 1f : 0f;
+                known[i] = target || rules.Island(i) < 0 ? 0f : 1f;
+            }
+        });
+        var sigma = options.BaseSigma > 0 ? options.BaseSigma : PatchFillOptions.DefaultBaseSigma(w);
+        var patch = options.PatchMatch.PatchSize > 0 ? options.PatchMatch.PatchSize | 1 : PatchMatchOptions.DefaultPatchSize(w);
+        var layers = SplitPerIsland(image, known, rules, sigma, patch);
+
         var membrane = HarmonicFill.Create(targetPlane, w, h, IslandPlane(rules, n), options.Harmonic);
         var baseFilled = membrane.Fill(layers.Base, out var baseStats);
 
@@ -154,60 +160,115 @@ public static class PatchFill
     /// <summary>
     /// Base and detail with each island blurred on its own, so a neighbouring island (or the light
     /// outline some tiles draw round their islands) never bleeds into the base across a gutter. Only
-    /// islands holding a target are split; elsewhere base and detail stay 0, as nothing reads them.
+    /// what the fill reads is split: islands holding a target, inside the region PatchMatch works in
+    /// (the hole's bounding box grown by the donor radius and the patch, or covering the donor
+    /// region), blurred over that region grown by the Gaussian's reach so the result there is the
+    /// same as a whole-tile blur. Elsewhere base and detail stay 0.
     /// </summary>
-    private static FrequencyLayers SplitPerIsland(PlanarImage image, float[] known, int[] islands, DonorRules rules, float sigma)
+    private static FrequencyLayers SplitPerIsland(PlanarImage image, float[] known, DonorRules rules, float sigma, int patch)
     {
         int w = image.Width, h = image.Height;
-        var boxes = new SortedDictionary<int, (int X0, int Y0, int X1, int Y1)>();
-        for (var i = 0; i < islands.Length; i++)
+        var baseLayer = image.CreateLike();
+        var detail = image.CreateLike();
+
+        // The region PatchMatch reads (as its engine computes it).
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (var i = 0; i < known.Length; i++)
         {
             if (!rules.IsTarget(i))
                 continue;
-            boxes[islands[i]] = (w, h, -1, -1);
-        }
-        for (var i = 0; i < islands.Length; i++)
-        {
-            if (islands[i] < 0 || !boxes.TryGetValue(islands[i], out var b))
-                continue;
             int x = i % w, y = i / w;
-            boxes[islands[i]] = (Math.Min(b.X0, x), Math.Min(b.Y0, y), Math.Max(b.X1, x), Math.Max(b.Y1, y));
+            minX = Math.Min(minX, x);
+            maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y);
+            maxY = Math.Max(maxY, y);
         }
-        var baseLayer = image.CreateLike();
-        var detail = image.CreateLike();
+        if (maxX < 0)
+            return new FrequencyLayers(baseLayer, detail);
+        var r = patch / 2;
+        var margin = r + 1 + (rules.HasRegion ? 0 : (int)Math.Ceiling(rules.Radius));
+        int rx0 = Math.Max(0, minX - margin), ry0 = Math.Max(0, minY - margin);
+        int rx1 = Math.Min(w - 1, maxX + margin), ry1 = Math.Min(h - 1, maxY + margin);
+        if (rules.HasRegion)
+        {
+            for (var i = 0; i < known.Length; i++)
+            {
+                if (!rules.IsDonorTexel(i))
+                    continue;
+                int x = i % w, y = i / w;
+                rx0 = Math.Min(rx0, Math.Max(0, x - r - 1));
+                rx1 = Math.Max(rx1, Math.Min(w - 1, x + r + 1));
+                ry0 = Math.Min(ry0, Math.Max(0, y - r - 1));
+                ry1 = Math.Max(ry1, Math.Min(h - 1, y + r + 1));
+            }
+        }
+        var reach = Gaussian.Radius(sigma);
+        int bx0 = Math.Max(0, rx0 - reach), by0 = Math.Max(0, ry0 - reach);
+        int bx1 = Math.Min(w - 1, rx1 + reach), by1 = Math.Min(h - 1, ry1 + reach);
+
+        // Islands holding a target, and each one's bounding box inside the blur region.
+        var boxes = new SortedDictionary<int, (int X0, int Y0, int X1, int Y1)>();
+        for (var y = ry0; y <= ry1; y++)
+        {
+            for (var x = rx0; x <= rx1; x++)
+            {
+                var i = y * w + x;
+                if (rules.IsTarget(i))
+                    boxes[rules.Island(i)] = (w, h, -1, -1);
+            }
+        }
+        for (var y = by0; y <= by1; y++)
+        {
+            for (var x = bx0; x <= bx1; x++)
+            {
+                var island = rules.Island(y * w + x);
+                if (island < 0 || !boxes.TryGetValue(island, out var b))
+                    continue;
+                boxes[island] = (Math.Min(b.X0, x), Math.Min(b.Y0, y), Math.Max(b.X1, x), Math.Max(b.Y1, y));
+            }
+        }
+
         foreach (var (island, (x0, y0, x1, y1)) in boxes)
         {
             int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+            var whole = bw == w && bh == h;
             var weight = new float[bw * bh];
-            for (var y = 0; y < bh; y++)
+            Parallel.For(0, bh, y =>
             {
                 for (var x = 0; x < bw; x++)
                 {
                     var i = (y0 + y) * w + x0 + x;
-                    weight[y * bw + x] = islands[i] == island ? known[i] : 0f;
+                    weight[y * bw + x] = rules.Island(i) == island ? known[i] : 0f;
                 }
-            }
-            var crop = new PlanarImage(bw, bh, image.Channels);
-            for (var c = 0; c < image.Channels; c++)
+            });
+            var crop = image;
+            if (!whole)
             {
-                for (var y = 0; y < bh; y++)
-                    Array.Copy(image[c], (y0 + y) * w + x0, crop[c], y * bw, bw);
+                crop = new PlanarImage(bw, bh, image.Channels);
+                for (var c = 0; c < image.Channels; c++)
+                {
+                    float[] from = image[c], to = crop[c];
+                    Parallel.For(0, bh, y => Array.Copy(from, (y0 + y) * w + x0, to, y * bw, bw));
+                }
             }
             var blurred = MaskedGaussian.Blur(crop, weight, sigma);
+            // Write back only inside the region PatchMatch reads; the margin was there for the blur.
+            int wx0 = Math.Max(x0, rx0), wy0 = Math.Max(y0, ry0), wx1 = Math.Min(x1, rx1), wy1 = Math.Min(y1, ry1);
             for (var c = 0; c < image.Channels; c++)
             {
-                for (var y = 0; y < bh; y++)
+                float[] source = image[c], blur = blurred[c], b = baseLayer[c], d = detail[c];
+                Parallel.For(wy0, wy1 + 1, y =>
                 {
-                    for (var x = 0; x < bw; x++)
+                    for (var x = wx0; x <= wx1; x++)
                     {
-                        var i = (y0 + y) * w + x0 + x;
-                        if (islands[i] != island)
+                        var i = y * w + x;
+                        if (rules.Island(i) != island)
                             continue;
-                        var b = blurred[c][y * bw + x];
-                        baseLayer[c][i] = b;
-                        detail[c][i] = image[c][i] - b;
+                        var v = blur[(y - y0) * bw + x - x0];
+                        b[i] = v;
+                        d[i] = source[i] - v;
                     }
-                }
+                });
             }
         }
         return new FrequencyLayers(baseLayer, detail);
@@ -254,7 +315,7 @@ public static class PatchFill
             var masked = (int[])given.Clone();
             for (var i = 0; i < masked.Length; i++)
             {
-                if (validPlane[i] < 0.5f)
+                if (validPlane[i] <= 0.5f)
                     masked[i] = -1;
             }
             return masked;

@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using VarManager.Textures.Fill;
 using VarManager.Textures.Imaging;
 
@@ -26,6 +29,9 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>emIterations</c>, <c>searchIterations</c>: per pyramid level, 1 to 64 (defaults 4 and 4).</item>
 /// <item><c>coarsestSize</c>: the pyramid stops when the hole is this thick, 4 to 4096 (default 4).</item>
 /// <item><c>baseSigma</c>: σ of the base/detail split in texels; default 24 px × s.</item>
+/// <item>Always writes <c>_fill-report</c> (.json): targets, filled, unfilled (texels whose island has no
+/// allowed donor; they get the smooth base only), violations, pyramid levels and the base solve. A job
+/// whose every target is unfilled is refused.</item>
 /// <item><c>debug</c>: true also writes <c>_donors</c> (green valid, red violation, yellow unfilled) and
 /// <c>_offsets</c> (donor offsets as colour) maps.</item>
 /// </list>
@@ -143,8 +149,26 @@ public sealed class FillJob : IJobHandler
         var check = result.Match.Check;
         if (check.Violations > 0)
             throw new JobException($"fill: {check.Violations} texels got a donor that breaks a donor rule; nothing written.");
+        var match = result.Match;
+        if (match.Targets > 0 && match.Unfilled == match.Targets)
+            throw new JobException($"fill: none of the {match.Targets} masked texels has a texel that may donate to it (check the valid mask, donor region and donorRadius); nothing written.");
 
         context.Output.WritePng(name + "_fill", Clamp(result.Image), bitDepth);
+        // The fill's statistics, unfilled targets included (those got the smooth base only).
+        var report = new JsonObject
+        {
+            ["targets"] = match.Targets,
+            ["filled"] = match.Targets - match.Unfilled,
+            ["unfilled"] = match.Unfilled,
+            ["violations"] = check.Violations,
+            ["levels"] = match.Levels,
+            ["patchSize"] = match.PatchSize,
+            ["donorRadius"] = match.DonorRadius,
+            ["baseSigma"] = result.BaseSigma,
+            ["baseIterations"] = result.BaseStats.Iterations,
+            ["baseResidual"] = result.BaseStats.RelativeResidual,
+        };
+        context.Output.Write(name + "_fill-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         if (debug)
         {
             context.Output.WritePng(name + "_donors", DonorDebug.Render(check, image.Width, image.Height, image));

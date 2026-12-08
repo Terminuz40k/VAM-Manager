@@ -23,13 +23,13 @@ public sealed class DonorConstraints
     public int[]? Islands { get; init; }
 
     /// <summary>
-    /// Texels at or above 0.5 never donate: other edit masks and exclusion masks, combined by the
+    /// Texels above 0.5 never donate: other edit masks and exclusion masks, combined by the
     /// caller. The hole itself never donates either, whether or not it's in here.
     /// </summary>
     public float[]? Exclusion { get; init; }
 
     /// <summary>
-    /// A user-drawn donor region (≥ 0.5 = inside). When given, donors must be inside it and the
+    /// A user-drawn donor region (above 0.5 = inside). When given, donors must be inside it and the
     /// donor radius doesn't apply.
     /// </summary>
     public float[]? DonorRegion { get; init; }
@@ -136,15 +136,15 @@ public sealed class DonorRules
 
     public int Island(int index) => _constraints.Islands?[index] ?? 0;
 
-    /// <summary>A texel to fill: in the hole and on an island.</summary>
-    public bool IsTarget(int index) => _hole[index] >= 0.5f && Island(index) >= 0;
+    /// <summary>A texel to fill: in the hole (above 0.5) and on an island.</summary>
+    public bool IsTarget(int index) => _hole[index] > 0.5f && Island(index) >= 0;
 
     /// <summary>A texel that may donate to some target: on an island, outside every mask, inside the donor region if there is one.</summary>
     public bool IsDonorTexel(int index) =>
         Island(index) >= 0
-        && _hole[index] < 0.5f
-        && (_constraints.Exclusion is null || _constraints.Exclusion[index] < 0.5f)
-        && (_constraints.DonorRegion is null || _constraints.DonorRegion[index] >= 0.5f);
+        && _hole[index] <= 0.5f
+        && (_constraints.Exclusion is null || _constraints.Exclusion[index] <= 0.5f)
+        && (_constraints.DonorRegion is null || _constraints.DonorRegion[index] > 0.5f);
 
     /// <summary>Whether <paramref name="donor"/> may donate to <paramref name="target"/>: every rule of SPEC 5.3 item 4.</summary>
     public bool IsValid(int target, int donor)

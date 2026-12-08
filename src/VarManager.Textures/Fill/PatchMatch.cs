@@ -157,7 +157,7 @@ public sealed class PatchMatchResult(Correspondence correspondence, PlanarImage 
 /// </remarks>
 public static class PatchMatch
 {
-    /// <summary>Fills the hole (texels ≥ 0.5 in <paramref name="hole"/>) of the guide.</summary>
+    /// <summary>Fills the hole (texels above 0.5 in <paramref name="hole"/>) of the guide.</summary>
     public static PatchMatchResult Fill(int width, int height, IReadOnlyList<GuidePlane> guide, float[] hole, DonorConstraints constraints, PatchMatchOptions? options = null)
     {
         options ??= new PatchMatchOptions();
@@ -205,6 +205,7 @@ public static class PatchMatch
         public int[] Slot = null!;         // texel → index in Holes, or −1
         public int[] Terms = null!;        // per slot: island texels in its patch window
         public Dictionary<int, int[]> Donors = null!; // island → eligible texels, ascending
+        public int[]? Occ;                 // reuse counts, scratch for Search
     }
 
     private sealed class Field(int n)
@@ -643,7 +644,7 @@ public static class PatchMatch
             float[] d = field.D;
             int[] nox = new int[n], noy = new int[n];
             var nd = new float[n];
-            var occ = new int[level.W * level.H];
+            var occ = level.Occ ??= new int[level.W * level.H]; // one buffer per level, reused by every EM round
             var searchRadius = _region ? Math.Max(level.W, level.H) : 2 * (int)Math.Ceiling(level.Radius);
             for (var it = 0; it < _options.SearchIterations; it++)
             {

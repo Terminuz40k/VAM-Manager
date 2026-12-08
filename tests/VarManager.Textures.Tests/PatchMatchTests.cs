@@ -118,7 +118,7 @@ public class PatchMatchTests(ITestOutputHelper output)
         for (var t = 0; t < donor.Length; t++)
         {
             var d = donor[t];
-            var isTarget = hole[t] >= 0.5f && islands[t] >= 0;
+            var isTarget = hole[t] > 0.5f && islands[t] >= 0;
             if (!isTarget)
             {
                 Assert.Equal(-1, d);
@@ -127,8 +127,8 @@ public class PatchMatchTests(ITestOutputHelper output)
             filled++;
             Assert.True(d >= 0);
             Assert.Equal(islands[t], islands[d]);
-            Assert.True(hole[d] < 0.5f, "donor in the hole");
-            Assert.True(exclusion[d] < 0.5f, "donor in the exclusion mask");
+            Assert.True(hole[d] <= 0.5f, "donor in the hole");
+            Assert.True(exclusion[d] <= 0.5f, "donor in the exclusion mask");
             int dx = d % w - t % w, dy = d / w - t / w;
             Assert.True(dx * dx + dy * dy <= 30 * 30, $"donor {Math.Sqrt(dx * dx + dy * dy):F1} texels away");
             var angle = Math.Acos(Math.Clamp(frame[0][t] * frame[0][d] + frame[1][t] * frame[1][d], -1.0, 1.0)) * 180 / Math.PI;
@@ -140,7 +140,7 @@ public class PatchMatchTests(ITestOutputHelper output)
         var map = DonorDebug.Render(check, w, h, guide);
         for (var i = 0; i < w * h; i++)
         {
-            var isTarget = hole[i] >= 0.5f && islands[i] >= 0;
+            var isTarget = hole[i] > 0.5f && islands[i] >= 0;
             Assert.Equal(isTarget, map[1][i] == 0.8f && map[0][i] == 0.1f);
             Assert.False(map[0][i] == 1f && map[1][i] == 0f, "a red (violation) texel");
         }
@@ -157,7 +157,7 @@ public class PatchMatchTests(ITestOutputHelper output)
         Assert.Equal(0, result.Check.Violations);
         Assert.Equal(0, result.Check.UnfilledCount);
         foreach (var d in result.Correspondence.Donor.Where(d => d >= 0))
-            Assert.True(region[d] >= 0.5f);
+            Assert.True(region[d] > 0.5f);
     }
 
     [Fact]
@@ -300,6 +300,11 @@ public class PatchMatchTests(ITestOutputHelper output)
 
         var first = JobRunner.Run(Job(5, "out"), temp.Path);
         Assert.Equal(3, first.Files.Count(f => f.Path.EndsWith(".png")));
+        var report = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Assert.Single(first.Files, f => Path.GetFileName(f.Path).StartsWith("skinD_fill-report_")).Path))!;
+        Assert.Equal(0, (int)report["unfilled"]!);
+        Assert.Equal(0, (int)report["violations"]!);
+        Assert.Equal((int)report["targets"]!, (int)report["filled"]!);
+        Assert.True((int)report["targets"]! > 0);
         var png = Assert.Single(first.Files, f => Path.GetFileName(f.Path).StartsWith("skinD_fill_"));
         Assert.Single(first.Files, f => Path.GetFileName(f.Path).StartsWith("skinD_donors_"));
         Assert.Single(first.Files, f => Path.GetFileName(f.Path).StartsWith("skinD_offsets_"));
@@ -325,6 +330,83 @@ public class PatchMatchTests(ITestOutputHelper output)
         // Another seed: another fill.
         var reseeded = JobRunner.Run(Job(6, "out3"), temp.Path);
         Assert.NotEqual(Path.GetFileName(png.Path), Path.GetFileName(reseeded.Files.First(f => Path.GetFileName(f.Path).StartsWith("skinD_fill_")).Path));
+    }
+
+    [Fact]
+    public void The_patchmatch_fill_job_reports_unfilled_targets_and_refuses_when_none_can_be_filled()
+    {
+        using var temp = new TempDir();
+        const int w = 96, h = 64;
+        var image = ProceduralSkin(w, h, seed: 8);
+        // Two islands: the right one (x ≥ 52) is masked entirely, so it has no donor; the left one has a dot.
+        var valid = HarmonicFillTests.Plane(w, h, (x, _) => x is >= 48 and < 52 ? 0f : 1f);
+        var mask = HarmonicFillTests.Plane(w, h, (x, _) => x >= 52 ? 1f : 0f);
+        var dot = HarmonicFillTests.Disk(w, h, 24, 32, 5);
+        for (var i = 0; i < mask.Length; i++)
+            mask[i] = Math.Max(mask[i], dot[i]);
+        string imagePath = temp.File("in/skinD.png"), maskPath = temp.File("in/mask.png"), validPath = temp.File("in/valid.png"),
+            rightOnly = temp.File("in/right.png");
+        ImageIO.SavePng(image, imagePath);
+        ImageIO.SavePng(PlanarImage.FromPlanes(w, h, mask), maskPath);
+        ImageIO.SavePng(PlanarImage.FromPlanes(w, h, valid), validPath);
+        ImageIO.SavePng(PlanarImage.FromPlanes(w, h, HarmonicFillTests.Plane(w, h, (x, _) => x >= 52 ? 1f : 0f)), rightOnly);
+        JobFile Job(string mask, string outFolder)
+        {
+            var job = new JobFile { Type = FillJob.TypeName, Output = temp.File(outFolder), Inputs = [imagePath, mask, validPath] };
+            job.Parameters["method"] = "patchmatch";
+            return job;
+        }
+
+        var result = JobRunner.Run(Job(maskPath, "out"), temp.Path);
+        var report = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(result.Files.First(f => Path.GetFileName(f.Path).StartsWith("skinD_fill-report_")).Path))!;
+        Assert.Equal(44 * h, (int)report["unfilled"]!);
+        Assert.Equal((int)report["targets"]! - 44 * h, (int)report["filled"]!);
+        Assert.Equal(0, (int)report["violations"]!);
+
+        // Only the island with no donor masked: nothing can be filled, so nothing is written.
+        var refused = Assert.ThrowsAny<JobException>(() => JobRunner.Run(Job(rightOnly, "out2"), temp.Path));
+        Assert.Contains("nothing written", refused.Message);
+        Assert.False(Directory.Exists(temp.File("out2")) && Directory.EnumerateFiles(temp.File("out2"), "*.png").Any());
+    }
+
+    [Fact]
+    public void A_16_bit_image_round_trips_through_the_patchmatch_fill_job()
+    {
+        using var temp = new TempDir();
+        const int size = 96;
+        var dots = Dots(size, 3, seed: 2);
+        var painted = PaintDots(ProceduralSkin(size, size, seed: 3), dots);
+        // Values that need 16 bits: not on the 8-bit grid.
+        for (var c = 0; c < 3; c++)
+        {
+            for (var i = 0; i < painted.PixelCount; i++)
+                painted[c][i] = ImageIO.Quantize16(painted[c][i] + 0.3f / 65535f * (i % 97)) / 65535f;
+        }
+        var mask = DotMask(size, size, dots, extra: 2);
+        string imagePath = temp.File("in/skin16D.png"), maskPath = temp.File("in/mask.png");
+        ImageIO.SavePng(painted, imagePath, 16);
+        ImageIO.SavePng(PlanarImage.FromPlanes(size, size, mask), maskPath);
+        var job = new JobFile { Type = FillJob.TypeName, Output = temp.File("out"), Inputs = [imagePath, maskPath], Seed = 3 };
+        job.Parameters["method"] = "patchmatch";
+
+        var result = JobRunner.Run(job, temp.Path);
+
+        var loaded = ImageIO.Load(result.Files.First(f => Path.GetFileName(f.Path).StartsWith("skin16D_fill_")).Path);
+        Assert.Equal(16, loaded.BitDepth);
+        var source = ImageIO.Load(imagePath).Image;
+        Assert.Equal(16, ImageIO.Load(imagePath).BitDepth);
+        var changed = 0;
+        for (var c = 0; c < 3; c++)
+        {
+            for (var i = 0; i < size * size; i++)
+            {
+                if (mask[i] > 0.5f)
+                    changed += source[c][i] != loaded.Image[c][i] ? 1 : 0;
+                else
+                    Assert.Equal(source[c][i], loaded.Image[c][i]);
+            }
+        }
+        Assert.True(changed > 0);
     }
 
     [Fact]
