@@ -1,4 +1,4 @@
-﻿using VarManager.Core.Settings;
+using VarManager.Core.Settings;
 using VarManager.Fixtures;
 
 namespace VarManager.Core.Tests.Settings;
