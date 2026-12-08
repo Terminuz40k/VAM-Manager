@@ -171,12 +171,13 @@ public sealed class SeamPlacement
 /// two sides of one surface line far apart in UV, but on the mesh they are the same points, so in
 /// 3D both sides get the same weight and the same Δ and the cut stays seamless. A gutter texel
 /// takes the nearest sample and distance of its nearest island texel, so painted-in gutter moves
-/// with its island. The nearest-sample search is a k-d tree; ties go to the lower sample index.
+/// with its island, fading out over the gutter reach. The nearest-sample search is a k-d tree; ties go to the lower sample index.
 /// </remarks>
 public sealed class SeamSide
 {
-    private SeamSide(SeamPlacement placement, bool[] inSeamIsland, float[] distanceMm, int[] nearest, TexelRect region)
+    private SeamSide(SeamPlacement placement, bool[] inSeamIsland, float[] distanceMm, int[] nearest, float[] fade, TexelRect region)
     {
+        Fade = fade;
         Placement = placement;
         InSeamIsland = inSeamIsland;
         DistanceMm = distanceMm;
@@ -205,6 +206,13 @@ public sealed class SeamSide
     /// </summary>
     public float[] DistanceMm { get; }
 
+    /// <summary>
+    /// Per texel: how much of the correction it takes besides the falloff. 1 on islands; in the gutter
+    /// 1 − smoothstep(distance to the nearest island texel / gutter reach), so painted-in gutter next to
+    /// an island follows it and fades out, and gutter farther than the reach is left alone.
+    /// </summary>
+    public float[] Fade { get; }
+
     /// <summary>Per texel: the nearest sample (index into the sample list) within reach, or −1.</summary>
     public int[] NearestSample { get; }
 
@@ -217,7 +225,8 @@ public sealed class SeamSide
     /// </summary>
     /// <param name="positionsCm">x, y, z in cm per sample (3 values each), in list order.</param>
     /// <param name="margin">Texels added around the region on each side (for blurs and padding).</param>
-    public static SeamSide Build(SeamPlacement placement, float[] positionsCm, float reachMm, int margin)
+    /// <param name="gutterReach">Texels: how far into the gutter the correction follows its island (see <see cref="Fade"/>).</param>
+    public static SeamSide Build(SeamPlacement placement, float[] positionsCm, float reachMm, int margin, float gutterReach)
     {
         if (positionsCm.Length != 3 * placement.SampleCount)
             throw new ArgumentException("One position per sample is needed.", nameof(positionsCm));
@@ -282,15 +291,23 @@ public sealed class SeamSide
             }
         });
 
-        // Gutter texels follow their nearest island texel.
+        // Gutter texels within the gutter reach follow their nearest island texel, fading out.
         var islands = DistanceTransform.Compute(Array.ConvertAll(maps.Island, id => id >= 0), w, h);
+        var fade = new float[w * h];
         Parallel.For(0, h, row =>
         {
             for (int i = row * w, end = i + w; i < end; i++)
             {
-                if (maps.Island[i] >= 0 || islands.Nearest[i] < 0)
+                if (maps.Island[i] >= 0)
+                {
+                    fade[i] = 1f;
                     continue;
+                }
                 var j = islands.Nearest[i];
+                var g = islands.Distance[i] / gutterReach;
+                if (j < 0 || !(g < 1f))
+                    continue;
+                fade[i] = 1f - g * g * (3f - 2f * g);
                 nearest[i] = nearest[j];
                 distance[i] = distance[j];
             }
@@ -310,7 +327,7 @@ public sealed class SeamSide
             }
         }
         var region = x1 < 0 ? new TexelRect(0, 0, 0, 0) : Grow(x0, y0, x1, y1, margin, w, h);
-        return new SeamSide(placement, inSeamIsland, distance, nearest, region);
+        return new SeamSide(placement, inSeamIsland, distance, nearest, fade, region);
     }
 
     private static TexelRect Grow(int x0, int y0, int x1, int y1, int margin, int w, int h)

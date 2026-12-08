@@ -200,32 +200,71 @@ public class NeckSeamTests
     }
 
     [Fact]
-    public void TexelsBeyondTheFalloff_AreBitIdentical_AndTheGutterNextToTheEditMoves()
+    public void TexelsBeyondTheFalloff_OrFarIntoTheGutter_AreBitIdentical()
     {
         var (face, torso, table) = Built.Value;
         var pair = Pair();
         var result = NeckSeamLeveler.Level(table, face, torso, [pair]);
-        var falloff = result.FalloffMm;
-        foreach (var (side, source, output) in new[] { (result.Face, pair.Face, result.Maps[0].Face), (result.Torso, pair.Torso, result.Maps[0].Torso) })
+        var gutterReach = NeckSeamLeveler.GutterPixels * NeckSeamOptions.Scale(Resolution);
+        foreach (var (side, falloff, source, output) in new[]
         {
-            int changedInside = 0, changedGutterNear = 0;
+            (result.Face, result.FaceFalloffMm, pair.Face, result.Maps[0].Face),
+            (result.Torso, result.TorsoFalloffMm, pair.Torso, result.Maps[0].Torso),
+        })
+        {
+            // Distance from each texel to the nearest island texel, computed here independently.
+            var toIsland = Filters.DistanceTransform.Compute(Array.ConvertAll(side.Maps.Island, id => id >= 0), Resolution, Resolution);
+            int changedInside = 0, changedGutter = 0;
             for (var i = 0; i < source.PixelCount; i++)
             {
                 var changed = Enumerable.Range(0, 3).Any(c => BitConverter.SingleToInt32Bits(source[c][i]) != BitConverter.SingleToInt32Bits(output[c][i]));
                 var island = side.Maps.Island[i] >= 0;
                 // Gutter texels carry their nearest island texel's distance: beyond the falloff nothing moves.
                 if (!(side.DistanceMm[i] < falloff))
-                    Assert.False(changed, $"{(island ? "island" : "gutter")} texel {i} beyond the falloff changed");
+                    Assert.False(changed, $"{side.Tile}: {(island ? "island" : "gutter")} texel {i} beyond the falloff changed");
+                // Gutter farther than the gutter reach from every island is never touched (only the pad may be).
+                if (!island && toIsland.Distance[i] >= gutterReach)
+                    Assert.False(changed, $"{side.Tile}: gutter texel {i}, {toIsland.Distance[i]} texels from any island, changed");
                 if (changed && island)
                     changedInside++;
                 if (changed && !island)
-                    changedGutterNear++;
+                    changedGutter++;
             }
             Assert.True(changedInside > 1000, $"{side.Tile}: {changedInside} island texels changed");
-            Assert.True(changedGutterNear > 0, $"{side.Tile}: the gutter next to the edit wasn't re-padded");
+            Assert.True(changedGutter > 0, $"{side.Tile}: the gutter next to the edit didn't follow");
         }
+        // The face reach is 120 × s face texels: in mm it follows the face tile's own texel size.
+        var s = NeckSeamOptions.Scale(Resolution);
+        Assert.Equal(NeckSeamOptions.DefaultFalloffPixels * s * result.Face.Placement.TexelSizeMm, result.FaceFalloffMm, 3);
+        Assert.Equal(NeckSeamOptions.DefaultFalloffPixels * s * result.Torso.Placement.TexelSizeMm, result.TorsoFalloffMm, 3);
         // The inputs are untouched.
         Assert.Equal(Pair().Face[0], pair.Face[0]);
+    }
+
+    [Fact]
+    public void GutterFollowsItsIsland_FadingOutOverTheGutterReach()
+    {
+        var (face, torso, table) = Built.Value;
+        var pair = Pair();
+        var result = NeckSeamLeveler.Level(table, face, torso, [pair]);
+        var side = result.Torso;
+        var reach = NeckSeamLeveler.GutterPixels * NeckSeamOptions.Scale(Resolution);
+        var toIsland = Filters.DistanceTransform.Compute(Array.ConvertAll(side.Maps.Island, id => id >= 0), Resolution, Resolution);
+        for (var i = 0; i < side.Fade.Length; i++)
+        {
+            if (side.Maps.Island[i] >= 0)
+                Assert.Equal(1f, side.Fade[i]);
+            else if (toIsland.Distance[i] >= reach)
+                Assert.Equal(0f, side.Fade[i]);
+            else
+                Assert.InRange(side.Fade[i], 0f, 1f);
+        }
+        // Down a gutter column below the torso island next to the neck (v 0.91 to 1): the change shrinks with the distance.
+        var x = Resolution / 2;
+        var top = (int)((1 - 0.91f) * Resolution) - 1; // the first gutter row above the island edge
+        float Change(int y) => Math.Abs(result.Maps[0].Torso[0][y * Resolution + x] - pair.Torso[0][y * Resolution + x]);
+        Assert.True(Change(top - 1) > Change(top - (int)(reach * 0.8f)), $"{Change(top - 1)} vs {Change(top - (int)(reach * 0.8f))}");
+        Assert.Equal(0f, Change(top - (int)reach - 2));
     }
 
     [Fact]
