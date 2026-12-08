@@ -49,9 +49,9 @@ Acceptance criteria:
 Decode/encode with OpenGL/DirectX toggle, slope space (p, q), renormalize, curvature, in-plane rotation of slope detail.
 
 Acceptance criteria:
-- Untouched normal map round-trips bit-identical
-- Split into base and detail then recombine: max angle error under 0.5 degrees
-- Curvature of a synthetic dome is a single blob at the right place
+- [x] Untouched normal map round-trips bit-identical
+- [x] Split into base and detail then recombine: max angle error under 0.5 degrees
+- [x] Curvature of a synthetic dome is a single blob at the right place
 
 ### T1-4 Job files and CLI skeleton
 
