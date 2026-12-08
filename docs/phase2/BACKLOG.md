@@ -307,16 +307,20 @@ Acceptance criteria:
 Robust Lab statistics over all three body tiles, per-channel transfer with clamped spread, optional joint a/b transfer, strength slider, nails untouched (SPEC 6.1).
 
 Acceptance criteria:
-- Tanned sample set moves to within mean dE 2 of the pale original over the skin mask
-- Nails bit-identical outside the feather
+- [ ] Tanned sample set moves to within mean dE 2 of the pale original over the skin mask (met on a synthetic tan of the samples' G2F reference skin: mean dE 17.3 before, 0.58 after at 2048 and 0.59 to 0.65 per tile at 4096; waits for a real tanned/pale sample set in `samples/<look>/{original,new-set}/`. On a real set, measure means and distributions over each set's own skin mask (the report's `meanDeltaE.resultToOriginal`, spreads, histograms), not per-texel ΔE: the two sets are different textures; see SPEC 6.1)
+- [x] Nails bit-identical outside the feather (all fingernail and toenail texels unchanged on the real limbs tile)
+
+Job `tone-match` (`ToneMatchJob`, code in `src/VarManager.Textures/Tone/`).
 
 ### T5-2 Spatial mode and mix
 
 Masked frequency separation with base from O and detail from N, mix slider (SPEC 6.2).
 
 Acceptance criteria:
-- Mix 0 equals global output; mix 1 carries the original's tone map
-- No island-gutter bleed (padding check)
+- [x] Mix 0 equals global output; mix 1 carries the original's tone map (mix 0 byte-identical to the global mode, synthetic and on the samples; mix 1 on a synthetic tan with a tan line of the samples' reference skin at 2048, over the skin mask: low-pass ΔE to the original 0.07, global 1.55, torso 0.10 against 2.83; high-pass ΔE to the new set 0.44; nails bit-identical)
+- [x] No island-gutter bleed (padding check) (per-island masked blur: a green gutter in the new set changes no island texel of the real torso and limbs tiles; synthetic: a loud gutter and a red neighbouring island in reach of the kernel change no texel of the island next to them; the pad is rebuilt from the islands)
+
+Job `tone-match` with `mode: spatial` / `mix` (`ToneSpatial` in `src/VarManager.Textures/Tone/`).
 
 ### T5-3 Inter-tile seam check
 
@@ -333,8 +337,8 @@ Acceptance criteria:
 Band sampling, smoothed delta, distance-based falloff with face share (SPEC 7.1); seam strip sheet (SPEC 7.4).
 
 Acceptance criteria:
-- Mean dE along the neck seam under 1.5 after leveling on the samples
-- Seam strip before/after generated
+- [x] Mean dE along the neck seam under 1.5 after leveling on the samples
+- [x] Seam strip before/after generated
 
 ### T6-2 Detail and normal leveling
 

@@ -27,6 +27,9 @@ namespace VarManager.Core.Shared
         public List<string> Tags = new List<string>();
         public List<string> Collections = new List<string>();
 
+        /// <summary>The user's note on this version (D16-2); null when there is none or the desktop app is older.</summary>
+        public string Note;
+
         /// <summary>True when the look ships no appearance preset (the plugin can make one).</summary>
         public bool NeedsPreset
         {
@@ -195,7 +198,10 @@ namespace VarManager.Core.Shared
                 Rating = Int(o, "rating"),
                 Tags = Strings(o, "tags"),
                 Collections = Strings(o, "collections"),
+                Note = Text(o, "note"),
             };
+            if (look.Note != null && look.Note.Trim().Length == 0)
+                look.Note = null;
             foreach (var item in List(o, "scenes"))
             {
                 var s = item as Dictionary<string, object>;

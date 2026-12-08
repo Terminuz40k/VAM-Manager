@@ -6,11 +6,28 @@ namespace VarManager.Textures.Normals;
 /// <summary>Which way a normal map's green channel points.</summary>
 public enum NormalConvention
 {
-    /// <summary>Green = +V (up in the image). VaM's assumed convention (docs/phase2/SPEC.md O5) and the default.</summary>
+    /// <summary>Green = +V (up in the image).</summary>
     OpenGL,
 
-    /// <summary>Green = −V (down in the image). Flipped on decode and encode, so slopes are always OpenGL inside.</summary>
+    /// <summary>
+    /// Green = −V (down in the image). What VaM skins use (docs/phase2/SPEC.md O5) and the default,
+    /// see <see cref="NormalDefaults.VaM"/>. Flipped on decode and encode, so slopes are always
+    /// in +v-up form inside.
+    /// </summary>
     DirectX,
+}
+
+/// <summary>The one place that says which convention VaM normal maps use.</summary>
+public static class NormalDefaults
+{
+    /// <summary>
+    /// VaM skin normal maps: green = −V. Measured on real VaM skins with an integrability test
+    /// (docs/phase2/SPEC.md O5). Every decode and encode default points here.
+    /// </summary>
+    public const NormalConvention VaM = NormalConvention.DirectX;
+
+    /// <summary>The job-file spelling of <see cref="VaM"/>.</summary>
+    public const string VaMName = "directx";
 }
 
 /// <summary>
@@ -42,7 +59,7 @@ public static class NormalSlopes
     /// for <see cref="NormalConvention.DirectX"/>. The vector is not normalized first: p and q are
     /// ratios, so its length cancels out.
     /// </summary>
-    public static PlanarImage Decode(PlanarImage rgb, NormalConvention convention = NormalConvention.OpenGL)
+    public static PlanarImage Decode(PlanarImage rgb, NormalConvention convention = NormalDefaults.VaM)
     {
         if (rgb.Channels < 3)
             throw new ArgumentException($"A normal map needs 3 or 4 channels; this one has {rgb.Channels}.", nameof(rgb));
@@ -68,7 +85,7 @@ public static class NormalSlopes
     /// result has a fourth plane holding a copy of it. To keep untouched texels bit-identical to a
     /// source map, use <see cref="NormalMap.Encode"/> instead.
     /// </summary>
-    public static PlanarImage Encode(PlanarImage slopes, NormalConvention convention = NormalConvention.OpenGL, float[]? alpha = null)
+    public static PlanarImage Encode(PlanarImage slopes, NormalConvention convention = NormalDefaults.VaM, float[]? alpha = null)
     {
         CheckSlopes(slopes);
         if (alpha is not null)
@@ -102,7 +119,7 @@ public static class NormalSlopes
     /// edit it would break texture rule 3. <see cref="NormalMap.Encode"/> already writes unit
     /// vectors for edited texels and keeps the rest.
     /// </summary>
-    public static PlanarImage Renormalize(PlanarImage rgb, NormalConvention convention = NormalConvention.OpenGL) =>
+    public static PlanarImage Renormalize(PlanarImage rgb, NormalConvention convention = NormalDefaults.VaM) =>
         Encode(Decode(rgb, convention), convention, rgb.Channels == 4 ? rgb[3] : null);
 
     /// <summary>The unit normal for slopes (p, q): normalize(−p, −q, 1).</summary>

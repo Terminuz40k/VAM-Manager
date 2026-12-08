@@ -27,7 +27,7 @@ public enum BasePolicy
 /// <summary>One map of a tile for <see cref="MultiMapFill"/>: its kind, pixels (0..1) and base policy.</summary>
 public sealed class FillMap
 {
-    public FillMap(FillMapKind kind, PlanarImage image, BasePolicy? policy = null, NormalConvention convention = NormalConvention.OpenGL)
+    public FillMap(FillMapKind kind, PlanarImage image, BasePolicy? policy = null, NormalConvention convention = NormalDefaults.VaM)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (!Enum.IsDefined(kind))

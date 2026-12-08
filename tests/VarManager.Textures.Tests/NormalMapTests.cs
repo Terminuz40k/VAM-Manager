@@ -51,6 +51,7 @@ public class NormalMapTests(ITestOutputHelper output)
     [InlineData(3, NormalConvention.OpenGL)]
     [InlineData(4, NormalConvention.OpenGL)]
     [InlineData(3, NormalConvention.DirectX)]
+    [InlineData(4, NormalConvention.DirectX)]
     public void Untouched_8_bit_map_round_trips_bit_identical(int channels, NormalConvention convention)
     {
         // Random bytes include gutter black, nz < 0 and far-from-unit vectors: the worst case.
@@ -89,7 +90,7 @@ public class NormalMapTests(ITestOutputHelper output)
     {
         const int w = 64, h = 48;
         var source = RandomRgb(w, h, 3, 5);
-        var map = NormalMap.Decode(source);
+        var map = NormalMap.Decode(source, NormalConvention.OpenGL);
         var slopes = map.Slopes();
         for (var y = 10; y < 20; y++)
         {
@@ -144,6 +145,26 @@ public class NormalMapTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void VaM_normal_maps_default_to_green_down_everywhere()
+    {
+        // SPEC O5: real VaM skins are integrable only with green = -V.
+        Assert.Equal(NormalConvention.DirectX, NormalDefaults.VaM);
+        Assert.Equal("directx", NormalDefaults.VaMName);
+
+        // A surface that rises toward the top of the image (+v) tilts its normals toward -v, down
+        // the image: with green = -V the green channel is above 0.5, and the plain Decode/Encode
+        // defaults must agree with that.
+        var slopes = new PlanarImage(4, 4, 2);
+        Array.Fill(slopes[1], 0.5f); // q = dh/dv > 0
+        var encoded = NormalSlopes.Encode(slopes);
+        Assert.All(encoded[1], g => Assert.True(g > 0.5f, $"green {g}"));
+        Assert.Equal(encoded[1], NormalSlopes.Encode(slopes, NormalConvention.DirectX)[1]);
+        Assert.Equal(0.5f, NormalSlopes.Decode(encoded)[1][0], 3);
+        Assert.Equal(0.5f, NormalMap.Decode(encoded).Slopes()[1][0], 3);
+        Assert.Equal(NormalConvention.DirectX, new VarManager.Textures.Fill.FillMap(VarManager.Textures.Fill.FillMapKind.Normal, encoded).Convention);
+    }
+
+    [Fact]
     public void Decode_follows_the_spec_formulas_and_clamps_nz()
     {
         var rgb = new PlanarImage(2, 1, 3);
@@ -151,7 +172,7 @@ public class NormalMapTests(ITestOutputHelper output)
         rgb.Set(0, 0, 0, 0.6f);
         rgb.Set(1, 0, 0, 0.3f);
         rgb.Set(2, 0, 0, 0.8f);
-        var slopes = NormalSlopes.Decode(rgb);
+        var slopes = NormalSlopes.Decode(rgb, NormalConvention.OpenGL);
         Assert.Equal(-0.2f / 0.6f, slopes.Get(0, 0, 0), 1e-6f);
         Assert.Equal(0.4f / 0.6f, slopes.Get(1, 0, 0), 1e-6f);
         Assert.Equal(1f / NormalSlopes.MinNz, slopes.Get(0, 1, 0), 1e-4f);
@@ -166,7 +187,7 @@ public class NormalMapTests(ITestOutputHelper output)
     public void DirectX_map_is_the_OpenGL_map_with_green_flipped()
     {
         var slopes = NormalSlopes.FromHeight(BumpHeight(50, 50, 25, 25, 6, 10), 50, 50, 1f);
-        var gl = NormalSlopes.Encode(slopes);
+        var gl = NormalSlopes.Encode(slopes, NormalConvention.OpenGL);
         var dx = NormalSlopes.Encode(slopes, NormalConvention.DirectX);
         for (var i = 0; i < gl[1].Length; i++)
         {
@@ -174,14 +195,14 @@ public class NormalMapTests(ITestOutputHelper output)
             Assert.Equal(1f - gl[1][i], dx[1][i], 1e-6f);
             Assert.Equal(gl[2][i], dx[2][i]);
         }
-        Assert.Equal(NormalSlopes.Decode(gl)[1], NormalSlopes.Decode(dx, NormalConvention.DirectX)[1], new FloatTolerance(1e-5f));
+        Assert.Equal(NormalSlopes.Decode(gl, NormalConvention.OpenGL)[1], NormalSlopes.Decode(dx, NormalConvention.DirectX)[1], new FloatTolerance(1e-5f));
     }
 
     [Fact]
     public void A_bump_tilts_its_normals_outward_in_the_OpenGL_convention()
     {
         // Right of the bump the normal points +x (red > 0.5); above it (+v, smaller row) it points +v (green > 0.5).
-        var rgb = NormalSlopes.Encode(NormalSlopes.FromHeight(BumpHeight(60, 60, 30, 30, 6, 10), 60, 60, 1f));
+        var rgb = NormalSlopes.Encode(NormalSlopes.FromHeight(BumpHeight(60, 60, 30, 30, 6, 10), 60, 60, 1f), NormalConvention.OpenGL);
         Assert.True(rgb.Get(0, 36, 30) > 0.6f);
         Assert.True(rgb.Get(0, 24, 30) < 0.4f);
         Assert.True(rgb.Get(1, 30, 24) > 0.6f);

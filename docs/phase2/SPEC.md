@@ -111,7 +111,7 @@ Fingernails, toenails and lips come straight from the surface map where the mesh
 
 ### 5.2 Normal map representation
 
-- **Decode:** `n = 2·rgb − 1`, OpenGL convention (green = +V). A per-set "DirectX normal map" toggle flips green on decode and encode.
+- **Decode:** `n = 2·rgb − 1`, VaM convention green = −V (DirectX-style, O5; `NormalDefaults.VaM`): green is flipped on decode and encode so slopes are +v-up inside. A per-set "OpenGL normal map" toggle (`opengl`) keeps green as +V for maps made that way.
 - **Slope space:** `p = −nx/nz`, `q = −ny/nz`, with `nz` clamped at ≥ 0.05. Slopes are additive, so frequency separation, blending, filling and strand addition all happen in `(p, q)`.
 - **Encode:** `n = normalize(−p, −q, 1)`, then `rgb = (n + 1)/2`.
 - **Detail normals:** `detail = (p, q) − maskedBlur((p, q), σ_shape)`, with σ_shape = 40 px × s by default. The base layer holds shape: brow ridge, mons, muscle definition. Hair, pores and small moles are in the detail layer.
@@ -151,12 +151,35 @@ Inputs: the original character's body diffuse tiles O (torso, limbs, genitals) a
 - Transform: `x' = μO + (x − μN) · clamp(σO/σN, 0.7, 1.3)` per channel. Option: a joint linear (Monge–Kantorovich) transfer on (a, b) for better hue matching.
 - **Strength** slider 0–1 (default 1) blends between N and the transformed result.
 - The **same transform** applies to every texel of all three tiles. One transform keeps the new set's own torso/limbs/genitals seams matched. Nails are masked out (feathered) and left unchanged. Areolas and mucosa get the transform too; they're only excluded from the statistics.
+- As built (T5-1, job `tone-match`):
+  - Statistics come from the island texels of each tile, eroded by 2 px × s so texels mixed with the gutter don't count; tiles above 2 million texels are sampled on a regular grid. The spread is 1.4826 × MAD.
+  - The joint (a, b) transfer builds each covariance from the robust spreads and the inlier correlation of a and b, and clamps the eigenvalues of the Monge–Kantorovich map to the same 0.7–1.3 range.
+  - "Every texel" means every island texel. The gutter isn't edited: the pad (4.2) is rebuilt from the transformed islands, and gutter beyond the pad stays bit-identical. Otherwise the transform's offset turns a black gutter dark blue.
+  - The nail feather goes outward from the Fingernails and Toenails surfaces over 4 px × s, so every nail texel stays bit-identical.
+  - The genitals tile has no UV data yet (O7). There, a flat background (one colour on at least a quarter of the image border, within 6/255, connected to the border) is left unchanged and kept out of the statistics. `genital_mucosa` is left to the outlier cut.
+  - Edited texels get a triangular dither of one quantization step, seeded by the job.
+  - The genitals background is kept only when its colour is at least ΔE 10 from the median of the rest of the tile. A gutter filled with one flat skin colour is not a background, so every texel is edited. The notes give the background texel count per tile.
+  - The statistics are refused (nothing written) when they can't be one skin: mean L outside 10..97, a robust spread above 20 or an L spread below 0.25, or fewer than 70% of samples kept by the outlier cut. That catches a gutter counted as skin when there is no UV data.
+  - Outputs are written only after every tile and the result statistics succeeded.
+  - The dither stream comes from the tile name.
+  - When the joint transfer falls back to separate scales (a degenerate covariance), the report notes it.
+  - The job writes `tone-report.json` with the statistics of O, N and the result, the mean-colour ΔE before and after, and the transform.
+  - **Measuring the acceptance on a real set (T5-1).** A real tanned set and a pale original are different textures, so per-texel ΔE between them measures detail, not tone. Measure on each set's own skin mask (islands minus nails, feather, areola and mucosa, minus outliers): the ΔE between the robust means (the report's `meanDeltaE.resultToOriginal`), plus the per-channel spreads and, ideally, the L/a/b histograms of the output against the original. Per-texel ΔE is only meaningful for a synthetic tan made from the original itself.
 
 ### 6.2 Spatial mode
 
 - `out = base(O) + detail(N)`, with masked frequency separation (5.1) per tile at σ_tone = 60 px × s.
 - This carries the original's tone distribution across (blush, tan lines or none) and drops the new set's tan lines. Large blotches in O carry across too, which is why it isn't the default.
 - **Mix** slider between global and spatial (default 0 = global only).
+- As built (T5-2, job `tone-match`, parameters `mode`, `mix`, `spatialSigma`):
+  - `mode: spatial` sets mix 1 by default; `mix` 0..1 blends the global and spatial results in Lab per texel. Mix 0 is the T5-1 path, byte-identical; mix 1 takes the spatial result alone. `mode: global` with a mix above 0, `mode: spatial` with mix 0 and `spatialSigma` in the global mode are refused.
+  - The base is a masked low-pass in Lab **per UV island**, not per tile: each island is blurred on its own by normalized convolution, in its bounding box grown by the kernel radius (the same result as a full-tile masked blur with only that island's weight). So neither the gutter nor a neighbouring island bleeds into a texel's base, however strongly coloured. Nail surfaces take no part (their texels stay bit-identical through the keep weight, as in 6.1); the nail feather does. A tile without UV data (genitals, O7, or `withoutUvSet`) is one region minus its flat background.
+  - Computed as `N + strength · (base(O) − base(N))`, which is `base(O) + detail(N)` at strength 1. The shift is 0 where O or N has no region.
+  - σ_tone is `spatialSigma` (default 60, 4..512) × s.
+  - Only island texels are edited, then re-padded, as in 6.1. The dither, the nail keep weight, the plausibility checks and the buffered outputs are those of 6.1.
+  - O and N tiles must be the same size in the spatial mode (refused otherwise); resizing one to the other is not built.
+  - The report gets `mix` and `spatialSigma`, and `mode` is `global`, `spatial` or `mix`. A global run's report is unchanged.
+  - Measured on a synthetic tan with a tan line (a paler band on the torso) of the samples' reference skin at 2048: low-pass ΔE to the original over the skin mask 1.55 global → 0.07 spatial (torso 2.83 → 0.10), high-pass ΔE to the new set 0.44, mean ΔE to the original 1.75 → 0.52.
 
 ### 6.3 Check
 
@@ -173,6 +196,17 @@ Runs after tone match. Inputs: the kept face tile maps (from the character) and 
 3. Spread the correction into each side with a smooth falloff over distance d from the seam (smoothstep from 1 at the seam to 0 at D = 120 px × s). Face side gets `+α·Δ`, torso side gets `−(1−α)·Δ`. Default face share α = 0.7.
 4. Nearest-seam lookup uses a distance transform that stores the nearest seam sample per texel.
 5. Upgrade path, only if 3–4 shows artifacts: solve for the correction as a Poisson membrane (T10-3).
+
+As built (T6-1, job `neck-seam`, `src/VarManager.Textures/NeckSeam/`):
+
+- Every `face|torso` sample is leveled (neck, ear and hairline parts), so the whole face border moves together; the check measures the `neck` part.
+- **Distances are 3D on the mesh**, not in UV. Band, nearest sample and falloff all use the 3D distance from each texel's surface point to the nearest seam sample (a k-d tree over the samples). UV cuts inside a tile (ears and scalp, scalp and neck) join two points that are the same on the mesh, so both sides of a cut get the same weight and Δ. Measuring in UV added steps of up to 4.7 ΔE on those cuts.
+- **Each tile keeps its own scale**: band and D are × s texels of that tile, turned into mm through the tile's own texel size along the seam. The face tile is denser, so the face side reaches 120 × s face texels and the kept face stays as it was beyond that. A cut inside one tile has both sides at that tile's scale, so it stays continuous.
+- Base layer: a masked Gaussian (σ = band) over the seam's own islands. A sample's band is the texels of its own island within the band whose nearest sample it is. Samples with an empty band take Δ from the smoothing.
+- Smoothing along the seam uses 3D distance between samples, with σ = 20 px × s, so seam parts and branches join without an arc-length order.
+- Gutter texels within 64 px × s of an island take the correction of their nearest island texel, faded by 1 − smoothstep(distance / 64 px × s); farther gutter is left alone. Many maps paint skin into the gutter, and a gutter left at the old tone shows at lower mip levels. Then the edit is re-padded, and only gutter texels whose nearest island texel was edited take the padded value. Everything else stays bit-identical.
+- Specular and gloss maps given with the diffuse take the same geometry, per channel in their stored values; alpha is never touched.
+- **Check** (`SeamCheck`, reusable for any seam, for example T5-3's): per seam sample, the mean of the first few texels inward on each side's tile (bilinear, along the seam's inward direction), in Lab, ΔE76 between the sides, averaged. It reads the texels, not the leveling's own band means. The report gives it at 4 × s texels deep and at 1 texel (the partner texels). It also gives the 1-texel step on every other face/torso seam within the falloff, which must not grow by more than 0.5 on average.
 
 ### 7.2 Detail and normal leveling
 
@@ -191,7 +225,7 @@ The VaM storable IDs and parameter names for skin materials are found in T0-2 fr
 
 ### 7.4 Check: seam strip
 
-The `seam-strip` sheet straightens the neck seam. For each seam sample t, it draws the band from the face tile above and the band from the torso tile below, next to each other. Any color or detail mismatch shows as a horizontal line. Before and after are shown stacked, with a ΔE plot along t.
+The seam strip sheet (`SeamStrip`; the `neck-seam` job writes it with `strip: true`) straightens the neck seam. For each seam sample t, it draws the band from the face tile above and the band from the torso tile below, next to each other. Any color or detail mismatch shows as a horizontal line. Before and after are shown stacked, with a ΔE plot along t.
 
 ## 8. Cleanup: diffuse and normal (goals 2, 3a, 3b)
 
@@ -385,7 +419,7 @@ All package paths point under `Custom/Atom/Person/Textures/`. For a loose local 
 | O7 | Which genitalia mesh and UV layout does VaM use for the genitals tile? The user's `VAM Template for G2 Genitalia` PSD and the "GENS" vs "GENS HIGH RES" templates are the starting point. | T11-8 | genitals tile = converted torso tile (current stopgap) |
 | O3 | ~~Texture slots per zone, path format, skin material storables~~ Answered in T0-2: `textures` → `<zone><Map>Url`, `skin` parameters, package path forms (12.1). **Escalated:** the path form for loose local files wasn't in the data. Check in VaM: save an appearance preset that uses a texture from `Custom/Atom/Person/Textures/` and see how the `textures` storable writes the path (expected `Custom/Atom/Person/Textures/...`); note whether it is relative to the VaM folder or to the preset's own folder. T8-2's user check covers it too. | T0-2, user check | — |
 | O4 | Does VaM load 16-bit PNG correctly? | T8-2, user test (moved from T1-1: 16-bit output is a developer option in `vmtex resave --16` until then) | 8-bit output only |
-| O5 | VaM normal map convention (assumed OpenGL, green = +V). **Open:** T1-3 writes test maps `out/review/T1-3/o5-domes-opengl.png` and `o5-domes-directx.png` (a grid of raised domes; `VM_REVIEW=1 dotnet test --filter O5`). Check in VaM: load each as the torso normal map, light from above, and note which one shows the domes raised (bright on top) rather than sunken. | T1-3, user test | flip default |
+| O5 | VaM normal map convention. **Closed (VM-232): green = −V (DirectX-style), now the default (`NormalDefaults.VaM`).** Measured on real VaM skin normal maps instead of in VaM: a real surface's slope field is curl-free, so the convention that makes the decoded slopes integrable is the right one. Two independent sets of VaM skin normal maps (torso, face, limbs each) all chose green = −V; the ratio of curl energy to divergence energy was 8× and 180× lower on the torso maps (4×/15× face, 4×/1.5× limbs). The method was checked on synthetic maps encoded both ways (it picks the right one with a ratio over 10⁴). The T1-3 dome maps (`o5-domes-*.png`) can still confirm it in VaM: the DirectX one should look raised. | T1-3, VM-232 | done |
 | O6 | ~~ImageSharp license acceptable?~~ Answered in T0-1: no ImageSharp; WPF's built-in codecs (section 2). | — | — |
 
 ## 14. User gates

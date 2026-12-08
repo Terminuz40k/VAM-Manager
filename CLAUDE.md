@@ -216,6 +216,7 @@ When you do:
 - List the files you expect to change first. Stop and tell the user if another open PR touches them.
 - A change to a shared contract goes in its own small PR first.
 - Worktrees have no `samples/`: set `VM_SAMPLES` to the main checkout's `samples` folder, and report any test that skipped.
+- Timing limits in tests (for example the 4K harmonic fill) are only asserted with `VM_PERF=1` on an idle machine; a normal run only logs the time.
 - Build and run the tests for each. Have a separate agent that didn't write the code review each PR.
 - If many items are already In Review, help clear those before starting new ones.
 
