@@ -1173,7 +1173,7 @@ Acceptance criteria:
 - [x] Notes survive rescans, new versions, archiving and moves
 - [x] Notes are included in the plugin export and shown in the plugin's look detail (additive bridge field)
 
-Built (D16-2): `note` (every version) and `versionNotes` (by version number) per package in `user.json`, both left out when empty, so no schema change. A version's own note shows instead of the shared one; saving without "Only for vN" makes it the shared note again. The context menu's **Add note…** / **Edit note…** opens a note editor above the list for the whole selection; **Clear note** clears the note that shows on each selected package. The plugin index gets `note` per look; the plugin shows it in the look detail and its search matches it.
+Built (D16-2): `note` (every version) and `versionNotes` (by version number) per package in `user.json`, both left out when empty, so no schema change. A version's own note shows instead of the shared one; saving without "Only for vN" makes it the shared note again. The context menu's **Add note…** / **Edit note…** opens a note editor above the list for the whole selection; **Clear note** clears the note that shows on each selected package. The plugin index gets `note` per look; the plugin shows it in the look detail and its search matches it. A note typed in the pane or the list editor is saved when you move to another package (Esc cancels). From this version on, `user.json` keeps fields it doesn't know (written by a newer version) when it saves. Going back to 0.9.6 or older loses notes; `backups\` keeps a copy.
 
 ### D17: Package Builder
 

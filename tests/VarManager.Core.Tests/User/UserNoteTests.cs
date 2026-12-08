@@ -159,6 +159,57 @@ public class UserNoteTests : IDisposable
         Assert.Equal("three", store.Note("Kestrel.Hana", 3));
     }
 
+    [Fact]
+    public void A_version_note_under_a_key_that_is_not_a_number_is_skipped_and_the_rest_loads()
+    {
+        Directory.CreateDirectory(DataFolder);
+        File.WriteAllText(Path.Combine(DataFolder, UserStore.FileName), """
+            { "schemaVersion": 1, "packages": {
+                "Kestrel.Hana": { "favorite": true, "note": "shared", "versionNotes": { "latest": "typo", "02": "two" } },
+                "Gale.Bob": { "rating": 3 } } }
+            """);
+
+        var store = new UserStore(DataFolder);
+        var result = store.Load();
+
+        Assert.Equal(DataFileLoadStatus.Loaded, result.Status);
+        Assert.True(store.IsFavorite("Kestrel.Hana"));
+        Assert.Equal(3, store.Rating("Gale.Bob"));
+        Assert.Equal("two", store.Note("Kestrel.Hana", 2));
+        Assert.Equal("shared", store.Note("Kestrel.Hana", 1));
+        Assert.Contains(store.LoadWarnings, w => w.Contains("Kestrel.Hana") && w.Contains("latest"));
+
+        // Saving keeps the odd key as it was, so a hand edit is never lost.
+        store.SetRating(["Kestrel.Hana"], 2);
+        Assert.Contains("\"latest\": \"typo\"", File.ReadAllText(Path.Combine(DataFolder, UserStore.FileName)));
+    }
+
+    [Fact]
+    public void Fields_from_a_newer_version_survive_a_load_and_save()
+    {
+        Directory.CreateDirectory(DataFolder);
+        File.WriteAllText(Path.Combine(DataFolder, UserStore.FileName), """
+            { "schemaVersion": 1,
+              "packages": {
+                "Kestrel.Hana": { "favorite": true, "sortType": { "type": "Hair", "since": 3 } },
+                "Gale.Bob": { "futureFlag": true } },
+              "futureRoot": [ 1, "two", { "three": 3 } ] }
+            """);
+        var store = Store();
+
+        store.SetRating(["Kestrel.Hana"], 4);
+        store.SetFavorite(["Velvet.Noor"], true);
+
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(DataFolder, UserStore.FileName)))!;
+        Assert.Equal("""{"type":"Hair","since":3}""", saved["packages"]!["Kestrel.Hana"]!["sortType"]!.ToJsonString());
+        Assert.True(saved["packages"]!["Gale.Bob"]!["futureFlag"]!.GetValue<bool>());
+        Assert.Equal("""[1,"two",{"three":3}]""", saved["futureRoot"]!.ToJsonString());
+        // An entry holding only newer fields isn't "empty", so clearing a mark there keeps it.
+        store.SetFavorite(["Gale.Bob"], false);
+        Assert.True(Store().LoadResult is not null);
+        Assert.Contains("futureFlag", File.ReadAllText(Path.Combine(DataFolder, UserStore.FileName)));
+    }
+
     /// <summary>
     /// Notes are keyed by Creator.Package, not by file: a rescan, a new version, archiving or a move
     /// to another folder gives the same package id, so the note follows.

@@ -25,10 +25,8 @@ public sealed class NoteEditorViewModel : ObservableObject
         Rows = rows;
         _save = save;
         _close = close;
-        var notes = rows.Select(r => r.Note).Distinct().ToList();
-        IsMixed = notes.Count > 1;
-        _text = _savedText = IsMixed ? "" : notes.FirstOrDefault() ?? "";
-        _versionOnly = _savedVersionOnly = rows.Count == 1 && rows[0].HasOwnNote;
+        _text = _savedText = "";
+        ReadRows();
         SaveCommand = new RelayCommand(Save, () => IsDirty);
         ClearCommand = new RelayCommand(Clear, () => Rows.Any(r => r.HasNote) || _text.Length > 0);
         CancelCommand = new RelayCommand(Cancel);
@@ -43,7 +41,34 @@ public sealed class NoteEditorViewModel : ObservableObject
     public string Title => Rows.Count == 1 ? $"Note for {Rows[0].Creator}.{Rows[0].Package}" : Header;
 
     /// <summary>The selected packages have different notes, so the box starts empty.</summary>
-    public bool IsMixed { get; }
+    public bool IsMixed
+    {
+        get => _isMixed;
+        private set
+        {
+            if (SetProperty(ref _isMixed, value))
+                OnPropertyChanged(nameof(MixedText));
+        }
+    }
+
+    private bool _isMixed;
+
+    /// <summary>
+    /// Shows the rows' notes as they are now, after a change made elsewhere (the context menu, another
+    /// version's pane). Unsaved typing is left alone.
+    /// </summary>
+    public void Refresh()
+    {
+        if (!IsDirty)
+            ReadRows();
+    }
+
+    private void ReadRows()
+    {
+        var notes = Rows.Select(r => r.Note).Distinct().ToList();
+        IsMixed = notes.Count > 1;
+        Saved(IsMixed ? "" : notes.FirstOrDefault() ?? "", Rows.Count == 1 && Rows[0].HasOwnNote);
+    }
 
     public string? MixedText => IsMixed ? "The selected packages have different notes. Saving gives them all this note." : null;
 

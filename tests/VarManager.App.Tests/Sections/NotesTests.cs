@@ -244,4 +244,126 @@ public sealed class NotesTests : IDisposable
         _library.AllVersions = true;
         Assert.All(_library.Rows.Where(r => r.Package == "Hana"), r => Assert.Equal("keep for later", r.Note));
     }
+
+    [Fact]
+    public void The_list_editor_stays_open_when_the_list_is_re_sorted_or_reapplied()
+    {
+        Select("Hana", "Noor");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "typing";
+
+        _library.SortBy(LibrarySectionViewModel.SizeColumn);
+        _library.SortBy(LibrarySectionViewModel.PackageColumn);
+        _user.SetFavorite(["Gale.Bob"], true);
+
+        Assert.True(_library.IsNoteEditorOpen);
+        Assert.Equal("typing", _library.NoteEditor!.Text);
+    }
+
+    [Fact]
+    public void A_new_selection_saves_what_was_typed_in_the_list_editor()
+    {
+        Select("Hana", "Noor");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "typed, then clicked elsewhere";
+
+        Select("Bob");
+
+        Assert.False(_library.IsNoteEditorOpen);
+        Assert.Equal("typed, then clicked elsewhere", Row("Hana").Note);
+        Assert.Equal("typed, then clicked elsewhere", Row("Noor").Note);
+        Assert.False(Row("Bob").HasNote);
+    }
+
+    [Fact]
+    public void A_filter_that_hides_an_edited_package_saves_and_closes_the_editor()
+    {
+        Select("Hana");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "saved on the way out";
+
+        _library.SearchText = "Noor";
+
+        Assert.False(_library.IsNoteEditorOpen);
+        Assert.Equal("saved on the way out", _user.Note("Kestrel.Hana", 1));
+    }
+
+    [Fact]
+    public void Esc_cancels_without_saving_even_with_text_typed()
+    {
+        Select("Hana");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "never mind";
+
+        _library.NoteEditor.CancelCommand.Execute(null);
+        Select("Noor");
+
+        Assert.Null(_user.Note("Kestrel.Hana", 1));
+    }
+
+    [Fact]
+    public void Moving_the_detail_pane_to_another_package_saves_the_typed_note()
+    {
+        var editor = Pane("Hana");
+        editor.Text = "not saved by hand";
+
+        Select("Noor");
+
+        Assert.Equal("not saved by hand", _user.Note("Kestrel.Hana", 1));
+        Assert.Equal("not saved by hand", Row("Hana").Note);
+        Assert.False(Row("Noor").HasNote);
+        Assert.Equal("", Assert.IsType<PackageDetailViewModel>(_library.Detail).NoteEditor!.Text);
+    }
+
+    [Fact]
+    public void The_detail_pane_shows_a_note_changed_from_the_context_menu()
+    {
+        var pane = Pane("Hana");
+
+        // The context menu works on the selection, which is the package the pane shows.
+        _library.EditNote();
+        _library.NoteEditor!.Text = "from the menu";
+        _library.NoteEditor.SaveCommand.Execute(null);
+        Assert.Same(pane, Assert.IsType<PackageDetailViewModel>(_library.Detail).NoteEditor);
+        Assert.Equal("from the menu", pane.Text);
+        Assert.False(pane.IsDirty);
+
+        _library.ClearNote();
+        Assert.Equal("", pane.Text);
+
+        // Unsaved typing in the pane is left alone.
+        pane.Text = "mine";
+        _user.SetNote([("Kestrel.Hana", 1)], "from elsewhere");
+        Assert.Equal("mine", pane.Text);
+    }
+
+    [Fact]
+    public void Unreadable_packages_get_no_note_and_the_user_is_told()
+    {
+        _library.Load(new PackageIndex(
+        [
+            Rec("Kestrel.Hana.1", PackageLocation.AddonPackages),
+            new IndexRecord { Path = Path.Combine(Addon, "broken.var"), Location = PackageLocation.AddonPackages, Unreadable = true, Reason = "Not a zip" },
+        ]));
+        var broken = _library.Rows.Single(r => r.IsUnreadable);
+        _library.Selection.Clear();
+        _library.Selection.Select([broken, Row("Hana")]);
+
+        _library.EditNote();
+        _library.NoteEditor!.Text = "note";
+        _library.NoteEditor.SaveCommand.Execute(null);
+
+        Assert.Equal("note", Row("Hana").Note);
+        Assert.False(broken.HasNote);
+        Assert.Contains("unreadable", _library.Notice);
+
+        _library.Selection.Clear();
+        _library.Selection.Select([broken]);
+        _library.DismissNoticeCommand.Execute(null);
+        _library.EditNote();
+        _library.NoteEditor!.Text = "nope";
+        _library.NoteEditor.SaveCommand.Execute(null);
+        Assert.True(_library.IsNoteEditorOpen);
+        Assert.Contains("can't have a note", _library.Notice);
+    }
 }

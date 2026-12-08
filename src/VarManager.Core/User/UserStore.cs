@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using VarManager.Core.Data;
 using VarManager.Core.Shared;
@@ -29,15 +31,23 @@ public sealed class PackageUserData
     public string? Note { get; set; }
 
     /// <summary>
-    /// Notes for one version only (D16-2), by version number. A version's own note shows instead of
-    /// <see cref="Note"/>. Null (and left out of the file) when there are none.
+    /// Notes for one version only (D16-2), keyed by the version number as text ("3"). A version's own
+    /// note shows instead of <see cref="Note"/>. Null (and left out of the file) when there are none.
+    /// A key that isn't a version number (a hand edit) is kept as it is but never shown.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public Dictionary<int, string>? VersionNotes { get; set; }
+    public Dictionary<string, string>? VersionNotes { get; set; }
+
+    /// <summary>
+    /// Fields written by a newer version of the app, kept as they are so loading and saving here
+    /// doesn't drop them (forward compatibility).
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 
     [JsonIgnore]
     public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0 && !BundleAccepted && !Hidden
-        && Note is null && VersionNotes is not { Count: > 0 };
+        && Note is null && VersionNotes is not { Count: > 0 } && Extra is not { Count: > 0 };
 }
 
 /// <summary>A tag and how many packages carry it.</summary>
@@ -124,6 +134,10 @@ public sealed class UserFile : IVersionedData
 
     /// <summary>The strip log (D11-3) by Creator.Package, oldest first.</summary>
     public Dictionary<string, List<StripRecord>> Strips { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Fields written by a newer version of the app, kept as they are (forward compatibility).</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>
@@ -147,6 +161,9 @@ public sealed class UserStore
 
     public DataFileLoadResult<UserFile>? LoadResult { get; private set; }
 
+    /// <summary>Parts of user.json that were kept but can't be used (a version note under a key that isn't a version number).</summary>
+    public IReadOnlyList<string> LoadWarnings { get; private set; } = [];
+
     public DataFileLoadResult<UserFile> Load()
     {
         var result = DataFile.Load(FilePath, () => new UserFile(), UserFile.CurrentSchemaVersion);
@@ -154,13 +171,14 @@ public sealed class UserStore
         {
             // Deserializing replaces the dictionary, and with it the case-insensitive comparer.
             var packages = new Dictionary<string, PackageUserData>(StringComparer.OrdinalIgnoreCase);
+            var warnings = new List<string>();
             foreach (var (id, data) in result.Value.Packages ?? [])
             {
                 if (data is null)
                     continue;
                 data.Tags = (data.Tags ?? []).Select(Normalize).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 data.Note = NormalizeNote(data.Note);
-                data.VersionNotes = TidyVersionNotes(data.VersionNotes);
+                data.VersionNotes = TidyVersionNotes(id, data.VersionNotes, warnings);
                 packages[id] = data;
             }
             result.Value.Packages = packages;
@@ -186,6 +204,9 @@ public sealed class UserStore
                     StringComparer.OrdinalIgnoreCase);
             _file = result.Value;
             LoadResult = result;
+            LoadWarnings = warnings;
+            foreach (var warning in warnings)
+                System.Diagnostics.Trace.WriteLine("user.json: " + warning);
         }
         return result;
     }
@@ -569,7 +590,7 @@ public sealed class UserStore
 
     /// <summary>Whether this version has a note of its own, rather than the note for every version.</summary>
     public bool HasVersionNote(string? packageId, int? version) =>
-        version is { } v && Read(packageId, d => d.VersionNotes?.ContainsKey(v) == true);
+        version is { } v && Read(packageId, d => d.VersionNotes?.ContainsKey(Key(v)) == true);
 
     /// <summary>The note for every version of the package; null when there is none.</summary>
     public string? SharedNote(string? packageId) => Read(packageId, d => d.Note);
@@ -601,30 +622,32 @@ public sealed class UserStore
 
     private static void SetNoteOn(PackageUserData d, int? version, string? note, bool versionOnly)
     {
-        var hasOwn = version is { } v0 && d.VersionNotes?.ContainsKey(v0) == true;
+        var hasOwn = version is { } v0 && d.VersionNotes?.ContainsKey(Key(v0)) == true;
         if (note is null)
         {
             if (hasOwn)
-                d.VersionNotes!.Remove(version!.Value);
+                d.VersionNotes!.Remove(Key(version!.Value));
             else
                 d.Note = null;
         }
         else if (versionOnly && version is { } v)
         {
-            (d.VersionNotes ??= [])[v] = note;
+            (d.VersionNotes ??= [])[Key(v)] = note;
         }
         else
         {
             d.Note = note;
             if (hasOwn)
-                d.VersionNotes!.Remove(version!.Value);
+                d.VersionNotes!.Remove(Key(version!.Value));
         }
         if (d.VersionNotes is { Count: 0 })
             d.VersionNotes = null;
     }
 
     private static string? NoteOf(PackageUserData d, int? version) =>
-        version is { } v && d.VersionNotes is { } notes && notes.TryGetValue(v, out var own) ? own : d.Note;
+        version is { } v && d.VersionNotes is { } notes && notes.TryGetValue(Key(v), out var own) ? own : d.Note;
+
+    private static string Key(int version) => version.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Trims a note and unifies line breaks; null when nothing is left. Inner spacing is kept.</summary>
     public static string? NormalizeNote(string? note)
@@ -633,11 +656,29 @@ public sealed class UserStore
         return text.Length == 0 ? null : text;
     }
 
-    private static Dictionary<int, string>? TidyVersionNotes(Dictionary<int, string>? notes)
+    /// <summary>
+    /// Drops blank version notes and writes version keys plainly ("03" becomes "3"). A key that isn't a
+    /// version number is kept untouched, so nothing is lost, but it never shows; it is reported.
+    /// </summary>
+    private static Dictionary<string, string>? TidyVersionNotes(string packageId, Dictionary<string, string>? notes, List<string> warnings)
     {
         if (notes is null)
             return null;
-        var tidy = notes.Select(n => (n.Key, Text: NormalizeNote(n.Value))).Where(n => n.Text is not null).ToDictionary(n => n.Key, n => n.Text!);
+        var tidy = new Dictionary<string, string>();
+        foreach (var (key, value) in notes)
+        {
+            if (NormalizeNote(value) is not { } text)
+                continue;
+            if (int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version))
+            {
+                tidy[Key(version)] = text;
+            }
+            else
+            {
+                tidy[key] = text;
+                warnings.Add($"{packageId}: version note under \"{key}\" skipped, it isn't a version number.");
+            }
+        }
         return tidy.Count == 0 ? null : tidy;
     }
 

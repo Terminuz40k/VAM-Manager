@@ -155,9 +155,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             UpdateSelectionTags();
             UpdateSelectionCollections();
             UpdateDetail();
-            // The editor above the list is for the packages it was opened on.
-            if (_noteEditor is not null && !_noteEditor.Rows.SequenceEqual(Selection.SelectedItems))
-                NoteEditor = null;
+            // The editor above the list is for the packages it was opened on: a new selection (or a
+            // filter that hides one of them) closes it, saving what was typed. Re-sorting doesn't.
+            if (_noteEditor is { } editor && !SamePackages(editor.Rows, Selection.SelectedItems))
+                CloseNoteEditor(save: true);
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         };
         CopyNamesCommand = new RelayCommand(
@@ -226,6 +227,20 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     public bool IsNoteEditorOpen => _noteEditor is not null;
 
+    /// <summary>Closes the editor above the list; with <paramref name="save"/>, unsaved text is saved first (Esc cancels instead).</summary>
+    private void CloseNoteEditor(bool save)
+    {
+        var editor = _noteEditor;
+        // Closed before saving: the save re-filters the list, which reports a selection change again.
+        NoteEditor = null;
+        if (save && editor is { IsDirty: true })
+            editor.Save();
+    }
+
+    /// <summary>The same files, in any order (rows are rebuilt on a rescan, so compare by path).</summary>
+    private static bool SamePackages(IReadOnlyList<PackageRowViewModel> a, IReadOnlyList<PackageRowViewModel> b) =>
+        a.Count == b.Count && a.Select(r => r.Path).ToHashSet(Text).SetEquals(b.Select(r => r.Path));
+
     public void EditNote()
     {
         if (CanMark)
@@ -247,9 +262,20 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     {
         if (_user is null)
             return false;
+        // An unreadable file has no Creator.Package to keep a note under.
+        var unreadable = rows.Count(r => r.Record.PackageId is null);
+        var targets = rows.Where(r => r.Record.PackageId is not null).Select(r => (r.Record.PackageId!, r.Version)).ToList();
+        if (unreadable > 0)
+        {
+            Notice = targets.Count == 0
+                ? (rows.Count == 1 ? "This package is unreadable, so it can't have a note." : "These packages are unreadable, so they can't have a note.")
+                : $"The note was saved, except on {unreadable:N0} unreadable {(unreadable == 1 ? "package" : "packages")}, which can't have a note.";
+        }
+        if (targets.Count == 0)
+            return false;
         try
         {
-            _user.SetNote(rows.Where(r => r.Record.PackageId is not null).Select(r => (r.Record.PackageId!, r.Version)).ToList(), note, versionOnly);
+            _user.SetNote(targets, note, versionOnly);
             OnPropertyChanged(nameof(EditNoteText));
             return true;
         }
@@ -533,6 +559,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 ApplyNote(row);
             }
         }
+        // D16-2: an open note editor that has no unsaved text shows the note as it is now.
+        if (Detail is PackageDetailViewModel { NoteEditor: { } paneNote })
+            paneNote.Refresh();
+        _noteEditor?.Refresh();
         RefreshTags();
         RefreshCollections();
         UpdateSelectionTags();
@@ -1544,12 +1574,17 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         // The selection model reports a change on every filter; keep the pane when it shows the same package.
         if (Selection.Count == 1 && Detail is PackageDetailViewModel shown && shown.Row == Selection.SelectedItems[0])
             return;
+        var leaving = (Detail as PackageDetailViewModel)?.NoteEditor;
         Detail = Selection.Count switch
         {
             0 => null,
             1 => new PackageDetailViewModel(Selection.SelectedItems[0], _graph, Open, CopyNamesCommand, ShowInExplorerCommand, this),
             _ => new SelectionDetailViewModel(Selection.Count, SelectedSize, CopyNamesCommand, this),
         };
+        // D16-2: a note typed in the pane is saved when the pane moves to another package, not dropped.
+        // After the new pane is set: the save re-filters the list, which comes back here.
+        if (leaving is { IsDirty: true })
+            leaving.Save();
     }
 
     /// <summary>An extra condition on top of search and filters, for callers that narrow the list; null for none.</summary>

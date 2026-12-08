@@ -948,7 +948,7 @@ namespace VarManager.Plugin
             text.Append(look.FullName).Append('\n');
             text.Append(LookTile.Text(look, PresetOf(look))).Append("\n\n");
             if (!string.IsNullOrEmpty(look.Note))
-                text.Append("Note: ").Append(look.Note).Append("\n\n");
+                text.Append("Note: ").Append(PluginText.Note(look.Note)).Append("\n\n");
             text.Append("Why it's a look: ").Append(look.LookReason).Append('\n');
             text.Append("Size: ").Append((look.Size / 1048576.0).ToString("N1", CultureInfo.InvariantCulture)).Append(" MB\n");
             text.Append("Appearance presets: ").Append(look.AppearancePresets).Append('\n');
