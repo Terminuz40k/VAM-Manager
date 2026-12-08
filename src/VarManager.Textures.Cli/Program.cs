@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using VarManager.Core.Packages;
 using VarManager.Textures.Color;
 using VarManager.Textures.Jobs;
+using VarManager.Textures.Masks;
 
 namespace VarManager.Textures.Cli;
 
@@ -32,6 +33,14 @@ public static class Program
                      write a job file (to stdout without --save); types: {types}
           vmtex resave <input>... --out <folder> [--16] [--packages <folder>]
                      run a resave job directly: each input saved again as PNG (8-bit, or 16-bit)
+          vmtex mask generate --figure <Genesis2Female.dsf> --uv <UV set .dsf> --tile <face|torso|limbs>
+                     [--mask <name>]... [--res 4096] [--rules <file>] [--cache <folder>] --out <folder>
+                     region masks from the 3D rules (all of the tile's masks without --mask)
+          vmtex mask mirror <mask.png> --figure <.dsf> --uv <.dsf> --tile <tile> [--mode add|replace|only]
+                     [--from left|right] [--cache <folder>] --out <folder>
+                     mirror a mask to the other side of the body through the 3D surface
+          vmtex mask combine <mask.png> <painted.png>... --op add|subtract|replace --out <folder>
+                     apply hand-painted masks to a mask
 
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
@@ -50,6 +59,7 @@ public static class Program
                 "run" when options.Positional.Count == 1 => Run(options),
                 "job" when options.Positional.Count >= 2 && options.Positional[0].Equals("new", StringComparison.OrdinalIgnoreCase) => NewJob(options),
                 "resave" when options.Positional.Count >= 1 => Resave(options),
+                "mask" when options.Positional.Count >= 1 => Mask(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -109,6 +119,50 @@ public static class Program
         if (options.Has("--16"))
             job.Parameters["bitDepth"] = 16;
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>vmtex mask generate|mirror|combine: builds the mask job (logic in VarManager.Textures.Masks) and runs it.</summary>
+    private static int Mask(Options options)
+    {
+        var sub = options.Positional[0].ToLowerInvariant();
+        var rest = options.Positional.Skip(1);
+        var (type, inputs) = sub switch
+        {
+            "generate" or "mirror" => (sub == "generate" ? GenerateMaskJob.TypeName : MirrorMaskJob.TypeName, MaskSources(options).Concat(rest)),
+            "combine" => (CombineMaskJob.TypeName, rest),
+            _ => throw new JobException($"vmtex mask {sub}: use generate, mirror or combine."),
+        };
+        var job = BuildJob(type, inputs, options);
+        foreach (var (option, parameter) in new[] { ("--tile", "tile"), ("--mode", "mode"), ("--from", "from"), ("--op", "op") })
+        {
+            if (options.Value(option) is { } value)
+                job.Parameters[parameter] = value;
+        }
+        foreach (var (option, parameter) in new[] { ("--rules", "rules"), ("--cache", "cache") })
+        {
+            if (options.FullPath(option) is { } value)
+                job.Parameters[parameter] = value;
+        }
+        if (options.Values("--mask").Any())
+            job.Parameters["masks"] = string.Join(",", options.Values("--mask"));
+        if (options.Value("--res") is { } res)
+            job.Parameters["resolution"] = ParamValue(res);
+        if (type == GenerateMaskJob.TypeName && options.Value("--tile") is { } tile)
+        {
+            foreach (var note in MaskSourceFiles.Notes(tile))
+                Console.WriteLine("note: " + note);
+        }
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>The figure and UV set .dsf files, checked first so a missing one is named clearly.</summary>
+    private static string[] MaskSources(Options options)
+    {
+        var figure = options.FullPath("--figure") ?? throw new JobException("Give the figure with --figure: " + MaskSourceFiles.FigureDescription + ".");
+        var uv = options.FullPath("--uv") ?? throw new JobException("Give the UV set with --uv: " + MaskSourceFiles.UvSetDescription + ".");
+        MaskSourceFiles.Require(figure, MaskSourceFiles.FigureDescription);
+        MaskSourceFiles.Require(uv, MaskSourceFiles.UvSetDescription);
+        return [figure, uv];
     }
 
     /// <summary>A job with absolute paths, so the file means the same wherever it's run from.</summary>
