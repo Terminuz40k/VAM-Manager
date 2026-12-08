@@ -12,6 +12,13 @@ public interface IJobHandler
     string Type { get; }
 
     /// <summary>
+    /// The parameter names this job type reads. A job naming any other parameter is refused before
+    /// it runs, so a misspelt name can't silently fall back to a default. Null means not checked;
+    /// new handlers should declare their names.
+    /// </summary>
+    IReadOnlyCollection<string>? ParameterNames => null;
+
+    /// <summary>
     /// Reads the inputs, computes, and writes every result through <see cref="JobContext.Output"/>.
     /// Randomness only from <see cref="JobContext.Seed"/>; no clock, no thread-timing dependent results.
     /// </summary>
@@ -21,13 +28,17 @@ public interface IJobHandler
 /// <summary>What a handler gets: resolved inputs, parameters, seed and the output writer.</summary>
 public sealed class JobContext
 {
-    internal JobContext(JobFile job, IReadOnlyList<JobInput> inputs, JobOutputWriter output)
+    internal JobContext(JobFile job, IReadOnlyList<JobInput> inputs, JobOutputWriter output, string baseFolder)
     {
+        BaseFolder = baseFolder;
         Job = job;
         Inputs = inputs;
         Parameters = new JobParameters(job.Parameters);
         Output = output;
     }
+
+    /// <summary>The folder relative paths in the job are resolved against (the job file's folder).</summary>
+    public string BaseFolder { get; }
 
     /// <summary>The job as run, with paths made absolute.</summary>
     public JobFile Job { get; }
@@ -125,6 +136,9 @@ public sealed class JobRegistry
 
     public static JobRegistry CreateDefault() => new JobRegistry()
         .Register(new ResaveJob())
+        .Register(new UvWireJob())
+        .Register(new SheetJob())
+        .Register(new FillJob())
         .Register(new Masks.GenerateMaskJob())
         .Register(new Masks.MirrorMaskJob())
         .Register(new Masks.CombineMaskJob());
@@ -177,6 +191,13 @@ public static class JobRunner
         var handler = registry.Get(job.Type);
         if (string.IsNullOrWhiteSpace(job.Output))
             throw new JobException("The job has no output folder.");
+        if (handler.ParameterNames is { } known)
+        {
+            var unknown = job.Parameters.Select(p => p.Key)
+                .Where(k => !known.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (unknown.Count > 0)
+                throw new JobException($"Unknown parameter(s) for \"{handler.Type}\": {string.Join(", ", unknown)}. Known: {(known.Count == 0 ? "none" : string.Join(", ", known))}.");
+        }
 
         var resolved = job.Clone();
         resolved.Type = handler.Type;
@@ -186,9 +207,10 @@ public static class JobRunner
         resolved.Inputs = inputs.Select(i => i.Package is { } p ? p.ToString() : i.FilePath!).ToList();
 
         OutputRules.CheckFolder(resolved.Output, inputs.SelectMany(i => i.ProtectedFolders));
+        resolved.ResolvedInputs = inputs.Select(ResolvedInput.Of).ToList();
 
         var writer = new JobOutputWriter(resolved.Output);
-        handler.Run(new JobContext(resolved, inputs, writer));
+        handler.Run(new JobContext(resolved, inputs, writer, Path.GetFullPath(baseFolder)));
         writer.Write("job", ".json", Encoding.UTF8.GetBytes(resolved.ToJson()));
         return new JobResult(resolved, writer.Folder, writer.Files);
     }

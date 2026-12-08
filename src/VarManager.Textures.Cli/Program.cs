@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using VarManager.Core.Packages;
 using VarManager.Textures.Color;
+using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
 
@@ -34,13 +35,27 @@ public static class Program
           vmtex resave <input>... --out <folder> [--16] [--packages <folder>]
                      run a resave job directly: each input saved again as PNG (8-bit, or 16-bit)
           vmtex mask generate --figure <Genesis2Female.dsf> --uv <UV set .dsf> --tile <face|torso|limbs>
-                     [--mask <name>]... [--res 4096] [--rules <file>] [--cache <folder>] --out <folder>
-                     region masks from the 3D rules (all of the tile's masks without --mask)
+                     [--mask <name>]... [--res 4096] [--rules <file>] [--cache <folder>]
+                     [--store <folder> [--uvset <name>] [--look <name>]] --out <folder>
+                     region masks from the 3D rules (all of the tile's masks without --mask), with the
+                     store's painted masks applied on top
           vmtex mask mirror <mask.png> --figure <.dsf> --uv <.dsf> --tile <tile> [--mode add|replace|only]
-                     [--from left|right] [--cache <folder>] --out <folder>
+                     [--from left|right] [--max-distance <cm>] [--cache <folder>] --out <folder>
                      mirror a mask to the other side of the body through the 3D surface
           vmtex mask combine <mask.png> <painted.png>... --op add|subtract|replace --out <folder>
                      apply hand-painted masks to a mask
+          vmtex mask save <painted.png> --store <folder> --uvset <name> [--look <name>] --tile <tile>
+                     --mask <name> --op add|subtract|replace
+                     keep a painted mask in the store (per UV set, or per look); the old one becomes .bak
+          vmtex uv-wire <figure.dsf> <uvset.dsf> [<genitalia.dsf> <genitalia-uvset.dsf>] --tile <name>
+                        --out <folder> [--background <png>] [--resolution <n>] [--cache <folder>] [--no-seams]
+                     UV wireframe and seam overlay of one tile (face, torso, limbs, genitals)
+          vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
+          vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
+          vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
+          vmtex sheet uv <image> <uv.json> [--out <folder>] ...
+                     write a review sheet PNG (default folder out/review/sheet); params: convention,
+                     cell, elevation, maxDeltaE, maxAngle; regions only in a job file
 
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
@@ -60,6 +75,8 @@ public static class Program
                 "job" when options.Positional.Count >= 2 && options.Positional[0].Equals("new", StringComparison.OrdinalIgnoreCase) => NewJob(options),
                 "resave" when options.Positional.Count >= 1 => Resave(options),
                 "mask" when options.Positional.Count >= 1 => Mask(options),
+                "uv-wire" when options.Positional.Count >= 2 => UvWire(options),
+                "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -126,19 +143,21 @@ public static class Program
     {
         var sub = options.Positional[0].ToLowerInvariant();
         var rest = options.Positional.Skip(1);
+        if (sub == "save")
+            return SaveMask(options);
         var (type, inputs) = sub switch
         {
             "generate" or "mirror" => (sub == "generate" ? GenerateMaskJob.TypeName : MirrorMaskJob.TypeName, MaskSources(options).Concat(rest)),
             "combine" => (CombineMaskJob.TypeName, rest),
-            _ => throw new JobException($"vmtex mask {sub}: use generate, mirror or combine."),
+            _ => throw new JobException($"vmtex mask {sub}: use generate, mirror, combine or save."),
         };
         var job = BuildJob(type, inputs, options);
-        foreach (var (option, parameter) in new[] { ("--tile", "tile"), ("--mode", "mode"), ("--from", "from"), ("--op", "op") })
+        foreach (var (option, parameter) in new[] { ("--tile", "tile"), ("--mode", "mode"), ("--from", "from"), ("--op", "op"), ("--look", "look"), ("--uvset", "uvSet") })
         {
             if (options.Value(option) is { } value)
                 job.Parameters[parameter] = value;
         }
-        foreach (var (option, parameter) in new[] { ("--rules", "rules"), ("--cache", "cache") })
+        foreach (var (option, parameter) in new[] { ("--rules", "rules"), ("--cache", "cache"), ("--store", "store") })
         {
             if (options.FullPath(option) is { } value)
                 job.Parameters[parameter] = value;
@@ -147,12 +166,54 @@ public static class Program
             job.Parameters["masks"] = string.Join(",", options.Values("--mask"));
         if (options.Value("--res") is { } res)
             job.Parameters["resolution"] = ParamValue(res);
+        if (options.Value("--max-distance") is { } maxDistance)
+            job.Parameters["maxDistance"] = ParamValue(maxDistance);
         if (type == GenerateMaskJob.TypeName && options.Value("--tile") is { } tile)
         {
             foreach (var note in MaskSourceFiles.Notes(tile))
                 Console.WriteLine("note: " + note);
         }
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>
+    /// vmtex mask save: keeps a painted PNG in the painted mask store (the user's data in app data;
+    /// SPEC 4.3). Not a job: it stores the user's painting, it doesn't compute an output.
+    /// </summary>
+    private static int SaveMask(Options options)
+    {
+        if (options.Positional.Count != 2)
+            throw new JobException("vmtex mask save: give one painted PNG.");
+        string Required(string option) => options.Value(option) ?? throw new JobException($"vmtex mask save: give {option}.");
+        var store = new ManualMaskStore(options.FullPath("--store") ?? throw new JobException("vmtex mask save: give --store."));
+        var tile = Required("--tile");
+        var mask = Required("--mask");
+        MaskRule rule;
+        int side;
+        try
+        {
+            rule = MaskRuleSet.Default.Find(mask, out side);
+        }
+        catch (KeyNotFoundException e)
+        {
+            throw new JobException("vmtex mask save: " + e.Message, e);
+        }
+        if (rule.Sided && side == 0)
+            throw new JobException($"vmtex mask save: {rule.Name} has a left and a right half: use {rule.Name}_L or {rule.Name}_R.");
+        if (!rule.Tiles.Contains(tile, StringComparer.OrdinalIgnoreCase))
+            throw new JobException($"vmtex mask save: mask {mask} is on the {string.Join(" and ", rule.Tiles)} tile, not {tile}.");
+        var op = ManualMasks.ParseOp(Required("--op"));
+        var uvSet = Required("--uvset");
+        var input = JobInput.Resolve(options.Positional[1], Environment.CurrentDirectory, options.FullPath("--packages"));
+        if (input.ProtectedFolders.Any(f => OutputGuard.IsInside(store.Folder, f) || OutputGuard.IsInside(f, store.Folder)))
+            throw new JobRefusedException($"The store {store.Folder} overlaps the painting's folder; keep the store in app data, apart from the files it's made from.");
+        var image = input.LoadImage().Image;
+        if (image.Width != image.Height)
+            throw new JobException($"vmtex mask save: the painting is {image.Width}x{image.Height}; a tile mask is square.");
+        var plane = ManualMasks.ToPlane(image, image.Width);
+        var stored = store.Save(uvSet, options.Value("--look"), tile, mask, op, PlanarImage.FromPlanes(image.Width, image.Height, plane));
+        Console.WriteLine($"stored {stored.Path}");
+        return 0;
     }
 
     /// <summary>The figure and UV set .dsf files, checked first so a missing one is named clearly.</summary>
@@ -165,14 +226,40 @@ public static class Program
         return [figure, uv];
     }
 
+    private static int UvWire(Options options)
+    {
+        var inputs = options.Positional.Concat(options.Values("--background"));
+        var job = BuildJob(UvWireJob.TypeName, inputs, options);
+        job.Parameters["tile"] = options.Value("--tile") ?? throw new JobException("Give a tile with --tile (face, torso, limbs or genitals).");
+        if (options.Value("--resolution") is { } resolution)
+            job.Parameters["resolution"] = ParamValue(resolution);
+        if (options.FullPath("--cache") is { } cache)
+            job.Parameters["cache"] = cache;
+        if (options.Has("--no-seams"))
+            job.Parameters["seams"] = false;
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>Runs a sheet job directly. Without --out the sheet goes to out/review/sheet under the current folder.</summary>
+    private static int Sheet(Options options)
+    {
+        var kind = options.Positional[0].ToLowerInvariant();
+        if (!SheetJob.Kinds.Contains(kind))
+            throw new JobException($"vmtex sheet: kind is {string.Join(", ", SheetJob.Kinds)}, not \"{options.Positional[0]}\".");
+        var output = options.FullPath("--out") ?? Path.GetFullPath(Path.Combine("out", "review", "sheet"));
+        var job = BuildJob(SheetJob.TypeName, options.Positional.Skip(1), options, output);
+        job.Parameters["kind"] = kind;
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
     /// <summary>A job with absolute paths, so the file means the same wherever it's run from.</summary>
-    private static JobFile BuildJob(string type, IEnumerable<string> inputs, Options options)
+    private static JobFile BuildJob(string type, IEnumerable<string> inputs, Options options, string? defaultOutput = null)
     {
         var job = new JobFile
         {
             Type = JobRegistry.CreateDefault().Get(type).Type,
             Inputs = inputs.Select(AbsoluteInput).ToList(),
-            Output = options.FullPath("--out") ?? throw new JobException("Give an output folder with --out."),
+            Output = options.FullPath("--out") ?? defaultOutput ?? throw new JobException("Give an output folder with --out."),
             Packages = options.FullPath("--packages"),
         };
         if (options.Value("--seed") is { } seed)
@@ -205,7 +292,7 @@ public static class Program
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
             return l;
         if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
-            return d;
+            return double.IsFinite(d) ? d : throw new JobException($"\"{text}\" isn't a finite number.");
         if (bool.TryParse(text, out var b))
             return b;
         return text;
@@ -227,7 +314,7 @@ public static class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

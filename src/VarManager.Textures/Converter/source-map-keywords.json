@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "comment": "How the converter decides which image file is which source map and map type (docs/phase2/SPEC.md 15.6 and 15.7). File names are split into words (at separators, lower-to-upper case changes and letter-digit changes) and matched whole and case-insensitively, so every word here is a single word. Codes (short suffixes like D or N) count only as the last word before any numbers. The last word that names a map, and the last word that names a type, decide. A UDIM number (1001-1099) beats the map words on routes with a UDIM table.",
+  "types": [
+    {
+      "type": "diffuse",
+      "words": [ "Diffuse", "Diff", "Color", "Colour", "Col", "Albedo" ],
+      "codes": [ "D", "C", "BC" ]
+    },
+    {
+      "type": "specular",
+      "words": [ "Specular", "Spec", "Specularity", "Reflectivity" ],
+      "codes": [ "S", "SP" ]
+    },
+    {
+      "type": "gloss",
+      "words": [ "Gloss", "Glossy", "Glossiness" ],
+      "codes": [ "G", "GL" ]
+    },
+    {
+      "type": "roughness",
+      "words": [ "Rough", "Roughness" ],
+      "codes": [ "R", "RO", "RGH" ]
+    },
+    {
+      "type": "normal",
+      "words": [ "Normal", "Normals", "NM", "Nrm", "Nml" ],
+      "codes": [ "N", "NRM" ]
+    },
+    {
+      "type": "bump",
+      "words": [ "Bump", "Bmp", "Height", "Heightmap" ],
+      "codes": [ "B", "H" ]
+    }
+  ],
+  "otherComment": "Map types the converter doesn't convert (SPEC 15.7: translucency, SSS, makeup and the like are out of scope). A file whose last type word is one of these is left out.",
+  "other": {
+    "words": [ "SSS", "Subsurface", "Trans", "Translucency", "Transmap", "Opacity", "Alpha", "Cutout", "Mask", "Makeup", "Disp", "Displacement", "AO", "Occlusion", "Cavity", "Detail", "Metal", "Metallic", "Metalness", "Sheen", "Coat", "Topcoat", "Emission", "Thumb", "Thumbnail" ],
+    "codes": [ "SS", "TR" ]
+  },
+  "routesComment": "Per route: the words that name each source map. A word may name one map of a route only.",
+  "routes": [
+    {
+      "id": "g2f",
+      "maps": {
+        "face": [ "Face", "Head" ],
+        "torso": [ "Torso", "Body" ],
+        "limbs": [ "Limbs", "Limb" ]
+      }
+    },
+    {
+      "id": "v4",
+      "maps": {
+        "face": [ "Face", "Head" ],
+        "torso": [ "Torso", "Body" ],
+        "limbs": [ "Limbs", "Limb" ]
+      }
+    },
+    {
+      "id": "g3",
+      "maps": {
+        "head": [ "Head", "Face" ],
+        "body": [ "Body", "Torso" ],
+        "arms": [ "Arms", "Arm" ],
+        "legs": [ "Legs", "Leg" ]
+      }
+    },
+    {
+      "id": "g81",
+      "comment": "G8.1 has a face map and a separate head (scalp) map, so Head can't mean the face here.",
+      "maps": {
+        "face": [ "Face" ],
+        "head": [ "Head", "Scalp" ],
+        "body": [ "Body", "Torso" ],
+        "legs": [ "Legs", "Leg" ],
+        "arms": [ "Arms", "Arm" ]
+      }
+    },
+    {
+      "id": "g9",
+      "maps": {
+        "head": [ "Head", "Face" ],
+        "body": [ "Body", "Torso" ],
+        "arms": [ "Arms", "Arm" ],
+        "legs": [ "Legs", "Leg" ]
+      }
+    }
+  ],
+  "presetChannelsComment": "DAZ material preset (.duf) channels per map type, matched against the channel's id, label or name, case-insensitively. Each list is in priority order: when a surface fills several channels of one type, the first listed wins. 3Delight (DAZ Default), Iray Uber and PBR Skin names. Channels not listed here (translucency, makeup, detail, top coat, ...) are left out.",
+  "presetChannels": [
+    { "type": "diffuse", "channels": [ "diffuse", "Diffuse Color", "Base Color" ] },
+    { "type": "specular", "channels": [ "specular", "Specular Color", "specular_strength", "Specular Strength", "Glossy Color", "Glossy Layered Weight", "Glossy Weight", "Glossy Reflectivity", "Dual Lobe Specular Weight", "Dual Lobe Specular Reflectivity" ] },
+    { "type": "gloss", "channels": [ "glossiness", "Glossiness" ] },
+    { "type": "roughness", "channels": [ "Glossy Roughness", "Specular Lobe 1 Roughness", "Specular Lobe 2 Roughness", "Specular Lobe 2 Roughness Mult" ] },
+    { "type": "normal", "channels": [ "normal", "Normal Map" ] },
+    { "type": "bump", "channels": [ "bump", "Bump Strength" ] }
+  ]
+}

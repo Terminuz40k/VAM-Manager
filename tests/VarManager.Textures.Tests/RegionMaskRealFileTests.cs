@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using VarManager.Textures.Imaging;
+using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
 using VarManager.Textures.Uv;
 using Xunit.Abstractions;
@@ -8,9 +9,13 @@ using Xunit.Abstractions;
 namespace VarManager.Textures.Tests;
 
 /// <summary>
-/// Region masks on the user's own Genesis 2 Female files in samples/ (git-ignored). Returns early
-/// when they're absent. Writes review sheets to out/review/T2-6/ (git-ignored): every generated mask
-/// over VaM's UV template, a front view of the mesh coloured by mask, and the mirror checks.
+/// Region masks on the user's own Genesis 2 Female files in samples/ (git-ignored). Skipped when
+/// samples/ is absent; fails, naming the file, when samples/ is there but a file is missing.
+/// Checks every generated mask's place in 3D against the landmarks (no DAZ-derived numbers in
+/// the test: only relations such as "above the eye" or "within 4 cm of a nipple"). With VM_REVIEW
+/// set, <see cref="WriteReviewSheets"/> writes the overlay sheets to out/review/T2-6/ (or
+/// VM_REVIEW_OUT/T2-6): every mask over VaM's UV template, a front view of the mesh coloured by
+/// mask, and the mirror checks.
 /// </summary>
 public class RegionMaskRealFileTests(ITestOutputHelper output)
 {
@@ -22,14 +27,15 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         (0.7f, 0.2f, 0.85f), (0.05f, 0.75f, 0.75f), (0.9f, 0.3f, 0.6f),
     ];
 
-    private static readonly Lazy<(UvMapSource Source, RegionMaskGenerator Generator)?> Shared = new(() =>
+    private static readonly Lazy<(UvMapSource Source, RegionMaskGenerator Generator)> Shared = new(() =>
     {
-        if (Source() is not { } source)
-            return null;
+        var source = Source();
         return (source, new RegionMaskGenerator(source.Geometry));
     });
 
     private static readonly Dictionary<string, UvTileMaps> MapsByTile = [];
+
+    private static readonly Dictionary<string, float[]> MaskCache = [];
 
     private static string? FindPath(string suffix)
     {
@@ -41,24 +47,40 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
             .FirstOrDefault();
     }
 
-    private static UvMapSource? Source() =>
-        FindPath("Genesis 2/Female/Genesis2Female.dsf") is { } g
-        && FindPath("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") is { } uv
-            ? new UvMapSource(g, uv)
-            : null;
+    /// <summary>The G2F figure and its Base Female UV set from samples/; fails the test when either is missing.</summary>
+    private static UvMapSource Source() =>
+        new(FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/."),
+            FindPath("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") ?? throw new Xunit.Sdk.XunitException("Base Female.dsf not found under samples/."));
 
-    private static UvTileMaps Maps(UvMapSource source, string tile)
+    private static UvTileMaps Maps(string tile)
     {
         lock (MapsByTile)
         {
             if (!MapsByTile.TryGetValue(tile, out var maps))
+            {
+                var source = Shared.Value.Source;
                 MapsByTile[tile] = maps = UvTileMapBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default[tile], Resolution);
+            }
             return maps;
+        }
+    }
+
+    private static float[] Mask(string tile, string name)
+    {
+        var maps = Maps(tile);
+        lock (MaskCache)
+        {
+            var key = tile + "/" + name;
+            if (!MaskCache.TryGetValue(key, out var mask))
+                MaskCache[key] = mask = Shared.Value.Generator.Generate(maps, name)[0];
+            return mask;
         }
     }
 
     private static string ReviewFolder()
     {
+        if (Environment.GetEnvironmentVariable("VM_REVIEW_OUT") is { Length: > 0 } configured)
+            return Directory.CreateDirectory(Path.Combine(configured, "T2-6")).FullName;
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             if (File.Exists(Path.Combine(dir.FullName, "VarManager.slnx")))
@@ -67,28 +89,27 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "vmtex-review", "T2-6")).FullName;
     }
 
-    private static bool[]? TemplateLines(string tile)
+    private static bool[] TemplateLines(string tile)
     {
         var word = tile.ToUpperInvariant();
-        if (Samples.Find("Genesis2female/UV Maps", $"G2F {word} *.png") is not { } path)
-            return null;
+        var path = Samples.Find("Genesis2female/UV Maps", $"G2F {word} *.png")
+            ?? throw new Xunit.Sdk.XunitException($"The VaM UV template for {tile} (G2F {word} *.png) not found under samples/Genesis2female/UV Maps.");
         var template = ImageIO.Load(path).Image;
-        if (template.Width != Resolution)
-            return null;
+        Assert.Equal(Resolution, template.Width);
         var line = new bool[template.PixelCount];
         for (var i = 0; i < line.Length; i++)
             line[i] = template[0][i] < 0.5f;
         return line;
     }
 
-    [Fact]
+    private static MeshLandmark Landmark(string name, int side) => Shared.Value.Generator.Landmarks.Get(name, side);
+
+    [SamplesFact]
     public void Landmarks_AreWhereTheBodyHasThem()
     {
-        if (Shared.Value is not { } shared)
-            return;
-        var landmarks = shared.Generator.Landmarks;
+        var landmarks = Shared.Value.Generator.Landmarks;
         foreach (var l in landmarks.All)
-            output.WriteLine($"{l.DisplayName}: ({l.Center.X:0.00}, {l.Center.Y:0.00}, {l.Center.Z:0.00}) cm, {l.SegmentStarts.Length} edges");
+            output.WriteLine($"{l.DisplayName}: {l.SegmentStarts.Length} edges");
 
         // Plausibility only (no coordinates from the DAZ file are written into the test): sides
         // mirror each other, the eyes sit above the mouth, the nipples above the navel.
@@ -105,52 +126,106 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         Assert.True(MathF.Abs(mouth.X) < 0.01f && MathF.Abs(navel.X) <= 1f);
     }
 
-    [Theory]
-    [InlineData("face")]
-    [InlineData("torso")]
-    [InlineData("limbs")]
-    public void GeneratedMasks_ReviewSheets(string tile)
+    /// <summary>
+    /// Each generated mask sits where it should on the body: checked per texel through its 3D
+    /// position, relative to the landmarks.
+    /// </summary>
+    [SamplesTheory]
+    [InlineData("torso", "areola")]
+    [InlineData("torso", "pubic_search")]
+    [InlineData("face", "brow_search_L")]
+    [InlineData("face", "brow_search_R")]
+    [InlineData("face", "face_features")]
+    [InlineData("face", "lips")]
+    [InlineData("limbs", "fingernails")]
+    [InlineData("limbs", "toenails")]
+    public void GeneratedMask_IsInTheRightPlace(string tile, string name)
     {
-        if (Shared.Value is not { } shared)
-            return;
-        var maps = Maps(shared.Source, tile);
-        var names = shared.Generator.Rules.NamesFor(tile).Where(n => shared.Generator.Rules.Find(n, out _).Skip is null).ToList();
-        var masks = new List<(string Name, float[] Mask)>();
-        foreach (var name in names)
+        var maps = Maps(tile);
+        var watch = Stopwatch.StartNew();
+        var mask = Mask(tile, name);
+        var inside = new List<Vector3>();
+        for (var i = 0; i < mask.Length; i++)
         {
-            var watch = Stopwatch.StartNew();
-            var mask = shared.Generator.Generate(maps, name)[0];
-            var covered = mask.Count(v => v > 0.5f);
-            var feather = mask.Count(v => v > 0 && v < 1);
-            output.WriteLine($"{tile} {name}: {watch.ElapsedMilliseconds} ms, {covered} texels > 0.5, {feather} in the feather");
-            Assert.True(covered > 0, $"{name} is empty on {tile}");
-            masks.Add((name, mask));
+            if (mask[i] > 0.5f)
+                inside.Add(MaskMirror.TexelPosition(maps, i));
         }
-        foreach (var note in MaskSourceFiles.Notes(tile))
-            output.WriteLine("note: " + note);
+        output.WriteLine($"{tile} {name}: {watch.ElapsedMilliseconds} ms, {inside.Count} texels > 0.5");
+        Assert.NotEmpty(inside);
 
-        var lines = TemplateLines(tile);
-        var folder = ReviewFolder();
-        var sheet = Overlay(maps, lines, masks);
-        ImageIO.SavePng(Downscale(sheet, 4), Path.Combine(folder, $"{tile}_masks_1024.png"));
-        foreach (var (name, x, y) in Crops(tile))
-            ImageIO.SavePng(Crop(sheet, x - 512, y - 512, 1024), Path.Combine(folder, $"{tile}_masks_crop_{name}.png"));
-        ImageIO.SavePng(FrontView(maps, masks, tile), Path.Combine(folder, $"{tile}_masks_front.png"));
-        output.WriteLine($"sheets in {folder}; colours in order: {string.Join(", ", masks.Select((m, i) => $"{m.Name}={ColorName(i)}"))}");
+        var navel = Landmark("navel", 0).Center;
+        var mouth = Landmark("mouth", 0);
+        switch (name)
+        {
+            case "areola":
+                foreach (var side in new[] { 1, -1 })
+                {
+                    var nipple = Landmark("nipple", side).Center;
+                    Assert.True(CoveredNear(maps, mask, nipple, 1.0f), $"areola doesn't cover the nipple on side {side}");
+                }
+                Assert.All(inside, p => Assert.True(MathF.Min(Vector3.Distance(p, Landmark("nipple", 1).Center), Vector3.Distance(p, Landmark("nipple", -1).Center)) < 4f));
+                break;
+            case "pubic_search":
+                Assert.All(inside, p => Assert.True(p.Y < navel.Y - 3f && MathF.Abs(p.X) < 12f && p.Z > navel.Z - 10.5f)); // front only, never round to the back
+                Assert.Contains(inside, p => p.Y < navel.Y - 15f && MathF.Abs(p.X) < 2f); // reaches down to the crotch
+                break;
+            case "brow_search_L":
+            case "brow_search_R":
+            {
+                var side = name.EndsWith("_L", StringComparison.Ordinal) ? 1 : -1;
+                var eye = Landmark("eye", side).Center;
+                Assert.All(inside, p => Assert.True(p.X * side > 0 && p.Y > eye.Y && Vector3.Distance(p, eye) < 6f));
+                Assert.Contains(inside, p => MathF.Abs(p.X - eye.X) < 0.5f && p.Y > eye.Y + 1.5f); // right above the eye
+                break;
+            }
+            case "face_features":
+                Assert.True(CoveredNear(maps, mask, mouth.DistanceTo, 0.5f), "face_features misses the lips");
+                foreach (var side in new[] { 1, -1 })
+                {
+                    Assert.True(CoveredNear(maps, mask, Landmark("eye", side).DistanceTo, 0.4f), "face_features misses an eye rim");
+                    var brow = Mask("face", side > 0 ? "brow_search_L" : "brow_search_R");
+                    // The brow's core is in face_features (the feathers differ: each mask has its own).
+                    var missed = Enumerable.Range(0, brow.Length).Count(i => brow[i] >= 1f && mask[i] < 1f);
+                    Assert.True(missed == 0, $"face_features misses {missed} texels of a brow search area");
+                }
+                Assert.All(inside, p => Assert.True(p.Y > mouth.Center.Y - 3f));
+                break;
+            case "lips":
+                Assert.All(inside, p => Assert.True(mouth.DistanceTo(p) < 2.5f));
+                break;
+            case "fingernails":
+            case "toenails":
+                Assert.All(inside, p => Assert.True(name == "toenails" ? p.Y < navel.Y - 60f : MathF.Abs(p.X) > 30f));
+                break;
+        }
     }
 
-    [Fact]
-    public void PaintedNipple_MirroredCoversTheOtherNipple()
-    {
-        if (Shared.Value is not { } shared)
-            return;
-        var maps = Maps(shared.Source, "torso");
-        var landmarks = shared.Generator.Landmarks;
-        var left = landmarks.Get("nipple", 1).Center;
-        var right = landmarks.Get("nipple", -1).Center;
+    /// <summary>True when every surface texel within <paramref name="radius"/> cm of <paramref name="target"/> is in the mask (and there is one).</summary>
+    private static bool CoveredNear(UvTileMaps maps, float[] mask, Vector3 target, float radius) =>
+        CoveredNear(maps, mask, p => Vector3.Distance(p, target), radius);
 
-        // "Paint" a disc in the image around the texel nearest the left nipple, 2.5 cm across on the skin.
-        var (cx, cy, size) = NearestTexel(maps, left);
+    /// <summary>True when every surface texel closer than <paramref name="radius"/> cm (by <paramref name="distance"/>) is in the mask (and there is one).</summary>
+    private static bool CoveredNear(UvTileMaps maps, float[] mask, Func<Vector3, float> distance, float radius)
+    {
+        int near = 0, covered = 0;
+        for (var i = 0; i < mask.Length; i++)
+        {
+            if (maps.Triangle[i] < 0)
+                continue;
+            if (distance(MaskMirror.TexelPosition(maps, i)) < radius)
+            {
+                near++;
+                if (mask[i] > 0.5f)
+                    covered++;
+            }
+        }
+        return near > 0 && covered == near;
+    }
+
+    /// <summary>A disc painted in the image around the left nipple, 2.5 cm in radius on the skin.</summary>
+    private static (float[] Painted, int X, int Y) PaintLeftNipple(UvTileMaps maps)
+    {
+        var (cx, cy, size) = NearestTexel(maps, Landmark("nipple", 1).Center);
         var radius = 25f / size;
         var painted = new float[maps.TexelCount];
         for (var y = 0; y < Resolution; y++)
@@ -162,10 +237,19 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
                     painted[y * Resolution + x] = Math.Clamp(radius - d + 0.5f, 0, 1);
             }
         }
+        return (painted, cx, cy);
+    }
+
+    [SamplesFact]
+    public void PaintedNipple_MirroredCoversTheOtherNipple()
+    {
+        var maps = Maps("torso");
+        var right = Landmark("nipple", -1).Center;
+        var (painted, _, _) = PaintLeftNipple(maps);
 
         var watch = Stopwatch.StartNew();
         var mirrored = MaskMirror.Mirror(maps, painted);
-        output.WriteLine($"mirror (add) torso {Resolution}: {watch.ElapsedMilliseconds} ms; painted disc radius {radius:0} px at ({cx}, {cy})");
+        output.WriteLine($"mirror (add) torso {Resolution}: {watch.ElapsedMilliseconds} ms");
 
         // Every texel within 1.5 cm of the right nipple is covered; the left disc is still there.
         int near = 0, covered = 0, leftKept = 0, leftPainted = 0;
@@ -173,8 +257,7 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         {
             if (maps.Triangle[i] < 0)
                 continue;
-            var p = MaskMirror.TexelPosition(maps, i);
-            if (Vector3.Distance(p, right) < 1.5f)
+            if (Vector3.Distance(MaskMirror.TexelPosition(maps, i), right) < 1.5f)
             {
                 near++;
                 if (mirrored[i] > 0.5f)
@@ -191,23 +274,14 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         Assert.True(near > 100);
         Assert.Equal(near, covered);
         Assert.Equal(leftPainted, leftKept);
-
-        var sheet = Overlay(maps, TemplateLines("torso"), [("painted", painted), ("mirrored", mirrored.Select((v, i) => Math.Max(0, v - painted[i])).ToArray())]);
-        var folder = ReviewFolder();
-        ImageIO.SavePng(Downscale(sheet, 4), Path.Combine(folder, "mirror_nipple_1024.png"));
-        var (rx, ry, _) = NearestTexel(maps, right);
-        ImageIO.SavePng(Crop(sheet, (cx + rx) / 2 - 768, (cy + ry) / 2 - 512, 1536, 1024), Path.Combine(folder, "mirror_nipple_crop.png"));
-        ImageIO.SavePng(FrontView(maps, [("painted", painted), ("mirrored", mirrored)], "torso"), Path.Combine(folder, "mirror_nipple_front.png"));
     }
 
-    [Fact]
+    [SamplesFact]
     public void MirrorTwice_GivesTheOriginalBack()
     {
-        if (Shared.Value is not { } shared)
-            return;
-        var maps = Maps(shared.Source, "face");
-        var browL = shared.Generator.Generate(maps, "brow_search_L")[0];
-        var browR = shared.Generator.Generate(maps, "brow_search_R")[0];
+        var maps = Maps("face");
+        var browL = Mask("face", "brow_search_L");
+        var browR = Mask("face", "brow_search_R");
 
         var watch = Stopwatch.StartNew();
         var once = MaskMirror.Mirror(maps, browL, MirrorMode.Only);
@@ -251,10 +325,69 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         Assert.True(iouTwice > 0.98);
         Assert.True(meanTwice < 0.01);
         Assert.Equal(0, outside);
+    }
 
+    /// <summary>The mask-generate job on the real files: outputs named per mask, and a cache hit gives the same bytes.</summary>
+    [SamplesFact]
+    public void GenerateJob_WithCache_IsByteIdentical()
+    {
+        using var temp = new TempDir();
+        var source = Shared.Value.Source;
+        JobFile Job(string output) => new()
+        {
+            Type = GenerateMaskJob.TypeName,
+            Inputs = [source.GeometryPath, source.UvSetPath],
+            Output = output,
+            Parameters = { ["tile"] = "face", ["resolution"] = 1024, ["cache"] = temp.File("cache") },
+        };
+        var first = JobRunner.Run(Job(temp.File("out1")), temp.Path);
+        var second = JobRunner.Run(Job(temp.File("out2")), temp.Path);
+        var names = first.Files.Select(f => Path.GetFileName(f.Path)).Where(n => n.EndsWith(".png", StringComparison.Ordinal)).Order().ToList();
+        output.WriteLine(string.Join(", ", names));
+        Assert.Equal(4, names.Count);
+        Assert.Contains(names, n => n.StartsWith("face_brow_search_L_", StringComparison.Ordinal));
+        foreach (var (a, b) in first.Files.Zip(second.Files).Where(p => p.First.Path.EndsWith(".png", StringComparison.Ordinal)))
+            Assert.Equal(File.ReadAllBytes(a.Path), File.ReadAllBytes(b.Path));
+    }
+
+    /// <summary>The overlay sheets of SPEC 4.3 / T2-6 for visual review (VM_REVIEW=1).</summary>
+    [ReviewFact(NeedsSamples = true)]
+    public void WriteReviewSheets()
+    {
         var folder = ReviewFolder();
-        var sheet = Overlay(maps, TemplateLines("face"), [("brow_L", browL), ("mirrored", once), ("twice", twice)]);
-        ImageIO.SavePng(Downscale(sheet, 4), Path.Combine(folder, "mirror_twice_face_1024.png"));
+        foreach (var tile in new[] { "face", "torso", "limbs" })
+        {
+            var maps = Maps(tile);
+            var rules = Shared.Value.Generator.Rules;
+            var masks = rules.NamesFor(tile).Where(n => rules.Find(n, out _).Skip is null).Select(n => (n, Mask(tile, n))).ToList();
+            var sheet = Overlay(maps, TemplateLines(tile), masks);
+            ImageIO.SavePng(Downscale(sheet, 4), Path.Combine(folder, $"{tile}_masks_1024.png"));
+            foreach (var (name, x, y) in Crops(tile))
+                ImageIO.SavePng(Crop(sheet, x - 512, y - 512, 1024), Path.Combine(folder, $"{tile}_masks_crop_{name}.png"));
+            ImageIO.SavePng(FrontView(maps, masks, tile), Path.Combine(folder, $"{tile}_masks_front.png"));
+            output.WriteLine($"{tile}: colours in order: {string.Join(", ", masks.Select((m, i) => $"{m.n}={ColorName(i)}"))}");
+            foreach (var note in MaskSourceFiles.Notes(tile))
+                output.WriteLine("note: " + note);
+        }
+
+        // Mirror: a disc painted on the left nipple, mirrored (add).
+        var torso = Maps("torso");
+        var (painted, cx, cy) = PaintLeftNipple(torso);
+        var mirrored = MaskMirror.Mirror(torso, painted);
+        var mirrorSheet = Overlay(torso, TemplateLines("torso"), [("painted", painted), ("mirrored", mirrored.Select((v, i) => Math.Max(0, v - painted[i])).ToArray())]);
+        ImageIO.SavePng(Downscale(mirrorSheet, 4), Path.Combine(folder, "mirror_nipple_1024.png"));
+        var (rx, ry, _) = NearestTexel(torso, Landmark("nipple", -1).Center);
+        ImageIO.SavePng(Crop(mirrorSheet, (cx + rx) / 2 - 768, (cy + ry) / 2 - 512, 1536, 1024), Path.Combine(folder, "mirror_nipple_crop.png"));
+        ImageIO.SavePng(FrontView(torso, [("painted", painted), ("mirrored", mirrored)], "torso"), Path.Combine(folder, "mirror_nipple_front.png"));
+
+        // Mirror twice: brow_L, its mirror image, and the mirror of that.
+        var face = Maps("face");
+        var browL = Mask("face", "brow_search_L");
+        var once = MaskMirror.Mirror(face, browL, MirrorMode.Only);
+        var twice = MaskMirror.Mirror(face, once, MirrorMode.Only);
+        var twiceSheet = Overlay(face, TemplateLines("face"), [("brow_L", browL), ("mirrored", once), ("twice", twice)]);
+        ImageIO.SavePng(Downscale(twiceSheet, 4), Path.Combine(folder, "mirror_twice_face_1024.png"));
+        output.WriteLine($"sheets in {folder}");
     }
 
     /// <summary>Mean |a − b| over texels where either is set, IoU of the 0.5 thresholds, max |a − b|.</summary>
@@ -446,3 +579,4 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         return result;
     }
 }
+

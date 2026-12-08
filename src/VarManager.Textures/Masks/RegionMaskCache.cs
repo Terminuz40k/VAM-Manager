@@ -1,7 +1,3 @@
-using System.IO.Compression;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Uv;
 
@@ -13,16 +9,19 @@ namespace VarManager.Textures.Masks;
 /// committed). Rebuildable and safe to delete.
 /// </summary>
 /// <remarks>
-/// The key holds the .dsf files' identity (path, size, time), the rule file's hash, the tile and
-/// resolution and the mask name, so a tuned rule or a replaced file is a miss. The values are
-/// stored as raw floats (deflated): a cache hit gives exactly what generating would, so job
-/// outputs stay byte-identical either way. A hit reads no .dsf file.
+/// The <see cref="CacheFile"/> format the UV caches use (SHA-256 of the payload, full key inside,
+/// any failure while loading is a miss and the mask is generated again). The key holds the .dsf
+/// files' identity (path, size, time), the rule file's hash, the tile and resolution and the mask
+/// name, so a tuned rule or a replaced file is a miss. The values are stored as raw floats: a hit
+/// gives exactly what generating would, so job outputs stay byte-identical either way. A hit reads
+/// no .dsf file. The folder may not overlap a .dsf file's folder in either direction.
 /// </remarks>
 public sealed class RegionMaskCache
 {
-    private const int FormatVersion = 1;
+    /// <summary>Bump when the file layout or the meaning of any stored value changes.</summary>
+    private const int FormatVersion = 2;
 
-    private static readonly byte[] Magic = "VMMASK01"u8.ToArray();
+    private static readonly byte[] Magic = "VMMASK02"u8.ToArray();
 
     private readonly Dictionary<UvMapSource, RegionMaskGenerator> _generators = [];
 
@@ -35,7 +34,7 @@ public sealed class RegionMaskCache
     {
         rules ??= MaskRuleSet.Default;
         var path = PathFor(source, tile, maps.Resolution, mask, rules, out var key);
-        if (TryLoad(path, key, maps.Resolution) is { } cached)
+        if (Read(path, key, maps.Resolution) is { } cached)
             return cached;
 
         RegionMaskGenerator? generator;
@@ -45,7 +44,12 @@ public sealed class RegionMaskCache
                 _generators[source] = generator = new RegionMaskGenerator(source.Geometry, rules);
         }
         var image = generator.Generate(maps, mask);
-        Save(path, key, image[0]);
+        var values = image[0];
+        CacheFile.Write(path, Magic, key, writer =>
+        {
+            writer.Write(maps.Resolution);
+            CacheFile.WriteFloats(writer, values);
+        });
         return image;
     }
 
@@ -53,76 +57,29 @@ public sealed class RegionMaskCache
     public bool Contains(UvMapSource source, VamTile tile, int resolution, string mask, MaskRuleSet? rules = null)
     {
         var path = PathFor(source, tile, resolution, mask, rules ?? MaskRuleSet.Default, out var key);
-        return TryLoad(path, key, resolution) is not null;
+        return Read(path, key, resolution) is not null;
     }
 
-    private string PathFor(UvMapSource source, VamTile tile, int resolution, string mask, MaskRuleSet rules, out string key)
+    internal string PathFor(UvMapSource source, VamTile tile, int resolution, string mask, MaskRuleSet rules, out string key)
     {
-        foreach (var dsf in new[] { source.GeometryPath, source.UvSetPath })
-        {
-            if (string.Equals(Path.GetDirectoryName(dsf), Folder, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"The mask cache folder must not be the folder of {dsf}: derived data never goes next to DAZ files.");
-        }
+        CacheFile.CheckFolder(Folder, [source.GeometryPath, source.UvSetPath]);
         key = $"v{FormatVersion}|{source.Identity}|{rules.Hash}|{tile.Signature}|{resolution}|{mask.ToLowerInvariant()}";
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
         var safe = string.Concat($"{tile.Name}-{mask}".Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
-        return Path.Combine(Folder, $"mask-{safe}-{resolution}-{hash}.bin");
+        return Path.Combine(Folder, $"mask-{safe}-{resolution}-{CacheFile.KeyHash(key)}.bin");
     }
 
-    private static PlanarImage? TryLoad(string path, string key, int resolution)
-    {
-        if (!File.Exists(path))
-            return null;
-        try
+    private static PlanarImage? Read(string path, string key, int resolution) =>
+        CacheFile.TryRead(path, Magic, key, reader =>
         {
-            using var file = File.OpenRead(path);
-            var magic = new byte[Magic.Length];
-            file.ReadExactly(magic);
-            if (!magic.AsSpan().SequenceEqual(Magic))
-                return null;
-            using var deflate = new DeflateStream(file, CompressionMode.Decompress);
-            using var reader = new BinaryReader(deflate);
-            if (reader.ReadString() != key || reader.ReadInt32() != resolution)
-                return null;
-            var values = new float[checked(resolution * resolution)];
-            deflate.ReadExactly(MemoryMarshal.AsBytes(values.AsSpan()));
-            return PlanarImage.FromPlanes(resolution, resolution, values);
-        }
-        catch (Exception e) when (e is IOException or InvalidDataException or EndOfStreamException or OverflowException
-            or ArgumentException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    private static void Save(string path, string key, float[] values)
-    {
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using (var file = File.Create(temp))
+            var stored = reader.ReadInt32();
+            if (stored != resolution || stored is < 1 or > 16384)
+                throw new InvalidDataException($"Resolution {stored} doesn't match {resolution}.");
+            var values = CacheFile.ReadFloats(reader, stored * stored);
+            foreach (var v in values)
             {
-                file.Write(Magic);
-                using var deflate = new DeflateStream(file, CompressionLevel.Fastest);
-                using var writer = new BinaryWriter(deflate);
-                writer.Write(key);
-                writer.Write((int)Math.Sqrt(values.Length));
-                writer.Flush();
-                deflate.Write(MemoryMarshal.AsBytes(values.AsSpan()));
+                if (!(v >= 0f && v <= 1f))
+                    throw new InvalidDataException("A mask value is outside 0..1.");
             }
-            File.Move(temp, path, overwrite: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // A cache that can't be written only costs a regeneration next time.
-            try
-            {
-                File.Delete(temp);
-            }
-            catch (Exception inner) when (inner is IOException or UnauthorizedAccessException)
-            {
-            }
-        }
-    }
+            return PlanarImage.FromPlanes(stored, stored, values);
+        });
 }

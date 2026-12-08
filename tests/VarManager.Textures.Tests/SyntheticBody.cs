@@ -36,6 +36,8 @@ internal static class SyntheticBody
         ? (0.05f + 0.04f * x, 0.05f + 0.028f * y)
         : (0.55f + 0.04f * -x, 0.95f - 0.028f * y);
 
+    private static float Dist(float x0, float y0, float x1, float y1) => MathF.Sqrt((x0 - x1) * (x0 - x1) + (y0 - y1) * (y0 - y1));
+
     public static (string Figure, string UvSet) Json()
     {
         var vertices = new List<(float X, float Y, float Z)>();
@@ -87,7 +89,7 @@ internal static class SyntheticBody
             .Append(vertices.Count).Append(""", "values": [ """)
             .AppendJoin(", ", vertices.Select(v => string.Create(CultureInfo.InvariantCulture, $"[{v.X}, {v.Y}, {v.Z}]")))
             .Append(""" ] }, "polygon_groups": { "count": 2, "values": [ "abdomen", "eyes" ] },""")
-            .Append(""" "polygon_material_groups": { "count": 3, "values": [ "Torso", "Nipples", "Sclera" ] },""")
+            .Append(""" "polygon_material_groups": { "count": 7, "values": [ "Torso", "Nipples", "Sclera", "Ears", "Head", "Hips", "Neck" ] },""")
             .Append(""" "polylist": { "count": """).Append(polygons.Count).Append(""", "values": [ """)
             .AppendJoin(", ", polygons.Select(p => $"[{p.Group}, {p.Material}, {string.Join(", ", p.Corners)}]"))
             .Append(" ] } } ] }");

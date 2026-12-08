@@ -32,6 +32,22 @@ public class FolderValidatorTests : IDisposable
     }
 
     [Fact]
+    public void The_DAZ_library_is_optional_and_its_problem_never_blocks_scanning()
+    {
+        var daz = Directory.CreateDirectory(_temp.Combine("DAZ")).FullName;
+        var ok = FolderValidator.Validate(new FolderSettings { VamRoot = _vam, DazLibrary = daz });
+        Assert.Equal(daz, ok.DazLibrary);
+        Assert.True(ok.IsValid);
+
+        var missing = FolderValidator.Validate(new FolderSettings { VamRoot = _vam, DazLibrary = _temp.Combine("gone") });
+        Assert.Equal("This folder doesn't exist.", missing.ProblemFor(FolderField.DazLibrary));
+        Assert.Null(missing.DazLibrary);
+        Assert.True(missing.IsValid);
+
+        Assert.False(FolderValidator.Validate(new FolderSettings { DazLibrary = daz }).IsValid);
+    }
+
+    [Fact]
     public void The_To_be_deleted_folder_is_optional_and_kept_apart_from_the_others()
     {
         Assert.Null(Validate(_vam, _archive, _inbox).ToBeDeleted);

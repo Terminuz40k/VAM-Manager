@@ -65,6 +65,8 @@ public sealed class JobInput
                 varPath = PackageEntryReader.ResolveVarPath(package, packagesFolder);
                 folders.Add(packagesFolder);
             }
+            if (!string.IsNullOrEmpty(packagesFolder) && !folders.Contains(packagesFolder))
+                folders.Add(packagesFolder); // loose files never belong in AddonPackages
             if (!File.Exists(varPath))
                 throw new JobException($"Input \"{source}\": the package \"{varPath}\" doesn't exist.");
             folders.Add(Path.GetDirectoryName(varPath)!);

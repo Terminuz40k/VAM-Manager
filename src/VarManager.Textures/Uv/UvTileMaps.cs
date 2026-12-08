@@ -132,6 +132,155 @@ public sealed class UvTileMaps
         return true;
     }
 
+    /// <summary>
+    /// Finds the tile triangle under any UV point, not just a texel center: the one that contains
+    /// it, or for a point on an edge the one it lies furthest inside. Exact for points on island
+    /// borders, where the texel grid can't say which triangle a point belongs to (seam samples).
+    /// False when no triangle is within <paramref name="tolerance"/> (UV units) of the point.
+    /// Where UVs overlap (a few nail and toe rims on Genesis 2 Female) a point lies in more than
+    /// one triangle; <see cref="TrianglesAt"/> lists them all.
+    /// </summary>
+    /// <remarks>
+    /// The slack is a distance, not a barycentric weight: on a long, thin triangle (toenail rims) a
+    /// point rounded to float next to its edge has a weight of −1e-4 while lying 1e-8 outside.
+    /// </remarks>
+    public bool TryLocate(float u, float v, out int triangle, out float w0, out float w1, out float w2, float tolerance = 1e-6f)
+    {
+        var grid = _grid ??= LocateGrid.Build(TriangleUv, TriangleCount);
+        triangle = -1;
+        w0 = w1 = w2 = 0;
+        var best = double.PositiveInfinity;
+        foreach (var t in grid.Candidates(u, v))
+        {
+            var outside = Outside(t, u, v, out var a, out var b, out var c);
+            if (outside < best)
+            {
+                best = outside;
+                (triangle, w0, w1, w2) = (t, (float)a, (float)b, (float)c);
+            }
+        }
+        return triangle >= 0 && best <= tolerance;
+    }
+
+    /// <summary>Every tile triangle within <paramref name="tolerance"/> (UV units) of a UV point, in triangle order.</summary>
+    public IReadOnlyList<int> TrianglesAt(float u, float v, float tolerance = 1e-6f)
+    {
+        var grid = _grid ??= LocateGrid.Build(TriangleUv, TriangleCount);
+        var result = new List<int>();
+        foreach (var t in grid.Candidates(u, v))
+        {
+            if (Outside(t, u, v, out _, out _, out _) <= tolerance)
+                result.Add(t);
+        }
+        result.Sort();
+        return result;
+    }
+
+    /// <summary>The 3D position (cm) of a UV point taken on one triangle's plane (extrapolated if outside it).</summary>
+    public (float X, float Y, float Z) PositionOn(int triangle, float u, float v)
+    {
+        Outside(triangle, u, v, out var a, out var b, out var c);
+        var o = 9 * triangle;
+        var p = TrianglePositions;
+        return ((float)(a * p[o] + b * p[o + 3] + c * p[o + 6]), (float)(a * p[o + 1] + b * p[o + 4] + c * p[o + 7]),
+            (float)(a * p[o + 2] + b * p[o + 5] + c * p[o + 8]));
+    }
+
+    /// <summary>
+    /// How far (UV units) a point lies outside triangle <paramref name="t"/>: negative inside,
+    /// infinite for a triangle with no UV area. Weights in double: on a long thin triangle, float
+    /// weights for a point on its edge are off by 1e-4.
+    /// </summary>
+    private double Outside(int t, float u, float v, out double a, out double b, out double c)
+    {
+        var o = 6 * t;
+        var uv = TriangleUv;
+        double u0 = uv[o], v0 = uv[o + 1], u1 = uv[o + 2], v1 = uv[o + 3], u2 = uv[o + 4], v2 = uv[o + 5];
+        var d = (v1 - v2) * (u0 - u2) + (u2 - u1) * (v0 - v2);
+        if (Math.Abs(d) < 1e-18)
+        {
+            a = b = c = 0;
+            return double.PositiveInfinity;
+        }
+        a = ((v1 - v2) * (u - u2) + (u2 - u1) * (v - v2)) / d;
+        b = ((v2 - v0) * (u - u2) + (u0 - u2) * (v - v2)) / d;
+        c = 1 - a - b;
+        // Weight × height over the opposite edge = signed distance from that edge (negative outside).
+        var area2 = Math.Abs(d);
+        return Math.Max(-a * area2 / Hypot(u1 - u2, v1 - v2),
+            Math.Max(-b * area2 / Hypot(u2 - u0, v2 - v0), -c * area2 / Hypot(u0 - u1, v0 - v1)));
+    }
+
+    private static double Hypot(double x, double y) => Math.Sqrt(x * x + y * y);
+
+    /// <summary>The 3D position (cm) of a UV point, through <see cref="TryLocate"/>.</summary>
+    public bool TryGetPosition(float u, float v, out float x, out float y, out float z, float tolerance = 1e-6f)
+    {
+        x = y = z = 0;
+        if (!TryLocate(u, v, out var t, out var w0, out var w1, out var w2, tolerance))
+            return false;
+        var o = 9 * t;
+        var p = TrianglePositions;
+        x = w0 * p[o] + w1 * p[o + 3] + w2 * p[o + 6];
+        y = w0 * p[o + 1] + w1 * p[o + 4] + w2 * p[o + 7];
+        z = w0 * p[o + 2] + w1 * p[o + 5] + w2 * p[o + 8];
+        return true;
+    }
+
+    /// <summary>Built on the first <see cref="TryLocate"/>; two threads racing build equal grids.</summary>
+    private LocateGrid? _grid;
+
+    /// <summary>A coarse grid over UV space listing the triangles whose bounds touch each cell.</summary>
+    private sealed class LocateGrid
+    {
+        private const int Size = 256;
+        private readonly int[] _start;
+        private readonly int[] _items;
+
+        private LocateGrid(int[] start, int[] items)
+        {
+            _start = start;
+            _items = items;
+        }
+
+        public static LocateGrid Build(float[] uv, int count)
+        {
+            var counts = new int[Size * Size + 1];
+            ForEachCell(uv, count, (cell, _) => counts[cell + 1]++);
+            for (var i = 0; i < Size * Size; i++)
+                counts[i + 1] += counts[i];
+            var fill = (int[])counts.Clone();
+            var items = new int[counts[^1]];
+            ForEachCell(uv, count, (cell, t) => items[fill[cell]++] = t);
+            return new LocateGrid(counts, items);
+        }
+
+        private static void ForEachCell(float[] uv, int count, Action<int, int> action)
+        {
+            const float Pad = 1e-5f;
+            for (var t = 0; t < count; t++)
+            {
+                var o = 6 * t;
+                float u0 = MathF.Min(uv[o], MathF.Min(uv[o + 2], uv[o + 4])) - Pad, u1 = MathF.Max(uv[o], MathF.Max(uv[o + 2], uv[o + 4])) + Pad;
+                float v0 = MathF.Min(uv[o + 1], MathF.Min(uv[o + 3], uv[o + 5])) - Pad, v1 = MathF.Max(uv[o + 1], MathF.Max(uv[o + 3], uv[o + 5])) + Pad;
+                int x0 = Cell(u0), x1 = Cell(u1), y0 = Cell(v0), y1 = Cell(v1);
+                for (var y = y0; y <= y1; y++)
+                {
+                    for (var x = x0; x <= x1; x++)
+                        action(y * Size + x, t);
+                }
+            }
+        }
+
+        private static int Cell(float value) => Math.Clamp((int)MathF.Floor(value * Size), 0, Size - 1);
+
+        public ReadOnlySpan<int> Candidates(float u, float v)
+        {
+            var cell = Cell(v) * Size + Cell(u);
+            return _items.AsSpan(_start[cell], _start[cell + 1] - _start[cell]);
+        }
+    }
+
     internal void Barycentric(int t, float u, float v, out float w0, out float w1, out float w2)
     {
         var o = 6 * t;
