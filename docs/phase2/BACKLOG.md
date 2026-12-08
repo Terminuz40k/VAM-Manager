@@ -72,7 +72,7 @@ Acceptance criteria:
 
 ### T1-6 Job types found by discovery
 
-Shared contract for items built side by side: `JobRegistry.CreateDefault` finds every public `IJobHandler` with a parameterless constructor in VarManager.Textures, so a new job type is a new class and never an edit to `JobRunner.cs`.
+Shared contract for items built side by side: `JobRegistry.CreateDefault` finds every top-level public `IJobHandler` (each needs a parameterless constructor; one without throws) in VarManager.Textures, so a new job type is a new class and never an edit to `JobRunner.cs`.
 
 Acceptance criteria:
 - [x] Every existing job type is still registered (test)

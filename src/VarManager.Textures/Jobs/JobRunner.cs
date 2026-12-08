@@ -146,13 +146,28 @@ public sealed class JobRegistry
         return registry;
     }
 
-    /// <summary>The handler classes <see cref="CreateDefault"/> registers, in a fixed (ordinal name) order.</summary>
-    internal static IEnumerable<Type> DiscoverHandlerTypes() =>
-        typeof(JobRegistry).Assembly.GetTypes()
-            .Where(t => t is { IsPublic: true, IsAbstract: false, IsInterface: false }
-                && typeof(IJobHandler).IsAssignableFrom(t)
-                && t.GetConstructor(Type.EmptyTypes) is not null)
-            .OrderBy(t => t.FullName, StringComparer.Ordinal);
+    /// <summary>
+    /// The handler classes <see cref="CreateDefault"/> registers: top-level, public, concrete, in a
+    /// fixed (ordinal name) order. A public handler without a parameterless constructor throws
+    /// rather than being skipped silently.
+    /// </summary>
+    /// <remarks>
+    /// Reflection is invisible to the trimmer: if publishing ever turns on PublishTrimmed or
+    /// NativeAOT, root these types (DynamicallyAccessedMembers or a descriptor) or handlers vanish.
+    /// </remarks>
+    internal static IEnumerable<Type> DiscoverHandlerTypes()
+    {
+        var types = typeof(JobRegistry).Assembly.GetTypes()
+            .Where(t => t is { IsPublic: true, IsAbstract: false, IsInterface: false } && typeof(IJobHandler).IsAssignableFrom(t))
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
+            .ToList();
+        foreach (var type in types)
+        {
+            if (type.GetConstructor(Type.EmptyTypes) is null)
+                throw new InvalidOperationException($"Job handler {type.FullName} needs a public parameterless constructor to be registered.");
+        }
+        return types;
+    }
 
     public IEnumerable<string> Types => _handlers.Keys.Order(StringComparer.Ordinal);
 
