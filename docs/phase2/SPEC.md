@@ -111,7 +111,7 @@ Fingernails, toenails and lips come straight from the surface map where the mesh
 
 ### 5.2 Normal map representation
 
-- **Decode:** `n = 2·rgb − 1`, OpenGL convention (green = +V). A per-set "DirectX normal map" toggle flips green on decode and encode.
+- **Decode:** `n = 2·rgb − 1`, VaM convention green = −V (DirectX-style, O5; `NormalDefaults.VaM`): green is flipped on decode and encode so slopes are +v-up inside. A per-set "OpenGL normal map" toggle (`opengl`) keeps green as +V for maps made that way.
 - **Slope space:** `p = −nx/nz`, `q = −ny/nz`, with `nz` clamped at ≥ 0.05. Slopes are additive, so frequency separation, blending, filling and strand addition all happen in `(p, q)`.
 - **Encode:** `n = normalize(−p, −q, 1)`, then `rgb = (n + 1)/2`.
 - **Detail normals:** `detail = (p, q) − maskedBlur((p, q), σ_shape)`, with σ_shape = 40 px × s by default. The base layer holds shape: brow ridge, mons, muscle definition. Hair, pores and small moles are in the detail layer.
@@ -171,6 +171,15 @@ Inputs: the original character's body diffuse tiles O (torso, limbs, genitals) a
 - `out = base(O) + detail(N)`, with masked frequency separation (5.1) per tile at σ_tone = 60 px × s.
 - This carries the original's tone distribution across (blush, tan lines or none) and drops the new set's tan lines. Large blotches in O carry across too, which is why it isn't the default.
 - **Mix** slider between global and spatial (default 0 = global only).
+- As built (T5-2, job `tone-match`, parameters `mode`, `mix`, `spatialSigma`):
+  - `mode: spatial` sets mix 1 by default; `mix` 0..1 blends the global and spatial results in Lab per texel. Mix 0 is the T5-1 path, byte-identical; mix 1 takes the spatial result alone. `mode: global` with a mix above 0, `mode: spatial` with mix 0 and `spatialSigma` in the global mode are refused.
+  - The base is a masked low-pass in Lab **per UV island**, not per tile: each island is blurred on its own by normalized convolution, in its bounding box grown by the kernel radius (the same result as a full-tile masked blur with only that island's weight). So neither the gutter nor a neighbouring island bleeds into a texel's base, however strongly coloured. Nail surfaces take no part (their texels stay bit-identical through the keep weight, as in 6.1); the nail feather does. A tile without UV data (genitals, O7, or `withoutUvSet`) is one region minus its flat background.
+  - Computed as `N + strength · (base(O) − base(N))`, which is `base(O) + detail(N)` at strength 1. The shift is 0 where O or N has no region.
+  - σ_tone is `spatialSigma` (default 60, 4..512) × s.
+  - Only island texels are edited, then re-padded, as in 6.1. The dither, the nail keep weight, the plausibility checks and the buffered outputs are those of 6.1.
+  - O and N tiles must be the same size in the spatial mode (refused otherwise); resizing one to the other is not built.
+  - The report gets `mix` and `spatialSigma`, and `mode` is `global`, `spatial` or `mix`. A global run's report is unchanged.
+  - Measured on a synthetic tan with a tan line (a paler band on the torso) of the samples' reference skin at 2048: low-pass ΔE to the original over the skin mask 1.55 global → 0.07 spatial (torso 2.83 → 0.10), high-pass ΔE to the new set 0.44, mean ΔE to the original 1.75 → 0.52.
 
 ### 6.3 Check
 
@@ -410,7 +419,7 @@ All package paths point under `Custom/Atom/Person/Textures/`. For a loose local 
 | O7 | Which genitalia mesh and UV layout does VaM use for the genitals tile? The user's `VAM Template for G2 Genitalia` PSD and the "GENS" vs "GENS HIGH RES" templates are the starting point. | T11-8 | genitals tile = converted torso tile (current stopgap) |
 | O3 | ~~Texture slots per zone, path format, skin material storables~~ Answered in T0-2: `textures` → `<zone><Map>Url`, `skin` parameters, package path forms (12.1). **Escalated:** the path form for loose local files wasn't in the data. Check in VaM: save an appearance preset that uses a texture from `Custom/Atom/Person/Textures/` and see how the `textures` storable writes the path (expected `Custom/Atom/Person/Textures/...`); note whether it is relative to the VaM folder or to the preset's own folder. T8-2's user check covers it too. | T0-2, user check | — |
 | O4 | Does VaM load 16-bit PNG correctly? | T8-2, user test (moved from T1-1: 16-bit output is a developer option in `vmtex resave --16` until then) | 8-bit output only |
-| O5 | VaM normal map convention (assumed OpenGL, green = +V). **Open:** T1-3 writes test maps `out/review/T1-3/o5-domes-opengl.png` and `o5-domes-directx.png` (a grid of raised domes; `VM_REVIEW=1 dotnet test --filter O5`). Check in VaM: load each as the torso normal map, light from above, and note which one shows the domes raised (bright on top) rather than sunken. | T1-3, user test | flip default |
+| O5 | VaM normal map convention. **Closed (VM-232): green = −V (DirectX-style), now the default (`NormalDefaults.VaM`).** Measured on real VaM skin normal maps instead of in VaM: a real surface's slope field is curl-free, so the convention that makes the decoded slopes integrable is the right one. Two independent sets of VaM skin normal maps (torso, face, limbs each) all chose green = −V; the ratio of curl energy to divergence energy was 8× and 180× lower on the torso maps (4×/15× face, 4×/1.5× limbs). The method was checked on synthetic maps encoded both ways (it picks the right one with a ratio over 10⁴). The T1-3 dome maps (`o5-domes-*.png`) can still confirm it in VaM: the DirectX one should look raised. | T1-3, VM-232 | done |
 | O6 | ~~ImageSharp license acceptable?~~ Answered in T0-1: no ImageSharp; WPF's built-in codecs (section 2). | — | — |
 
 ## 14. User gates

@@ -17,11 +17,24 @@ public sealed class ToneApplyOptions
 
     /// <summary>A separate dither stream per tile, so tiles of the same size don't share a pattern.</summary>
     public int Stream { get; init; }
+
+    /// <summary>
+    /// The spatial mode's Lab shift <c>base(O) − base(N)</c> (3 planes, from <see cref="ToneSpatial.BaseShift"/>),
+    /// or null for the global mode only. The spatial result is <c>x + strength·shift</c>.
+    /// </summary>
+    public float[][]? SpatialShift { get; init; }
+
+    /// <summary>The mix between global (0) and spatial (1) output, in Lab. Used only with <see cref="SpatialShift"/>.</summary>
+    public double Mix { get; init; }
+
+    /// <summary>The strength for the spatial part (the global part has it inside its transform).</summary>
+    public double SpatialStrength { get; init; } = 1;
 }
 
 /// <summary>
 /// Applies a <see cref="ToneTransform"/> to an sRGB diffuse tile (docs/phase2/SPEC.md 6.1), in
-/// float32 per texel: sRGB → Lab → transform → sRGB, clamped. Texels with keep weight 1 (the nails)
+/// float32 per texel: sRGB → Lab → transform → sRGB, clamped. With a spatial shift (SPEC 6.2) the
+/// Lab result is mixed with <c>x + strength·shift</c> before going back to sRGB. Texels with keep weight 1 (the nails)
 /// are copied bit-identical; texels in the feather blend the two in sRGB. Alpha and any further
 /// planes are copied. Every texel is computed on its own, so the result doesn't depend on thread
 /// order.
@@ -38,8 +51,16 @@ public static class ToneApply
         if (options.BitDepth is not (8 or 16))
             throw new ArgumentException($"The bit depth is 8 or 16, not {options.BitDepth}.", nameof(options));
 
+        var shift = options.SpatialShift;
+        if (shift is not null)
+        {
+            if (shift.Length != 3 || shift.Any(p => p.Length != srgb.PixelCount))
+                throw new ArgumentException("The spatial shift is three planes the size of the image.", nameof(options));
+            if (!(options.Mix is >= 0 and <= 1) || !(options.SpatialStrength is >= 0 and <= 1))
+                throw new ArgumentException($"mix and strength are 0 to 1, not {options.Mix} and {options.SpatialStrength}.", nameof(options));
+        }
         var result = srgb.Clone();
-        if (transform.IsIdentity)
+        if (IsUnchanged(transform, options))
             return result; // strength 0: nothing edited, nothing re-quantized
 
         int w = srgb.Width, h = srgb.Height;
@@ -54,7 +75,19 @@ public static class ToneApply
                 var k = keep is null ? 0f : keep[i];
                 if (k >= 1f)
                     continue;
-                var lab = transform.Apply(ColorSpace.SrgbToLab(r[i], g[i], b[i]));
+                var x = ColorSpace.SrgbToLab(r[i], g[i], b[i]);
+                var lab = transform.Apply(x);
+                if (shift is not null)
+                {
+                    // Lab blend of the global result and the spatial one, x + strength·(base(O) − base(N)).
+                    // Mix 1 takes the spatial result as it is, so nothing of the global one is left in it.
+                    double m = options.Mix, s = options.SpatialStrength;
+                    var spatial = new Lab(x.L + s * shift[0][i], x.A + s * shift[1][i], x.B + s * shift[2][i]);
+                    lab = m >= 1 ? spatial : new Lab(
+                        lab.L + m * (spatial.L - lab.L),
+                        lab.A + m * (spatial.A - lab.A),
+                        lab.B + m * (spatial.B - lab.B));
+                }
                 var (cr, cg, cb) = ColorSpace.LabToSrgb(lab);
                 var nr = (float)Math.Clamp(cr, 0, 1);
                 var ng = (float)Math.Clamp(cg, 0, 1);
@@ -78,6 +111,13 @@ public static class ToneApply
         });
         return result;
     }
+
+    /// <summary>
+    /// True when <see cref="Apply"/> leaves every texel as it is: the global transform is the identity
+    /// and there is no spatial part (or its mix or strength is 0, which leaves only the global part).
+    /// </summary>
+    public static bool IsUnchanged(ToneTransform transform, ToneApplyOptions options) =>
+        transform.IsIdentity && (options.SpatialShift is null || options.SpatialStrength == 0 || options.Mix == 0);
 
     /// <summary>
     /// Triangular noise in −1..1 (the sum of two uniforms minus one), from a hash of seed, stream,

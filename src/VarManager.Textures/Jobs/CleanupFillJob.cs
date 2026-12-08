@@ -32,7 +32,7 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>tile</c> and optionally <c>cache</c> (a folder for the UV map cache): with .dsf inputs.</item>
 /// <item><c>diffusePolicy</c>, <c>normalPolicy</c>, <c>specularPolicy</c>, <c>glossPolicy</c>:
 /// <c>replace</c> or <c>keep</c> for the base layer; default keep for normals, replace for the rest.</item>
-/// <item><c>normalConvention</c>: <c>opengl</c> (default) or <c>directx</c>.</item>
+/// <item><c>normalConvention</c>: <c>directx</c> (default, VaM) or <c>opengl</c>.</item>
 /// <item><c>dilate</c>, <c>feather</c>: texels, 0 to 256; defaults 3 px × s and 4 px × s, at least 1.</item>
 /// <item><c>padding</c>: gutter re-pad width round the edit, 0 to 64 texels; default 8 px × s.</item>
 /// <item><c>patchSize</c>, <c>donorRadius</c>, <c>emIterations</c>, <c>searchIterations</c>,
@@ -109,7 +109,7 @@ public sealed class CleanupFillJob : IJobHandler
         if (dsf.Count == 0 && (p.Has("tile") || p.Has("cache")))
             throw new JobException($"{TypeName}: \"tile\" and \"cache\" need the figure and UV set .dsf inputs.");
 
-        var convention = (p.GetString("normalConvention", "opengl") ?? "opengl").ToLowerInvariant() switch
+        var convention = (p.GetString("normalConvention", NormalDefaults.VaMName) ?? NormalDefaults.VaMName).ToLowerInvariant() switch
         {
             "opengl" => NormalConvention.OpenGL,
             "directx" => NormalConvention.DirectX,

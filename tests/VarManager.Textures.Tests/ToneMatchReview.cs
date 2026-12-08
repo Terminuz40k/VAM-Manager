@@ -19,14 +19,14 @@ namespace VarManager.Textures.Tests;
 /// </summary>
 public class ToneMatchReview(ITestOutputHelper output)
 {
-    private static readonly string[] Tiles = ["torso", "limbs", "genitals"];
+    internal static readonly string[] Tiles = ["torso", "limbs", "genitals"];
     private static readonly string[] Files = ["TorsoD.jpg", "LimbsD.jpg", "GenitalsD.jpg"];
 
     /// <summary>
     /// A tan in linear RGB: per channel a gain and a gamma, darker and warmer (blue loses most), so in
     /// Lab it is not the affine map the tone match fits.
     /// </summary>
-    private static PlanarImage SyntheticTan(PlanarImage srgb)
+    internal static PlanarImage SyntheticTan(PlanarImage srgb)
     {
         var gain = new[] { 0.80, 0.66, 0.52 };
         var gamma = new[] { 1.06, 1.12, 1.20 };
@@ -46,7 +46,7 @@ public class ToneMatchReview(ITestOutputHelper output)
         return result;
     }
 
-    private static string? FindPath(string suffix)
+    internal static string? FindPath(string suffix)
     {
         if (Samples.Root is not { } root)
             return null;
@@ -56,11 +56,11 @@ public class ToneMatchReview(ITestOutputHelper output)
             .FirstOrDefault();
     }
 
-    private static (string Figure, string UvSet) Dsf() =>
+    internal static (string Figure, string UvSet) Dsf() =>
         (FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/."),
          FindPath("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") ?? throw new Xunit.Sdk.XunitException("Base Female.dsf not found under samples/."));
 
-    private static PlanarImage LoadTile(int k, int shrink)
+    internal static PlanarImage LoadTile(int k, int shrink)
     {
         var path = Samples.Find(Path.Combine("Genesis2female", "Diffuse"), Files[k])
             ?? throw new Xunit.Sdk.XunitException($"{Files[k]} not found under samples/Genesis2female/Diffuse.");
@@ -78,7 +78,7 @@ public class ToneMatchReview(ITestOutputHelper output)
     }
 
     /// <summary>The prepared case: original and tanned tiles as PNGs in a temp folder, plus their images.</summary>
-    private sealed class Case : IDisposable
+    internal sealed class Case : IDisposable
     {
         public TempDir Temp { get; } = new();
         public PlanarImage[] Original { get; } = new PlanarImage[3];
@@ -90,7 +90,7 @@ public class ToneMatchReview(ITestOutputHelper output)
         public void Dispose() => Temp.Dispose();
     }
 
-    private static Case Prepare(int shrink)
+    internal static Case Prepare(int shrink, Func<PlanarImage, int, PlanarImage>? tan = null)
     {
         var (figure, uvSet) = Dsf();
         var c = new Case { Figure = figure, UvSet = uvSet };
@@ -100,7 +100,7 @@ public class ToneMatchReview(ITestOutputHelper output)
         for (var k = 0; k < 3; k++)
         {
             c.Original[k] = LoadTile(k, shrink);
-            c.Tanned[k] = SyntheticTan(c.Original[k]);
+            c.Tanned[k] = tan is null ? SyntheticTan(c.Original[k]) : tan(c.Original[k], k);
             var o = c.Temp.File(Path.Combine("original", Tiles[k] + "D.png"));
             var n = c.Temp.File(Path.Combine("tanned", Tiles[k] + "D.png"));
             ImageIO.SavePng(c.Original[k], o);
@@ -114,7 +114,7 @@ public class ToneMatchReview(ITestOutputHelper output)
         return c;
     }
 
-    private static JobResult Run(Case c, string name, params (string Name, JsonNode Value)[] parameters)
+    internal static JobResult Run(Case c, string name, params (string Name, JsonNode Value)[] parameters)
     {
         var job = new JobFile { Type = ToneMatchJob.TypeName, Output = c.Temp.File(name), Inputs = [.. c.Inputs], Seed = 1 };
         foreach (var (key, value) in parameters)
@@ -122,11 +122,11 @@ public class ToneMatchReview(ITestOutputHelper output)
         return JobRunner.Run(job, c.Temp.Path);
     }
 
-    private static PlanarImage[] Outputs(JobResult result) =>
+    internal static PlanarImage[] Outputs(JobResult result) =>
         result.Files.Where(f => f.Path.EndsWith(".png")).Select(f => ImageIO.Load(f.Path).Image).ToArray();
 
     /// <summary>Per tile the skin mask the acceptance measures over (SPEC 6: islands minus nails, feather and areola) and the nail mask.</summary>
-    private static (float[] Skin, float[]? Nails, float[]? Keep)[] SkinMasks(Case c, int size)
+    internal static (float[] Skin, float[]? Nails, float[]? Keep)[] SkinMasks(Case c, int size)
     {
         var source = new UvMapSource(c.Figure, c.UvSet);
         var result = new (float[], float[]?, float[]?)[3];
@@ -175,7 +175,7 @@ public class ToneMatchReview(ITestOutputHelper output)
         return result;
     }
 
-    private static double MeanOver(float[] values, float[] mask)
+    internal static double MeanOver(float[] values, float[] mask)
     {
         double sum = 0;
         long n = 0;
@@ -351,7 +351,7 @@ public class ToneMatchReview(ITestOutputHelper output)
     /// A masked texel near the centre of the mask's texels (above 0.5); with <paramref name="half"/>, of
     /// those in the half of the image that holds more of them (one hand, one nipple).
     /// </summary>
-    private static (int X, int Y) Centroid(float[] mask, int size, bool half)
+    internal static (int X, int Y) Centroid(float[] mask, int size, bool half)
     {
         long left = 0, right = 0;
         for (var i = 0; i < mask.Length; i++)
@@ -394,7 +394,7 @@ public class ToneMatchReview(ITestOutputHelper output)
         return best;
     }
 
-    private static PlanarImage Overlay(PlanarImage image, float[] mask, (float R, float G, float B) colour, float opacity = 0.5f)
+    internal static PlanarImage Overlay(PlanarImage image, float[] mask, (float R, float G, float B) colour, float opacity = 0.5f)
     {
         var result = new PlanarImage(image.Width, image.Height, 3);
         var c = new[] { colour.R, colour.G, colour.B };
