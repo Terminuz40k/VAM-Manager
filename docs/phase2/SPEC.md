@@ -344,6 +344,8 @@ Where a source layout can't be expressed on the G2F mesh (a G2F polygon would st
 
 Paths are relative to the user's DAZ library (`data/...`), configured once in settings. The app scans the library, shows which routes are available, and names the missing product for each unavailable one. **These files are the user's licensed content: read them in place, never copy them into the repo or ship them.**
 
+The app reads this table from a data file, `src/VarManager.Textures/Daz/daz-requirements.json` (T2-2). The app looks for the files first in its own drop-in folder, `VarManagerData\DAZ files\`, which it creates with one empty folder per required file and a README listing them (user decision, T2-2). The user copies their own files in once, so they survive app updates. The folder is on the user's machine only: never in git or in the exe. Then it looks in the DAZ library setting, if one is set. Each path there is matched as a case-insensitive suffix of the `.dsf` files found in the library, so a product is found whatever content folder it's installed in.
+
 | Source | Route | Files needed | Product |
 | --- | --- | --- | --- |
 | G2F character UVs | same mesh | the UV set `.dsf` under `Genesis 2/Female/UV Sets/` | (the character) |
@@ -392,7 +394,7 @@ Facts verified on the user's files:
 
 ### 15.5 Tile tables (verified, do not auto-detect)
 
-Never decide a surface's source tile from image content. The prototype tried and failed: a skin with a pale background fill sent the Neck surface to the wrong map.
+The tables live in `src/VarManager.Textures/Convert/tile-tables.json` (T11-1); a test compares them with this section. Never decide a surface's source tile from image content. The prototype tried and failed: a skin with a pale background fill sent the Neck surface to the wrong map.
 
 **V4 source** (FACE, TORSO, LIMBS maps): the same grouping as the VaM target table in 4.1.
 
