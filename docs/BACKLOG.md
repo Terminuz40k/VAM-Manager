@@ -1123,12 +1123,14 @@ Scan packages for plugin code (`.cs`, `.cslist`, `.dll`) and sort each package t
 
 Out of scope: removing creator watermarks or buyer IDs used to trace leaked paid content.
 
+Rules live in `src/VarManager.Core/Security/SecurityRules.json`, each with a plain-words reason; raising its `version` re-checks only the code of every package once. The results stay in each package's index record (`security`), so U1-5 can strip the listed code files.
+
 Acceptance criteria:
-- [ ] Every flag names the file, the line and the reason in plain words
-- [ ] Results are cached in the index and re-checked only when a package changes
-- [ ] Scanning 10,000 packages adds under a minute to a full scan (target)
-- [ ] The screen states that a clean result doesn't prove a package is safe
-- [ ] Unit tests on fixture packages for each category
+- [x] Every flag names the file, the line and the reason in plain words
+- [x] Results are cached in the index and re-checked only when a package changes
+- [x] Scanning 10,000 packages adds under a minute to a full scan (target)
+- [x] The screen states that a clean result doesn't prove a package is safe
+- [x] Unit tests on fixture packages for each category
 
 #### U1-5 Strip flagged code from packages
 

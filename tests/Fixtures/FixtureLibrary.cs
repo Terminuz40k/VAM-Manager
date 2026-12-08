@@ -25,7 +25,9 @@ public static class FixtureLibrary
     /// Writes <paramref name="count"/> packages into <paramref name="folder"/>, spread over
     /// creator subfolders the way users keep AddonPackages. One in fifty is unreadable.
     /// </summary>
-    public static FixtureLibraryInfo Generate(string folder, int count, int seed = 1)
+    /// <param name="pluginEvery">U1-4: every Nth package also carries plugin code (half of them
+    /// harmless, half with a network call); 0 adds none, as before.</param>
+    public static FixtureLibraryInfo Generate(string folder, int count, int seed = 1, int pluginEvery = 0)
     {
         Directory.CreateDirectory(folder);
         var files = new string[count];
@@ -90,6 +92,14 @@ public static class FixtureLibrary
             else
             {
                 builder.AddTexture("Skin" + i, bytes: 256);
+            }
+
+            if (pluginEvery > 0 && i % pluginEvery == 0)
+            {
+                builder.AddPlugin("Plugin" + i, (i / pluginEvery) % 2 == 0
+                    ? VarBuilder.HarmlessPlugin
+                    : VarBuilder.HarmlessPlugin.Replace("SuperController.LogMessage(\"Hello\");", "var w = new WWW(\"http://example.invalid/\");"));
+                builder.AddFile($"Custom/Scripts/{creator}/Plugin{i}.cslist", $"Plugin{i}.cs\n");
             }
 
             files[i] = builder.Build(Path.Combine(folder, creator));

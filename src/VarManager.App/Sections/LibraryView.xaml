@@ -138,6 +138,17 @@
                                 Background="{DynamicResource SystemFillColorCriticalBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="{Binding DependencyText}" />
                         </Border>
+                        <!-- U1-4: the security scan's warning; possible malware in red, suspicious in amber. -->
+                        <Border x:Name="SecurityBadge" Visibility="Collapsed" Margin="0,0,0,4" Padding="6,1" CornerRadius="4"
+                                Background="{DynamicResource SystemFillColorCautionBrush}" ToolTip="{Binding SecurityToolTip}"
+                                AutomationProperties.Name="{Binding SecurityText, StringFormat=Security: {0}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="SecurityGlyph" Style="{StaticResource IconText}" FontSize="11" Text="&#xEA18;" Margin="0,0,4,0"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                                <TextBlock x:Name="SecurityLabel" Style="{StaticResource BadgeText}" Text="{Binding SecurityText}"
+                                           Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="UnreadableBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="4"
                                 Background="{DynamicResource SystemFillColorCautionBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="Unreadable"
@@ -226,6 +237,14 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
                     <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSecurityFlagged}" Value="True">
+                    <Setter TargetName="SecurityBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPossibleMalware}" Value="True">
+                    <Setter TargetName="SecurityBadge" Property="Background" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <Setter TargetName="SecurityGlyph" Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                    <Setter TargetName="SecurityLabel" Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                 </DataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
@@ -356,6 +375,12 @@
                             <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
                                       ItemsSource="{x:Static sections:LibrarySectionViewModel.ArchiveFilters}"
                                       SelectedItem="{Binding ArchiveFilter}" AutomationProperties.Name="Archive status" />
+                            <!-- U1-4: the security scan of plugin code. -->
+                            <TextBlock Margin="0,12,0,0" Text="Security" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                      ItemsSource="{x:Static sections:LibrarySectionViewModel.SecurityFilters}"
+                                      SelectedItem="{Binding SecurityFilter}" AutomationProperties.Name="Security"
+                                      ToolTip="The security scan of plugin code. Security warning lists suspicious packages and possible malware." />
                             <Button Margin="0,12,0,0" HorizontalAlignment="Left" Padding="10,4" Content="Clear filters"
                                     Command="{Binding ClearFiltersCommand}" />
                         </StackPanel>
@@ -659,6 +684,28 @@
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding ArchiveDiffers}" Value="True">
                                     <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <!-- U1-4: the security scan's verdict; warnings in amber, possible malware in red. -->
+                <DataGridTemplateColumn Header="Security" SortMemberPath="security" Width="130" MinWidth="80">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding SecurityToolTip}">
+                                <TextBlock x:Name="Glyph" Style="{StaticResource IconText}" FontSize="12" Text="&#xEA18;" Margin="4,0,6,0"
+                                           VerticalAlignment="Center" Visibility="Collapsed" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                <TextBlock x:Name="Text" Text="{Binding SecurityText}" Style="{StaticResource GridCellText}" />
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsSecurityFlagged}" Value="True">
+                                    <Setter TargetName="Glyph" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsPossibleMalware}" Value="True">
+                                    <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
