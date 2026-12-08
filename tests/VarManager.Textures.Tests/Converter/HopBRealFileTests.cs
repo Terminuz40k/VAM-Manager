@@ -70,7 +70,7 @@ public class HopBRealFileTests(ITestOutputHelper output) : IDisposable
     }
 
     [SamplesFact]
-    public void G81_route_maps_every_texel_through_the_udim_layout()
+    public void G81_route_misses_under_0_01_percent_and_the_udim_offset_names_the_map()
     {
         const int resolution = 2048;
         var source = HopBSource.FromScan(Scan("g81"), "g81");

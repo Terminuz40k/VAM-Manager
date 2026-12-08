@@ -18,6 +18,13 @@ namespace VarManager.Textures.Converter;
 public static class HopB
 {
     /// <summary>
+    /// Bump whenever hop B's results change for the same files (edge tolerance, tie rule, centroid
+    /// rule, how unpainted surfaces are handled): it is part of the composed cache key.
+    /// 2: unpainted surfaces stay in the lookup with no map; a painted triangle wins an overlap.
+    /// </summary>
+    public const int AlgorithmVersion = 2;
+
+    /// <summary>
     /// The correspondence of <paramref name="tile"/> for a hop B route: hop A on the <c>g3</c> route,
     /// then <see cref="Compose"/>. <see cref="CorrespondenceCache"/> does the same with both hops cached.
     /// </summary>
@@ -42,6 +49,13 @@ public static class HopB
         if (!string.Equals(hopA.RouteId, lookup.SourceRouteId, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Hop B of route {lookup.RouteId} reads the {lookup.SourceRouteId} route's correspondence, not {hopA.RouteId}.", nameof(hopA));
         var watch = Stopwatch.StartNew();
+        for (var i = 0; i < hopA.TexelCount; i++)
+        {
+            if (hopA.Map[i] < -1 || hopA.Map[i] >= hopA.Maps.Count)
+                throw new ArgumentException($"Hop A texel {i} names map {hopA.Map[i]}; the correspondence has {hopA.Maps.Count} maps.", nameof(hopA));
+            if (hopA.Graft[i] < -1 || hopA.Graft[i] >= hopA.Grafts.Count)
+                throw new ArgumentException($"Hop A texel {i} names graft {hopA.Graft[i]}; the correspondence has {hopA.Grafts.Count} grafts.", nameof(hopA));
+        }
         var tileOf = hopA.Maps.Select(m => lookup.SourceMapTile(m)).ToArray();
         for (var m = 0; m < tileOf.Length; m++)
         {
@@ -111,11 +125,13 @@ public static class HopB
 
     /// <summary>
     /// Hop B's inverse lookup for <paramref name="source"/> (SPEC 15.4 hop B steps 1–3). Taken: the
-    /// figure triangles in the base-layout UDIM tiles hop A can reach, except polygons a graft hides;
-    /// for a route with material groups (G9) only the groups its tile table lists. Then the graft
-    /// triangles through the graft's base set (already in G8 layout, so no projection), except groups
-    /// the table ignores. The target map is the group's map, or for a UDIM route (G8.1) the map of the
-    /// target tile the triangle's centroid lies in.
+    /// figure triangles in the base-layout UDIM tiles hop A can reach, except polygons a graft hides,
+    /// then the graft triangles through the graft's base set (already in G8 layout, so no
+    /// projection). The target map is the group's map, or for a UDIM route (G8.1) the map of the
+    /// target tile the triangle's centroid lies in. Surfaces the route doesn't paint (figure groups
+    /// a group route doesn't list, graft groups the table ignores, ignored UDIM tiles) stay in the
+    /// lookup with map −1, so on every route a texel there counts as unpainted, never as missed and
+    /// never moved onto a painted neighbour; where one overlaps painted skin, the skin wins.
     /// </summary>
     public static HopBLookup BuildLookup(HopBSource source, Action<string>? log = null)
     {
@@ -123,6 +139,9 @@ public static class HopB
         var tiles = source.Tiles;
         var byGroup = tiles.Maps.Count > 0;
         var maps = byGroup ? tiles.Maps.Select(m => m.Map).ToArray() : tiles.Udim.Select(t => t.Map).ToArray();
+        var duplicate = source.HopA.Tiles.Udim.GroupBy(t => t.Map, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate is not null)
+            throw new InvalidDataException($"Route {source.HopA.RouteId}: map {duplicate.Key} is in more than one UDIM tile ({string.Join(", ", duplicate.Select(t => t.Tile))}); hop B needs one tile per map.");
         var sourceMapTile = source.HopA.Tiles.Udim.ToDictionary(t => t.Map, t => t.Tile - 1001, StringComparer.OrdinalIgnoreCase);
         var reachable = sourceMapTile.Values.ToHashSet();
 
@@ -181,17 +200,13 @@ public static class HopB
                 var baseTile = (int)Math.Floor(((double)baseSet.U(baseCorners[c0]) + baseSet.U(baseCorners[c1]) + baseSet.U(baseCorners[c2])) / 3);
                 if (!reachable.Contains(baseTile))
                     continue;
-                sbyte m;
-                if (byGroup)
-                {
-                    m = groupMap(geometry.MaterialGroup[p]);
-                    if (m == -2)
-                        continue;
-                }
-                else
-                {
+                // An ignored or unlisted surface (−2) stays in the lookup with no map, so a point on it
+                // is counted as unpainted instead of snapping to a painted neighbour.
+                var m = groupMap(geometry.MaterialGroup[p]);
+                if (m == -2)
+                    m = -1;
+                else if (!byGroup)
                     m = TargetMap(targetSet.U(targetCorners[c0]), targetSet.U(targetCorners[c1]), targetSet.U(targetCorners[c2]));
-                }
                 foreach (var c in (ReadOnlySpan<int>)[c0, c1, c2])
                 {
                     baseUv.Add(baseSet.U(baseCorners[c]));
@@ -204,7 +219,7 @@ public static class HopB
             }
         }
 
-        // Figure: groups the table doesn't list (eyes, mouth, teeth) are left out (−2) on a group route.
+        // Figure: on a group route, groups the table doesn't list (eyes, mouth, teeth) paint nothing (−2).
         var figureMap = figure.MaterialGroups.Select(g => byGroup ? (tiles.MapForFigureGroup(g) is { } name ? MapFor(name) : (sbyte)-2) : (sbyte)-1).ToArray();
         AddTriangles(figure, source.BaseUvSet, source.TargetUvSet, g => figureMap[g], p => !hidden[p], -1);
         var figureTriangles = triMap.Count;
@@ -228,7 +243,7 @@ public static class HopB
                 groupMap[m] = byGroup ? MapFor(mapName) : (sbyte)-1;
             }
             var before = triMap.Count;
-            AddTriangles(geometry, files.BaseUvSet, files.TargetUvSet, g => groupMap[g], p => groupMap[geometry.MaterialGroup[p]] != -2, (sbyte)gi);
+            AddTriangles(geometry, files.BaseUvSet, files.TargetUvSet, g => groupMap[g], _ => true, (sbyte)gi);
             log?.Invoke($"  hop B graft {files.Name}: {triMap.Count - before} triangles, hides {geometry.Graft!.HiddenPolygons.Length} G8 polygons; base-set fit {BaseSetFit(figure, source.BaseUvSet, files)}");
         }
 
@@ -275,7 +290,7 @@ public static class HopB
 /// <param name="Near">Texels in a gap between islands, placed on the nearest triangle within <see cref="HopBLookup.GapUv"/>.</param>
 /// <param name="MaxGapUv">The largest such gap, in UV units.</param>
 /// <param name="Missed">Texels with no source triangle within reach: they read nothing.</param>
-/// <param name="Unpainted">Texels on a surface the route's tile table doesn't paint (the graft's ignored groups).</param>
+/// <param name="Unpainted">Texels on a surface the route doesn't paint: a figure group a group route doesn't list, an ignored graft group, an ignored UDIM tile.</param>
 public sealed record HopBStats(int Texels, int Inside, int Near, double MaxGapUv, int Missed, int Unpainted)
 {
     /// <summary>T11-3 acceptance: on G9, under 0.01 % of texels may lack a source triangle.</summary>

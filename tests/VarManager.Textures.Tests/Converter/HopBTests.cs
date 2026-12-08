@@ -201,7 +201,7 @@ public class HopBTests : IDisposable
     }
 
     [Fact]
-    public void Graft_replaces_hidden_polygons_and_ignored_graft_groups_read_nothing()
+    public void Graft_replaces_hidden_polygons_and_ignored_graft_groups_are_unpainted()
     {
         var source = WriteGroupRoute(WriteHopA());
         var hopA = HopA.Build(source.HopA, Face, Resolution);
@@ -218,7 +218,7 @@ public class HopBTests : IDisposable
                 continue;
             if (gi > 1.5 && gj > 1.5)
             {
-                // Hidden figure quad under an ignored graft group: no source triangle.
+                // Hidden figure quad under an ignored graft group: unpainted, not snapped to a neighbour.
                 inCavity++;
                 Assert.Equal(-1, c.Map[i]);
                 Assert.True(float.IsNaN(c.U[i]));
@@ -234,7 +234,8 @@ public class HopBTests : IDisposable
         }
         Assert.True(onGraft > 50, $"{onGraft} graft texels");
         Assert.True(inCavity > 10, $"{inCavity} cavity texels");
-        Assert.True(stats.Missed >= inCavity);
+        Assert.True(stats.Unpainted >= inCavity, $"{stats.Unpainted} unpainted, {inCavity} cavity texels");
+        Assert.Equal(0, stats.Missed);
         Assert.Equal(stats.Missed + stats.Unpainted, c.UnmappedTexels);
     }
 
@@ -344,6 +345,33 @@ public class HopBTests : IDisposable
     }
 
     [Fact]
+    public void Hop_a_map_or_graft_indices_out_of_range_are_refused()
+    {
+        var source = WriteGroupRoute(WriteHopA(), withGraft: false);
+        var hopA = HopA.Build(source.HopA, Face, Resolution);
+        var i = Array.FindIndex(hopA.Map, m => m >= 0);
+        var badMap = (sbyte[])hopA.Map.Clone();
+        badMap[i] = (sbyte)hopA.Maps.Count;
+        var error = Assert.Throws<ArgumentException>(() => HopB.Compose(new TileCorrespondence(hopA.RouteId, hopA.Tile, hopA.Resolution, hopA.Maps,
+            badMap, hopA.U, hopA.V, hopA.Grafts, hopA.Graft, hopA.UnmappedTexels, hopA.Projection), source.Lookup()));
+        Assert.Contains($"texel {i} names map", error.Message);
+        var badGraft = (sbyte[])hopA.Graft.Clone();
+        badGraft[i] = 3;
+        Assert.Throws<ArgumentException>(() => HopB.Compose(new TileCorrespondence(hopA.RouteId, hopA.Tile, hopA.Resolution, hopA.Maps,
+            hopA.Map, hopA.U, hopA.V, hopA.Grafts, badGraft, hopA.UnmappedTexels, hopA.Projection), source.Lookup()));
+    }
+
+    [Fact]
+    public void A_map_in_two_udim_tiles_is_refused()
+    {
+        var table = new TileTable("src", HopATable.Maps, [new UdimTile(1001, "m1"), new UdimTile(1002, "M1")], [], []);
+        var hopA = WriteHopA();
+        var source = WriteGroupRoute(new HopASource(table, hopA.Target.GeometryPath, hopA.Target.UvSetPath, hopA.SourceUvSetPath), withGraft: false);
+        var error = Assert.Throws<InvalidDataException>(() => source.Lookup());
+        Assert.Contains("more than one UDIM tile", error.Message);
+    }
+
+    [Fact]
     public void A_graft_for_another_figure_is_refused()
     {
         var source = WriteGroupRoute(WriteHopA());
@@ -376,6 +404,14 @@ public class HopBTests : IDisposable
         Assert.Equal(HopBHitKind.Miss, lookup.Locate(5, 0.2, 0.2).Kind);
         Assert.Equal(HopBHitKind.Miss, lookup.Locate(0, 0.95, 0.95).Kind);
         Assert.Equal(HopBHitKind.Inside, lookup.Locate(0, 0.2, 0.2).Kind);
+        // An unpainted triangle (map −1) over a painted one: the painted one wins, even holding the point less firmly.
+        var overlap = new HopBLookup("r", "s", maps, [], [0.1, 0.1, 0.9, 0.1, 0.1, 0.9, 0.15, 0.15, 0.5, 0.15, 0.15, 0.5],
+            [0.1f, 0.1f, 0.9f, 0.1f, 0.1f, 0.9f, 0f, 0f, 0f, 0f, 0f, 0f], [-1, 0], [-1, -1], sourceTiles);
+        Assert.Equal(1, overlap.Locate(0, 0.2, 0.2).Triangle);
+        Assert.Equal(0, overlap.Locate(0, 0.2, 0.2).Map);
+        Assert.Equal(-1, overlap.Locate(0, 0.6, 0.2).Map);
+        Assert.Equal(HopBHitKind.Inside, overlap.Locate(0, 0.6, 0.2).Kind);
+
         var near = lookup.Locate(0, 0.5, 0.0995);
         Assert.Equal(HopBHitKind.Near, near.Kind);
         Assert.Equal(0.1f, near.V, 1e-6f);

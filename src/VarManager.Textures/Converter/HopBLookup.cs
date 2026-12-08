@@ -35,6 +35,10 @@ public readonly record struct HopBHit(HopBHitKind Kind, int Triangle, sbyte Map,
 /// image could pick the neighbour across the seam). A point in a gap between islands takes the
 /// closest point of the nearest triangle within <see cref="GapUv"/>, 3 texels at 4096 as the
 /// prototype's dilation, with clamped weights, so it never reads outside the target island.
+/// Where triangles overlap in the base layout, a painted triangle beats an unpainted one (the G9
+/// graft's ignored mouth cavity lies over painted skin in the base layout); among equals the one
+/// that holds the point most firmly (largest smallest barycentric) wins, whether figure or graft;
+/// the prototype let the graft win.
 /// Every query is independent and ties go to the lower triangle index: the result doesn't
 /// depend on thread timing.
 /// </remarks>
@@ -172,6 +176,7 @@ public sealed class HopBLookup
         var c = (tile * Cells + cy) * Cells + cx;
 
         int inside = -1, near = -1;
+        var insidePainted = false;
         double insideScore = double.MinValue, nearDistance = double.MaxValue;
         double i0 = 0, i1 = 0, i2 = 0, n0 = 0, n1 = 0, n2 = 0;
         for (var k = _cellStart[c]; k < _cellStart[c + 1]; k++)
@@ -182,11 +187,15 @@ public sealed class HopBLookup
             var score = Math.Min(w0, Math.Min(w1, w2));
             if (score >= -EdgeTolerance)
             {
-                // The triangle that holds the point most firmly; on a shared edge the lower index.
-                if (score > insideScore || (score == insideScore && t < inside))
+                // A painted triangle beats an unpainted one that overlaps it in the base layout; then
+                // the triangle that holds the point most firmly; on a shared edge the lower index.
+                var painted = _map[t] >= 0;
+                if (inside < 0 || (painted && !insidePainted)
+                    || (painted == insidePainted && (score > insideScore || (score == insideScore && t < inside))))
                 {
                     insideScore = score;
                     inside = t;
+                    insidePainted = painted;
                     (i0, i1, i2) = (w0, w1, w2);
                 }
                 continue;

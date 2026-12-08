@@ -100,7 +100,7 @@ public sealed class CorrespondenceCache
     {
         PathFor(source.HopA, tile, resolution, out var hopAKey);
         CheckFolder(source.AllPaths);
-        key = $"v{FormatVersion}|hopB gap {HopBLookup.GapUv:R}|{TableSignature(source.Tiles)}|{source.Identity}|{hopAKey}";
+        key = $"v{FormatVersion}|hopB v{HopB.AlgorithmVersion} gap {HopBLookup.GapUv:R}|{TableSignature(source.Tiles)}|{source.Identity}|{hopAKey}";
         return FileFor(source.RouteId, tile, resolution, key);
     }
 
