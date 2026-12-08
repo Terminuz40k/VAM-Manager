@@ -16,7 +16,7 @@ public class PlannedMenuTests
     [
         LibrarySectionViewModel.SectionKey, LibrarySectionViewModel.LooksSectionKey, AssetsSectionViewModel.SectionKey,
         InboxSectionViewModel.SectionKey, CleanupSectionViewModel.SectionKey, ReportSectionViewModel.SectionKey,
-        MissingSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
+        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
         SettingsSectionViewModel.SectionKey,
     ];
 
@@ -87,8 +87,11 @@ public class PlannedMenuTests
             shell.Groups.Select(g => g.Key));
         Assert.Equal(["Body swap", "Skin cleanup", "Brows", "Convert", "Convert to DAZ"], shell.Groups[1].Planned.Select(p => p.Title));
         Assert.Equal(["Import to VaM", "Export to DAZ"], shell.Groups[2].Planned.Select(p => p.Title));
-        Assert.Equal(["Security scan", "Strip dependencies", "Bulk strip", "De-bloat", "Extract", "Health check"],
+        Assert.Equal(["Strip dependencies", "Bulk strip", "De-bloat", "Extract", "Health check"],
             shell.Groups[3].Planned.Select(p => p.Title));
+        // U1-4 shipped: the real Security scan screen heads Tools in place of its planned entry.
+        Assert.Equal(["security-scan", "strip-dependencies", "bulk-strip", "debloat", "extract", "health-check"],
+            shell.Groups[3].Entries.Select(e => e is SectionViewModel s ? s.Key : ((PlannedMenuEntryViewModel)e).Key));
 
         var varManagement = shell.Groups[0];
         Assert.Equal(["looks", "library", "assets", "inbox", "cleanup", "report", "missing", "package-builder"],
@@ -114,7 +117,7 @@ public class PlannedMenuTests
 
         Assert.Equal("Planned · Phase 2", entries.Single(p => p.Title == "Brows").ToolTip);
         Assert.Equal("Planned · Phase 3", entries.Single(p => p.Title == "Export to DAZ").ToolTip);
-        Assert.Equal("Planned · Additions", entries.Single(p => p.Title == "Security scan").ToolTip);
+        Assert.Equal("Planned · Additions", entries.Single(p => p.Title == "Health check").ToolTip);
         Assert.StartsWith("Planned · Additions\n", entries.Single(p => p.Title == "Bulk strip").ToolTip);
     }
 
@@ -139,9 +142,9 @@ public class PlannedMenuTests
     [Fact]
     public void A_planned_entry_the_layout_does_not_list_goes_last_in_its_group()
     {
-        var shell = Create(new UiState(), [Item("tools-something", SidebarLayout.Tools), Item("security-scan", SidebarLayout.Tools)], AppSections);
+        var shell = Create(new UiState(), [Item("tools-something", SidebarLayout.Tools), Item("health-check", SidebarLayout.Tools)], AppSections);
 
-        Assert.Equal(["security-scan", "tools-something"], shell.Groups.Single(g => g.Key == SidebarLayout.Tools).Planned.Select(p => p.Key));
+        Assert.Equal(["health-check", "tools-something"], shell.Groups.Single(g => g.Key == SidebarLayout.Tools).Planned.Select(p => p.Key));
     }
 
     [Fact]

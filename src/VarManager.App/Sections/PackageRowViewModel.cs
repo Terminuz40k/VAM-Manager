@@ -2,6 +2,7 @@ using VarManager.App.Mvvm;
 using VarManager.App.Selection;
 using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
+using VarManager.Core.Security;
 using VarManager.Core.Shared;
 
 namespace VarManager.App.Sections;
@@ -237,6 +238,41 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>"Look · Ships an appearance preset", or "Not a look · Marked by you".</summary>
     public string LookText => Look is null ? ""
         : (Look.IsLook ? "Look" : "Not a look") + " · " + (Look.Overridden ? "marked by you" : Look.Reason);
+
+    /// <summary>The security scan's verdict (U1-4); null until the package has been checked.</summary>
+    public SecurityVerdict? SecurityVerdict => Record.Security?.Verdict;
+
+    /// <summary>Suspicious or possible malware: the tile badge and the "Security warning" filter.</summary>
+    public bool IsSecurityFlagged => Record.Security?.IsFlagged == true;
+
+    public bool IsPossibleMalware => SecurityVerdict == Core.Security.SecurityVerdict.PossibleMalware;
+
+    /// <summary>The badge and the Security column: "Suspicious", "Possible malware", "Clean plugins", "No plugins"; empty before a check.</summary>
+    public string SecurityText => Record.Security is { } s ? SecurityReport.Label(s.Verdict) : "";
+
+    /// <summary>The badge's tooltip: how many flags, and where to see them.</summary>
+    public string SecurityToolTip
+    {
+        get
+        {
+            if (Record.Security is not { IsFlagged: true } s)
+                return SecurityText;
+            var first = s.Flags.OrderByDescending(f => f.Level).First();
+            var more = s.Flags.Count - 1;
+            var tail = more == 0 ? "" : more == 1 ? "\n…and 1 more flag." : $"\n…and {more:N0} more flags.";
+            return $"{SecurityText}: {first.Reason}{tail}\nTools › Security scan lists every flag with its file and line.";
+        }
+    }
+
+    /// <summary>Sort key: possible malware first, then suspicious, clean plugins, no plugins, not checked.</summary>
+    public int SecurityRank => SecurityVerdict switch
+    {
+        Core.Security.SecurityVerdict.PossibleMalware => 0,
+        Core.Security.SecurityVerdict.Suspicious => 1,
+        Core.Security.SecurityVerdict.Clean => 2,
+        Core.Security.SecurityVerdict.NoPlugins => 3,
+        _ => 4,
+    };
 
     public int MissingDependencies { get; }
 
