@@ -219,5 +219,37 @@ public class DsfReaderTests
         var notACorner = DsfReader.LoadUvSet(Write(dir, "b.dsf", UvJson.Replace("[1, 2, 5]", "[1, 3, 5]")));
         var e = Assert.Throws<DsfFormatException>(() => notACorner.CornerUvIndices(g));
         Assert.Contains("vertex 3", e.Message);
+        Assert.Contains("b.dsf", e.Message); // names the file, not just the set's id
+    }
+
+    [Fact]
+    public void PolygonTile_KeepsEdgeCornersInTheirTile()
+    {
+        Assert.Equal(0, DsfUvSet.PolygonTile([0.9f, 1f, 1f]));
+        Assert.Equal(1, DsfUvSet.PolygonTile([1f, 1.2f, 1.1f]));
+        Assert.Equal(0, DsfUvSet.PolygonTile([-0.001f, 0.1f, 0.2f]));
+        Assert.Equal(1f, DsfUvSet.UInTile(1f, 0));
+        Assert.Equal(0f, DsfUvSet.UInTile(1f, 1));
+    }
+
+    [Theory]
+    [InlineData("[ [0, 0], [1, 7] ]", "[ 0 ]", "figure vertex 7")]
+    [InlineData("[ [0, 0], [1, 1] ]", "[ 30000 ]", "polygon 30000")]
+    public void GraftIndexOutsideTheTarget_Throws(string pairs, string hidden, string expected)
+    {
+        using var dir = new TempDir();
+        var json = GraftJson.Replace("[ [0, 0], [1, 1] ]", pairs).Replace("\"values\": [ 0 ]", "\"values\": " + hidden);
+        var e = Assert.Throws<DsfFormatException>(() => DsfReader.LoadGeometry(Write(dir, "graft.dsf", json)));
+        Assert.Contains(expected, e.Message);
+        Assert.Contains("graft.dsf", e.Message);
+    }
+
+    [Fact]
+    public void NonFiniteUv_Throws()
+    {
+        using var dir = new TempDir();
+        var json = UvJson.Replace("1.75", "\"NaN\"");
+        Assert.NotEqual(UvJson, json);
+        Assert.Throws<DsfFormatException>(() => DsfReader.LoadUvSet(Write(dir, "uv.dsf", json)));
     }
 }

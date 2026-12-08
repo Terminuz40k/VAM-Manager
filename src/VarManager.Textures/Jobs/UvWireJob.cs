@@ -24,6 +24,8 @@ public sealed class UvWireJob : IJobHandler
 
     public string Type => TypeName;
 
+    public IReadOnlyCollection<string>? ParameterNames { get; } = ["tile", "resolution", "seams", "cache"];
+
     public void Run(JobContext context)
     {
         try
@@ -33,6 +35,11 @@ public sealed class UvWireJob : IJobHandler
         catch (Daz.DsfFormatException e)
         {
             throw new JobException("uv-wire: " + e.Message, e);
+        }
+        catch (InvalidOperationException e)
+        {
+            // The UV caches refuse a folder that overlaps the DAZ library (texture rule 1).
+            throw new JobRefusedException("uv-wire: " + e.Message);
         }
     }
 
@@ -75,7 +82,11 @@ public sealed class UvWireJob : IJobHandler
             ? genitalia ?? throw new JobException("uv-wire: the genitals tile needs the genitalia graft .dsf and its UV set as inputs 3 and 4.")
             : figure;
 
-        var cacheFolder = context.Parameters.GetString("cache", null);
+        var cacheFolder = context.Parameters.GetString("cache", null) is { } cache
+            ? Path.GetFullPath(cache, context.BaseFolder)
+            : null;
+        if (cacheFolder is not null)
+            OutputRules.CheckFolder(cacheFolder, context.Inputs.SelectMany(i => i.ProtectedFolders));
         var maps = cacheFolder is null
             ? UvTileMapBuilder.Build(tileSource.Geometry, tileSource.UvSet, tile, resolution)
             : new UvMapCache(cacheFolder).GetOrBuild(tileSource, tile, resolution);

@@ -131,8 +131,20 @@ public static class ImageIO
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
-        using var stream = File.Create(path);
-        SavePng(image, stream, bitDepth);
+        // Encode into a temp file next to the target, then move it into place, so a failed encode
+        // never leaves a truncated PNG under the real name.
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = File.Create(temp))
+                SavePng(image, stream, bitDepth);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                File.Delete(temp);
+        }
     }
 
     public static void SavePng(PlanarImage image, Stream stream, int bitDepth = 8)

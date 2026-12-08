@@ -35,6 +35,12 @@ public static class Program
           vmtex uv-wire <figure.dsf> <uvset.dsf> [<genitalia.dsf> <genitalia-uvset.dsf>] --tile <name>
                         --out <folder> [--background <png>] [--resolution <n>] [--cache <folder>] [--no-seams]
                      UV wireframe and seam overlay of one tile (face, torso, limbs, genitals)
+          vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
+          vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
+          vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
+          vmtex sheet uv <image> <uv.json> [--out <folder>] ...
+                     write a review sheet PNG (default folder out/review/sheet); params: convention,
+                     cell, elevation, maxDeltaE, maxAngle; regions only in a job file
 
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
@@ -54,6 +60,7 @@ public static class Program
                 "job" when options.Positional.Count >= 2 && options.Positional[0].Equals("new", StringComparison.OrdinalIgnoreCase) => NewJob(options),
                 "resave" when options.Positional.Count >= 1 => Resave(options),
                 "uv-wire" when options.Positional.Count >= 2 => UvWire(options),
+                "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -129,14 +136,26 @@ public static class Program
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
     }
 
+    /// <summary>Runs a sheet job directly. Without --out the sheet goes to out/review/sheet under the current folder.</summary>
+    private static int Sheet(Options options)
+    {
+        var kind = options.Positional[0].ToLowerInvariant();
+        if (!SheetJob.Kinds.Contains(kind))
+            throw new JobException($"vmtex sheet: kind is {string.Join(", ", SheetJob.Kinds)}, not \"{options.Positional[0]}\".");
+        var output = options.FullPath("--out") ?? Path.GetFullPath(Path.Combine("out", "review", "sheet"));
+        var job = BuildJob(SheetJob.TypeName, options.Positional.Skip(1), options, output);
+        job.Parameters["kind"] = kind;
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
     /// <summary>A job with absolute paths, so the file means the same wherever it's run from.</summary>
-    private static JobFile BuildJob(string type, IEnumerable<string> inputs, Options options)
+    private static JobFile BuildJob(string type, IEnumerable<string> inputs, Options options, string? defaultOutput = null)
     {
         var job = new JobFile
         {
             Type = JobRegistry.CreateDefault().Get(type).Type,
             Inputs = inputs.Select(AbsoluteInput).ToList(),
-            Output = options.FullPath("--out") ?? throw new JobException("Give an output folder with --out."),
+            Output = options.FullPath("--out") ?? defaultOutput ?? throw new JobException("Give an output folder with --out."),
             Packages = options.FullPath("--packages"),
         };
         if (options.Value("--seed") is { } seed)
@@ -169,7 +188,7 @@ public static class Program
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
             return l;
         if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
-            return d;
+            return double.IsFinite(d) ? d : throw new JobException($"\"{text}\" isn't a finite number.");
         if (bool.TryParse(text, out var b))
             return b;
         return text;

@@ -149,6 +149,10 @@ public static class ColorSpace
     {
         if (!labA.SameSize(labB))
             throw new ArgumentException("The images differ in size.", nameof(labB));
+        if (labA.Channels < 3 || labB.Channels < 3)
+            throw new ArgumentException("Delta E needs Lab images with 3 channels.", labA.Channels < 3 ? nameof(labA) : nameof(labB));
+        if (mask is not null && mask.Length != labA.PixelCount)
+            throw new ArgumentException($"The mask has {mask.Length} values; the images have {labA.PixelCount} pixels.", nameof(mask));
         double sum = 0;
         long count = 0;
         for (var i = 0; i < labA.PixelCount; i++)

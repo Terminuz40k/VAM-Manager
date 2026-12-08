@@ -70,6 +70,31 @@ public class CliTests : IDisposable
     }
 
     [Fact]
+    public void Sheet_writes_into_out_review_by_default()
+    {
+        var normal = _temp.File(Path.Combine("in", "bumpN.png"));
+        ImageIO.SavePng(Normals.NormalSlopes.Encode(ReviewSheetTests.Bump(32)), normal);
+        var work = _temp.File("work");
+        Directory.CreateDirectory(work);
+        var before = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = work;
+            Assert.Equal(0, Program.Main(["sheet", "relit", normal, "--param", "cell=64"]));
+        }
+        finally
+        {
+            Environment.CurrentDirectory = before;
+        }
+        Assert.Single(Directory.GetFiles(Path.Combine(work, "out", "review", "sheet"), "bumpN_relit_*.png"));
+
+        Assert.Equal(0, Program.Main(["sheet", "compare", normal, normal, "--param", "map=normal", "--out", _temp.File("cmp")]));
+        Assert.Single(Directory.GetFiles(_temp.File("cmp"), "bumpN_compare_*.png"));
+        Assert.Equal(Program.ExitError, Program.Main(["sheet", "nope", normal]));
+        Assert.Equal(Program.ExitRefused, Program.Main(["sheet", "relit", normal, "--out", _temp.File("in")]));
+    }
+
+    [Fact]
     public void Bad_commands_and_bad_jobs_exit_with_1()
     {
         Assert.Equal(Program.ExitError, Program.Main([]));

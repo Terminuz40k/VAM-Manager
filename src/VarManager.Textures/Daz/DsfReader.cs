@@ -78,7 +78,7 @@ public static class DsfReader
         }
         catch (InvalidDataException e)
         {
-            throw new DsfFormatException(name, "the gzip data is damaged", e);
+            throw new DsfFormatException(name, "the data is damaged", e);
         }
 
         var json = bytes.AsMemory();
@@ -203,6 +203,12 @@ public static class DsfReader
             foreach (var value in values.EnumerateArray())
                 hidden[i++] = Int(value, name);
         }
+        // Indices into the target figure must fit it, so a damaged graft fails here, naming the
+        // file, and not later with an index error.
+        if (figureVertices.FirstOrDefault(v => (uint)v >= (uint)targetVertices, -1) is var badVertex and >= 0)
+            throw new DsfFormatException(name, $"a vertex pair names figure vertex {badVertex}; the target has {targetVertices}");
+        if (hidden.FirstOrDefault(p => (uint)p >= (uint)targetPolygons, -1) is var badPolygon and >= 0)
+            throw new DsfFormatException(name, $"hidden_polys names polygon {badPolygon}; the target has {targetPolygons}");
         return new DsfGraft(targetVertices, targetPolygons, graftVertices, figureVertices, hidden);
     }
 
@@ -240,7 +246,7 @@ public static class DsfReader
                 k++;
             }
         }
-        return new DsfUvSet(id, vertexCount, uvs, polygons, vertices, indices);
+        return new DsfUvSet(id, name, vertexCount, uvs, polygons, vertices, indices);
     }
 
     /// <summary>
@@ -268,11 +274,11 @@ public static class DsfReader
 
     private static float Float(JsonElement e, string name)
     {
-        if (e.ValueKind == JsonValueKind.Number)
+        if (e.ValueKind == JsonValueKind.Number && float.IsFinite((float)e.GetDouble()))
             return (float)e.GetDouble();
         if (e.ValueKind == JsonValueKind.String
             && double.TryParse(e.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
-            return (float)parsed;
+            return float.IsFinite((float)parsed) ? (float)parsed : throw new DsfFormatException(name, $"\"{e.GetString()}\" is not a finite number");
         throw new DsfFormatException(name, $"expected a number, found {e.ValueKind}");
     }
 

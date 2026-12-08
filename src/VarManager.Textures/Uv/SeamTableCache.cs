@@ -9,9 +9,9 @@ namespace VarManager.Textures.Uv;
 public sealed class SeamTableCache
 {
     /// <summary>Bump when the file layout or the meaning of any stored value changes.</summary>
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
-    private static readonly byte[] Magic = "VMSEAMS1"u8.ToArray();
+    private static readonly byte[] Magic = "VMSEAMS2"u8.ToArray();
 
     public SeamTableCache(string folder) => Folder = Path.GetFullPath(folder);
 

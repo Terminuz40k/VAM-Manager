@@ -8,7 +8,7 @@ namespace VarManager.Textures.Tests;
 /// <summary>
 /// The seam table on the user's own Genesis 2 Female files in samples/ (git-ignored), checked
 /// through the T2-3 tile maps and drawn over VaM's UV templates (samples/Genesis2female/UV Maps).
-/// Returns early when the files are absent. Writes review sheets to out/review/T2-4/ in the repo
+/// Skipped without samples/; fails when samples/ is there but the files are missing. Writes review sheets to out/review/T2-4/ in the repo
 /// (git-ignored).
 /// </summary>
 public class SeamTableRealFileTests(ITestOutputHelper output)
@@ -25,11 +25,12 @@ public class SeamTableRealFileTests(ITestOutputHelper output)
             .FirstOrDefault();
     }
 
-    private static UvMapSource? Source() =>
-        FindPath("Genesis 2/Female/Genesis2Female.dsf") is { } g
-        && FindPath("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") is { } uv
-            ? new UvMapSource(g, uv)
-            : null;
+    /// <summary>The file under samples/ ending with <paramref name="suffix"/>; fails the test when it's missing.</summary>
+    private static string Require(string suffix) =>
+        FindPath(suffix) ?? throw new Xunit.Sdk.XunitException($"\"{suffix}\" not found under samples/.");
+
+    private static UvMapSource Source() =>
+        new(Require("Genesis 2/Female/Genesis2Female.dsf"), Require("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf"));
 
     private static string ReviewFolder()
     {
@@ -41,11 +42,10 @@ public class SeamTableRealFileTests(ITestOutputHelper output)
         return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "vmtex-review", "T2-4")).FullName;
     }
 
-    [Fact]
+    [SamplesFact]
     public void EverySamplePair_IsTheSame3DPoint_WithinATenthOfAMillimetre()
     {
-        if (Source() is not { } source)
-            return;
+        var source = Source();
         var watch = Stopwatch.StartNew();
         var table = SeamTableBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default, Resolution);
         output.WriteLine($"build {watch.ElapsedMilliseconds} ms (with .dsf parse): {table.Seams.Count} seams, {table.SampleCount} samples");
@@ -72,11 +72,10 @@ public class SeamTableRealFileTests(ITestOutputHelper output)
         Assert.True(ambiguous < table.SampleCount / 100, $"{ambiguous} samples in UV overlaps");
     }
 
-    [Fact]
+    [SamplesFact]
     public void Timings_BuildAndCacheHit()
     {
-        if (Source() is not { } source)
-            return;
+        var source = Source();
         using var dir = new TempDir();
         var cache = new SeamTableCache(dir.File("cache"));
         var watch = Stopwatch.StartNew();
@@ -100,14 +99,15 @@ public class SeamTableRealFileTests(ITestOutputHelper output)
     /// Review sheets: each figure tile's wireframe and seams over VaM's template, full size and
     /// 1024, plus crops along the face|torso neck seam on both tiles.
     /// </summary>
-    [Theory]
+    [SamplesTheory]
     [InlineData("face", "FACE")]
     [InlineData("torso", "TORSO")]
     [InlineData("limbs", "LIMBS")]
     public void ReviewSheets_OverTheVamTemplates(string tileName, string templateWord)
     {
-        if (Source() is not { } source || Samples.Find("Genesis2female/UV Maps", $"G2F {templateWord} *.png") is not { } templatePath)
-            return;
+        var source = Source();
+        var templatePath = Samples.Find("Genesis2female/UV Maps", $"G2F {templateWord} *.png")
+            ?? throw new Xunit.Sdk.XunitException($"G2F {templateWord} template not found under samples/Genesis2female/UV Maps.");
         var tile = VamTileTable.Default[tileName];
         var maps = UvTileMapBuilder.Build(source.Geometry, source.UvSet, tile, Resolution);
         var table = SeamTableBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default, Resolution);

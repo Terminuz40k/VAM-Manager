@@ -81,7 +81,7 @@ public class SeamTableTests
             Polygons.Select(p => p[1]).ToArray(), ["All"], Groups, null, null);
     }
 
-    internal static DsfUvSet UvSet() => new("Base", Positions.Length / 3, Uvs,
+    internal static DsfUvSet UvSet() => new("Base", "Base.dsf", Positions.Length / 3, Uvs,
         Overrides.Select(o => o[0]).ToArray(), Overrides.Select(o => o[1]).ToArray(), Overrides.Select(o => o[2]).ToArray());
 
     /// <summary>A graft quad welded to v7 and v6 that hides P4.</summary>
@@ -90,7 +90,7 @@ public class SeamTableTests
         float[] positions = [0, 20, 0, -10, 20, 0, -10, 30, 5, 0, 30, 5];
         var graft = new DsfGraft(Positions.Length / 3, Polygons.Length, [0, 1], [7, 6], [4]);
         var geometry = new DsfGeometry("Graft", positions, [0, 4], [0, 1, 2, 3], [0], [0], ["All"], ["Genitalia"], null, graft);
-        return (geometry, new DsfUvSet("Graft UV", 4, [0.6f, 0.6f, 0.2f, 0.6f, 0.2f, 0.9f, 0.6f, 0.9f], [], [], []));
+        return (geometry, new DsfUvSet("Graft UV", "Graft.dsf", 4, [0.6f, 0.6f, 0.2f, 0.6f, 0.2f, 0.9f, 0.6f, 0.9f], [], [], []));
     }
 
     private static (int[] Start, int[] Corners) Flatten(int[][] polygons)
@@ -347,6 +347,61 @@ public class SeamTableTests
         Assert.False(cache.Contains(new UvMapSource(geometryPath, uvPath), Tiles, 100));
 
         Assert.Throws<InvalidOperationException>(() => new SeamTableCache(dir.File("daz")).GetOrBuild(second, Tiles, 100));
+    }
+
+    [Fact]
+    public void Cache_RefusesFoldersThatOverlapTheDazFolder()
+    {
+        using var dir = new TempDir();
+        var (geometryPath, uvPath) = WriteDsf(dir.File("daz"));
+        var source = new UvMapSource(geometryPath, uvPath);
+        foreach (var folder in new[] { dir.Path, dir.File("daz") + Path.DirectorySeparatorChar, Path.Combine(dir.File("daz"), "cache") })
+            Assert.Throws<InvalidOperationException>(() => new SeamTableCache(folder).GetOrBuild(source, Tiles, 100));
+        Assert.False(Directory.Exists(Path.Combine(dir.File("daz"), "cache")));
+    }
+
+    [Fact]
+    public void Cache_DamagedFile_IsRebuilt_NeverWrongData()
+    {
+        using var dir = new TempDir();
+        var (geometryPath, uvPath) = WriteDsf(dir.File("daz"));
+        var cache = new SeamTableCache(dir.File("cache"));
+        var built = cache.GetOrBuild(new UvMapSource(geometryPath, uvPath), Tiles, 100);
+        var path = Directory.GetFiles(dir.File("cache")).Single();
+        var good = File.ReadAllBytes(path);
+
+        // Every single-byte flip and a few truncations: always a miss (rebuilt from the .dsf).
+        var damaged = new List<byte[]>();
+        for (var i = 0; i < good.Length; i++)
+        {
+            var copy = (byte[])good.Clone();
+            copy[i] ^= 0x5A;
+            damaged.Add(copy);
+        }
+        damaged.Add(good[..(good.Length / 2)]);
+        damaged.Add(good[..8]);
+        damaged.Add([]);
+        foreach (var bytes in damaged)
+        {
+            File.WriteAllBytes(path, bytes);
+            var source = new UvMapSource(geometryPath, uvPath);
+            Assert.False(cache.Contains(source, Tiles, 100));
+            var rebuilt = cache.GetOrBuild(source, Tiles, 100);
+            Assert.True(source.AnyLoaded);
+            Assert.Equal(built.UvA, rebuilt.UvA);
+        }
+    }
+
+    [Fact]
+    public void Validate_RefusesOutOfRangeIndices()
+    {
+        var table = SeamTableBuilder.Build(Geometry(), UvSet(), Tiles, 100);
+        table.Validate();
+        table.TileA[0] = table.TileNames.Length;
+        Assert.Throws<InvalidDataException>(table.Validate);
+        table.TileA[0] = 0;
+        table.SurfaceB[^1] = -1;
+        Assert.Throws<InvalidDataException>(table.Validate);
     }
 
     // ---- uv-wire ----

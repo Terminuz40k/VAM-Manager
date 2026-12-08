@@ -163,7 +163,12 @@ public sealed class SeamTable
         var resolution = reader.ReadInt32();
         var tiles = CacheFile.ReadStrings(reader);
         var surfaces = CacheFile.ReadStrings(reader);
-        var seams = new Seam[reader.ReadInt32()];
+        if (resolution is < 1 or > 1 << 16)
+            throw new InvalidDataException($"Resolution {resolution} is out of range.");
+        var seamCount = reader.ReadInt32();
+        if (seamCount is < 0 or > 1 << 20)
+            throw new InvalidDataException($"Seam count {seamCount} is out of range.");
+        var seams = new Seam[seamCount];
         for (var i = 0; i < seams.Length; i++)
         {
             var label = reader.ReadString();
@@ -176,7 +181,10 @@ public sealed class SeamTable
             seams[i] = new Seam(i, label, name, part.Length == 0 ? null : part, side, tileA, tileB, start, count, edges, length,
                 color.Length == 0 ? null : color);
         }
-        var table = new SeamTable(resolution, tiles, surfaces, seams, reader.ReadInt32());
+        var sampleCount = reader.ReadInt32();
+        if (sampleCount is < 0 or > 1 << 26)
+            throw new InvalidDataException($"Sample count {sampleCount} is out of range.");
+        var table = new SeamTable(resolution, tiles, surfaces, seams, sampleCount);
         CacheFile.ReadInto(reader, table.SampleSeam);
         CacheFile.ReadInto(reader, table.TileA);
         CacheFile.ReadInto(reader, table.TileB);
@@ -188,6 +196,46 @@ public sealed class SeamTable
         CacheFile.ReadInto(reader, table.IslandA);
         CacheFile.ReadInto(reader, table.IslandB);
         CacheFile.ReadInto(reader, table.PositionCm);
+        table.Validate();
         return table;
     }
+
+    /// <summary>
+    /// Throws when an index points outside its array or a seam's samples don't line up, so a damaged
+    /// cache file is rebuilt instead of crashing a consumer later.
+    /// </summary>
+    internal void Validate()
+    {
+        var next = 0;
+        foreach (var seam in Seams)
+        {
+            if (!InRange(seam.TileA, TileNames.Length) || !InRange(seam.TileB, TileNames.Length))
+                throw new InvalidDataException($"Seam {seam.Id}: tile index out of range.");
+            if (seam.SampleStart != next || seam.SampleCount < 0 || seam.SampleCount > SampleCount - next)
+                throw new InvalidDataException($"Seam {seam.Id}: samples {seam.SampleStart}+{seam.SampleCount} don't follow on.");
+            if (seam.EdgeCount < 0 || !float.IsFinite(seam.LengthMm) || seam.Side is not (Seam.Left or Seam.Right or Seam.Center))
+                throw new InvalidDataException($"Seam {seam.Id}: bad edge count, length or side.");
+            for (var i = seam.SampleStart; i < seam.SampleStart + seam.SampleCount; i++)
+            {
+                if (SampleSeam[i] != seam.Id)
+                    throw new InvalidDataException($"Sample {i} names seam {SampleSeam[i]}, not {seam.Id}.");
+            }
+            next += seam.SampleCount;
+        }
+        if (next != SampleCount)
+            throw new InvalidDataException($"The seams cover {next} of {SampleCount} samples.");
+        for (var i = 0; i < SampleCount; i++)
+        {
+            if (!InRange(TileA[i], TileNames.Length) || !InRange(TileB[i], TileNames.Length)
+                || !InRange(SurfaceA[i], SurfaceNames.Length) || !InRange(SurfaceB[i], SurfaceNames.Length)
+                || IslandA[i] < 0 || IslandB[i] < 0 || !float.IsFinite(ArcLengthMm[i]))
+                throw new InvalidDataException($"Sample {i}: index out of range.");
+        }
+        if (!AllFinite(UvA) || !AllFinite(UvB) || !AllFinite(PositionCm))
+            throw new InvalidDataException("A UV or position is not a finite number.");
+    }
+
+    private static bool InRange(int index, int length) => index >= 0 && index < length;
+
+    private static bool AllFinite(float[] values) => Array.TrueForAll(values, float.IsFinite);
 }
