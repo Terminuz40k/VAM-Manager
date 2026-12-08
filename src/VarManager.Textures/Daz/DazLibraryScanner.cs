@@ -32,15 +32,16 @@ public sealed record DazUvSet(string Name, string Path);
 /// <summary>What <see cref="DazLibraryScanner.Scan"/> found in a DAZ library.</summary>
 public sealed class DazLibraryScan
 {
-    internal DazLibraryScan(string root, int dsfCount, IReadOnlyList<DazRouteStatus> routes, IReadOnlyList<DazUvSet> g2fUvSets)
+    internal DazLibraryScan(IReadOnlyList<string> roots, int dsfCount, IReadOnlyList<DazRouteStatus> routes, IReadOnlyList<DazUvSet> g2fUvSets)
     {
-        Root = root;
+        Roots = roots;
         DsfCount = dsfCount;
         Routes = routes;
         G2fUvSets = g2fUvSets;
     }
 
-    public string Root { get; }
+    /// <summary>The folders scanned, in the order they were searched: a file in an earlier one wins.</summary>
+    public IReadOnlyList<string> Roots { get; }
 
     /// <summary>How many .dsf files the scan looked at (morph folders are skipped).</summary>
     public int DsfCount { get; }
@@ -97,18 +98,32 @@ public static class DazLibraryScanner
     /// Scans <paramref name="root"/> (the library folder; its <c>data</c> folder when it has one) for
     /// .dsf files and matches them against <paramref name="routes"/> (default: <see cref="Routes"/>).
     /// </summary>
-    public static DazLibraryScan Scan(string root, IReadOnlyList<DazRoute>? routes = null, CancellationToken ct = default)
+    public static DazLibraryScan Scan(string root, IReadOnlyList<DazRoute>? routes = null, CancellationToken ct = default) =>
+        Scan([root], routes, ct);
+
+    /// <summary>
+    /// Scans several folders, such as the app's drop-in folder (<see cref="DazDropFolder"/>) and the
+    /// user's DAZ library. A file found in an earlier folder wins. Folders that don't exist are skipped.
+    /// </summary>
+    public static DazLibraryScan Scan(IReadOnlyList<string> roots, IReadOnlyList<DazRoute>? routes = null, CancellationToken ct = default)
     {
         routes ??= Routes;
-        var data = Path.Combine(root, "data");
-        var start = Directory.Exists(data) ? data : root;
-
         var files = new List<string>();
-        Collect(start, files, ct);
-        files.Sort(StringComparer.OrdinalIgnoreCase);
+        var normalized = new List<string>();
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root))
+                continue;
+            var data = Path.Combine(root, "data");
+            var start = Directory.Exists(data) ? data : root;
 
-        // Paths with '/' separators, so patterns and markers work the same everywhere.
-        var normalized = files.Select(f => "/" + Path.GetRelativePath(start, f).Replace('\\', '/')).ToList();
+            var found = new List<string>();
+            Collect(start, found, ct);
+            found.Sort(StringComparer.OrdinalIgnoreCase);
+            files.AddRange(found);
+            // Paths with '/' separators, so patterns and markers work the same everywhere.
+            normalized.AddRange(found.Select(f => "/" + Path.GetRelativePath(start, f).Replace('\\', '/')));
+        }
 
         var statusById = new Dictionary<string, DazRouteStatus>(StringComparer.OrdinalIgnoreCase);
         var result = new List<DazRouteStatus>();
@@ -135,11 +150,11 @@ public static class DazLibraryScanner
             var name = normalized[i][(at + G2fUvSetsMarker.Length)..];
             uvSets.Add(new DazUvSet(name[..^".dsf".Length], files[i]));
         }
-        // Files are sorted, so the first of two same-named UV sets (two content folders) wins, every time.
+        // Files are in search order, so the first of two same-named UV sets (two folders) wins, every time.
         var distinct = uvSets.DistinctBy(u => u.Name, StringComparer.OrdinalIgnoreCase)
             .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
-        return new DazLibraryScan(root, files.Count, result, distinct);
+        return new DazLibraryScan(roots, files.Count, result, distinct);
     }
 
     /// <summary>Reads routes from a requirements JSON document (the format of <c>daz-requirements.json</c>).</summary>

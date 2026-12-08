@@ -18,6 +18,7 @@ public sealed class SettingsSectionViewModel : SectionViewModel
     private FolderValidation _validation;
     private string? _saveError;
     private string? _dazScannedPath;
+    private bool _dazScanStarted;
     private DazLibraryScan? _dazScan;
     private string? _dazScanError;
 
@@ -57,7 +58,7 @@ public sealed class SettingsSectionViewModel : SectionViewModel
                 "Optional. Keep parks looks here, out of VaM and out of the Looks list, while you sort. Move them back to AddonPackages when you're done.",
                 () => folders.KeepFolder, v => folders.KeepFolder = v, pickFolder, OnFoldersChanged),
             new(FolderField.DazLibrary, "DAZ library",
-                "Optional, for Texture Studio. Your DAZ content folder, the one that holds data. Var Manager reads figure and UV set files from it and never changes it.",
+                "Optional, for Texture Studio. Var Manager looks for the DAZ files it needs in the \"DAZ files\" folder in its data folder first (drop your copies there; its README lists them), then in this DAZ library. It only reads them.",
                 () => folders.DazLibrary, v => folders.DazLibrary = v, pickFolder, OnFoldersChanged),
         ];
 
@@ -176,25 +177,31 @@ public sealed class SettingsSectionViewModel : SectionViewModel
     private void StartDazScan()
     {
         var path = Validation.DazLibrary;
-        if (string.Equals(path, _dazScannedPath, StringComparison.OrdinalIgnoreCase))
+        if (_dazScanStarted && string.Equals(path, _dazScannedPath, StringComparison.OrdinalIgnoreCase))
             return;
+        _dazScanStarted = true;
         _dazScannedPath = path;
         DazScan = null;
         _dazScanError = null;
         SetDazNote();
-        if (path is null)
-            return;
 
         DazScanTask = ScanDazAsync(path);
     }
 
-    private async Task ScanDazAsync(string path)
+    /// <summary>The app's drop-in folder for DAZ files (user decision, T2-2): created with its README on the first scan.</summary>
+    public string DazDropFolderPath => DazDropFolder.PathIn(DataDirectory);
+
+    private async Task ScanDazAsync(string? path)
     {
         DazLibraryScan? scan = null;
         string? error = null;
         try
         {
-            scan = await Task.Run(() => DazLibraryScanner.Scan(path));
+            scan = await Task.Run(() =>
+            {
+                var drop = DazDropFolder.Ensure(DataDirectory);
+                return DazLibraryScanner.Scan(path is null ? [drop] : [drop, path]);
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -217,13 +224,11 @@ public sealed class SettingsSectionViewModel : SectionViewModel
 
     private string? DazNote()
     {
-        if (Validation.DazLibrary is null)
-            return null;
         if (_dazScanError is not null)
             return _dazScanError;
         if (DazScan is null)
             return "Scanning…";
-        return DazScan.Summary();
+        return $"DAZ files folder: {DazDropFolderPath}{Environment.NewLine}{DazScan.Summary()}";
     }
 }
 
