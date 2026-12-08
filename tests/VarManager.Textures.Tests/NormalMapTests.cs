@@ -51,6 +51,7 @@ public class NormalMapTests(ITestOutputHelper output)
     [InlineData(3, NormalConvention.OpenGL)]
     [InlineData(4, NormalConvention.OpenGL)]
     [InlineData(3, NormalConvention.DirectX)]
+    [InlineData(4, NormalConvention.DirectX)]
     public void Untouched_8_bit_map_round_trips_bit_identical(int channels, NormalConvention convention)
     {
         // Random bytes include gutter black, nz < 0 and far-from-unit vectors: the worst case.
@@ -160,6 +161,7 @@ public class NormalMapTests(ITestOutputHelper output)
         Assert.Equal(encoded[1], NormalSlopes.Encode(slopes, NormalConvention.DirectX)[1]);
         Assert.Equal(0.5f, NormalSlopes.Decode(encoded)[1][0], 3);
         Assert.Equal(0.5f, NormalMap.Decode(encoded).Slopes()[1][0], 3);
+        Assert.Equal(NormalConvention.DirectX, new VarManager.Textures.Fill.FillMap(VarManager.Textures.Fill.FillMapKind.Normal, encoded).Convention);
     }
 
     [Fact]
