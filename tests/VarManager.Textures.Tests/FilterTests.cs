@@ -164,7 +164,8 @@ public class MaskedGaussianTests(ITestOutputHelper output)
                 }
                 else
                 {
-                    plane[i] = 99f; // gutter garbage that must never show up
+                    // Gutter garbage that must never show up, including NaN and Inf (NaN·0 = NaN).
+                    plane[i] = (x % 3) switch { 0 => 99f, 1 => float.NaN, _ => float.PositiveInfinity };
                 }
             }
         }
@@ -236,6 +237,18 @@ public class MaskedGaussianTests(ITestOutputHelper output)
             Assert.Equal(MaskedGaussian.Blur(image[c], weight, w, h, 3f), blurred[c]);
     }
 
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(1e9f)]
+    public void A_bad_sigma_or_radius_is_refused(float bad)
+    {
+        var plane = new float[16];
+        Assert.Throws<ArgumentOutOfRangeException>(() => Gaussian.Blur(plane, 4, 4, bad));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MaskedGaussian.Blur(plane, plane, 4, 4, bad));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Morphology.Dilate(plane, 4, 4, bad));
+    }
+
     [Fact]
     public void A_4096_masked_blur_at_sigma_24_runs_in_under_2_seconds()
     {
@@ -264,8 +277,9 @@ public class MaskedGaussianTests(ITestOutputHelper output)
                 best = watch.Elapsed;
         }
         output.WriteLine($"Best of 3: {best.TotalMilliseconds:F0} ms on {Environment.ProcessorCount} logical cores");
-        // Timing is only asserted on the dev machine; shared CI runners vary too much.
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+        // Timing is asserted only on request (VM_PERF=1, Release build): other test classes run in
+        // parallel and machines vary, so a default run just reports the time.
+        if (Environment.GetEnvironmentVariable("VM_PERF") == "1")
             Assert.True(best < TimeSpan.FromSeconds(2), $"took {best.TotalMilliseconds:F0} ms");
     }
 }

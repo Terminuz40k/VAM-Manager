@@ -14,6 +14,8 @@ public sealed class FrequencyLayers(PlanarImage baseLayer, PlanarImage detail)
 /// Frequency separation (docs/phase2/SPEC.md 5.1): base = maskedBlur(I, σ), detail = I − base.
 /// Edits work on one layer (tone on the base, texture on the detail) and then recombine. Which
 /// space the channels are in (Lab, linear grey, normal slopes) is the caller's choice.
+/// Split then recombine gives the image back only to about 1e-6, not bit-identically: callers copy
+/// texels outside the edit mask from the source (texture rule 3), never from a recombined layer.
 /// </summary>
 public static class FrequencySeparation
 {

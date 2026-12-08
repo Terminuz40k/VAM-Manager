@@ -21,7 +21,19 @@ public static class Gaussian
 
     /// <summary>The kernel radius in texels for <paramref name="sigma"/>; 0 means no blur.</summary>
     public static int Radius(float sigma) =>
-        sigma <= 0 ? 0 : Math.Max(1, (int)MathF.Ceiling(RadiusPerSigma * sigma));
+        sigma <= 0 ? 0 : Math.Max(1, (int)MathF.Ceiling(RadiusPerSigma * CheckSigma(sigma)));
+
+    /// <summary>The largest sigma accepted: a kernel radius of about 12,000 texels, wider than any texture.</summary>
+    public const float MaxSigma = 4096f;
+
+    /// <summary>
+    /// Sigma comes from job.json, so a bad value must fail clearly: NaN would blur everything to NaN,
+    /// and +Inf would overflow the kernel size.
+    /// </summary>
+    internal static float CheckSigma(float sigma, string name = "sigma") =>
+        float.IsFinite(sigma) && sigma <= MaxSigma
+            ? sigma
+            : throw new ArgumentOutOfRangeException(name, sigma, $"{name} must be a finite number up to {MaxSigma}.");
 
     /// <summary>
     /// Half of the normalized 1D kernel: entry j is the weight at offset ±j, so the full kernel
