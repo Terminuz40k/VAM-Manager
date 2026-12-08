@@ -1,6 +1,3 @@
-using System.IO.Compression;
-using System.Security.Cryptography;
-using System.Text;
 using VarManager.Textures.Daz;
 
 namespace VarManager.Textures.Uv;
@@ -50,9 +47,8 @@ public sealed class UvMapSource
 /// </summary>
 /// <remarks>
 /// A file holds the per-triangle tables and the per-texel triangle map, deflate-compressed (the
-/// gutter is long runs of −1). The full cache key is stored inside and checked on load, so a hash
-/// collision or a file from another version is a miss, not wrong data. A damaged file is rebuilt.
-/// Saves go to a temp file first and then replace the old one, so a crash never leaves half a file.
+/// gutter is long runs of −1), in the <see cref="CacheFile"/> format: the full key is checked on
+/// load, a damaged file is rebuilt, saves are atomic.
 /// </remarks>
 public sealed class UvMapCache
 {
@@ -82,130 +78,42 @@ public sealed class UvMapCache
 
     internal string PathFor(UvMapSource source, VamTile tile, int resolution, out string key)
     {
-        foreach (var dsf in new[] { source.GeometryPath, source.UvSetPath })
-        {
-            if (string.Equals(Path.GetDirectoryName(dsf), Folder, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"The UV map cache folder must not be the folder of {dsf}: derived data never goes next to DAZ files.");
-        }
+        CacheFile.CheckFolder(Folder, [source.GeometryPath, source.UvSetPath]);
         key = $"v{FormatVersion}|{source.Identity}|{tile.Signature}|{resolution}";
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
         var safeTile = string.Concat(tile.Name.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_'));
-        return Path.Combine(Folder, $"uvmaps-{safeTile}-{resolution}-{hash}.bin");
+        return Path.Combine(Folder, $"uvmaps-{safeTile}-{resolution}-{CacheFile.KeyHash(key)}.bin");
     }
 
-    private static UvTileMaps? TryLoad(string path, string key)
-    {
-        if (!File.Exists(path))
-            return null;
-        try
+    private static UvTileMaps? TryLoad(string path, string key) =>
+        CacheFile.TryRead(path, Magic, key, reader =>
         {
-            using var file = File.OpenRead(path);
-            var magic = new byte[Magic.Length];
-            file.ReadExactly(magic);
-            if (!magic.AsSpan().SequenceEqual(Magic))
-                return null;
-            using var deflate = new DeflateStream(file, CompressionMode.Decompress);
-            using var reader = new BinaryReader(new BufferedStream(deflate, 1 << 20));
-            if (reader.ReadString() != key)
-                return null;
             var tile = reader.ReadString();
             var resolution = reader.ReadInt32();
-            var surfaceNames = new string[reader.ReadInt32()];
-            for (var i = 0; i < surfaceNames.Length; i++)
-                surfaceNames[i] = reader.ReadString();
+            var surfaceNames = CacheFile.ReadStrings(reader);
             var islandCount = reader.ReadInt32();
             var n = reader.ReadInt32();
-            var polygon = ReadInts(reader, n);
-            var island = ReadInts(reader, n);
-            var surface = ReadInts(reader, n);
-            var uv = ReadFloats(reader, 6 * n);
-            var positions = ReadFloats(reader, 9 * n);
-            var triangle = ReadInts(reader, checked(resolution * resolution));
+            var polygon = CacheFile.ReadInts(reader, n);
+            var island = CacheFile.ReadInts(reader, n);
+            var surface = CacheFile.ReadInts(reader, n);
+            var uv = CacheFile.ReadFloats(reader, 6 * n);
+            var positions = CacheFile.ReadFloats(reader, 9 * n);
+            var triangle = CacheFile.ReadInts(reader, checked(resolution * resolution));
             return new UvTileMaps(tile, resolution, surfaceNames, islandCount, polygon, island, surface, uv, positions, triangle);
-        }
-        catch (Exception e) when (e is IOException or InvalidDataException or EndOfStreamException or OverflowException
-            or OutOfMemoryException or ArgumentException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
+        });
 
-    private static void Save(string path, string key, UvTileMaps maps)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
+    private static void Save(string path, string key, UvTileMaps maps) =>
+        CacheFile.Write(path, Magic, key, writer =>
         {
-            using (var file = File.Create(temp))
-            {
-                file.Write(Magic);
-                using var deflate = new DeflateStream(file, CompressionLevel.Fastest);
-                using var writer = new BinaryWriter(new BufferedStream(deflate, 1 << 20));
-                writer.Write(key);
-                writer.Write(maps.Tile);
-                writer.Write(maps.Resolution);
-                writer.Write(maps.SurfaceNames.Length);
-                foreach (var name in maps.SurfaceNames)
-                    writer.Write(name);
-                writer.Write(maps.IslandCount);
-                writer.Write(maps.TriangleCount);
-                WriteInts(writer, maps.TrianglePolygon);
-                WriteInts(writer, maps.TriangleIsland);
-                WriteInts(writer, maps.TriangleSurface);
-                WriteFloats(writer, maps.TriangleUv);
-                WriteFloats(writer, maps.TrianglePositions);
-                WriteInts(writer, maps.Triangle);
-            }
-            File.Move(temp, path, overwrite: true);
-        }
-        catch (IOException)
-        {
-            // A cache that can't be written only costs a rebuild next time.
-            TryDelete(temp);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            TryDelete(temp);
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private static int[] ReadInts(BinaryReader reader, int count)
-    {
-        var values = new int[count];
-        reader.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()));
-        return values;
-    }
-
-    private static float[] ReadFloats(BinaryReader reader, int count)
-    {
-        var values = new float[count];
-        reader.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()));
-        return values;
-    }
-
-    private static void WriteInts(BinaryWriter writer, int[] values)
-    {
-        writer.Flush();
-        writer.BaseStream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()));
-    }
-
-    private static void WriteFloats(BinaryWriter writer, float[] values)
-    {
-        writer.Flush();
-        writer.BaseStream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()));
-    }
+            writer.Write(maps.Tile);
+            writer.Write(maps.Resolution);
+            CacheFile.WriteStrings(writer, maps.SurfaceNames);
+            writer.Write(maps.IslandCount);
+            writer.Write(maps.TriangleCount);
+            CacheFile.WriteInts(writer, maps.TrianglePolygon);
+            CacheFile.WriteInts(writer, maps.TriangleIsland);
+            CacheFile.WriteInts(writer, maps.TriangleSurface);
+            CacheFile.WriteFloats(writer, maps.TriangleUv);
+            CacheFile.WriteFloats(writer, maps.TrianglePositions);
+            CacheFile.WriteInts(writer, maps.Triangle);
+        });
 }

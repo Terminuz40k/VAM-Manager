@@ -32,6 +32,9 @@ public static class Program
                      write a job file (to stdout without --save); types: {types}
           vmtex resave <input>... --out <folder> [--16] [--packages <folder>]
                      run a resave job directly: each input saved again as PNG (8-bit, or 16-bit)
+          vmtex uv-wire <figure.dsf> <uvset.dsf> [<genitalia.dsf> <genitalia-uvset.dsf>] --tile <name>
+                        --out <folder> [--background <png>] [--resolution <n>] [--cache <folder>] [--no-seams]
+                     UV wireframe and seam overlay of one tile (face, torso, limbs, genitals)
 
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
@@ -50,6 +53,7 @@ public static class Program
                 "run" when options.Positional.Count == 1 => Run(options),
                 "job" when options.Positional.Count >= 2 && options.Positional[0].Equals("new", StringComparison.OrdinalIgnoreCase) => NewJob(options),
                 "resave" when options.Positional.Count >= 1 => Resave(options),
+                "uv-wire" when options.Positional.Count >= 2 => UvWire(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -108,6 +112,20 @@ public static class Program
         var job = BuildJob(ResaveJob.TypeName, options.Positional, options);
         if (options.Has("--16"))
             job.Parameters["bitDepth"] = 16;
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    private static int UvWire(Options options)
+    {
+        var inputs = options.Positional.Concat(options.Values("--background"));
+        var job = BuildJob(UvWireJob.TypeName, inputs, options);
+        job.Parameters["tile"] = options.Value("--tile") ?? throw new JobException("Give a tile with --tile (face, torso, limbs or genitals).");
+        if (options.Value("--resolution") is { } resolution)
+            job.Parameters["resolution"] = ParamValue(resolution);
+        if (options.FullPath("--cache") is { } cache)
+            job.Parameters["cache"] = cache;
+        if (options.Has("--no-seams"))
+            job.Parameters["seams"] = false;
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
     }
 
@@ -173,7 +191,7 @@ public static class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];
