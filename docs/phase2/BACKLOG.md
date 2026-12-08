@@ -21,8 +21,8 @@ Acceptance criteria:
 From real presets and scenes in samples/ (or the user's library), find: skin material storable IDs and parameters, texture slot names per zone, the path format for local Custom textures, and how the character/UV set is recorded (O2, O3).
 
 Acceptance criteria:
-- SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
-- O2 and O3 marked answered or escalated
+- [x] SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
+- [x] O2 and O3 marked answered or escalated
 
 ## T1 Foundations
 
