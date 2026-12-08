@@ -164,7 +164,7 @@ Inputs: the original character's body diffuse tiles O (torso, limbs, genitals) a
   - The dither stream comes from the tile name.
   - When the joint transfer falls back to separate scales (a degenerate covariance), the report notes it.
   - The job writes `tone-report.json` with the statistics of O, N and the result, the mean-colour ΔE before and after, and the transform.
-  - **Measuring the acceptance on a real set (T5-1).** A real tanned set and a pale original are different textures, so per-texel ΔE between them measures detail, not tone. Measure on each set's own skin mask (islands minus nails, feather, areola and mucosa, minus outliers): the ΔE between the robust means (the report's `meanDeltaE.resultToOriginal`), plus the per-channel spreads and, ideally, the L/a/b histograms of the output against the original. Per-texel ΔE is only meaningful for a synthetic tan made from the original itself.
+  - **Measuring the acceptance (T5-1).** The tone match moves one skin onto a *different* skin's tone (user decision), so the acceptance tone-matches one real skin (B) onto another (A). They are different textures, so per-texel ΔE between them measures detail, not tone. Measure on each image's own skin mask (islands minus nails and their surroundings, minus outliers): the ΔE between the mean Lab of the result and of A, against the untouched B as a control, plus the per-channel spreads, percentiles and L/a/b histograms. The test computes these from the written PNGs with its own mask, not from the job's report. Per-texel ΔE is only meaningful for a synthetic tan made from the original itself.
 
 ### 6.2 Spatial mode
 
