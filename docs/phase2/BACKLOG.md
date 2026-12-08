@@ -256,8 +256,8 @@ Acceptance criteria:
 Density map D, brow mask, spine spline with medial/lateral ends from 3D (SPEC 9.1).
 
 Acceptance criteria:
-- Correct masks and spine on all sample faces, shown in an overlay sheet
-- Medial end correct on mirrored UV layouts
+- [x] Correct masks and spine on all sample faces, shown in an overlay sheet
+- [x] Medial end correct on mirrored UV layouts
 
 ### T4-2 Brow removal
 
