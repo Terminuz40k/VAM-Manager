@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using VarManager.Textures.Imaging;
 using VarManager.Textures.Uv;
 
 namespace VarManager.Textures.Converter;
@@ -22,9 +23,9 @@ namespace VarManager.Textures.Converter;
 public sealed class CorrespondenceCache
 {
     /// <summary>Bump when the file layout or the meaning of any stored value changes.</summary>
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
-    private static readonly byte[] Magic = "VMCORR01"u8.ToArray();
+    private static readonly byte[] Magic = "VMCORR02"u8.ToArray();
 
     private readonly Action<string>? _log;
 
@@ -66,8 +67,11 @@ public sealed class CorrespondenceCache
     {
         foreach (var dsf in source.AllPaths)
         {
-            if (string.Equals(Path.GetDirectoryName(dsf), Folder, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"The correspondence cache folder must not be the folder of {dsf}: derived data never goes next to DAZ files.");
+            // Texture rule 1: never write into the DAZ library. The cache may not be the .dsf's
+            // folder, inside it, or a folder that contains it (such as the library root).
+            var dsfFolder = Path.GetDirectoryName(Path.GetFullPath(dsf))!;
+            if (OutputGuard.IsInside(Folder, dsfFolder) || OutputGuard.IsInside(dsfFolder, Folder))
+                throw new InvalidOperationException($"The correspondence cache folder {Folder} overlaps the folder of {dsf}: derived data never goes into the DAZ library.");
         }
         key = $"v{FormatVersion}|{TableSignature(source.Tiles)}|{source.Identity}|{tile.Signature}|{resolution}";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
@@ -87,10 +91,14 @@ public sealed class CorrespondenceCache
         try
         {
             using var file = File.OpenRead(path);
-            var magic = new byte[Magic.Length];
-            file.ReadExactly(magic);
-            if (!magic.AsSpan().SequenceEqual(Magic))
+            var header = new byte[Magic.Length + HashLength];
+            file.ReadExactly(header);
+            if (!header.AsSpan(0, Magic.Length).SequenceEqual(Magic))
                 return null;
+            // Raw deflate has no checksum: the SHA-256 of the payload after the header catches any damage.
+            if (!SHA256.HashData(file).AsSpan().SequenceEqual(header.AsSpan(Magic.Length)))
+                return null;
+            file.Position = header.Length;
             using var deflate = new DeflateStream(file, CompressionMode.Decompress);
             using var reader = new BinaryReader(new BufferedStream(deflate, 1 << 20));
             if (reader.ReadString() != key)
@@ -102,7 +110,11 @@ public sealed class CorrespondenceCache
             var grafts = ReadStrings(reader);
             var unmapped = reader.ReadInt32();
             var stats = new GraftProjectionStats(reader.ReadInt32(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble());
+            if (resolution <= 0)
+                return null;
             var n = checked(resolution * resolution);
+            if (unmapped < 0 || unmapped > n || stats.Texels < 0 || stats.Texels > n)
+                return null;
             var map = new sbyte[n];
             var graft = new sbyte[n];
             reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(map.AsSpan()));
@@ -110,7 +122,7 @@ public sealed class CorrespondenceCache
             var mapped = 0;
             for (var i = 0; i < n; i++)
             {
-                if (map[i] >= maps.Length || graft[i] >= grafts.Length)
+                if (map[i] < -1 || map[i] >= maps.Length || graft[i] < -1 || graft[i] >= grafts.Length)
                     return null;
                 if (map[i] >= 0)
                     mapped++;
@@ -135,12 +147,14 @@ public sealed class CorrespondenceCache
             }
             return new TileCorrespondence(route, tile, resolution, maps, map, u, v, grafts, graft, unmapped, stats);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or EndOfStreamException or OverflowException
-            or OutOfMemoryException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception)
         {
+            // A cache file is only ever a shortcut: anything wrong with it means rebuild, never a crash.
             return null;
         }
     }
+
+    private const int HashLength = 32;
 
     private static void Save(string path, string key, TileCorrespondence c)
     {
@@ -151,7 +165,8 @@ public sealed class CorrespondenceCache
             using (var file = File.Create(temp))
             {
                 file.Write(Magic);
-                using var deflate = new DeflateStream(file, CompressionLevel.Fastest);
+                file.Write(new byte[HashLength]); // filled in below, once the payload is written
+                using var deflate = new DeflateStream(file, CompressionLevel.Fastest, leaveOpen: true);
                 using var writer = new BinaryWriter(new BufferedStream(deflate, 1 << 20));
                 writer.Write(key);
                 writer.Write(c.RouteId);
@@ -182,6 +197,13 @@ public sealed class CorrespondenceCache
                 }
                 writer.BaseStream.Write(MemoryMarshal.AsBytes(packedU.AsSpan()));
                 writer.BaseStream.Write(MemoryMarshal.AsBytes(packedV.AsSpan()));
+            }
+            using (var file = new FileStream(temp, FileMode.Open, FileAccess.ReadWrite))
+            {
+                file.Position = Magic.Length + HashLength;
+                var hash = SHA256.HashData(file);
+                file.Position = Magic.Length;
+                file.Write(hash);
             }
             File.Move(temp, path, overwrite: true);
         }
