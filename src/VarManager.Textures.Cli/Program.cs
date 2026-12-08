@@ -17,7 +17,7 @@ public static class Program
           vmtex info <image>                 size, channels, bit depth and mean Lab of an image
           vmtex resave <image> <out.png> [--16]
                                              load and save again as PNG (8-bit, or 16-bit with --16);
-                                             the output may not be in the input's folder
+                                             the output may not be in the input's folder or below it
         """;
 
     public static int Main(string[] args)
@@ -27,7 +27,7 @@ public static class Program
             return args.FirstOrDefault()?.ToLowerInvariant() switch
             {
                 "info" when args.Length == 2 => Info(args[1]),
-                "resave" when args.Length is 3 or 4 => Resave(args[1], args[2], args.Skip(3).Contains("--16")),
+                "resave" when args.Length == 3 || (args.Length == 4 && args[3] == "--16") => Resave(args[1], args[2], args.Length == 4),
                 _ => Fail(Usage),
             };
         }
@@ -57,10 +57,7 @@ public static class Program
 
     private static int Resave(string input, string output, bool sixteen)
     {
-        var inputFolder = Path.GetDirectoryName(Path.GetFullPath(input));
-        var outputFolder = Path.GetDirectoryName(Path.GetFullPath(output));
-        if (string.Equals(inputFolder, outputFolder, StringComparison.OrdinalIgnoreCase))
-            return Fail("vmtex: won't write into the input's folder (texture rule 1); choose another output folder.");
+        OutputGuard.EnsureOutsideInputs(output, input);
         var loaded = ImageIO.Load(input);
         ImageIO.SavePng(loaded.Image, output, sixteen ? 16 : 8);
         Console.WriteLine($"wrote {output}");
