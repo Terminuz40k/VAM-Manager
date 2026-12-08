@@ -677,7 +677,8 @@ public partial class App : Application
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
-            libraryStatus);
+            libraryStatus,
+            PlannedMenu.Items);
 
         settingsSection.PropertyChanged += (_, args) =>
         {

@@ -1113,9 +1113,9 @@ Acceptance criteria:
 Show every planned but unbuilt feature in the menu, greyed out. The list of planned items lives in one data file, not spread through code. After U1-1.
 
 Acceptance criteria:
-- [ ] Planned items are greyed out and can't be opened
-- [ ] Hovering a planned item shows "Planned" and its phase
-- [ ] When a feature ships, enabling it is a one-line change in the data file
+- [x] Planned items are greyed out and can't be opened
+- [x] Hovering a planned item shows "Planned" and its phase
+- [x] When a feature ships, enabling it is a one-line change in the data file
 
 #### U1-4 Security scan of .var packages
 
