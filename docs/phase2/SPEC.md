@@ -151,6 +151,20 @@ Inputs: the original character's body diffuse tiles O (torso, limbs, genitals) a
 - Transform: `x' = μO + (x − μN) · clamp(σO/σN, 0.7, 1.3)` per channel. Option: a joint linear (Monge–Kantorovich) transfer on (a, b) for better hue matching.
 - **Strength** slider 0–1 (default 1) blends between N and the transformed result.
 - The **same transform** applies to every texel of all three tiles. One transform keeps the new set's own torso/limbs/genitals seams matched. Nails are masked out (feathered) and left unchanged. Areolas and mucosa get the transform too; they're only excluded from the statistics.
+- As built (T5-1, job `tone-match`):
+  - Statistics come from the island texels of each tile, eroded by 2 px × s so texels mixed with the gutter don't count; tiles above 2 million texels are sampled on a regular grid. The spread is 1.4826 × MAD.
+  - The joint (a, b) transfer builds each covariance from the robust spreads and the inlier correlation of a and b, and clamps the eigenvalues of the Monge–Kantorovich map to the same 0.7–1.3 range.
+  - "Every texel" means every island texel. The gutter isn't edited: the pad (4.2) is rebuilt from the transformed islands, and gutter beyond the pad stays bit-identical. Otherwise the transform's offset turns a black gutter dark blue.
+  - The nail feather goes outward from the Fingernails and Toenails surfaces over 4 px × s, so every nail texel stays bit-identical.
+  - The genitals tile has no UV data yet (O7). There, a flat background (one colour on at least a quarter of the image border, within 6/255, connected to the border) is left unchanged and kept out of the statistics. `genital_mucosa` is left to the outlier cut.
+  - Edited texels get a triangular dither of one quantization step, seeded by the job.
+  - The genitals background is kept only when its colour is at least ΔE 10 from the median of the rest of the tile. A gutter filled with one flat skin colour is not a background, so every texel is edited. The notes give the background texel count per tile.
+  - The statistics are refused (nothing written) when they can't be one skin: mean L outside 10..97, a robust spread above 20 or an L spread below 0.25, or fewer than 70% of samples kept by the outlier cut. That catches a gutter counted as skin when there is no UV data.
+  - Outputs are written only after every tile and the result statistics succeeded.
+  - The dither stream comes from the tile name.
+  - When the joint transfer falls back to separate scales (a degenerate covariance), the report notes it.
+  - The job writes `tone-report.json` with the statistics of O, N and the result, the mean-colour ΔE before and after, and the transform.
+  - **Measuring the acceptance on a real set (T5-1).** A real tanned set and a pale original are different textures, so per-texel ΔE between them measures detail, not tone. Measure on each set's own skin mask (islands minus nails, feather, areola and mucosa, minus outliers): the ΔE between the robust means (the report's `meanDeltaE.resultToOriginal`), plus the per-channel spreads and, ideally, the L/a/b histograms of the output against the original. Per-texel ΔE is only meaningful for a synthetic tan made from the original itself.
 
 ### 6.2 Spatial mode
 
