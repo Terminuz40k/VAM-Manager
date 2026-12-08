@@ -1,0 +1,131 @@
+// U1-4: the security scan's rules. Every flag the scan raises comes from a rule here, and shows its
+// "reason" to the user, so write reasons in plain words: what the code can do, not how it is spelled.
+//
+// Raise "version" whenever a rule changes: packages checked with an older version are checked again
+// (only their code files are read), so the change reaches the whole library without a full rescan.
+//
+// codeExtensions: files that make a package count as having plugin code (anything else: "no plugins").
+//
+// Each rule:
+//   id:         stable name, stored with each flag in index.json
+//   level:      "suspicious" or "possibleMalware" (a package takes the highest level of its flags)
+//   kind:       "pattern"    a regular expression, tested line by line
+//               "file"       the file itself, by extension (flagged once, line 0)
+//               "lineLength" a line of at least minLength characters
+//               "unreadable" a code file that couldn't be read
+//               "tooLarge"   a code file over maxBytes; only the first maxBytes are checked
+//               "tooComplex" a code file whose checks take over maxMilliseconds (or hit a pattern's
+//                            timeout); the remaining rules are skipped for it
+//   appliesTo:  extensions the rule reads (pattern and lineLength rules)
+//   scope:      what a pattern sees in .cs files: "text" (comments removed, strings kept) or
+//               "code" (comments, strings and preprocessor lines removed; the holes of $"..{x}.."
+//               strings are code; the @ of @Name is dropped). Other files are seen as they are.
+//               Patterns run over the whole file, so \s can span lines; ^ and $ are line ends,
+//               and a match is reported on the line where it starts.
+//   reason:     shown to the user with the file and the line
+//
+// Product choices (conservative: more flags, clearly worded):
+//   - Network access, opening links, file access with .NET, reflection and encoded data are suspicious.
+//   - "using System.Diagnostics" alone is not flagged (many plugins use it only for Stopwatch);
+//     process-start catches the fully qualified System.Diagnostics.Process and ProcessStartInfo,
+//     so a type alias ("using P = System.Diagnostics.Process;") is flagged where it is declared.
+//   - Starting programs, the registry, native Windows calls, loading compiled code and embedded
+//     Windows programs are possible malware.
+//   - A .dll is suspicious; Windows programs and scripts (.exe, .bat, .cmd, .ps1, .vbs, .scr) are
+//     possible malware. These count as code, so a package with only an .exe is not "no plugins".
+{
+  "schemaVersion": 1,
+  "version": 3,
+  "codeExtensions": [ ".cs", ".cslist", ".dll", ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr" ],
+  "rules": [
+    { "id": "net-www", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bWWW(Form)?\\b",
+      "reason": "Contacts the internet (Unity's WWW). A plugin can use this to download or send data without asking you." },
+    { "id": "net-unitywebrequest", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bUnityWebRequest\\w*\\b",
+      "reason": "Contacts the internet (UnityWebRequest). A plugin can use this to download or send data without asking you." },
+    { "id": "net-httpclient", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\b(HttpClient|HttpWebRequest|WebRequest|FtpWebRequest)\\b",
+      "reason": "Contacts the internet with .NET's web classes, which VaM normally blocks for plugins." },
+    { "id": "net-webclient", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bWebClient\\b",
+      "reason": "Contacts the internet with .NET's WebClient, which VaM normally blocks for plugins." },
+    { "id": "net-socket", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\b(Socket|TcpClient|TcpListener|UdpClient|NetworkStream)\\b",
+      "reason": "Opens a direct network connection (sockets), which VaM normally blocks for plugins." },
+    { "id": "net-dns", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bDns\\s*\\.",
+      "reason": "Looks up internet addresses (DNS)." },
+    { "id": "net-namespace", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bSystem\\s*\\.\\s*Net\\b",
+      "reason": "Uses .NET's networking library, which VaM normally blocks for plugins." },
+    { "id": "unity-network", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bUnityEngine\\s*\\.\\s*Network(ing)?\\b",
+      "reason": "Uses Unity's networking, which VaM normally blocks for plugins." },
+    { "id": "open-url", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bApplication\\s*\\.\\s*OpenURL\\b",
+      "reason": "Opens a web address in your browser. Many plugins do this from a button (a creator's page), but it can also happen without you asking." },
+    { "id": "process-start", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "(\\bProcess\\s*\\.\\s*Start\\b|\\bProcessStartInfo\\b|\\bStartInfo\\b|\\bnew\\s+Process\\s*\\(|\\bSystem\\s*\\.\\s*Diagnostics\\s*\\.\\s*Process\\b)",
+      "reason": "Starts another program on your computer. A VaM plugin has no need to do this." },
+    { "id": "shell-command", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "text",
+      "pattern": "(?i)\\b(cmd\\.exe|powershell(\\.exe)?|rundll32|regsvr32|mshta|wscript|cscript)\\b",
+      "reason": "Names a Windows command tool (such as cmd or PowerShell) that can run commands on your computer." },
+    { "id": "drive-path", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs", ".cslist" ], "scope": "text",
+      "pattern": "(^|[\"'\\s=(,])@?\"?[A-Za-z]:[\\\\/]",
+      "reason": "Names a full path on a drive (like C:\\), which is outside VaM's folder." },
+    { "id": "parent-path", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs", ".cslist" ], "scope": "text",
+      "pattern": "\\.\\.[\\\\/]",
+      "reason": "Uses ..\\ to reach folders above its own, which can lead outside VaM's folder." },
+    { "id": "special-folder", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bEnvironment\\s*\\.\\s*(GetFolderPath|SpecialFolder|GetEnvironmentVariables?|ExpandEnvironmentVariables|UserName|MachineName)\\b",
+      "reason": "Looks up your Windows folders or account details (like Documents, AppData or your user name), which are outside VaM." },
+    { "id": "system-io", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\b(System\\s*\\.\\s*IO\\b|File\\s*\\.\\s*(Write\\w*|Delete|Copy|Move|Replace|Open\\w*|Read\\w*|Create\\w*|Append\\w*|Encrypt|SetAttributes)\\s*\\(|Directory\\s*\\.\\s*\\w+\\s*\\(|FileStream\\b|StreamWriter\\b|DriveInfo\\b)",
+      "reason": "Reads or writes files directly with .NET, which VaM normally blocks for plugins. VaM's own file functions stay inside the VaM folder; these don't." },
+    { "id": "registry", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\b(Registry\\s*\\.|RegistryKey\\b|Microsoft\\s*\\.\\s*Win32\\b)",
+      "reason": "Reads or changes the Windows registry, where Windows and other programs keep their settings." },
+    { "id": "assembly-load", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bAssembly\\s*\\.\\s*(Load|LoadFrom|LoadFile|LoadWithPartialName|UnsafeLoadFrom|ReflectionOnlyLoad)\\b",
+      "reason": "Loads compiled code while running. That code isn't in the plugin's source, so it can't be checked here." },
+    { "id": "app-domain", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bAppDomain\\b",
+      "reason": "Works with .NET application domains (AppDomain), which VaM blocks for plugins; this can load or run hidden code." },
+    { "id": "native-code", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\b(DllImport|extern\\s+static|static\\s+extern|Marshal\\s*\\.|InteropServices)\\b",
+      "reason": "Calls native Windows code directly, outside VaM's plugin rules." },
+    { "id": "reflection", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\b(System\\s*\\.\\s*Reflection\\b|BindingFlags\\b|InvokeMember\\b|GetMethod\\s*\\(|Activator\\s*\\.\\s*CreateInstance\\b|Type\\s*\\.\\s*GetType\\s*\\(|MethodInfo\\b)",
+      "reason": "Uses reflection, which can reach things by name and get around VaM's plugin rules. Some plugins use it to read VaM's own settings." },
+    { "id": "base64-decode", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\bConvert\\s*\\.\\s*FromBase64(String|CharArray)\\b",
+      "reason": "Decodes Base64 text, a common way to hide code or web addresses. It is also used for harmless data such as small images." },
+    { "id": "base64-blob", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "text",
+      "pattern": "[A-Za-z0-9+/]{200,}={0,2}",
+      "reason": "Contains a long block of encoded text (Base64), which can hide code or data." },
+    { "id": "embedded-program", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "text",
+      "pattern": "(\\b0x4[dD]\\s*,\\s*0x5[aA]\\s*,\\s*0x90\\b|\\b77\\s*,\\s*90\\s*,\\s*144\\s*,|TVqQAAMAAAAEAAAA)",
+      "reason": "Contains a Windows program hidden in the code as data (it starts with the bytes every .exe and .dll starts with)." },
+    { "id": "obfuscated-names", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "(\\b[lI][lI1]{7,}\\b|[^\\x00-\\x7F]|\\\\u[0-9A-Fa-f]{4})",
+      "reason": "Uses unreadable names (like lIlIlIl or unusual characters), a sign of code made hard to read on purpose." },
+    { "id": "long-line", "level": "suspicious", "kind": "lineLength", "appliesTo": [ ".cs" ], "minLength": 1000,
+      "reason": "Has a line over 1,000 characters long. Code packed like this is hard to read and can hide what it does." },
+    { "id": "cslist-not-cs", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cslist" ], "scope": "text",
+      "pattern": "(?i)^[ \\t]*(?![ \\t]*$)(?!.*\\.cs[ \\t]*$).+$",
+      "reason": "Lists a file that isn't C# source (.cs), such as a compiled .dll, as part of the plugin. What that file does can't be checked here." },
+    { "id": "dll-file", "level": "suspicious", "kind": "file", "appliesTo": [ ".dll" ],
+      "reason": "A compiled program file (.dll). Its code can't be read, so it can't be checked. VaM doesn't load .dll files from packages on its own, but a plugin can." },
+    { "id": "program-file", "level": "possibleMalware", "kind": "file", "appliesTo": [ ".exe", ".scr" ],
+      "reason": "A Windows program (.exe). VaM never runs programs from packages; there is no reason for one to be here." },
+    { "id": "script-file", "level": "possibleMalware", "kind": "file", "appliesTo": [ ".bat", ".cmd", ".ps1", ".vbs" ],
+      "reason": "A Windows script (.bat, .cmd, .ps1 or .vbs) that runs commands on your computer if opened. VaM never uses these." },
+    { "id": "unreadable", "level": "suspicious", "kind": "unreadable",
+      "reason": "This code file couldn't be read, so it couldn't be checked." },
+    { "id": "too-large", "level": "suspicious", "kind": "tooLarge", "maxBytes": 8388608,
+      "reason": "This code file is over 8 MB, far bigger than plugin code usually is. Only its first 8 MB were checked." },
+    { "id": "too-complex", "level": "suspicious", "kind": "tooComplex", "maxMilliseconds": 5000,
+      "reason": "This code file took too long to check (it may be packed or made hard to read on purpose), so it wasn't checked fully." }
+  ]
+}

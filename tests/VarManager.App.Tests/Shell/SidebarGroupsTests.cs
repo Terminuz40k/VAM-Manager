@@ -14,7 +14,7 @@ public class SidebarGroupsTests
     [
         LibrarySectionViewModel.SectionKey, LibrarySectionViewModel.LooksSectionKey, AssetsSectionViewModel.SectionKey,
         InboxSectionViewModel.SectionKey, CleanupSectionViewModel.SectionKey, ReportSectionViewModel.SectionKey,
-        MissingSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
+        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
         SettingsSectionViewModel.SectionKey,
     ];
 
@@ -35,11 +35,14 @@ public class SidebarGroupsTests
     {
         var shell = Create(new UiState(), AppSections);
 
-        var group = Assert.Single(shell.Groups);
+        Assert.Equal([SidebarLayout.VarManagement, SidebarLayout.Tools], shell.Groups.Select(g => g.Key));
+        var group = shell.Groups[0];
         Assert.Equal(SidebarLayout.VarManagement, group.Key);
         Assert.Equal("Var Management", group.Title);
         Assert.Equal(["looks", "library", "assets", "inbox", "cleanup", "report", "missing"], group.Sections.Select(s => s.Key));
         Assert.Equal(["pending", "log", "settings"], shell.BottomSections.Select(s => s.Key));
+        // U1-4: the Security scan screen sits under Tools.
+        Assert.Equal(["security-scan"], shell.Groups[1].Sections.Select(s => s.Key));
     }
 
     [Fact]

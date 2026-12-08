@@ -6,6 +6,7 @@ using VarManager.App.Selection;
 using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
+using VarManager.Core.Security;
 using VarManager.Core.Settings;
 using VarManager.Core.Shared;
 using VarManager.Core.Strip;
@@ -38,6 +39,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string FavoriteColumn = "favorite";
     public const string RatingColumn = "rating";
     public const string NoteColumn = "note";
+    public const string SecurityColumn = "security";
 
     public const string GridMode = "grid";
     public const string ListMode = "list";
@@ -90,6 +92,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private bool _missingOnly;
     private bool _unreadableOnly;
     private ArchiveFilterOption? _archiveFilter;
+    private SecurityFilterOption? _securityFilter;
     private IReadOnlyList<PackageRowViewModel> _rows = [];
     private Func<PackageRowViewModel, bool>? _filter;
     private string _summary = "No packages yet";
@@ -1144,6 +1147,27 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
+    /// <summary>The choices for the security filter (U1-4); the first, "Any", shows everything.</summary>
+    public static IReadOnlyList<SecurityFilterOption> SecurityFilters { get; } =
+    [
+        new SecurityFilterOption("Any", null),
+        new SecurityFilterOption("Security warning", null, Flagged: true),
+        .. new[] { SecurityVerdict.PossibleMalware, SecurityVerdict.Suspicious, SecurityVerdict.Clean, SecurityVerdict.NoPlugins }
+            .Select(v => new SecurityFilterOption(SecurityReport.Label(v), v)),
+    ];
+
+    /// <summary>Only packages with this security scan result (U1-4); "Any" (or null) for all.</summary>
+    public SecurityFilterOption SecurityFilter
+    {
+        get => _securityFilter ?? SecurityFilters[0];
+        set
+        {
+            var option = value is null || (value.Verdict is null && !value.Flagged) ? null : value;
+            if (SetProperty(ref _securityFilter, option))
+                FiltersChanged();
+        }
+    }
+
     /// <summary>Only packages disabled here (archived, taken out of AddonPackages).</summary>
     public bool DisabledOnly
     {
@@ -1261,7 +1285,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public int ActiveFilterCount =>
         (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0)
         + (_favoritesOnly ? 1 : 0) + (_notesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0)
-        + (_collectionFilter is not null ? 1 : 0) + (_disabledOnly ? 1 : 0) + (_bloatOnly ? 1 : 0);
+        + (_collectionFilter is not null ? 1 : 0) + (_disabledOnly ? 1 : 0) + (_bloatOnly ? 1 : 0)
+        + (_securityFilter is not null ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -1648,6 +1673,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_archiveFilter is { State: { } state } && row.ArchiveState != state)
             return false;
+        if (_securityFilter is { } security && !security.Matches(row))
+            return false;
         if (_favoritesOnly && !row.IsFavorite)
             return false;
         if (_notesOnly && !row.HasNote)
@@ -1706,6 +1733,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Chips.Add(new FilterChip("Unreadable", new RelayCommand(() => UnreadableOnly = false)));
         if (_archiveFilter is not null)
             Chips.Add(new FilterChip("Archive: " + _archiveFilter.Name.ToLowerInvariant(), new RelayCommand(() => ArchiveFilter = ArchiveFilters[0])));
+        if (_securityFilter is not null)
+            Chips.Add(new FilterChip("Security: " + _securityFilter.Name.ToLowerInvariant(), new RelayCommand(() => SecurityFilter = SecurityFilters[0])));
         if (_favoritesOnly)
             Chips.Add(new FilterChip("Favorites", new RelayCommand(() => FavoritesOnly = false)));
         if (_notesOnly)
@@ -1729,6 +1758,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         OnPropertyChanged(nameof(DisabledOnly));
         OnPropertyChanged(nameof(BloatOnly));
         _archiveFilter = null;
+        _securityFilter = null;
+        OnPropertyChanged(nameof(SecurityFilter));
         _ratingFilter = null;
         _tagFilter = null;
         _collectionFilter = null;
@@ -1921,6 +1952,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         LocationColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.LocationText, b.LocationText)),
         DependenciesColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.DependencyRank.CompareTo(b.DependencyRank)),
         ArchiveColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.ArchiveRank.CompareTo(b.ArchiveRank)),
+        // Possible malware first when ascending (U1-4).
+        SecurityColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.SecurityRank.CompareTo(b.SecurityRank)),
         PresetColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.PresetRank.CompareTo(b.PresetRank)),
         // Favorites and the highest ratings first when ascending: that's what a click on the header is for.
         FavoriteColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.IsFavorite.CompareTo(a.IsFavorite)),
@@ -1986,6 +2019,15 @@ public sealed record RatingFilterOption(string Name, int Min)
 /// <summary>One choice in the archive filter: a label and the status it keeps; null keeps everything.</summary>
 public sealed record ArchiveFilterOption(string Name, ArchiveState? State)
 {
+    /// <summary>The label, which is also what screen readers and UI Automation see for the item.</summary>
+    public override string ToString() => Name;
+}
+
+/// <summary>One choice in the security filter (U1-4): a verdict, or every flagged package; neither keeps everything.</summary>
+public sealed record SecurityFilterOption(string Name, SecurityVerdict? Verdict, bool Flagged = false)
+{
+    public bool Matches(PackageRowViewModel row) => Flagged ? row.IsSecurityFlagged : Verdict is null || row.SecurityVerdict == Verdict;
+
     /// <summary>The label, which is also what screen readers and UI Automation see for the item.</summary>
     public override string ToString() => Name;
 }

@@ -25,7 +25,7 @@
     { "id": "morph-import", "title": "Import to VaM", "group": "morph-studio", "phase": "Phase 3", "backlog": "M1", "glyph": "E896", "enabled": false },
     { "id": "morph-export", "title": "Export to DAZ", "group": "morph-studio", "phase": "Phase 3", "backlog": "M2", "glyph": "E898", "enabled": false },
 
-    { "id": "security-scan", "title": "Security scan", "group": "tools", "phase": "Additions", "backlog": "U1-4", "glyph": "EA18", "enabled": false },
+    { "id": "security-scan", "title": "Security scan", "group": "tools", "phase": "Additions", "backlog": "U1-4", "glyph": "EA18", "enabled": true },
     { "id": "strip-dependencies", "title": "Strip dependencies", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E8C6", "enabled": false, "note": "Works today from a package's detail pane." },
     { "id": "bulk-strip", "title": "Bulk strip", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E762", "enabled": false, "note": "Works today from Missing dependencies." },
     { "id": "debloat", "title": "De-bloat", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "EA86", "enabled": false, "note": "Works today from a look's detail pane or right-click menu." },
