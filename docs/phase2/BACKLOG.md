@@ -164,8 +164,8 @@ Acceptance criteria:
 Read surface-to-image assignment from a DAZ material preset (.duf); filename and UDIM heuristics as fallback; confirmation via CLI flags (UI in T9) (SPEC 15.6).
 
 Acceptance criteria:
-- All sample skins assign correctly by heuristics
-- A .duf preset overrides the heuristics
+- [x] All sample skins assign correctly by heuristics
+- [x] A .duf preset overrides the heuristics
 
 ### T11-6 Other map types
 

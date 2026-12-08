@@ -22,6 +22,8 @@
     <EmbeddedResource Include="Daz\daz-requirements.json" />
     <!-- Which source map each surface reads from per route (SPEC 15.5): verified tables, never inferred from images. -->
     <EmbeddedResource Include="Converter\tile-tables.json" />
+    <!-- Which file name words and preset channels name which source map and map type (SPEC 15.6): data, not code. -->
+    <EmbeddedResource Include="Converter\source-map-keywords.json" />
   </ItemGroup>
 
   <ItemGroup>
