@@ -304,6 +304,15 @@ Hair direction θ(x) is built from a parametric template and overridden by measu
 - **Measured:** structure-tensor orientation of the diffuse L detail (σ 1.5 px × s, integration 4 px × s), with coherence c ∈ [0, 1]. Orientation is ambiguous by 180°; take the sign that agrees with the template.
 - **Blend:** `θ = slerp(template, measured, w)`, with `w = clamp((c − 0.3)/0.4, 0, 1) · fidelity` and the fidelity slider defaulting to 1.
 
+As built (T4-3, job `brow-flow`, library `BrowFlow`; every value below is a job parameter):
+
+- **Frame and angles:** angles are measured from the T4-1 spine tangent (head to tail) toward its "up" normal (up on the body through the frame map), so the template is the same on mirrored layouts. Head: 85° at t = 0 to 60° at t = 0.15; body: +25° below the spine, −20° above, switching smoothly across ±0.5 mm of the spine (`spineBlendMm`); tail: −5° at t = 0.8 to −10° at t = 1. Zones hand over with a smoothstep 0.1 wide in t (`zoneBlend`).
+- **Extent:** the field covers texels up to 6 mm outside each brow mask (`reachMm`), where strands end; the nearer brow owns a texel. Directions are unit vectors in texels (x right, y down), root to tip.
+- **Measured:** the structure tensor reads L* minus a 4 px × s masked Gaussian of it (`detailSigmaPx`), so the brow's own broad edge doesn't count as a strand.
+- **Deviations, seen on the samples:** (1) a contrast factor: w is also multiplied by `clamp((contrast − 0.6)/0.6, 0, 1)`, contrast being the RMS gradient of that L detail per texel at 4096 (`contrastLow`, `contrastRange`). A soft, airbrushed brow has faint streaks along its length that are as coherent as painted hairs; coherence can't tell how faint they are, so without this the soft brow lost its herringbone to them. (2) The measured direction counts fully inside the brow mask and fades out over 8 px × s beyond it (`measuredFeatherPx`), so forehead lines and lid creases don't steer the hairs.
+- **Outputs:** `face_brow_flow_overlay` (streamlets on a grid over the diffuse, dot at the root, cyan = template, yellow = measured), `face_brow_flow_template` (template only), `face_brow_flow` (16-bit over the tile: R, G = 0.5 + 0.5 · direction, B = w) and `face_brow_flow.json` (parameters; per brow the mean coherence, the share of the mask with w ≥ 0.5 and the mean turn from the template).
+- Checked on the five sample faces: review sheets in `out/review/T4-3/`.
+
 ### 9.4 Strand synthesis
 
 1. **Roots:** Poisson-disk sampling inside the brow mask with density ∝ D^γ (γ = 1.2). Default count about 300 per brow, scaled by brow area in mm² (from the frame map). A sparse ring of roots in a 4 px × s feather outside the mask avoids a hard edge.
