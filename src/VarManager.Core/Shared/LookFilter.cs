@@ -69,7 +69,7 @@ namespace VarManager.Core.Shared
             var words = (query.Search ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             var shown = OnePerPackage(looks).Where(look =>
                 (query.IncludeNotInstalled || look.Installed)
-                && words.All(w => Contains(look.Creator, w) || Contains(look.Package, w) || Contains(look.FullName, w))
+                && words.All(w => Contains(look.Creator, w) || Contains(look.Package, w) || Contains(look.FullName, w) || Contains(look.Note, w))
                 && (!query.FavoritesOnly || look.Favorite)
                 && (!query.NoPresetOnly || (look.NeedsPreset && (hasGenerated == null || !hasGenerated(look))))
                 && (!query.MissingDependenciesOnly || look.MissingDependencies.Count > 0)

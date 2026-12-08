@@ -73,6 +73,11 @@
                 <MenuItem Header="★★★★★" InputGestureText="5" Command="{Binding SetRatingCommand}" CommandParameter="5" />
                 <MenuItem Header="Clear rating" InputGestureText="0" Command="{Binding SetRatingCommand}" CommandParameter="0" />
             </MenuItem>
+            <MenuItem Header="{Binding EditNoteText}" Command="{Binding EditNoteCommand}"
+                      Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Write a note on the selected packages. It is saved at once, not through Pending." />
+            <MenuItem Header="Clear note" Command="{Binding ClearNoteCommand}"
+                      Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="Add to collection" ItemsSource="{Binding AddToCollectionItems}"
                       Visibility="{Binding HasCollections, Converter={StaticResource BoolToVisibility}}">
                 <MenuItem.ItemContainerStyle>
@@ -189,8 +194,19 @@
                             <TextBlock Text="{Binding RatingText}" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                             <TextBlock Text="{Binding VersionsText}" FontSize="11" HorizontalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.Name="Versions" />
-                            <TextBlock Text="{Binding FavoriteText}" FontSize="13" HorizontalAlignment="Right"
-                                       Foreground="{DynamicResource SystemFillColorCriticalBrush}" AutomationProperties.Name="Favorite" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <!-- D16-2: a note icon; hovering shows the note. -->
+                                <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE70B;" Margin="0,0,4,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.Name="Note" AutomationProperties.HelpText="{Binding Note}">
+                                    <TextBlock.ToolTip>
+                                        <TextBlock Text="{Binding Note}" TextWrapping="Wrap" MaxWidth="360" />
+                                    </TextBlock.ToolTip>
+                                </TextBlock>
+                                <TextBlock Text="{Binding FavoriteText}" FontSize="13"
+                                           Foreground="{DynamicResource SystemFillColorCriticalBrush}" AutomationProperties.Name="Favorite" />
+                            </StackPanel>
                         </Grid>
                     </StackPanel>
                 </Grid>
@@ -261,14 +277,14 @@
             <Grid Width="240" VerticalAlignment="Center">
                 <!-- Delay: the box updates at once; the list filters when typing pauses, so a burst of keys costs one filter. -->
                 <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" Padding="30,5,8,5"
-                         AutomationProperties.Name="Search creator or package">
+                         AutomationProperties.Name="Search creator, package or note">
                     <TextBox.InputBindings>
                         <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
                     </TextBox.InputBindings>
                 </TextBox>
                 <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
                            HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <TextBlock Text="Search creator or package" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                <TextBlock Text="Search creator, package or note" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -322,6 +338,8 @@
                             <StackPanel Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="Favorites and rating" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                 <CheckBox Margin="0,4,0,0" Content="Favorites" IsChecked="{Binding FavoritesOnly}" />
+                                <CheckBox Margin="0,4,0,0" Content="Has note" IsChecked="{Binding NotesOnly}"
+                                          ToolTip="Only packages with a note. Search also finds words in notes." />
                                 <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
                                           ItemsSource="{x:Static sections:LibrarySectionViewModel.RatingFilters}"
                                           SelectedItem="{Binding RatingFilter}" AutomationProperties.Name="Rating" />
@@ -410,6 +428,37 @@
                 <TextBlock VerticalAlignment="Center" Text="{Binding RedoNotice}" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             </DockPanel>
+        </Border>
+
+        <!-- D16-2: the note editor for the selection, opened from the context menu; saved at once. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding IsNoteEditorOpen, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel DataContext="{Binding NoteEditor}">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,2,0,0" Text="{Binding MixedText}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBox x:Name="ListNoteBox" Margin="0,6,0,0" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
+                         TextWrapping="Wrap" MinHeight="56" MaxHeight="160" VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False"
+                         IsVisibleChanged="OnNoteBoxVisibleChanged" AutomationProperties.Name="Note">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SaveCommand}" />
+                        <KeyBinding Key="Escape" Command="{Binding CancelCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+                <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
+                    <Button Padding="10,4" Content="Save note" Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}"
+                            ToolTip="Save the note (Ctrl+Enter). It is saved at once, not through Pending." />
+                    <Button Margin="8,0,0,0" Padding="10,4" Content="Clear" Command="{Binding ClearCommand}"
+                            ToolTip="Remove the note from the selected packages" />
+                    <Button Margin="8,0,0,0" Padding="10,4" Content="Cancel" Command="{Binding CancelCommand}" ToolTip="Close without saving (Esc)" />
+                    <CheckBox Margin="16,0,0,0" VerticalAlignment="Center" Content="{Binding VersionOnlyText}" IsChecked="{Binding VersionOnly}"
+                              Visibility="{Binding CanBeVersionOnly, Converter={StaticResource BoolToVisibility}}"
+                              ToolTip="Ticked: the note shows on this version only. Unticked: it shows on every version of the package, new ones too." />
+                </StackPanel>
+            </StackPanel>
         </Border>
 
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="30" LastChildFill="False">
@@ -630,6 +679,23 @@
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
                             <TextBlock Text="{Binding RatingText}" Style="{StaticResource GridCellText}"
                                        Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <!-- D16-2: a note icon and the note's first line; hovering shows the whole note. -->
+                <DataGridTemplateColumn Header="Note" SortMemberPath="note" Width="180" MinWidth="110">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
+                            <DockPanel VerticalAlignment="Center" Margin="4,0"
+                                       Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}">
+                                <DockPanel.ToolTip>
+                                    <TextBlock Text="{Binding Note}" TextWrapping="Wrap" MaxWidth="360" />
+                                </DockPanel.ToolTip>
+                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="12" Text="&#xE70B;" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.Name="Note" />
+                                <TextBlock Margin="6,0,0,0" Text="{Binding NoteLine}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </DockPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>

@@ -54,6 +54,7 @@ The window layout, the grid and list views and the pending changes queue are des
 
 - Browse all packages or only looks, with thumbnails and search by creator and name. Filters: location, missing dependencies, no preset, disabled, unused.
 - Favorites, ratings, tags and custom collections are stored in the app's own data files, keyed by `Creator.Package` so they survive version updates.
+- **Notes** (D16-2): a free-text note per package ("skin normal map missing, otherwise fine"), in `user.json` keyed by `Creator.Package` (`note`), so it survives rescans, new versions, archiving and moves. A note can be kept to one version (`versionNotes`, by version number); that version shows its own note instead. Applied at once, never through Pending. Search matches note text, and a "Has note" filter lists packages with one. The plugin index carries each look's note, and the plugin shows it in the look detail.
 
 ### 3. Archive tracking
 

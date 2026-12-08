@@ -16,7 +16,7 @@ Everything Var Manager knows lives in plain files in `VarManagerData\` next to `
 | `index.json` | one record per .var file on disk | yes, by rescanning |
 | `actions.jsonl` | every file operation, append-only | no |
 | `pending.json` | the pending changes queue | no |
-| `user.json` | tags, favorites, ratings, collections, overrides, strip and de-bloat logs (D6+) | no |
+| `user.json` | tags, favorites, ratings, collections, notes (`note`, `versionNotes`, D16-2), overrides, strip and de-bloat logs (D6+). Fields it doesn't know, from a newer app version, are kept as they are when it saves (from D16-2 on) | no |
 | `assethashes.json` | per-asset hash cache for de-bloat (D12) | yes |
 | `version.json` | the app version that last used this folder (R0-9): `{ "schemaVersion": 1, "appVersion": "0.9.0" }` | yes |
 | `backups\` | before a different app version uses the folder, copies of `settings.json`, `user.json`, `pending.json`, `actions.jsonl` and `owncontent.json` (with their `.bak` files) go to `backups\<yyyy-MM-dd HHmm> <old> to <new>\` (R0-9). The app never deletes them | no |
