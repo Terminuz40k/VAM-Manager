@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using VarManager.Core.Data;
 using VarManager.Core.Packages;
+using VarManager.Core.Security;
 using VarManager.Core.Shared;
 
 namespace VarManager.Core.Index;
@@ -111,6 +112,20 @@ public sealed record IndexRecord
     public IndexContent? Content { get; init; }
 
     /// <summary>
+    /// The security scan of its plugin code (U1-4). Null in records written before the scan existed;
+    /// a refresh fills it in without reading the rest of the package again (see <see cref="NeedsSecurityCheck"/>).
+    /// </summary>
+    public SecurityReport? Security { get; init; }
+
+    /// <summary>
+    /// Not checked yet, or checked with an older version of the rules. A refresh checks such an
+    /// unchanged file once: it opens the zip's file list and reads only the plugin code in it, and keeps
+    /// everything else in the record. Unlike <see cref="NeedsReread"/>, nothing else is read again.
+    /// </summary>
+    [JsonIgnore]
+    public bool NeedsSecurityCheck => Security is null || Security.RulesVersion != SecurityRules.Current.Version;
+
+    /// <summary>
     /// An archived re-upload: a file under a <c>_reuploads</c> folder in the archive
     /// (<c>&lt;Creator&gt;\_reuploads\&lt;yyyy-MM-dd&gt;\</c>). It is another copy of the package, not a duplicate.
     /// </summary>
@@ -162,6 +177,7 @@ public sealed record IndexRecord
         Dependencies = read.Meta?.DirectDependencies ?? [],
         AllDependencies = read.Meta?.AllDependencies ?? [],
         Content = read.Content is null ? null : IndexContent.From(read.Content),
+        Security = read.Security,
     };
 }
 

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using VarManager.Core.Security;
 using VarManager.Core.Shared;
 
 namespace VarManager.Core.Packages;
@@ -44,7 +45,8 @@ public sealed record VarReadResult(
     string? Reason,
     VarMeta? Meta,
     IReadOnlyList<VarEntry> Entries,
-    ContentSummary? Content = null)
+    ContentSummary? Content = null,
+    SecurityReport? Security = null)
 {
     public bool IsReadable => Status == VarStatus.Ok;
 }
@@ -75,6 +77,7 @@ public static class VarReader
 
         IReadOnlyList<VarEntry> entries = [];
         ContentSummary? content = null;
+        SecurityReport? security = null;
         try
         {
             using var zip = ZipFile.OpenRead(path);
@@ -83,20 +86,22 @@ public static class VarReader
                 .Select(e => new VarEntry(e.FullName.Replace('\\', '/'), e.Length))
                 .ToList();
             content = ContentSummarizer.Summarize(zip);
+            // U1-4: plugin code is checked while the zip is open; only code files are read further.
+            security = SecurityScanner.Scan(zip);
 
             var metaEntry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, MetaEntryName, StringComparison.OrdinalIgnoreCase));
             if (metaEntry is null)
-                return Unreadable(path, name, "The package has no meta.json.", entries, content);
+                return Unreadable(path, name, "The package has no meta.json.", entries, content, security);
 
             string text;
             using (var reader = new StreamReader(metaEntry.Open(), Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
                 text = reader.ReadToEnd();
 
-            return new VarReadResult(path, name, VarStatus.Ok, null, ParseMeta(text), entries, content);
+            return new VarReadResult(path, name, VarStatus.Ok, null, ParseMeta(text), entries, content, security);
         }
         catch (JsonException ex)
         {
-            return Unreadable(path, name, $"meta.json isn't valid JSON: {ex.Message}", entries, content);
+            return Unreadable(path, name, $"meta.json isn't valid JSON: {ex.Message}", entries, content, security);
         }
         catch (InvalidDataException ex)
         {
@@ -165,8 +170,8 @@ public static class VarReader
         };
     }
 
-    private static VarReadResult Unreadable(string path, PackageName? name, string reason, IReadOnlyList<VarEntry> entries, ContentSummary? content = null) =>
-        new(path, name, VarStatus.Unreadable, reason, null, entries, content);
+    private static VarReadResult Unreadable(string path, PackageName? name, string reason, IReadOnlyList<VarEntry> entries, ContentSummary? content = null, SecurityReport? security = null) =>
+        new(path, name, VarStatus.Unreadable, reason, null, entries, content, security);
 
     /// <summary>Property lookup that ignores case, as hand-edited meta.json files vary.</summary>
     private static bool TryGet(JsonElement obj, string name, out JsonElement value)
