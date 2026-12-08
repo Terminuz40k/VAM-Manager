@@ -3,6 +3,8 @@ using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Review;
 using VarManager.Textures.Uv;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Xunit.Abstractions;
 
 namespace VarManager.Textures.Tests;
@@ -39,6 +41,75 @@ internal static class SampleSkins
         }
         return sets.Select((p, i) => new Skin($"sample skin {i + 1}", p)).ToList();
     }
+
+    /// <summary>The smallest tone gap (mean ΔE between the palest and the darkest skin) the two-skin test needs.</summary>
+    public const double MinimumGap = 6;
+
+    private static readonly Lazy<double> QuickGapValue = new(ComputeQuickGap);
+
+    /// <summary>
+    /// A quick estimate of the mean ΔE between the palest and the darkest candidate, from 256 px
+    /// decodes, over texels that look like skin (L 30 to 95, chroma above 5: not the black gutter or
+    /// white lines). Only to decide whether the test can run; the test measures properly. 0 with fewer
+    /// than two candidates.
+    /// </summary>
+    public static double QuickGap => QuickGapValue.Value;
+
+    private static double ComputeQuickGap()
+    {
+        var means = new List<Lab>();
+        foreach (var skin in Candidates())
+        {
+            double l = 0, a = 0, b = 0;
+            long n = 0;
+            foreach (var path in skin.Paths)
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.UriSource = new Uri(path);
+                image.DecodePixelWidth = 256;
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.EndInit();
+                var bgr = new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0);
+                var stride = bgr.PixelWidth * 3;
+                var pixels = new byte[stride * bgr.PixelHeight];
+                bgr.CopyPixels(pixels, stride, 0);
+                for (var i = 0; i < pixels.Length; i += 3)
+                {
+                    var v = ColorSpace.SrgbToLab(pixels[i + 2] / 255.0, pixels[i + 1] / 255.0, pixels[i] / 255.0);
+                    if (v.L is < 30 or > 95 || Math.Sqrt(v.A * v.A + v.B * v.B) <= 5)
+                        continue;
+                    l += v.L;
+                    a += v.A;
+                    b += v.B;
+                    n++;
+                }
+            }
+            if (n > 0)
+                means.Add(new Lab(l / n, a / n, b / n));
+        }
+        if (means.Count < 2)
+            return 0;
+        return ColorSpace.DeltaE76(means.MaxBy(m => m.L), means.MinBy(m => m.L));
+    }
+}
+
+/// <summary>
+/// A fact that needs two G2F-layout skins in samples/ with clearly different tone: skipped, not
+/// failed, when samples/ is absent, holds fewer than two such skins, or their quick tone gap is
+/// below <see cref="SampleSkins.MinimumGap"/>.
+/// </summary>
+internal sealed class TwoSampleSkinsFactAttribute : FactAttribute
+{
+    public TwoSampleSkinsFactAttribute()
+    {
+        if (Samples.Root is null)
+            Skip = "samples/ not found (set VM_SAMPLES to point at it).";
+        else if (SampleSkins.Candidates().Count < 2)
+            Skip = "samples/ holds fewer than two G2F-layout skins with torso and limbs tiles.";
+        else if (SampleSkins.QuickGap < SampleSkins.MinimumGap)
+            Skip = $"the G2F-layout skins in samples/ are too close in tone (about mean dE {SampleSkins.QuickGap:0.0}, needs {SampleSkins.MinimumGap}).";
+    }
 }
 
 /// <summary>
@@ -64,11 +135,10 @@ public class ToneMatchTwoSkins(ITestOutputHelper output)
         public required string[] Pngs { get; init; }
     }
 
-    [SamplesFact]
+    [TwoSampleSkinsFact]
     public void Tone_match_moves_one_real_skin_onto_a_different_one()
     {
         var candidates = SampleSkins.Candidates();
-        Assert.True(candidates.Count >= 2, "need at least two G2F-layout skins under samples/");
         using var temp = new TempDir();
         var (figure, uvSet) = ToneMatchReview.Dsf();
         var source = new UvMapSource(figure, uvSet);
@@ -100,7 +170,8 @@ public class ToneMatchTwoSkins(ITestOutputHelper output)
         var b = skins.MinBy(s => s.M.Mean[0]);
         var apart = DeltaE(a.M.Mean, b.M.Mean);
         output.WriteLine($"A = {a.Skin.Label}, B = {b.Skin.Label}: mean dE {apart:0.00} apart");
-        Assert.True(apart >= 6, $"the two skins should differ clearly in tone (mean dE {apart:0.00})");
+        // The attribute skipped the test when the quick estimate was below the minimum; this is the full measurement.
+        Assert.True(apart >= SampleSkins.MinimumGap, $"the two skins should differ clearly in tone (mean dE {apart:0.00})");
 
         // B onto A, and A onto B: the tone match goes either way.
         var results = new List<(string Name, Skin From, Skin To, Measure Target, Measure Control, Measure Result, PlanarImage[] Out)>();
@@ -115,15 +186,20 @@ public class ToneMatchTwoSkins(ITestOutputHelper output)
             };
             job.Parameters["tiles"] = string.Join(",", SampleSkins.Tiles);
             var run = JobRunner.Run(job, temp.Path);
-            var written = run.Files.Where(f => f.Path.EndsWith(".png")).Select(f => ImageIO.Load(f.Path).Image).ToArray();
-            Assert.Equal(2, written.Length);
+            // Each output is named after its new-set input (<name>_tone_<hash>.png): match by tile, not by order.
+            var pngs = run.Files.Where(f => f.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).Select(f => f.Path).ToList();
+            Assert.Equal(SampleSkins.Tiles.Length, pngs.Count);
+            var written = SampleSkins.Tiles.Select(t => ImageIO.Load(pngs.Single(p =>
+                Path.GetFileName(p).StartsWith($"{from.Skin.Label.Replace(' ', '_')}_{t}D_tone_", StringComparison.OrdinalIgnoreCase))).Image).ToArray();
             var result = MeasureSkin(written, maps!);
             var name = $"{from.Skin.Label} onto {to.Skin.Label}";
             results.Add((name, from.Skin, to.Skin, to.M, from.M, result, written));
             Check(name, to.M, from.M, result);
         }
 
-        WriteSheets(results, skins.ToDictionary(s => s.Skin.Label, s => s.M));
+        // Review sheets only on request, like the other review output (VM_REVIEW=1).
+        if (Environment.GetEnvironmentVariable("VM_REVIEW") is { Length: > 0 })
+            WriteSheets(results, skins.ToDictionary(s => s.Skin.Label, s => s.M));
     }
 
     /// <summary>The acceptance: mean within ΔE 2 of the target, spreads and percentiles closer to it than the control's.</summary>
