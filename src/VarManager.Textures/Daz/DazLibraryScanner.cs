@@ -24,6 +24,15 @@ public sealed record DazRouteStatus(DazRoute Route, IReadOnlyList<DazFileStatus>
     /// <summary>The products to install for this route's own missing files, each named once.</summary>
     public IReadOnlyList<string> MissingProducts =>
         Files.Where(f => !f.Found).Select(f => f.File.Product).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>One line for the user: "available", or the products and routes still missing.</summary>
+    public string Describe()
+    {
+        if (Available)
+            return $"{Route.Name}: available";
+        var needs = MissingProducts.Concat(MissingRoutes.Select(r => $"the {r} route"));
+        return $"{Route.Name}: missing {string.Join("; ", needs)}";
+    }
 }
 
 /// <summary>A G2F UV set found in the library: <c>Name</c> is its path below <c>UV Sets/</c> without the extension.</summary>
@@ -61,16 +70,7 @@ public sealed class DazLibraryScan
     public string Summary()
     {
         var lines = new List<string>();
-        foreach (var route in Routes)
-        {
-            if (route.Available)
-            {
-                lines.Add($"{route.Route.Name}: available");
-                continue;
-            }
-            var needs = route.MissingProducts.Concat(route.MissingRoutes.Select(r => $"the {r} route"));
-            lines.Add($"{route.Route.Name}: missing {string.Join("; ", needs)}");
-        }
+        lines.AddRange(Routes.Select(r => r.Describe()));
         lines.Add(G2fUvSets.Count == 0
             ? "G2F UV sets: none found"
             : $"G2F UV sets: {string.Join(", ", G2fUvSets.Select(u => u.Name))}");
