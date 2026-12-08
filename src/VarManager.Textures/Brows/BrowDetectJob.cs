@@ -13,7 +13,7 @@ namespace VarManager.Textures.Brows;
 /// <c>brow_search</c>, SPEC 4.3) generated for the face tile.
 /// <para>
 /// Parameters: <c>deltaLRef</c> (25), <c>smoothPx</c> (2), <c>threshold</c> (0.15),
-/// <c>seedThreshold</c> (0.4), <c>mergeRatio</c> (0.7), <c>minShare</c> (0.3),
+/// <c>seedThreshold</c> (0.4), <c>mergeRatio</c> (0.7), <c>stackOverlap</c> (0.5), <c>minShare</c> (0.3),
 /// <c>closeRadiusPx</c> (6), <c>baseSigmaMm</c> (6), <c>baseIterations</c> (3),
 /// <c>eyeMarginCm</c> (0.6, around the "eye" landmark), <c>controlPoints</c> (8), <c>minAreaMm2</c> (20) (see <see cref="BrowDetectionOptions"/>);
 /// <c>rules</c> (a region mask rule file instead of the built-in one), <c>searchMask</c>,
@@ -35,7 +35,7 @@ public sealed class BrowDetectJob : IJobHandler
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
-        ["deltaLRef", "smoothPx", "threshold", "seedThreshold", "mergeRatio", "minShare", "closeRadiusPx", "baseSigmaMm", "baseIterations", "eyeMarginCm", "controlPoints", "minAreaMm2", "rules", "searchMask", "cache"];
+        ["deltaLRef", "smoothPx", "threshold", "seedThreshold", "mergeRatio", "stackOverlap", "minShare", "closeRadiusPx", "baseSigmaMm", "baseIterations", "eyeMarginCm", "controlPoints", "minAreaMm2", "rules", "searchMask", "cache"];
 
     public void Run(JobContext context)
     {
@@ -132,6 +132,7 @@ public sealed class BrowDetectJob : IJobHandler
             SeedThreshold = (float)parameters.GetDouble("seedThreshold", d.SeedThreshold),
             MergeRatio = (float)parameters.GetDouble("mergeRatio", d.MergeRatio),
             MinShare = (float)parameters.GetDouble("minShare", d.MinShare),
+            StackOverlap = (float)parameters.GetDouble("stackOverlap", d.StackOverlap),
             EyeMarginCm = (float)parameters.GetDouble("eyeMarginCm", d.EyeMarginCm),
             CloseRadiusPx = (float)parameters.GetDouble("closeRadiusPx", d.CloseRadiusPx),
             BaseSigmaMm = (float)parameters.GetDouble("baseSigmaMm", d.BaseSigmaMm),
@@ -186,6 +187,7 @@ public sealed class BrowDetectJob : IJobHandler
             json.WriteNumber("threshold", options.Threshold);
             json.WriteNumber("seedThreshold", options.SeedThreshold);
             json.WriteNumber("mergeRatio", options.MergeRatio);
+            json.WriteNumber("stackOverlap", options.StackOverlap);
             json.WriteNumber("minShare", options.MinShare);
             json.WriteNumber("eyeMarginCm", options.EyeMarginCm);
             json.WriteNumber("closeRadiusPx", options.CloseRadiusPx);

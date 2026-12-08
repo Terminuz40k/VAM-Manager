@@ -231,11 +231,31 @@ public static class BrowDetector
         for (var i = 0; i < closed.Length; i++)
             closed[i] = closed[i] > 0.5f && searchSide[i] > 0 && island[i] > 0 ? 1f : 0f;
 
+        var maxDensity = 0f;
+        for (var i = 0; i < closed.Length; i++)
+        {
+            if (closed[i] > 0)
+                maxDensity = Math.Max(maxDensity, density[i]);
+        }
+        if (maxDensity <= options.Threshold)
+            return new BrowResult(side, empty, 0, 0, null, $"no texel in the search area is darker than the threshold (D > {options.Threshold})");
+
         // Dark regions that touch (brow and lid make-up or socket shading) are split along the
-        // valley of D between them: seeded watershed from the cores above the seed threshold.
-        var regions = SplitByValleys(closed, density, w, h, options.SeedThreshold, options.MergeRatio, out var regionCount);
+        // valley of D between them: seeded watershed from the cores. A soft brow that never
+        // reaches the seed level gets a seed level halfway between the threshold and its darkest D.
+        var seedLevel = Math.Min(options.SeedThreshold, options.Threshold + 0.5f * (maxDensity - options.Threshold));
+        var lateral = new float[w * h];
+        for (var i = 0; i < lateral.Length; i++)
+            lateral[i] = closed[i] > 0 && TexelPosition(maps, rx0 + i % w, ry0 + i / w, out var q) ? MathF.Abs(q.X) : float.NaN;
+        var regions = SplitByValleys(closed, density, w, h, seedLevel, options.MergeRatio, lateral, options.StackOverlap, out var regionCount);
         if (regionCount == 0)
-            return new BrowResult(side, empty, 0, 0, null, "no texel darker than the threshold in the search area");
+        {
+            // No core at all (cannot happen with the seed level above, kept as a safe fallback):
+            // the connected dark areas themselves are the regions.
+            var components = Morphology.Label(closed, w, h);
+            regions = components.Labels;
+            regionCount = components.Count;
+        }
 
         // The brow is the uppermost (on the body, +y in 3D) of the sizable regions.
         var mass = new double[regionCount + 1];
@@ -263,7 +283,7 @@ public static class BrowDetector
                 chosen = r;
         }
         if (chosen == 0)
-            return new BrowResult(side, empty, 0, 0, null, "no texel darker than the threshold in the search area");
+            return new BrowResult(side, empty, 0, 0, null, $"{regionCount} dark area(s) found, but none qualified as a brow (none large enough and on the mesh)");
 
         var picked = new float[w * h];
         for (var i = 0; i < picked.Length; i++)
@@ -298,10 +318,15 @@ public static class BrowDetector
     /// into the darkest unclaimed texel next: where two dark areas touch, the border falls on the
     /// valley of D between them. Foreground without a core is dropped (it holds no clear brow).
     /// Two regions whose valley is shallow (its D at least <paramref name="mergeRatio"/> times the
-    /// lower of their two peaks: a sparse brow head next to the dense body) are one region again.
+    /// lower of their two peaks: a sparse brow head next to the dense body) are one region again, and
+    /// so are touching regions that lie side by side rather than one above the other: their cores
+    /// (D at least half their peak) overlap in <paramref name="lateral"/> (|x| on the mesh) by less
+    /// than <paramref name="stackOverlap"/> of the shorter one (clumps of a patchy brow). Lid make-up
+    /// lies under the brow across the same |x| range, so it stays apart.
     /// Ties go to the lower texel index, so the result is the same every run.
     /// </summary>
-    internal static int[] SplitByValleys(float[] region, float[] density, int w, int h, float seedThreshold, float mergeRatio, out int count)
+    internal static int[] SplitByValleys(float[] region, float[] density, int w, int h, float seedThreshold, float mergeRatio,
+        float[]? lateral, float stackOverlap, out int count)
     {
         var seeds = new float[region.Length];
         for (var i = 0; i < seeds.Length; i++)
@@ -357,9 +382,32 @@ public static class BrowDetector
                 a = parent[a] = parent[parent[a]];
             return a;
         }
+        var lo = new float[count + 1];
+        var hi = new float[count + 1];
+        Array.Fill(lo, float.MaxValue);
+        Array.Fill(hi, float.MinValue);
+        if (lateral is not null)
+        {
+            for (var i = 0; i < labels.Length; i++)
+            {
+                var r = labels[i];
+                if (r == 0 || float.IsNaN(lateral[i]) || density[i] < 0.5f * peak[r])
+                    continue;
+                lo[r] = Math.Min(lo[r], lateral[i]);
+                hi[r] = Math.Max(hi[r], lateral[i]);
+            }
+        }
+        bool SideBySide(int a, int b)
+        {
+            if (lateral is null || stackOverlap <= 0 || lo[a] > hi[a] || lo[b] > hi[b])
+                return false;
+            var overlap = Math.Min(hi[a], hi[b]) - Math.Max(lo[a], lo[b]);
+            var shorter = Math.Min(hi[a] - lo[a], hi[b] - lo[b]);
+            return overlap < stackOverlap * Math.Max(shorter, 1e-6f);
+        }
         foreach (var ((a, b), pass) in saddles.OrderByDescending(e => e.Value).ThenBy(e => e.Key.Item1).ThenBy(e => e.Key.Item2))
         {
-            if (pass >= mergeRatio * Math.Min(peak[a], peak[b]))
+            if (pass >= mergeRatio * Math.Min(peak[a], peak[b]) || SideBySide(a, b))
             {
                 int ra = Find(a), rb = Find(b);
                 if (ra != rb)

@@ -72,7 +72,7 @@ public class BrowDetectionTests
     /// A grey skin with both brows painted. With <paramref name="smudge"/>, a dark band of lid
     /// make-up sits under each brow, joined to the brow's head by a paler bridge.
     /// </summary>
-    private static PlanarImage Paint(UvTileMaps maps, bool smudge = false, bool brows = true)
+    private static PlanarImage Paint(UvTileMaps maps, bool smudge = false, bool brows = true, float browL = BrowL, bool patchy = false)
     {
         var plane = new float[maps.TexelCount];
         for (var y = 0; y < Resolution; y++)
@@ -84,8 +84,17 @@ public class BrowDetectionTests
                 if (BrowDetector.TexelPosition(maps, x, y, out var p))
                 {
                     var a = MathF.Abs(p.X) - HeadX;
-                    if (brows && InBrow(p))
-                        lightness = BrowL;
+                    if (brows && patchy)
+                    {
+                        // Two dense clumps, the lateral one 1.2 mm higher, with a pale gap between.
+                        var lift = a > 1.35f ? 0.12f : 0f;
+                        if (InBrow(p with { Y = p.Y - lift }))
+                            lightness = a is > 1.2f and < 1.5f ? BridgeL : browL;
+                    }
+                    else if (brows && InBrow(p))
+                    {
+                        lightness = browL;
+                    }
                     else if (smudge && a is > 0.3f and < 2.3f && MathF.Abs(p.Y - (SyntheticBody.EyeY + 1.3f)) < 0.12f)
                         lightness = SmudgeL;
                     else if (smudge && a is > 0.1f and < 0.5f && p.Y > SyntheticBody.EyeY + 1.3f && p.Y < BrowAt(a).Center)
@@ -192,6 +201,63 @@ public class BrowDetectionTests
     }
 
     [Fact]
+    public void SoftBrow_BelowTheSeedLevel_IsStillFound()
+    {
+        // 8 L* darker than the skin: D about 0.32, above the threshold but never reaching seedThreshold.
+        var scene = Build(false);
+        var detection = BrowDetector.Detect(Paint(scene.Maps, browL: SkinL - 8), scene.Maps, scene.Left, scene.Right, null, scene.Exclude);
+        Assert.True(detection.Density.Max() < BrowDetectionOptions.Default.SeedThreshold);
+        foreach (var brow in detection.Brows)
+        {
+            Assert.True(brow.Found, brow.NotFound);
+            var painted = Enumerable.Range(0, brow.Mask.Length).Count(i =>
+                scene.Maps.Triangle[i] >= 0 && Math.Sign(Position(scene.Maps, i).X) == brow.Side && InBrow(Position(scene.Maps, i)));
+            Assert.InRange(brow.AreaTexels, 0.8 * painted, 1.25 * painted);
+            Assert.InRange(MathF.Abs(brow.Spine!.Medial.Position.X), HeadX - 0.1f, HeadX + 0.35f);
+        }
+    }
+
+    [Fact]
+    public void PatchyBrow_TwoClumpsAtDifferentHeights_IsOneBrow()
+    {
+        var scene = Build(false);
+        var detection = BrowDetector.Detect(Paint(scene.Maps, patchy: true), scene.Maps, scene.Left, scene.Right, null, scene.Exclude);
+        foreach (var brow in detection.Brows)
+        {
+            Assert.True(brow.Found, brow.NotFound);
+            int medialClump = 0, lateralClump = 0;
+            for (var i = 0; i < brow.Mask.Length; i++)
+            {
+                if (brow.Mask[i] == 0)
+                    continue;
+                var a = MathF.Abs(Position(scene.Maps, i).X) - HeadX;
+                medialClump += a < 1.1f ? 1 : 0;
+                lateralClump += a > 1.6f ? 1 : 0;
+            }
+            Assert.True(medialClump > 0.2 * brow.AreaTexels && lateralClump > 0.2 * brow.AreaTexels,
+                $"{brow.SideName}: {medialClump} medial and {lateralClump} lateral texels of {brow.AreaTexels}: a clump was cut off.");
+            Assert.InRange(MathF.Abs(brow.Spine!.Medial.Position.X), HeadX - 0.1f, HeadX + 0.35f);
+            Assert.InRange(MathF.Abs(brow.Spine.Lateral.Position.X), TailX - 0.35f, TailX + 0.1f);
+        }
+
+        // The side-by-side rule is what keeps both clumps: without it (0 turns it off) the higher clump alone is taken.
+        var split = BrowDetector.Detect(Paint(scene.Maps, patchy: true), scene.Maps, scene.Left, scene.Right,
+            new BrowDetectionOptions { StackOverlap = 0 }, scene.Exclude);
+        Assert.True(MathF.Abs(split.Left.Spine!.Medial.Position.X) > HeadX + 0.8f,
+            $"medial {split.Left.Spine!.Medial.Position} lateral {split.Left.Spine!.Lateral.Position} area {split.Left.AreaTexels}");
+    }
+
+    [Fact]
+    public void NotFound_SaysWhy()
+    {
+        var scene = Build(false);
+        var bare = BrowDetector.Detect(Paint(scene.Maps, brows: false), scene.Maps, scene.Left, scene.Right, null, scene.Exclude);
+        Assert.Contains("darker than the threshold", bare.Left.NotFound);
+        var tiny = BrowDetector.Detect(Paint(scene.Maps), scene.Maps, scene.Left, scene.Right, new BrowDetectionOptions { MinAreaMm2 = 5000 }, scene.Exclude);
+        Assert.Contains("smaller than a brow", tiny.Left.NotFound);
+    }
+
+    [Fact]
     public void Detection_IsDeterministic()
     {
         var scene = Build(false);
@@ -235,6 +301,7 @@ public class BrowDetectionTests
     [InlineData("eyeMarginCm", -0.1f)]
     [InlineData("seedThreshold", 0.1f)]
     [InlineData("mergeRatio", 1.5f)]
+    [InlineData("stackOverlap", float.NaN)]
     public void Options_RejectBadValues(string name, float value)
     {
         var options = name switch
@@ -245,6 +312,7 @@ public class BrowDetectionTests
             "baseSigmaMm" => new BrowDetectionOptions { BaseSigmaMm = value },
             "eyeMarginCm" => new BrowDetectionOptions { EyeMarginCm = value },
             "seedThreshold" => new BrowDetectionOptions { SeedThreshold = value },
+            "stackOverlap" => new BrowDetectionOptions { StackOverlap = value },
             _ => new BrowDetectionOptions { MergeRatio = value },
         };
         var e = Assert.Throws<ArgumentException>(options.Validate);

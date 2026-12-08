@@ -21,7 +21,9 @@ public sealed class BrowDetectionOptions
 
     /// <summary>
     /// D above this marks the core of a dark region. Dark regions that touch (the brow and lid
-    /// make-up or socket shading) are split along the valley of D between their cores.
+    /// make-up or socket shading) are split along the valley of D between their cores. A side
+    /// whose darkest D stays below it (a soft brow) uses halfway between <see cref="Threshold"/>
+    /// and its darkest D instead.
     /// </summary>
     public float SeedThreshold { get; init; } = 0.4f;
 
@@ -30,6 +32,13 @@ public sealed class BrowDetectionOptions
     /// share of the lower of their two peaks (a sparse brow head next to the dense body).
     /// </summary>
     public float MergeRatio { get; init; } = 0.7f;
+
+    /// <summary>
+    /// Touching regions whose cores overlap across the face (|x| on the mesh) by less than this
+    /// share of the shorter one lie side by side, not stacked, and join again (clumps of a patchy
+    /// brow). Lid make-up under the brow spans the same |x| range and stays apart.
+    /// </summary>
+    public float StackOverlap { get; init; } = 0.5f;
 
     /// <summary>
     /// Regions holding at least this share of the darkest region's D-weighted mass are brow
@@ -77,6 +86,7 @@ public sealed class BrowDetectionOptions
         Check(Threshold, "threshold", 0, 1, lowOpen: true, highOpen: true);
         Check(SeedThreshold, "seedThreshold", 0, 1, lowOpen: true, highOpen: true);
         Check(MergeRatio, "mergeRatio", 0, 1, lowOpen: false);
+        Check(StackOverlap, "stackOverlap", 0, 1, lowOpen: false);
         Check(MinShare, "minShare", 0, 1, lowOpen: true);
         if (SeedThreshold < Threshold)
             throw new ArgumentException($"seedThreshold ({SeedThreshold}) must be at least threshold ({Threshold}).");
