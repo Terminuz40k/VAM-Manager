@@ -15,7 +15,7 @@ public sealed class SidebarGroupDefinition
 
     public string Title { get; }
 
-    /// <summary>Keys of the sections in this group, in order. Keys of sections not built yet are skipped.</summary>
+    /// <summary>Keys of the sections in this group, in order. A key with no section shows its planned entry, if any.</summary>
     public IReadOnlyList<string> SectionKeys { get; }
 }
 
@@ -24,8 +24,8 @@ public sealed class SidebarGroupDefinition
 /// This is the one place that decides the menu; sections only say who they are. A section the
 /// layout doesn't mention still shows, at the end of the first group, so no screen is ever lost.
 /// Keys of sections not built yet are listed so they land in the right group when they arrive;
-/// a group with no built section is hidden (docs/UI.md: "Sections whose bucket isn't built yet
-/// don't appear"; U1-3 will show planned entries greyed out instead).
+/// until then the planned entry from Shell/PlannedMenu.json shows greyed out in their place (U1-3).
+/// A group with neither a section nor a planned entry is hidden.
 /// </summary>
 public static class SidebarLayout
 {

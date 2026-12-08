@@ -22,36 +22,61 @@ public sealed class ShellViewModel : ObservableObject
     private double _detailPaneWidth;
     private string _statusText;
 
-    public ShellViewModel(IEnumerable<SectionViewModel> sections, UiState ui, string statusText, ScanStatusViewModel? scan = null, LibraryStatusViewModel? library = null)
+    /// <param name="planned">
+    /// U1-3: planned features to list greyed out (normally <see cref="PlannedMenu.Items"/>); null
+    /// lists none. A planned item that isn't enabled also keeps a section with its key out of the menu.
+    /// </param>
+    public ShellViewModel(IEnumerable<SectionViewModel> sections, UiState ui, string statusText, ScanStatusViewModel? scan = null, LibraryStatusViewModel? library = null, IEnumerable<PlannedMenuItem>? planned = null)
     {
         _ui = ui;
         Scan = scan;
         Library = library ?? new LibraryStatusViewModel();
-        var all = sections.ToList();
+        var waiting = (planned ?? []).Where(p => !p.Enabled).ToList();
+        var all = sections
+            .Where(s => !waiting.Any(p => string.Equals(p.Id, s.Key, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
         if (all.Count == 0)
             throw new ArgumentException("The shell needs at least one section.", nameof(sections));
 
         // U1-1: the layout decides where each section sits. Shared screens (and anything a
         // section pins itself) go to the bottom; a section the layout doesn't know joins the
-        // first group, so every screen stays reachable.
+        // first group, so every screen stays reachable. U1-3: where a key has no section yet,
+        // its planned entry takes the place; planned entries the layout doesn't list go last
+        // in their group.
         var bottomKeys = SidebarLayout.Bottom;
         var bottom = all.Where(s => s.IsPinnedToBottom || Contains(bottomKeys, s.Key))
             .OrderBy(s => IndexOf(bottomKeys, s.Key)).ToList();
         var placed = new HashSet<SectionViewModel>(bottom);
-        var groups = new List<(SidebarGroupDefinition Definition, List<SectionViewModel> Sections)>();
+        var placedPlanned = new HashSet<PlannedMenuItem>();
+        var groups = new List<(SidebarGroupDefinition Definition, List<object> Entries)>();
         foreach (var definition in SidebarLayout.Groups)
         {
-            var members = definition.SectionKeys
-                .Select(key => all.FirstOrDefault(s => !placed.Contains(s) && string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase)))
-                .OfType<SectionViewModel>().ToList();
-            placed.UnionWith(members);
-            groups.Add((definition, members));
+            var entries = new List<object>();
+            foreach (var key in definition.SectionKeys)
+            {
+                if (all.FirstOrDefault(s => !placed.Contains(s) && string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase)) is { } section)
+                {
+                    placed.Add(section);
+                    entries.Add(section);
+                }
+                else if (waiting.FirstOrDefault(p => !placedPlanned.Contains(p) && InGroup(p, definition) && string.Equals(p.Id, key, StringComparison.OrdinalIgnoreCase)) is { } item)
+                {
+                    placedPlanned.Add(item);
+                    entries.Add(new PlannedMenuEntryViewModel(item));
+                }
+            }
+            foreach (var item in waiting.Where(p => !placedPlanned.Contains(p) && InGroup(p, definition)))
+            {
+                placedPlanned.Add(item);
+                entries.Add(new PlannedMenuEntryViewModel(item));
+            }
+            groups.Add((definition, entries));
         }
-        groups[0].Sections.AddRange(all.Where(s => !placed.Contains(s)));
+        groups[0].Entries.AddRange(all.Where(s => !placed.Contains(s)));
 
         Groups = new ReadOnlyObservableCollection<SidebarGroupViewModel>(new(groups
-            .Where(g => g.Sections.Count > 0)
-            .Select(g => new SidebarGroupViewModel(g.Definition, g.Sections, ui))
+            .Where(g => g.Entries.Count > 0)
+            .Select(g => new SidebarGroupViewModel(g.Definition, g.Entries, ui))
             .ToList()));
         TopSections = new ReadOnlyObservableCollection<SectionViewModel>(new(Groups.SelectMany(g => g.Sections).ToList()));
         BottomSections = new ReadOnlyObservableCollection<SectionViewModel>(new(bottom));
@@ -79,7 +104,7 @@ public sealed class ShellViewModel : ObservableObject
         _selectedSection.OnActivated();
     }
 
-    /// <summary>The sidebar's areas (U1-1), in menu order; areas with no built section are left out.</summary>
+    /// <summary>The sidebar's areas (U1-1), in menu order; areas with neither a section nor a planned entry are left out.</summary>
     public ReadOnlyObservableCollection<SidebarGroupViewModel> Groups { get; }
 
     /// <summary>Every section in the groups, in menu order.</summary>
@@ -180,6 +205,9 @@ public sealed class ShellViewModel : ObservableObject
         else
             Library.SetSelection(0, 0);
     }
+
+    private static bool InGroup(PlannedMenuItem item, SidebarGroupDefinition group) =>
+        string.Equals(item.Group, group.Key, StringComparison.OrdinalIgnoreCase);
 
     private static bool Contains(IReadOnlyList<string> keys, string key) => IndexOf(keys, key) < keys.Count;
 
