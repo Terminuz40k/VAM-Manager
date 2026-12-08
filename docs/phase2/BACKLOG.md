@@ -218,8 +218,8 @@ Acceptance criteria:
 Multi-scale PatchMatch with EM voting on a stacked guide; donor constraints (same island, outside masks, radius or donor region, frame angle within 20 degrees).
 
 Acceptance criteria:
-- Removes painted dots from a procedural skin texture with no visible repetition
-- No donor texel violates a constraint (debug map)
+- [x] Removes painted dots from a procedural skin texture with no visible repetition
+- [x] No donor texel violates a constraint (debug map)
 
 ### T3-3 Multi-map sync
 

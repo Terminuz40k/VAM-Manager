@@ -275,7 +275,7 @@ public class HarmonicFillTests(ITestOutputHelper output)
             return Assert.ThrowsAny<JobException>(() => JobRunner.Run(job, temp.Path));
         }
 
-        Assert.Contains("method", Run([imagePath, maskPath], "patchmatch").Message);
+        Assert.Contains("method", Run([imagePath, maskPath], "magic").Message);
         Assert.Contains("mask", Run([imagePath]).Message);
         Assert.Contains("8×8", Run([imagePath, smallMask]).Message);
 
