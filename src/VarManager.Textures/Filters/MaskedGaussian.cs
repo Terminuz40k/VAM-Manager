@@ -48,7 +48,7 @@ public static class MaskedGaussian
         Parallel.For(0, height, y =>
         {
             for (int i = y * width, end = i + width; i < end; i++)
-                result[i] = source[i] * weight[i];
+                result[i] = weight[i] > 0 ? source[i] * weight[i] : 0f; // NaN or Inf under W = 0 must not leak (NaN·0 = NaN)
         });
         Gaussian.Blur(result, result, width, height, sigma, scratch);
         Parallel.For(0, height, y =>
