@@ -14,11 +14,9 @@ public class NormalMapReview(ITestOutputHelper output)
 {
     private const int Tile = 512;
 
-    [Fact]
+    [ReviewFact(NeedsSamples = true)]
     public void Write_review_sheets()
     {
-        if (Environment.GetEnvironmentVariable("VM_REVIEW") is not { Length: > 0 } || Samples.Root is null)
-            return;
         var outDir = Path.Combine(RepoRoot(), "out", "review", "T1-3");
         Directory.CreateDirectory(outDir);
 
@@ -228,5 +226,50 @@ public class NormalMapReview(ITestOutputHelper output)
                 return dir.FullName;
         }
         throw new InvalidOperationException("Repo root not found.");
+    }
+
+    /// <summary>
+    /// Open check O5 (SPEC 13): test maps for VaM. A 4096 px grid of raised domes, encoded once as
+    /// OpenGL (green = +v) and once as DirectX. In VaM the right convention shows the domes raised.
+    /// </summary>
+    [ReviewFact]
+    public void Write_O5_convention_test_maps()
+    {
+        const int size = 4096, cells = 8, cell = size / cells;
+        var height = new float[size * size];
+        Parallel.For(0, size, y =>
+        {
+            for (var x = 0; x < size; x++)
+            {
+                float dx = (x % cell - cell / 2f) / (cell * 0.35f), dy = (y % cell - cell / 2f) / (cell * 0.35f);
+                var r2 = dx * dx + dy * dy;
+                height[y * size + x] = r2 < 1f ? (1f - r2) * (1f - r2) : 0f;
+            }
+        });
+        var slopes = NormalSlopes.FromHeight(height, size, size, strength: 60f);
+        var outDir = Path.Combine(RepoRoot(), "out", "review", "T1-3");
+        Directory.CreateDirectory(outDir);
+        ImageIO.SavePng(NormalSlopes.Encode(slopes, NormalConvention.OpenGL), Path.Combine(outDir, "o5-domes-opengl.png"));
+        ImageIO.SavePng(NormalSlopes.Encode(slopes, NormalConvention.DirectX), Path.Combine(outDir, "o5-domes-directx.png"));
+    }
+}
+
+/// <summary>Writes review output only when VM_REVIEW is set (and, if asked, samples/ is there); otherwise skipped.</summary>
+internal sealed class ReviewFactAttribute : FactAttribute
+{
+    public ReviewFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("VM_REVIEW") is not { Length: > 0 })
+            Skip = "Review output: set VM_REVIEW=1 to write it.";
+    }
+
+    public bool NeedsSamples
+    {
+        get => false;
+        set
+        {
+            if (value && Skip is null && Samples.Root is null)
+                Skip = "samples/ not found (set VM_SAMPLES to point at it).";
+        }
     }
 }

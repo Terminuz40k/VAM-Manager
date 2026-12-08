@@ -159,6 +159,7 @@ public static class Morphology
     private static float[] Extremum(float[] mask, int width, int height, float radius, StructuringElement shape, bool max)
     {
         Gaussian.CheckPlane(mask, width, height, nameof(mask));
+        Gaussian.CheckSigma(radius, nameof(radius));
         var reach = radius <= 0 ? 0 : (int)MathF.Floor(radius);
         if (reach == 0)
             return (float[])mask.Clone();

@@ -11,6 +11,8 @@ public sealed class ResaveJob : IJobHandler
 
     public string Type => TypeName;
 
+    public IReadOnlyCollection<string>? ParameterNames { get; } = ["bitDepth"];
+
     public void Run(JobContext context)
     {
         var bitDepth = context.Parameters.GetInt("bitDepth", 8);

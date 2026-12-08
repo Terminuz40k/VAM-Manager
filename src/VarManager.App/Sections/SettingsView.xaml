@@ -83,13 +83,17 @@
                                 </Grid>
                                 <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" Text="{Binding Problem}"
                                            Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
-                                <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" FontSize="12" Text="{Binding Note}"
+                                <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" FontSize="12" Text="{Binding Note}" TextWrapping="Wrap"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             </StackPanel>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+
+            <Button HorizontalAlignment="Left" Margin="0,0,0,12" Padding="12,4" Content="Rescan DAZ files"
+                    Command="{Binding RescanDazCommand}"
+                    ToolTip="Look again for the DAZ files, after you've copied them into the DAZ files folder or the library" />
 
             <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,0,0,12" Text="{Binding SaveError}"
                        Foreground="{DynamicResource SystemFillColorCriticalBrush}" />

@@ -47,7 +47,14 @@ public sealed class NormalMap
     /// <paramref name="editMask"/> is given and is 0 there; other texels are encoded fresh (unit
     /// length). Alpha is always copied from the source. So decode → encode with no edit returns
     /// the source exactly, and saving it at the source's bit depth gives the same texels.
+    /// Edit pipelines must pass <paramref name="editMask"/> (or use <see cref="EncodeEdited"/>):
+    /// without it, float drift such as split → recombine (exact only to about 1e-6) makes untouched
+    /// texels differ and get re-encoded, which breaks texture rule 3.
     /// </summary>
+    /// <summary>Encodes an edit: only texels where <paramref name="editMask"/> is non-zero can change.</summary>
+    public PlanarImage EncodeEdited(PlanarImage slopes, float[] editMask) =>
+        Encode(slopes, editMask ?? throw new ArgumentNullException(nameof(editMask)));
+
     public PlanarImage Encode(PlanarImage slopes, float[]? editMask = null)
     {
         NormalSlopes.CheckSlopes(slopes);

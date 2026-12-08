@@ -14,11 +14,9 @@ namespace VarManager.Textures.Tests;
 [Collection(nameof(CliTests))] // Main writes to the shared Console.
 public class ReviewSheetReview
 {
-    [Fact]
+    [ReviewFact(NeedsSamples = true)]
     public void Write_review_sheets()
     {
-        if (Environment.GetEnvironmentVariable("VM_REVIEW") is not { Length: > 0 })
-            return;
         var root = RepoRoot();
         var outDir = Path.Combine(root, "out", "review", "T1-5");
         var inputs = Path.Combine(root, "out", "review", "T1-5-inputs");
@@ -29,8 +27,8 @@ public class ReviewSheetReview
         ImageIO.SavePng(NormalSlopes.Encode(NormalSlopes.FromHeight(SyntheticHeight(256), 256, 256, 24f)), bump);
         Assert.Equal(0, Program.Main(["sheet", "relit", bump, "--out", outDir, "--param", "cell=256"]));
 
-        if (Samples.Find(Path.Combine("Genesis2female", "Diffuse"), "FaceD.jpg") is not { } face)
-            return;
+        var face = Samples.Find(Path.Combine("Genesis2female", "Diffuse"), "FaceD.jpg");
+        Assert.NotNull(face);
         var diffuse = ImageIO.Load(face).Image;
         int w = diffuse.Width, h = diffuse.Height;
         var luminance = Luminance(diffuse);

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "about": "VaM skin tiles of Genesis 2 Female and the material groups each one holds (docs/phase2/SPEC.md 4.1; VaM's own UV templates confirm it). Data, not code: texture hard rule 10. An empty materialGroups list means every polygon of the tile's mesh.",
+  "figure": "Genesis 2 Female",
+  "tiles": [
+    { "name": "face", "mesh": "figure", "materialGroups": [ "Face", "Lips", "Nostrils" ] },
+    { "name": "torso", "mesh": "figure", "materialGroups": [ "Ears", "Head", "Hips", "Neck", "Nipples", "Torso" ] },
+    { "name": "limbs", "mesh": "figure", "materialGroups": [ "Feet", "Fingernails", "Forearms", "Hands", "Legs", "Shoulders", "Toenails" ] },
+    { "name": "genitals", "mesh": "genitalia", "materialGroups": [], "note": "The G2F genitalia mesh, not the figure; which mesh and layout VaM uses is open check O7." }
+  ]
+}

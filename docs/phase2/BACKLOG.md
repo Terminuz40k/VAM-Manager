@@ -21,8 +21,8 @@ Acceptance criteria:
 From real presets and scenes in samples/ (or the user's library), find: skin material storable IDs and parameters, texture slot names per zone, the path format for local Custom textures, and how the character/UV set is recorded (O2, O3).
 
 Acceptance criteria:
-- SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
-- O2 and O3 marked answered or escalated
+- [x] SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
+- [x] O2 and O3 marked answered or escalated
 
 ## T1 Foundations
 
@@ -77,26 +77,26 @@ Acceptance criteria:
 Reader for DAZ .dsf files (JSON, optionally gzip): geometry (vertices, polylist, material groups), UV sets with polygon_vertex_indices overrides and UDIM offsets, geograft data (vertex_pairs, hidden_polys). SPEC 15.3. Tests find the user's .dsf files through the DAZ library setting or in samples/ (git-ignored) and skip when absent.
 
 Acceptance criteria:
-- Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
-- Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
-- Loads a Cayman graft with its hidden_polys and vertex_pairs
+- [x] Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
+- [x] Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
+- [x] Loads a Cayman graft with its hidden_polys and vertex_pairs
 
 ### T2-2 DAZ library settings and scan
 
 Setting for the DAZ library path. Scan for the figure files and UV sets Phase 2 needs; list available G2F UV sets.
 
 Acceptance criteria:
-- Settings page or config entry for the library path
-- Scan reports found and missing files with their product names
+- [x] Settings page or config entry for the library path
+- [x] Scan reports found and missing files with their product names
 
 ### T2-3 Rasterized UV maps
 
 From the G2F .dsf and a UV set: island map, surface map, frame map (3D +U/+V directions, texel size in mm) and edge padding per tile and resolution, cached in app data. SPEC 4.2.
 
 Acceptance criteria:
-- Island overlay matches the VaM UV templates in samples/
-- Padding fills the gutter 8 px x s without touching island texels
-- Texel size in mm is plausible across the face tile (sanity range logged)
+- [x] Island overlay matches the VaM UV templates in samples/
+- [x] Padding fills the gutter 8 px x s without touching island texels
+- [x] Texel size in mm is plausible across the face tile (sanity range logged)
 
 ### T2-4 Seam table
 
@@ -131,16 +131,16 @@ Acceptance criteria:
 Routes V4, G3/G8, G8.1, G9 and G2F character UV sets with their required files and products (SPEC 15.2) and the verified tile tables (SPEC 15.5). Availability from the T2-2 scan.
 
 Acceptance criteria:
-- Each route reports available or the missing product by name
-- Tile tables are data, not code, and match SPEC 15.5 exactly
+- [x] Each route reports available or the missing product by name
+- [x] Tile tables are data, not code, and match SPEC 15.5 exactly
 
 ### T11-2 Hop A: G2F to source layout
 
 Port the prototype (docs/phase2/converter-prototype/convert.py): rasterize G2F target tiles, interpolate source UVs for normal polygons, project hidden-polygon texels onto grafts (SPEC 15.4). Cache correspondence per route and resolution.
 
 Acceptance criteria:
-- Graft projection p99 distance under 0.05 cm on the G3 kit
-- Correspondence cache reused on the second run (log shows cache hit)
+- [x] Graft projection p99 distance under 0.05 cm on the G3 kit
+- [x] Correspondence cache reused on the second run (log shows cache hit)
 
 ### T11-3 Hop B: G8 layout to G8.1 and G9
 
@@ -152,20 +152,25 @@ Acceptance criteria:
 
 ### T11-4 Sampling, padding and diffuse end-to-end
 
-Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10).
+Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10). vmtex convert also wires T11-5's source map assignment: it prints the assignment and its issues, and takes the confirmation flags (choose a file per map and type, take a preset), moved here from T11-5.
 
 Acceptance criteria:
 - Prototype parity: mean dE under 0.5 per tile against the prototype outputs in samples/converted
 - G8.1 self-test: mean dE under 0.2 against the direct G8 route
 - Review sheets for V4, G3, G8, G9 samples generated and checked
+- `vmtex convert` prints the source map assignment and takes the confirmation flags (from T11-5)
+- `vmtex convert` builds or loads the Hop A correspondence (T11-2) from the job file (route, tile, resolution; cache in app data)
+- The G3 kit's crown reads the body map at about 7x magnification (seen in T11-2's sheets): the G3 and G8 review sheets show the crown, checked for a bald look
 
 ### T11-5 Source map assignment
 
 Read surface-to-image assignment from a DAZ material preset (.duf); filename and UDIM heuristics as fallback; confirmation via CLI flags (UI in T9) (SPEC 15.6).
 
 Acceptance criteria:
-- All sample skins assign correctly by heuristics
-- A .duf preset overrides the heuristics
+- [x] All sample skins assign correctly by heuristics
+- [x] A .duf preset overrides the heuristics (tested on a synthetic preset: no sample preset references images through a channel)
+
+The CLI confirmation flags moved to T11-4 (`vmtex convert`), where the converter first calls the assignment.
 
 ### T11-6 Other map types
 
@@ -395,6 +400,8 @@ Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with 
 Acceptance criteria:
 - Preset loads in VaM with the new textures (user check)
 - Re-running the job.json reproduces the files
+- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 
