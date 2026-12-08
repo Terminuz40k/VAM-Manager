@@ -1,4 +1,4 @@
-﻿using VarManager.App.Sections;
+using VarManager.App.Sections;
 using VarManager.Core.Settings;
 using VarManager.Fixtures;
 
@@ -165,6 +165,40 @@ public class SettingsSectionViewModelTests : IDisposable
         Assert.True(fresh.DazScan!.Route("g2f")!.Available);
         Assert.Contains(drop, Row(fresh, FolderField.DazLibrary).Note);
         Assert.Null(_settings.Folders.DazLibrary);
+    }
+
+    [Fact]
+    public async Task Rescan_finds_files_dropped_in_after_the_first_scan()
+    {
+        var vm = Create();
+        await vm.DazScanTask;
+        Assert.False(vm.DazScan!.Route("g2f")!.Available);
+        var drop = vm.DazDropFolderPath;
+        File.WriteAllBytes(Path.Combine(drop, "Genesis 2", "Female", "Genesis2Female.dsf"), []);
+        File.WriteAllBytes(Path.Combine(drop, "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), []);
+
+        vm.RescanDazCommand.Execute(null);
+        await vm.DazScanTask;
+
+        Assert.True(vm.DazScan!.Route("g2f")!.Available);
+    }
+
+    [Fact]
+    public async Task A_drop_folder_that_cant_be_set_up_still_scans_the_library()
+    {
+        File.WriteAllText(Path.Combine(_temp.Path, "DAZ files"), "a file where the folder should be");
+        var daz = Directory.CreateDirectory(_temp.Combine("DAZ")).FullName;
+        var figure = Path.Combine(daz, "data", "DAZ 3D", "Genesis 2", "Female");
+        Directory.CreateDirectory(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base"));
+        File.WriteAllBytes(Path.Combine(figure, "Genesis2Female.dsf"), []);
+        File.WriteAllBytes(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), []);
+        var vm = Create();
+
+        Row(vm, FolderField.DazLibrary).Path = daz;
+        await vm.DazScanTask;
+
+        Assert.True(vm.DazScan!.Route("g2f")!.Available);
+        Assert.Contains("couldn't be set up", Row(vm, FolderField.DazLibrary).Note);
     }
 
     private SettingsSectionViewModel Create() =>

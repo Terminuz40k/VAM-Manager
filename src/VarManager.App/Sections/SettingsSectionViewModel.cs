@@ -1,4 +1,5 @@
-﻿using System.IO;
+using System.IO;
+using VarManager.App.Mvvm;
 using VarManager.App.Shell;
 using VarManager.Core.Settings;
 using VarManager.Textures.Daz;
@@ -21,6 +22,8 @@ public sealed class SettingsSectionViewModel : SectionViewModel
     private bool _dazScanStarted;
     private DazLibraryScan? _dazScan;
     private string? _dazScanError;
+    private CancellationTokenSource? _dazScanCts;
+    private RelayCommand? _rescanDazCommand;
 
     /// <summary>The tags in use, to rename or delete across all packages (D7-2); set by the app.</summary>
     public NameListViewModel? Tags { get; init; }
@@ -173,43 +176,69 @@ public sealed class SettingsSectionViewModel : SectionViewModel
         StartDazScan();
     }
 
-    /// <summary>Scans the DAZ library off the UI thread when its path changes (T2-2). Only lists folders.</summary>
-    private void StartDazScan()
+    /// <summary>Scans the DAZ files folder and library again, for after the user drops files in (T2-2).</summary>
+    public RelayCommand RescanDazCommand => _rescanDazCommand ??= new RelayCommand(() => StartDazScan(force: true));
+
+    /// <summary>
+    /// Scans the DAZ library off the UI thread when its path changes (T2-2), or when the user asks.
+    /// Only lists folders. A scan still running is cancelled.
+    /// </summary>
+    private void StartDazScan(bool force = false)
     {
         var path = Validation.DazLibrary;
-        if (_dazScanStarted && string.Equals(path, _dazScannedPath, StringComparison.OrdinalIgnoreCase))
+        if (!force && _dazScanStarted && string.Equals(path, _dazScannedPath, StringComparison.OrdinalIgnoreCase))
             return;
+        _dazScanCts?.Cancel();
+        _dazScanCts = new CancellationTokenSource();
         _dazScanStarted = true;
         _dazScannedPath = path;
         DazScan = null;
         _dazScanError = null;
         SetDazNote();
 
-        DazScanTask = ScanDazAsync(path);
+        DazScanTask = ScanDazAsync(path, _dazScanCts);
     }
 
     /// <summary>The app's drop-in folder for DAZ files (user decision, T2-2): created with its README on the first scan.</summary>
     public string DazDropFolderPath => DazDropFolder.PathIn(DataDirectory);
 
-    private async Task ScanDazAsync(string? path)
+    private async Task ScanDazAsync(string? path, CancellationTokenSource cts)
     {
         DazLibraryScan? scan = null;
         string? error = null;
         try
         {
-            scan = await Task.Run(() =>
+            (scan, error) = await Task.Run(() =>
             {
-                var drop = DazDropFolder.Ensure(DataDirectory);
-                return DazLibraryScanner.Scan(path is null ? [drop] : [drop, path]);
-            });
+                // The drop folder is set up on its own: if that fails, the library is still scanned.
+                string? dropError = null;
+                var drop = DazDropFolder.PathIn(DataDirectory);
+                try
+                {
+                    DazDropFolder.Ensure(DataDirectory);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    dropError = $"The DAZ files folder couldn't be set up: {ex.Message}";
+                }
+                List<string> roots = Directory.Exists(drop) ? [drop] : [];
+                if (path is not null)
+                    roots.Add(path);
+                return (DazLibraryScanner.Scan(roots, ct: cts.Token), dropError);
+            }, cts.Token);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (OperationCanceledException)
         {
+            return; // a newer scan replaced this one
+        }
+        catch (Exception ex)
+        {
+            // The scan only reads and is advisory: any failure becomes the row's note, never a crash.
             error = $"The DAZ library couldn't be scanned: {ex.Message}";
         }
 
-        // A newer path was chosen while this one was scanning: its own scan reports.
-        if (!string.Equals(path, _dazScannedPath, StringComparison.OrdinalIgnoreCase))
+        // A newer scan started while this one ran: it reports.
+        if (cts != _dazScanCts)
             return;
         DazScan = scan;
         _dazScanError = error;
@@ -224,11 +253,10 @@ public sealed class SettingsSectionViewModel : SectionViewModel
 
     private string? DazNote()
     {
-        if (_dazScanError is not null)
-            return _dazScanError;
         if (DazScan is null)
-            return "Scanning…";
-        return $"DAZ files folder: {DazDropFolderPath}{Environment.NewLine}{DazScan.Summary()}";
+            return _dazScanError ?? "Scanning…";
+        var note = $"DAZ files folder: {DazDropFolderPath}{Environment.NewLine}{DazScan.Summary()}";
+        return _dazScanError is null ? note : _dazScanError + Environment.NewLine + note;
     }
 }
 

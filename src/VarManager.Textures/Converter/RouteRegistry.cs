@@ -31,6 +31,10 @@ public sealed record TileTable(
 
     /// <summary>The map in a UDIM tile of the source layout; null for an ignored or unknown tile.</summary>
     public string? MapForUdim(int tile) => Udim.FirstOrDefault(u => u.Tile == tile)?.Map;
+
+    /// <summary>Every source map name of the route: the surface maps, then UDIM maps not among them.</summary>
+    public IReadOnlyList<string> MapNames =>
+        Maps.Select(m => m.Map).Concat(Udim.Select(u => u.Map)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 }
 
 /// <summary>A converter route: what it needs, whether this library has it, and its tile table.</summary>
@@ -39,6 +43,9 @@ public sealed record ConverterRoute(DazRouteStatus Status, TileTable Tiles)
     public string Id => Status.Route.Id;
 
     public string Name => Status.Route.Name;
+
+    /// <summary>Routes this one runs through first (G8.1 and G9 end with the G3 hop).</summary>
+    public IReadOnlyList<string> Requires => Status.Route.Requires;
 
     public bool Available => Status.Available;
 
@@ -70,32 +77,83 @@ public static class RouteRegistry
     public static ConverterRoute? Route(DazLibraryScan scan, string id) =>
         Routes(scan).FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Reads tile tables from a JSON document in the format of <c>tile-tables.json</c>.</summary>
+    /// <summary>
+    /// Reads tile tables from a JSON document in the format of <c>tile-tables.json</c>. Strict: an
+    /// unknown property (a misspelt "figureGroups" would otherwise read as an empty list), a wrong
+    /// type or an inconsistent table fails with an <see cref="InvalidDataException"/> naming the route.
+    /// </summary>
     public static IReadOnlyList<TileTable> ParseTileTables(string json)
     {
-        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("schemaVersion", out var version) || version.GetInt32() != 1)
-            throw new InvalidDataException("Unknown tile table schemaVersion.");
-
-        var tables = new List<TileTable>();
-        foreach (var route in root.GetProperty("routes").EnumerateArray())
+        JsonDocument doc;
+        try
         {
-            var id = route.GetProperty("id").GetString() ?? throw new InvalidDataException("A tile table has no route id.");
-            var maps = Array(route, "maps").Select(m => new SourceMap(
-                m.GetProperty("map").GetString() ?? throw new InvalidDataException($"A map of route {id} has no name."),
-                Strings(m, "figureGroups"),
-                Strings(m, "graftGroups"))).ToList();
-            var udim = Array(route, "udim").Select(u => new UdimTile(
-                u.GetProperty("tile").GetInt32(),
-                u.GetProperty("map").GetString() ?? throw new InvalidDataException($"A UDIM tile of route {id} has no map."))).ToList();
-            var ignoredUdim = Array(route, "ignoredUdim").Select(e => e.GetInt32()).ToList();
-            tables.Add(new TileTable(id, maps, udim, ignoredUdim, Strings(route, "ignoredGraftGroups")));
+            doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"tile-tables.json isn't valid JSON: {ex.Message}", ex);
+        }
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var where = "tile-tables.json";
+            try
+            {
+                CheckProperties(root, "schemaVersion", "routes");
+                if (!root.TryGetProperty("schemaVersion", out var version) || version.GetInt32() != 1)
+                    throw new InvalidDataException("unknown schemaVersion");
 
-        foreach (var table in tables)
-            CheckConsistent(table);
-        return tables;
+                var tables = new List<TileTable>();
+                foreach (var route in Required(root, "routes").EnumerateArray())
+                {
+                    where = "tile-tables.json";
+                    CheckProperties(route, "id", "maps", "udim", "ignoredUdim", "ignoredGraftGroups");
+                    var id = Name(Required(route, "id"), "route id");
+                    where = $"tile-tables.json, route {id}";
+                    var maps = Array(route, "maps").Select(m =>
+                    {
+                        CheckProperties(m, "map", "figureGroups", "graftGroups");
+                        return new SourceMap(Name(Required(m, "map"), "map name"), Strings(m, "figureGroups"), Strings(m, "graftGroups"));
+                    }).ToList();
+                    var udim = Array(route, "udim").Select(u =>
+                    {
+                        CheckProperties(u, "tile", "map");
+                        return new UdimTile(Required(u, "tile").GetInt32(), Name(Required(u, "map"), "UDIM map name"));
+                    }).ToList();
+                    var ignoredUdim = Array(route, "ignoredUdim").Select(e => e.GetInt32()).ToList();
+                    var table = new TileTable(id, maps, udim, ignoredUdim, Strings(route, "ignoredGraftGroups"));
+                    CheckConsistent(table);
+                    if (tables.Any(t => string.Equals(t.RouteId, id, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException("the route is listed twice");
+                    tables.Add(table);
+                }
+                return tables;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or FormatException or InvalidDataException)
+            {
+                throw new InvalidDataException($"{where}: {ex.Message}", ex);
+            }
+        }
+    }
+
+    private static JsonElement Required(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var value) ? value : throw new InvalidDataException($"\"{name}\" is missing");
+
+    private static string Name(JsonElement e, string what) =>
+        e.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(e.GetString())
+            ? e.GetString()!
+            : throw new InvalidDataException($"a {what} is empty or not a string");
+
+    /// <summary>Only the known property names (exact case), plus any "comment…" or "…Comment".</summary>
+    private static void CheckProperties(JsonElement e, params string[] known)
+    {
+        if (e.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException($"expected an object, found {e.ValueKind}");
+        foreach (var property in e.EnumerateObject())
+        {
+            if (!known.Contains(property.Name, StringComparer.Ordinal) && !property.Name.StartsWith("comment", StringComparison.Ordinal) && !property.Name.EndsWith("Comment", StringComparison.Ordinal))
+                throw new InvalidDataException($"unknown property \"{property.Name}\" (known: {string.Join(", ", known)})");
+        }
     }
 
     /// <summary>A surface must read from one map only, or the converter's output would depend on table order.</summary>
@@ -103,20 +161,31 @@ public static class RouteRegistry
     {
         var figure = table.Maps.SelectMany(m => m.FigureGroups).GroupBy(g => g, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (figure is not null)
-            throw new InvalidDataException($"Route {table.RouteId}: figure group {figure.Key} is in more than one map.");
+            throw new InvalidDataException($"figure group {figure.Key} is in more than one map");
         var graft = table.Maps.SelectMany(m => m.GraftGroups).GroupBy(g => g, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (graft is not null)
-            throw new InvalidDataException($"Route {table.RouteId}: graft group {graft.Key} is in more than one map.");
+            throw new InvalidDataException($"graft group {graft.Key} is in more than one map");
+        var map = table.Maps.GroupBy(m => m.Map, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (map is not null)
+            throw new InvalidDataException($"map {map.Key} is listed twice");
         var tile = table.Udim.GroupBy(u => u.Tile).FirstOrDefault(g => g.Count() > 1);
-        if (tile is not null || table.Udim.Any(u => table.IgnoredUdim.Contains(u.Tile)))
-            throw new InvalidDataException($"Route {table.RouteId}: a UDIM tile is listed twice.");
+        if (tile is not null)
+            throw new InvalidDataException($"UDIM tile {tile.Key} is listed twice");
+        var both = table.Udim.FirstOrDefault(u => table.IgnoredUdim.Contains(u.Tile));
+        if (both is not null)
+            throw new InvalidDataException($"UDIM tile {both.Tile} is both mapped and ignored");
+        if (table.Maps.Count > 0 && table.Udim.FirstOrDefault(u => !table.Maps.Any(m => string.Equals(m.Map, u.Map, StringComparison.OrdinalIgnoreCase))) is { } stray)
+            throw new InvalidDataException($"UDIM tile {stray.Tile} names map {stray.Map}, which the route's maps don't have");
+        var ignoredGraft = table.IgnoredGraftGroups.FirstOrDefault(g => table.MapForGraftGroup(g) is not null);
+        if (ignoredGraft is not null)
+            throw new InvalidDataException($"graft group {ignoredGraft} is both mapped and ignored");
     }
 
     private static IEnumerable<JsonElement> Array(JsonElement e, string name) =>
         e.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array ? a.EnumerateArray() : [];
 
     private static IReadOnlyList<string> Strings(JsonElement e, string name) =>
-        Array(e, name).Select(s => s.GetString() ?? "").ToList();
+        Array(e, name).Select(s => Name(s, name[..^1].Replace("Groups", " group").Replace("Group", " group"))).ToList();
 
     private static IReadOnlyList<TileTable> LoadDefaultTables()
     {

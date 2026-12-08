@@ -27,11 +27,10 @@ public class UvMapRealFileTests(ITestOutputHelper output)
             .FirstOrDefault();
     }
 
-    private static UvMapSource? Source() =>
-        FindPath("Genesis 2/Female/Genesis2Female.dsf") is { } g
-        && FindPath("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") is { } uv
-            ? new UvMapSource(g, uv)
-            : null;
+    /// <summary>The G2F figure and its Base Female UV set from samples/; fails the test when either is missing.</summary>
+    private static UvMapSource Source() =>
+        new(FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/."),
+            FindPath("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") ?? throw new Xunit.Sdk.XunitException("Base Female.dsf not found under samples/."));
 
     private static string ReviewFolder()
     {
@@ -43,14 +42,15 @@ public class UvMapRealFileTests(ITestOutputHelper output)
         return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "vmtex-review", "T2-3")).FullName;
     }
 
-    [Theory]
+    [SamplesTheory]
     [InlineData("face", "FACE")]
     [InlineData("torso", "TORSO")]
     [InlineData("limbs", "LIMBS")]
     public void IslandsMatchVamTemplate(string tileName, string templateWord)
     {
-        if (Source() is not { } source || Samples.Find("Genesis2female/UV Maps", $"G2F {templateWord} *.png") is not { } templatePath)
-            return;
+        var source = Source();
+        var templatePath = Samples.Find("Genesis2female/UV Maps", $"G2F {templateWord} *.png");
+        Assert.NotNull(templatePath);
         var tile = VamTileTable.Default[tileName];
         var watch = Stopwatch.StartNew();
         var maps = UvTileMapBuilder.Build(source.Geometry, source.UvSet, tile, Resolution);
@@ -103,11 +103,10 @@ public class UvMapRealFileTests(ITestOutputHelper output)
         Assert.True(coverage > 0.99, $"only {coverage:P2} of the template lines lie on islands");
     }
 
-    [Fact]
+    [SamplesFact]
     public void FaceTexelSize_IsPlausible()
     {
-        if (Source() is not { } source)
-            return;
+        var source = Source();
         var maps = UvTileMapBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default["face"], Resolution);
         var sizes = new List<float>();
         for (var i = 0; i < maps.Triangle.Length; i++)
@@ -150,11 +149,10 @@ public class UvMapRealFileTests(ITestOutputHelper output)
         Assert.InRange(heights.Min(), 130, 180);
     }
 
-    [Fact]
+    [SamplesFact]
     public void Timings_BuildAndCacheHit()
     {
-        if (Source() is not { } source)
-            return;
+        var source = Source();
         using var dir = new TempDir();
         var cache = new UvMapCache(dir.File("cache"));
         var tile = VamTileTable.Default["torso"];

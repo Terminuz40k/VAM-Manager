@@ -24,6 +24,8 @@
     <EmbeddedResource Include="Daz\daz-requirements.json" />
     <!-- Which source map each surface reads from per route (SPEC 15.5): verified tables, never inferred from images. -->
     <EmbeddedResource Include="Converter\tile-tables.json" />
+    <!-- Core for reading inputs out of .var packages (PackageEntryReader) and the shared JSON options. -->
+    <ProjectReference Include="..\VarManager.Core\VarManager.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

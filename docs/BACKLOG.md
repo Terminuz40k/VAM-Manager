@@ -1057,3 +1057,219 @@ Acceptance criteria:
 - [x] Version 0.9.5 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
 - [x] The data files as 0.9.5 writes them are saved in `tests/Fixtures/Data/0.9.5` and loaded by `Compatibility095Tests` (the 0.9.4 checks); the 0.9 to 0.9.4 tests still pass
 - [x] The single-file exe is built
+
+## Additions (user requests, 2026-12-08)
+
+Four buckets added after Phase 1 shipped. They don't block Phase 2. Order and timing:
+
+| Bucket | Jira epic | When |
+| --- | --- | --- |
+| U1 App menu and package security | VM-200 | Any time. U1-1, U1-2, U1-3 one after another (same menu); U1-4 alongside them; U1-5 after U1-4 |
+| D16 Library sorting and notes | VM-213 | Any time |
+| D17 Package Builder | VM-216 | After Phase 2, or alongside it when an agent is free |
+| D18 Library health and safety | VM-222 | Any time. D18-3 after D18-2; D18-5 after U1-4 and D18-2 |
+
+Not planned (user decision, 2026-12-08): profiles that switch sets of packages in and out of AddonPackages. They need either a lot of file moving or folder links, and the user has tried links and doesn't want them.
+
+### U1: App menu and package security
+
+#### U1-1 Regroup the sidebar menu
+
+The app now covers more than .var handling. Group the sidebar into four top-level areas, with shared screens at the bottom:
+
+- **Var Management:** Looks, Library, Assets, Inbox, Cleanup, Report, Package Builder (D17)
+- **Texture Studio:** Body swap, Skin cleanup, Brows, Convert, Convert to DAZ (Phase 3)
+- **Morph Studio** (Phase 3): Import to VaM, Export to DAZ
+- **Tools:** Security scan, Strip dependencies, Bulk strip, De-bloat, Extract, Health check (D18-5)
+- **Bottom of the bar:** Pending, Log, Settings
+
+Note: T9-1 plans Texture Studio as one screen with tabs; listing its parts in the menu changes that slightly. Each menu entry may open the matching tab.
+
+Acceptance criteria:
+- [ ] Every existing screen is reachable from the new menu
+- [ ] Groups can be collapsed, and the collapsed state is remembered
+- [ ] The last open section is still remembered across restarts
+
+#### U1-2 Quick filters under Looks in the menu
+
+The Looks entry in the sidebar gets sub-entries for the quick location filters (R1-7): Installed, Kept, Archived, All. After U1-1.
+
+Acceptance criteria:
+- [ ] Each sub-entry opens Looks with the matching filter, and the toolbar shows the same filter as selected
+- [ ] Each sub-entry shows its count
+- [ ] Choosing a filter in the toolbar highlights the matching sub-entry
+
+#### U1-3 Greyed-out menu items for planned features
+
+Show every planned but unbuilt feature in the menu, greyed out. The list of planned items lives in one data file, not spread through code. After U1-1.
+
+Acceptance criteria:
+- [ ] Planned items are greyed out and can't be opened
+- [ ] Hovering a planned item shows "Planned" and its phase
+- [ ] When a feature ships, enabling it is a one-line change in the data file
+
+#### U1-4 Security scan of .var packages
+
+Scan packages for plugin code (`.cs`, `.cslist`, `.dll`) and sort each package the way community tools do: no plugins, clean plugins, suspicious, possible malware. Flag code that contacts the internet, opens links or files outside VaM, or is hidden or encoded, without the user asking. A warning badge on tiles, a filter, and a Security screen under Tools.
+
+Out of scope: removing creator watermarks or buyer IDs used to trace leaked paid content.
+
+Acceptance criteria:
+- [ ] Every flag names the file, the line and the reason in plain words
+- [ ] Results are cached in the index and re-checked only when a package changes
+- [ ] Scanning 10,000 packages adds under a minute to a full scan (target)
+- [ ] The screen states that a clean result doesn't prove a package is safe
+- [ ] Unit tests on fixture packages for each category
+
+#### U1-5 Strip flagged code from packages
+
+Remove flagged plugin files from a package with the repack primitive (D11-1), staged through Pending, single or bulk. After U1-4.
+
+Acceptance criteria:
+- [ ] Dry-run lists every file that would be removed and the scenes or presets that reference it
+- [ ] The original is archived first and can be restored
+- [ ] A warning names scenes that may stop working without the removed plugin
+- [ ] A rescan shows the package as clean or without plugins
+
+### D16: Library sorting and notes
+
+#### D16-1 Sort packages into folders by type and creator
+
+An on-demand cleanup action that moves packages into a fixed folder structure:
+
+- **AddonPackages:** `<Type>\<Creator>\`, for example a hair package by Theuf goes to `AddonPackages\Hair\Theuf\`
+- **Archive:** `<Creator>\` (already the D4-2 rule; this sorts files that are not there yet, and leaves `_reuploads` as it is)
+
+User decision: sorting only runs when the user starts it. The AddonPackages root is where the user handles new files, so nothing else sorts automatically: Inbox Import still puts new packages in the root, and Restore, Enable and Move back keep their current placement.
+
+Type comes from what the app already detects: Looks, Hair, Clothing, Morphs, Textures, Scenes, Plugins, Other. A package holding several types gets one by a documented priority rule. The user can reclassify any package from the detail pane or context menu, singly or for a selection; the choice is stored in `user.json` keyed by `Creator.Package` (like the look override). Creator folders match existing ones case-insensitively. VaM scans AddonPackages recursively and references don't include folders, so moving doesn't break references.
+
+Acceptance criteria:
+- [ ] Started only by the user: for a selection, a folder, or the whole library
+- [ ] Staged through Pending, with a dry run listing every move as from → to; blocked while VaM runs
+- [ ] Never overwrites: a same-named file at the destination is reported as a conflict
+- [ ] Reclassify changes the type shown in the app at once; the files move only on the next sort
+- [ ] The detail pane shows the detected type, any override, and where a sort would put the package
+- [ ] The type list and priority rule are a data file, unit-tested on fixtures
+- [ ] Tags, favorites, ratings and notes stay attached after the move
+
+#### D16-2 Notes on packages
+
+A free-text note per package ("skin normal map missing, otherwise fine"). Stored in `user.json` keyed by `Creator.Package`, applied immediately rather than through Pending. A note can optionally apply to one version only.
+
+Acceptance criteria:
+- [ ] Add, edit and clear a note from the detail pane and the context menu
+- [ ] Tiles and list rows show a note icon; hovering shows the note
+- [ ] A "Has note" filter, and search also matches note text
+- [ ] Notes survive rescans, new versions, archiving and moves
+- [ ] Notes are included in the plugin export and shown in the plugin's look detail (additive bridge field)
+
+### D17: Package Builder
+
+A replacement for VaM's built-in Package Builder: build .var packages from files in Custom and Saves, kept as saved package projects so updating is a rebuild. Known risk: reference rewriting is where VaM's own builder has had bugs (VaM 1.22 fixed trigger references), so D17-1 sets the rules from real packages first.
+
+#### D17-1 Map how VaM's Package Builder writes packages
+
+Unpack packages the user built with VaM's Package Builder and compare them with their source files in Custom and Saves. Record in `docs/SPEC.md` how VaM rewrites references (local paths to `SELF:/`, other packages, triggers, `hair:`/`clothing:`/`toggle:` styles), which meta.json fields it writes and how, how versions are numbered, and what it leaves in AddonPackagesBuilder. Ask the user which of their packages to use.
+
+Acceptance criteria:
+- [ ] Every reference form found in the samples is listed with before and after examples
+- [ ] meta.json fields and their allowed values (licence types) documented
+- [ ] The comparison packages are kept as local test inputs outside git (they may hold third-party content)
+
+#### D17-2 Package projects, metadata form and file picker
+
+A Package Builder screen. A package project is saved in `VarManagerData` (creator, package name, metadata, included files and folders), so it can be reopened later. Metadata: creator, package name, licence dropdown, description, credits, instructions, promotional link, with names checked against VaM's rules. File picker: a tree of Custom and Saves with checkboxes and search; adding a scene, look or preset offers the local files it uses, from the existing own-content and asset scans.
+
+Acceptance criteria:
+- [ ] Projects survive a restart and list their last build version
+- [ ] Including a folder includes files added to it later
+- [ ] Adding a scene offers its local files, each of which can be unticked
+
+#### D17-3 Reference rewriting and dependency check
+
+Before a build, rewrite references in the included JSON following the D17-1 rules: local paths to included files become `SELF:/`, references to other packages become dependencies. Shown as a check list before building. Pure logic, unit-tested. After D17-1.
+
+Acceptance criteria:
+- [ ] Rebuilding the D17-1 sample packages gives the same references as VaM's builder (diff test)
+- [ ] Each dependency shows installed or missing, with its version reference
+- [ ] A reference to a local file that isn't included is a warning naming the file and the scene that uses it, with "Add it" as a fix
+- [ ] Trigger and `hair:`/`clothing:`/`toggle:` references are covered by tests
+
+#### D17-4 Build, update and clean up
+
+Build `Creator.Package.N.var` with the next version: written to a temp folder, checked that the zip opens and meta.json parses, then placed in AddonPackages through Pending. No AddonPackagesBuilder copy is left behind. Reopening a project shows which included files changed since the last build and rebuilds as the next version. After a build, offer to archive the loose originals in Custom and Saves through Pending, so VaM doesn't see the content twice.
+
+Acceptance criteria:
+- [ ] Never overwrites an existing package version
+- [ ] The build is logged, with the file list and the meta.json written
+- [ ] Changed-file detection uses size, date and hash
+- [ ] Cleanup archives only files that are inside the built package
+
+#### D17-5 Verify in VaM: built packages — **verify in VaM**
+
+Build a scene package and a look package with the app, archive the loose originals, and load both in VaM.
+
+Acceptance criteria:
+- [ ] Both load with no missing-file or reference errors, and look the same as before packaging (user check)
+- [ ] An updated version of one of them loads too
+- [ ] Problems logged as new items
+
+### D18: Library health and safety
+
+#### D18-1 Undo the last Apply
+
+One button that reverses what an Apply changed, using the action log and the archive copies. Undo is itself staged as a Pending group with a dry run. The Log screen offers Undo for each earlier Apply too, newest first.
+
+Acceptance criteria:
+- [ ] Moves are moved back, archived packages restored, repacked packages restored from their archive original, files in To be deleted moved back
+- [ ] An entry whose file changed since the Apply is skipped and reported, never forced
+- [ ] Undo is offered only for steps that can be reversed; the rest are listed as such
+- [ ] Tags, notes and overrides aren't touched
+
+#### D18-2 Duplicate morphs and startup load report
+
+User report: the same morph is bundled in several packages instead of being a dependency, so VaM shows it several times (for example two "Thin Neck" morphs). It gets worse when the bundling package has preload morphs on in its meta.json, which loads its morphs at every startup. A report under Tools that groups morphs by display name across installed packages (package, path, byte-identical or not), marks packages with preload morphs on with their morph count, ranks packages by what they add at startup, and sends identical copies to de-bloat (D12).
+
+Acceptance criteria:
+- [ ] Byte-identical, same-name-different-content and same-content-different-name cases are each detected (fixture tests)
+- [ ] A duplicate shows every package that has it and which is the original pack
+- [ ] Counts match a rescan
+
+#### D18-3 Turn off preload morphs — **verify in VaM**
+
+Turn off preload morphs for selected packages. First verify in VaM whether VaM has its own per-package setting for this (Package Manager or user prefs). If it does, set that and leave the package untouched. If not, change the flag in meta.json with the repack primitive (D11-1), archive copy first, through Pending. After D18-2.
+
+Acceptance criteria:
+- [ ] Decision recorded in `docs/SPEC.md`
+- [ ] After the change, VaM no longer shows the package's morphs at startup, and a look from that package still loads its morphs (user check)
+- [ ] Restorable from the archive original, and undoable (D18-1)
+
+#### D18-4 Back up your own data
+
+Back up the data that can't be downloaded again: `user.json`, settings, package projects (D17) and Texture Studio job files. Not the index, thumbnails or packages. Target: a folder the user picks; for Google Drive, the folder Google Drive for desktop syncs (no Google login or extra package in the app).
+
+Acceptance criteria:
+- [ ] Backup on demand and automatically (daily, and before each Apply), keeping the last N copies (setting)
+- [ ] Restore from a chosen backup, listing what it contains and its date; the current data is backed up first
+- [ ] A backup from an older app version restores (compatibility tests)
+- [ ] A clear error when the target folder is missing
+
+#### D18-5 Library health check
+
+One on-demand run that gathers what the app already finds into a single to-do list: missing dependencies, unreadable packages, duplicates, old versions, security flags (U1-4), bloat (D14-8), duplicate morphs and preload (D18-2), and packages with notes. Each line has a fix button where one exists, which stages the fix in Pending.
+
+Acceptance criteria:
+- [ ] Grouped by problem type, with counts and total size where relevant
+- [ ] Each fix uses the existing feature, not a copy of its logic
+- [ ] A summary at the top, and the date of the last run
+- [ ] Problems can be marked "ignore" and stay hidden on later runs (stored in `user.json`)
+
+#### D18-6 Dependents list and count
+
+Extend used-by (D3-3): a sortable "Used by" count column in list mode and a tile badge; the list split into looks, scenes, other packages and your own content (D9-1); a switch to include archived and kept packages; "Select all" stages them for an action.
+
+Acceptance criteria:
+- [ ] A clothing package used by 14 looks and scenes shows 14, with each one listed
+- [ ] Counts follow `.latest`, `minN` and exact references the same way as the dependency graph
+- [ ] Counts update after a refresh
