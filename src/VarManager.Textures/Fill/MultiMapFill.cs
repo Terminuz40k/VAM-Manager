@@ -98,8 +98,23 @@ public sealed record MultiMapFillOptions
     /// <summary>Guide weight of the specular and of the gloss detail.</summary>
     public float ScalarWeight { get; init; } = 0.3f;
 
-    /// <summary>Rotate normal detail by the frame angle between donor and target (SPEC 5.2, 5.3 item 5). Needs a frame map.</summary>
-    public bool RotateNormals { get; init; } = true;
+    /// <summary>
+    /// Rotate normal detail by the frame angle between donor and target (SPEC 5.2). Off by default:
+    /// patches are copied by UV translation, and tangent-space slopes follow the UV frame, so
+    /// translated (p, q) already match the copied diffuse; rotating (p, q) alone would twist bumps
+    /// against the diffuse. Needs a frame map.
+    /// </summary>
+    public bool RotateNormals { get; init; }
+
+    /// <summary>
+    /// Passes of the keep-policy base correction: the low-pass of the change (masked blur at the
+    /// map's σ over its island) is taken out again inside the edit, so the re-split base layer stays
+    /// as it was. 0 turns it off.
+    /// </summary>
+    public int BaseCorrectionPasses { get; init; } = DefaultBaseCorrectionPasses;
+
+    public const int DefaultBaseCorrectionPasses = 32;
+    public const int MaxBaseCorrectionPasses = 128;
 
     /// <summary>The edge padding width round edited texels; null means <see cref="EdgePadding.RadiusFor"/> the width. Needs islands.</summary>
     public int? PadRadius { get; init; }
@@ -125,6 +140,8 @@ public sealed record MultiMapFillOptions
         }
         if (PadRadius is { } pad && pad is < 0 or > MaxPadRadius)
             throw new ArgumentException($"The padding is 0 to {MaxPadRadius} texels, not {pad}.", nameof(PadRadius));
+        if (BaseCorrectionPasses is < 0 or > MaxBaseCorrectionPasses)
+            throw new ArgumentException($"The base correction runs 0 to {MaxBaseCorrectionPasses} passes, not {BaseCorrectionPasses}.", nameof(BaseCorrectionPasses));
         ArgumentNullException.ThrowIfNull(PatchMatch);
         ArgumentNullException.ThrowIfNull(Harmonic);
         PatchMatch.Validate();
@@ -148,8 +165,9 @@ public sealed class MultiMapFillResult
 {
     internal MultiMapFillResult(IReadOnlyList<PlanarImage> images, PatchMatchResult match, float[] region, float[] alpha, float[] footprint,
         HarmonicSolveStats baseStats, bool baseConverged, int paddedTexels, float maxRotationDegrees,
-        float dilate, float feather, int padRadius, float baseSigma, float shapeSigma)
+        float dilate, float feather, int padRadius, float baseSigma, float shapeSigma, double? normalBaseShiftDegrees)
     {
+        NormalBaseShiftDegrees = normalBaseShiftDegrees;
         Images = images;
         Match = match;
         Region = region;
@@ -201,6 +219,13 @@ public sealed class MultiMapFillResult
     public float BaseSigma { get; }
 
     public float ShapeSigma { get; }
+
+    /// <summary>
+    /// For a normal map with policy keep: the largest angle, at any filled texel, between the
+    /// source's base layer and the written map's (SPEC 5.2: the slopes masked-blurred at σ_shape over
+    /// the island), measured on the encoded output. Null without such a map.
+    /// </summary>
+    public double? NormalBaseShiftDegrees { get; }
 }
 
 /// <summary>
@@ -209,12 +234,13 @@ public sealed class MultiMapFillResult
 /// map's detail layer, so diffuse, normal, specular and gloss stay consistent.
 /// </summary>
 /// <remarks>
-/// Steps: grow the mask by <see cref="MultiMapFillOptions.Dilate"/> (island texels only) and feather
-/// it inward; split each map into base and detail (normals in slope space, SPEC 5.2); fill the base
+/// Steps: grow the mask by <see cref="MultiMapFillOptions.Dilate"/> on each island separately and
+/// feather it inward; split each map into base and detail (normals in slope space, SPEC 5.2); fill the base
 /// per policy (membrane for <see cref="BasePolicy.Replace"/>, untouched for
 /// <see cref="BasePolicy.Keep"/>); PatchMatch on the stacked detail; give every map's targets its
-/// donor's detail, rotating normal detail by the frame angle between donor and target; blend across
-/// the feather; re-pad the gutter round the edit (texture rule 4); write texels of the footprint only
+/// donor's detail (normal detail rotated by the frame angle only when
+/// <see cref="MultiMapFillOptions.RotateNormals"/> is set); blend across the feather; with policy
+/// keep, take the low-pass of the change out again so the base layer stays; re-pad the gutter round the edit (texture rule 4); write texels of the footprint only
 /// (rule 3). Normals are encoded with <see cref="NormalMap.EncodeEdited"/>, so they are unit length
 /// where edited and untouched elsewhere. Alpha planes are never edited.
 /// </remarks>
@@ -225,7 +251,7 @@ public static class MultiMapFill
     /// <param name="constraints">
     /// Donor rules: <c>Islands</c> (null = one island, no gutter), <c>Exclusion</c> (the other edit
     /// masks and the exclusion masks), donor region or radius, and <c>Frame</c> (the tile's frame map:
-    /// it turns on the frame-angle rule and the normal rotation).
+    /// it turns on the frame-angle rule, and the normal rotation when asked for).
     /// </param>
     public static MultiMapFillResult Fill(IReadOnlyList<FillMap> maps, float[] mask, DonorConstraints? constraints = null, MultiMapFillOptions? options = null)
     {
@@ -267,10 +293,7 @@ public static class MultiMapFill
         var hole = new float[n];
         for (var i = 0; i < n; i++)
             hole[i] = mask[i] > 0.5f && OnIsland(i) ? 1f : 0f;
-        var grown = dilate >= 1 ? Morphology.Dilate(hole, w, h, dilate) : hole;
-        var region = new float[n];
-        for (var i = 0; i < n; i++)
-            region[i] = grown[i] > 0.5f && OnIsland(i) ? 1f : 0f;
+        var region = GrowPerIsland(hole, islands, w, h, dilate);
         var alpha = Feathering(region, hole, islands, w, h, feather);
 
         var rules = new DonorRules(w, h, region, constraints);
@@ -362,8 +385,17 @@ public static class MultiMapFill
         }
 
         // 6. Recombine and blend across the feather, targets only.
+        // With policy keep, the base layer (SPEC 5.2: the masked blur at σ over the island) must not
+        // move: the swapped detail rarely averages to exactly what it replaced, so take the low-pass of
+        // the change out again inside the edit, a few times (each pass leaves what the feather and the
+        // blur's spread outside the edit couldn't reach).
         foreach (var item in work)
+        {
             item.Edited = Compose(item, rules, donor, alpha, item.Normal is not null ? angle : null);
+            var sigma = item.Normal is not null ? shapeSigma : baseSigma;
+            if (item.Map.Policy == BasePolicy.Keep && options.BaseCorrectionPasses > 0)
+                item.CorrectionPasses = CorrectBase(item.Planes, item.Edited, rules, alpha, sigma, options.BaseCorrectionPasses);
+        }
 
         // Re-pad the gutter round the edit (texture rule 4): those texels join the footprint.
         var padRadius = options.PadRadius ?? EdgePadding.RadiusFor(w);
@@ -419,8 +451,172 @@ public static class MultiMapFill
             }
             images.Add(result);
         }
+
+        // The check of SPEC 5.2's base layer on what is written: the encoded normal map's slopes,
+        // re-split at σ_shape over the island, against the source's, at every filled texel.
+        double? baseShift = null;
+        for (var k = 0; k < work.Count; k++)
+        {
+            var item = work[k];
+            if (item.Normal is null || item.Map.Policy != BasePolicy.Keep)
+                continue;
+            var written = NormalSlopes.Decode(images[k], item.Map.Convention);
+            var shift = LowPassChange(item.Planes, written, rules, shapeSigma);
+            var worstShift = 0.0;
+            var b = item.Layers.Base;
+            for (var i = 0; i < n; i++)
+            {
+                if (rules.IsTarget(i))
+                    worstShift = Math.Max(worstShift, NormalSlopes.AngleDegrees(b[0][i], b[1][i], b[0][i] + shift[0][i], b[1][i] + shift[1][i]));
+            }
+            baseShift = worstShift;
+        }
         return new MultiMapFillResult(images, match, region, alpha, footprint, worst, converged, padded, maxRotation,
-            dilate, feather, padRadius, baseSigma, shapeSigma);
+            dilate, feather, padRadius, baseSigma, shapeSigma, baseShift);
+    }
+
+    /// <summary>What the base correction stops at: the largest remaining low-pass change, in slope (or value) units.</summary>
+    public const float BaseCorrectionTolerance = 1e-4f;
+
+    /// <summary>
+    /// Takes the low-pass of the change out again inside the edit, so SPEC 5.2's base layer (the
+    /// masked blur at σ over the island) doesn't move. The correction is put in as alpha · g, so it
+    /// fades out across the feather; a smooth g put in that way blurs to about g · blur(alpha), so
+    /// each pass divides the remaining low-pass by that (a Jacobi-style step). Stops after
+    /// <paramref name="maxPasses"/> passes or when the low-pass is under <see cref="BaseCorrectionTolerance"/>.
+    /// Returns the passes run.
+    /// </summary>
+    private static int CorrectBase(PlanarImage source, PlanarImage edited, DonorRules rules, float[] alpha, float sigma, int maxPasses)
+    {
+        int w = source.Width, h = source.Height, n = w * h;
+        var spread = LowPassChange(PlanarImage.FromPlanes(w, h, new float[n]), PlanarImage.FromPlanes(w, h, alpha), rules, sigma)[0];
+        for (var pass = 0; pass < maxPasses; pass++)
+        {
+            var shift = LowPassChange(source, edited, rules, sigma);
+            if (shift.All(plane => plane.All(v => MathF.Abs(v) < BaseCorrectionTolerance)))
+                return pass;
+            for (var c = 0; c < edited.Channels; c++)
+            {
+                float[] plane = edited[c], delta = shift[c];
+                Parallel.For(0, h, y =>
+                {
+                    for (int i = y * w, end = i + w; i < end; i++)
+                    {
+                        if (rules.IsTarget(i))
+                            plane[i] -= alpha[i] * delta[i] / Math.Max(spread[i], 0.25f);
+                    }
+                });
+            }
+        }
+        return maxPasses;
+    }
+
+    /// <summary>
+    /// The low-pass of <paramref name="edited"/> − <paramref name="source"/>: per island holding a
+    /// target, the masked blur at <paramref name="sigma"/> over that island (as a whole-tile masked
+    /// blur would give it), at the targets; 0 elsewhere.
+    /// </summary>
+    private static float[][] LowPassChange(PlanarImage source, PlanarImage edited, DonorRules rules, float sigma)
+    {
+        int w = source.Width, h = source.Height, n = w * h;
+        var result = new float[source.Channels][];
+        for (var c = 0; c < result.Length; c++)
+            result[c] = new float[n];
+        var boxes = new SortedDictionary<int, (int X0, int Y0, int X1, int Y1)>();
+        for (var i = 0; i < n; i++)
+        {
+            if (!rules.IsTarget(i))
+                continue;
+            int x = i % w, y = i / w, id = rules.Island(i);
+            boxes[id] = boxes.TryGetValue(id, out var b)
+                ? (Math.Min(b.X0, x), Math.Min(b.Y0, y), Math.Max(b.X1, x), Math.Max(b.Y1, y))
+                : (x, y, x, y);
+        }
+        var reach = Gaussian.Radius(sigma);
+        foreach (var (id, (tx0, ty0, tx1, ty1)) in boxes)
+        {
+            int x0 = Math.Max(0, tx0 - reach), y0 = Math.Max(0, ty0 - reach);
+            int x1 = Math.Min(w - 1, tx1 + reach), y1 = Math.Min(h - 1, ty1 + reach);
+            int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+            var weight = new float[bw * bh];
+            var change = new PlanarImage(bw, bh, source.Channels);
+            for (var y = 0; y < bh; y++)
+            {
+                for (var x = 0; x < bw; x++)
+                {
+                    var i = (y0 + y) * w + x0 + x;
+                    if (rules.Island(i) != id)
+                        continue;
+                    weight[y * bw + x] = 1f;
+                    for (var c = 0; c < source.Channels; c++)
+                        change[c][y * bw + x] = edited[c][i] - source[c][i];
+                }
+            }
+            var blurred = MaskedGaussian.Blur(change, weight, sigma);
+            for (var y = ty0; y <= ty1; y++)
+            {
+                for (var x = tx0; x <= tx1; x++)
+                {
+                    var i = y * w + x;
+                    if (!rules.IsTarget(i) || rules.Island(i) != id)
+                        continue;
+                    for (var c = 0; c < source.Channels; c++)
+                        result[c][i] = blurred[c][(y - y0) * bw + x - x0];
+                }
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The mask grown by <paramref name="radius"/> on each island separately: a hole texel only grows
+    /// over its own island, never across a narrow gutter onto a neighbouring one.
+    /// </summary>
+    private static float[] GrowPerIsland(float[] hole, int[]? islands, int w, int h, float radius)
+    {
+        var n = w * h;
+        if (radius < 1)
+            return (float[])hole.Clone();
+        if (islands is null)
+            return Morphology.Dilate(hole, w, h, radius).Select(v => v > 0.5f ? 1f : 0f).ToArray();
+        var boxes = new SortedDictionary<int, (int X0, int Y0, int X1, int Y1)>();
+        for (var i = 0; i < n; i++)
+        {
+            if (hole[i] <= 0)
+                continue;
+            int x = i % w, y = i / w, id = islands[i];
+            boxes[id] = boxes.TryGetValue(id, out var b)
+                ? (Math.Min(b.X0, x), Math.Min(b.Y0, y), Math.Max(b.X1, x), Math.Max(b.Y1, y))
+                : (x, y, x, y);
+        }
+        var region = new float[n];
+        var reach = (int)MathF.Ceiling(radius);
+        foreach (var (id, (hx0, hy0, hx1, hy1)) in boxes)
+        {
+            int x0 = Math.Max(0, hx0 - reach), y0 = Math.Max(0, hy0 - reach);
+            int x1 = Math.Min(w - 1, hx1 + reach), y1 = Math.Min(h - 1, hy1 + reach);
+            int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+            var crop = new float[bw * bh];
+            for (var y = 0; y < bh; y++)
+            {
+                for (var x = 0; x < bw; x++)
+                {
+                    var i = (y0 + y) * w + x0 + x;
+                    crop[y * bw + x] = hole[i] > 0 && islands[i] == id ? 1f : 0f;
+                }
+            }
+            var grown = Morphology.Dilate(crop, bw, bh, radius);
+            for (var y = 0; y < bh; y++)
+            {
+                for (var x = 0; x < bw; x++)
+                {
+                    var i = (y0 + y) * w + x0 + x;
+                    if (grown[y * bw + x] > 0.5f && islands[i] == id)
+                        region[i] = 1f;
+                }
+            }
+        }
+        return region;
     }
 
     /// <summary>
@@ -583,5 +779,7 @@ public static class MultiMapFill
         public PlanarImage? Base { get; set; }
 
         public PlanarImage? Edited { get; set; }
+
+        public int CorrectionPasses { get; set; }
     }
 }

@@ -90,29 +90,44 @@ public class MultiMapFillTests(ITestOutputHelper output)
     [Fact]
     public void With_policy_keep_the_normal_base_layer_is_unchanged_inside_the_mask()
     {
+        // SPEC 5.2's base layer: the slopes masked-blurred at σ_shape over the island. Measured on
+        // the output as written (8-bit PNG), against the source, inside the mask.
         var tile = ProceduralTile.Create(Size, seed: 5);
         const float shape = 16f;
         var constraints = new DonorConstraints { Islands = tile.Islands };
         var keep = MultiMapFill.Fill(tile.Maps(normalPolicy: BasePolicy.Keep), tile.Mask, constraints, Options() with { ShapeSigma = shape });
+        var uncorrected = MultiMapFill.Fill(tile.Maps(normalPolicy: BasePolicy.Keep), tile.Mask, constraints, Options() with { ShapeSigma = shape, BaseCorrectionPasses = 0 });
         var replace = MultiMapFill.Fill(tile.Maps(normalPolicy: BasePolicy.Replace), tile.Mask, constraints, Options() with { ShapeSigma = shape });
 
-        // The base layer: the source's slopes split at σ_shape over the islands (SPEC 5.2). The
-        // output's base is what is left after taking out the detail the fill put in (the donor's,
-        // blended across the feather with the source's own).
-        var keepAngle = RecoveredBaseChange(tile, keep, shape);
-        var replaceAngle = RecoveredBaseChange(tile, replace, shape);
-        // For comparison, a plain re-split of the output: it also moves because the new detail
-        // doesn't average to exactly what the strands averaged to over σ_shape.
-        var resplitKeep = ResplitBaseChange(tile, keep.Images[1], shape);
-        var resplitReplace = ResplitBaseChange(tile, replace.Images[1], shape);
+        var keepShift = ResplitBaseChange(tile, Png8(keep.Images[1]), shape);
+        var uncorrectedShift = ResplitBaseChange(tile, Png8(uncorrected.Images[1]), shape);
+        var replaceShift = ResplitBaseChange(tile, Png8(replace.Images[1]), shape);
         // The strands are gone: the slopes inside the mask changed a lot.
         var detailChange = NormalSlopes.AngleDegrees(NormalSlopes.Decode(tile.Normal), NormalSlopes.Decode(keep.Images[1]))
             .Where((_, i) => tile.Mask[i] > 0.5f && tile.Islands[i] >= 0).Max();
-        output.WriteLine($"normal base change inside the mask: keep {keepAngle:0.000000} deg, replace {replaceAngle:0.000} deg; " +
-            $"re-split of the output: keep {resplitKeep:0.000} deg, replace {resplitReplace:0.000} deg; largest texel change (keep) {detailChange:0.0} deg");
-        Assert.True(keepAngle < 0.1, $"keep moved the base by {keepAngle:0.0000} degrees");
-        Assert.True(replaceAngle > 1, $"replace should flatten the bump under the hole, moved it {replaceAngle:0.0000} degrees");
+        output.WriteLine($"normal base shift inside the mask (re-split of the 8-bit output at sigma {shape}): keep {keepShift:0.0000} deg " +
+            $"(engine's own check {keep.NormalBaseShiftDegrees:0.0000}), keep without correction {uncorrectedShift:0.000} deg, replace {replaceShift:0.000} deg; " +
+            $"largest texel change (keep) {detailChange:0.0} deg");
+        Assert.True(keepShift < 0.1, $"keep moved the base by {keepShift:0.0000} degrees");
+        Assert.True(keep.NormalBaseShiftDegrees < 0.1);
+        Assert.True(uncorrectedShift > keepShift);
+        Assert.True(replaceShift > 1, $"replace should flatten the bump under the hole, moved it {replaceShift:0.0000} degrees");
         Assert.True(detailChange > 10);
+    }
+
+    [Fact]
+    public void Internal_consistency_output_is_base_plus_blended_donor_detail_without_correction()
+    {
+        // Not an acceptance measure (it holds by construction): with the base correction off, the
+        // output minus the detail the fill put in is the source's base, so the composite, blend and
+        // encode don't distort it.
+        var tile = ProceduralTile.Create(Size, seed: 5);
+        const float shape = 16f;
+        var keep = MultiMapFill.Fill(tile.Maps(normalPolicy: BasePolicy.Keep), tile.Mask, new DonorConstraints { Islands = tile.Islands },
+            Options() with { ShapeSigma = shape, BaseCorrectionPasses = 0 });
+        var angle = RecoveredBaseChange(tile, keep, shape);
+        output.WriteLine($"recovered base vs source base: {angle:0.000000} deg");
+        Assert.True(angle < 0.001);
     }
 
     [Fact]
@@ -157,9 +172,11 @@ public class MultiMapFillTests(ITestOutputHelper output)
         var mask = HarmonicFillTests.Disk(Size, Size, Size / 2, Size / 2 - 30, 12);
         var constraints = new DonorConstraints { Frame = frame, Exclusion = exclusion, DonorRadius = 120 };
         var maps = new List<FillMap> { new(FillMapKind.Normal, tile.Normal, BasePolicy.Keep) };
-        var options = Options() with { ShapeSigma = 8 };
-        var rotated = MultiMapFill.Fill(maps, mask, constraints, options);
-        var plain = MultiMapFill.Fill(maps, mask, constraints, options with { RotateNormals = false });
+        // Rotation is off by default; this checks the option. Base correction off, so the output is
+        // exactly base + (rotated) donor detail.
+        var options = Options() with { ShapeSigma = 8, BaseCorrectionPasses = 0 };
+        var rotated = MultiMapFill.Fill(maps, mask, constraints, options with { RotateNormals = true });
+        var plain = MultiMapFill.Fill(maps, mask, constraints, options);
 
         Assert.Equal(0, rotated.Match.Check.Violations);
         Assert.Equal(0, rotated.Match.Unfilled);
@@ -283,6 +300,32 @@ public class MultiMapFillTests(ITestOutputHelper output)
         Assert.True(worst < 1e-5f);
     }
 
+    [Fact]
+    public void The_mask_grows_on_its_own_island_only_not_across_a_narrow_gutter()
+    {
+        const int size = 64;
+        // Two islands with a 2-texel gutter (x 31, 32); the mask touches the left island's edge.
+        var islands = Enumerable.Range(0, size * size).Select(i => (i % size) switch { < 31 => 0, > 32 => 1, _ => -1 }).ToArray();
+        var tile = ProceduralTile.Create(size, seed: 19, islands: false);
+        var mask = HarmonicFillTests.Disk(size, size, 28, 32, 4);
+        var result = MultiMapFill.Fill(tile.Maps(), mask, new DonorConstraints { Islands = islands, DonorRadius = 30 }, Options() with { Dilate = 4, Feather = 2 });
+        var onRight = Enumerable.Range(0, size * size).Count(i => islands[i] == 1 && result.Region[i] > 0);
+        var grownLeft = Enumerable.Range(0, size * size).Count(i => islands[i] == 0 && result.Region[i] > 0 && mask[i] <= 0.5f);
+        output.WriteLine($"grown texels: left island {grownLeft}, right island {onRight}");
+        Assert.Equal(0, onRight);
+        Assert.True(grownLeft > 0);
+        for (var k = 0; k < tile.Sources.Length; k++)
+        {
+            for (var i = 0; i < size * size; i++)
+            {
+                if (islands[i] != 1)
+                    continue;
+                for (var c = 0; c < tile.Sources[k].Channels; c++)
+                    Assert.Equal(BitConverter.SingleToInt32Bits(tile.Sources[k][c][i]), BitConverter.SingleToInt32Bits(result.Images[k][c][i]));
+            }
+        }
+    }
+
     // --- determinism and validation -----------------------------------------------------------
 
     [Fact]
@@ -329,6 +372,8 @@ public class MultiMapFillTests(ITestOutputHelper output)
             new MultiMapFillOptions { ChromaWeight = -1 },
             new MultiMapFillOptions { LuminanceWeight = 0, ChromaWeight = 0, NormalWeight = 0, ScalarWeight = 0 },
             new MultiMapFillOptions { Harmonic = new HarmonicFillOptions { Tolerance = double.NaN } },
+            new MultiMapFillOptions { BaseCorrectionPasses = -1 },
+            new MultiMapFillOptions { BaseCorrectionPasses = 129 },
         })
         {
             Assert.Throws<ArgumentException>(() => MultiMapFill.Fill(maps, mask, options: bad));
@@ -364,6 +409,9 @@ public class MultiMapFillTests(ITestOutputHelper output)
         }
         return worst;
     }
+
+    /// <summary>The map as an 8-bit PNG would hold it.</summary>
+    private static PlanarImage Png8(PlanarImage image) => ImageIO.Load(new MemoryStream(ImageIO.EncodePng(image))).Image;
 
     /// <summary>The largest angle between the input's and the output's re-split base layers inside the mask.</summary>
     private static double ResplitBaseChange(ProceduralTile tile, PlanarImage outNormal, float sigma)

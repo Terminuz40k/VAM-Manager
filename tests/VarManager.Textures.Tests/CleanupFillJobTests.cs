@@ -131,6 +131,7 @@ public class CleanupFillJobTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(0, (int)report["violations"]!);
         Assert.Equal(0, (int)report["unfilled"]!);
         Assert.InRange((double)report["maxFrameAngle"]!, 0, 20);
+        Assert.Equal(0, (double)report["maxNormalRotation"]!); // rotation is off by default
         Assert.True((int)report["paddedTexels"]! >= 0);
 
         // With the angle limit lifted, donors come from across the fold: the limit is what kept them out.

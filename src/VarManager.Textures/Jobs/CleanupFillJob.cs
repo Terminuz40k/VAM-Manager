@@ -39,7 +39,10 @@ namespace VarManager.Textures.Jobs;
 /// <c>coarsestSize</c>, <c>baseSigma</c>, <c>tolerance</c>: as for the fill job's patchmatch method.</item>
 /// <item><c>shapeSigma</c>: σ of the normal split, 0 (40 px × s) to 1024 texels.</item>
 /// <item><c>maxAngle</c>: the frame angle limit in degrees, 0 to 180 (default 20).</item>
-/// <item><c>rotateNormals</c>: true (default) rotates normal detail by the frame difference.</item>
+/// <item><c>rotateNormals</c>: false (default); true rotates normal detail by the frame difference
+/// between donor and target. Off because patches move by UV translation and tangent-space slopes
+/// follow the UV frame, so translated slopes already match the copied diffuse (SPEC 5.2).</item>
+/// <item><c>baseCorrection</c>: at most this many passes of the keep-policy base correction, 0 (off) to 128 (default 32); it stops early once the base is back.</item>
 /// <item><c>debug</c>: true also writes <c>_donors</c>, <c>_offsets</c> and <c>_alpha</c> maps.</item>
 /// </list>
 /// The job's <c>seed</c> drives the random search; same job and seed, same bytes. The report holds
@@ -59,7 +62,7 @@ public sealed class CleanupFillJob : IJobHandler
     [
         "roles", "tile", "cache", "diffusePolicy", "normalPolicy", "specularPolicy", "glossPolicy", "normalConvention",
         "dilate", "feather", "padding", "patchSize", "donorRadius", "emIterations", "searchIterations", "coarsestSize",
-        "baseSigma", "shapeSigma", "tolerance", "maxAngle", "rotateNormals", "debug",
+        "baseSigma", "shapeSigma", "tolerance", "maxAngle", "rotateNormals", "baseCorrection", "debug",
     ];
 
     public void Run(JobContext context)
@@ -237,6 +240,8 @@ public sealed class CleanupFillJob : IJobHandler
         }
         if (donorsInMasks > 0)
             throw new JobException($"{TypeName}: {donorsInMasks} texels took their content from inside an edit or exclusion mask; nothing written.");
+        if (frame is not null && maxFrameAngle > maxAngle + 1e-3)
+            throw new JobException($"{TypeName}: a donor's frame is {maxFrameAngle:0.###} degrees from its target's, above maxAngle {maxAngle}; nothing written.");
 
         for (var k = 0; k < maps.Count; k++)
             context.Output.WritePng(maps[k].Input.Name + "_clean", result.Images[k], maps[k].BitDepth);
@@ -259,6 +264,7 @@ public sealed class CleanupFillJob : IJobHandler
             ["maxAngle"] = maxAngle,
             ["maxFrameAngle"] = Math.Round(maxFrameAngle, 3),
             ["maxNormalRotation"] = Math.Round(result.MaxRotationDegrees, 3),
+            ["normalBaseShift"] = result.NormalBaseShiftDegrees is { } shift ? Math.Round(shift, 4) : null,
             ["levels"] = match.Levels,
             ["patchSize"] = match.PatchSize,
             ["donorRadius"] = match.DonorRadius,
@@ -315,7 +321,8 @@ public sealed class CleanupFillJob : IJobHandler
             PadRadius = padding,
             BaseSigma = baseSigma,
             ShapeSigma = shapeSigma,
-            RotateNormals = p.GetBool("rotateNormals", true),
+            RotateNormals = p.GetBool("rotateNormals", false),
+            BaseCorrectionPasses = BaseCorrection(p),
             Harmonic = new HarmonicFillOptions { Tolerance = tolerance },
             PatchMatch = new PatchMatchOptions
             {
@@ -326,6 +333,14 @@ public sealed class CleanupFillJob : IJobHandler
                 Seed = context.Seed,
             },
         };
+    }
+
+    private static int BaseCorrection(JobParameters p)
+    {
+        var passes = p.GetInt("baseCorrection", MultiMapFillOptions.DefaultBaseCorrectionPasses);
+        if (passes is < 0 or > MultiMapFillOptions.MaxBaseCorrectionPasses)
+            throw new JobException($"{TypeName}: baseCorrection is 0 to {MultiMapFillOptions.MaxBaseCorrectionPasses} passes, not {passes}.");
+        return passes;
     }
 
     private static float Sigma(JobParameters p, string name)

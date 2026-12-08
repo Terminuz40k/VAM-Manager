@@ -38,6 +38,15 @@ public class CleanupFillReview(ITestOutputHelper output)
         Assert.True((int)report["paddedTexels"]! > 0);
         Assert.True((int)report["filled"]! > 0.95 * (int)report["targets"]!);
 
+        // SPEC 5.2's base layer of the written normal map (8-bit PNG), re-split at σ_shape over the
+        // islands, against the source's: under 0.1 degrees inside the mask (policy keep).
+        var shift = ResplitShift(set, set.MapFiles.Single(m => m.Name == "normal").Path,
+            result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("torso_N_clean_")).Path, (float)(double)report["shapeSigma"]!);
+        output.WriteLine($"normal base shift (re-split of the written PNG): max {shift.Max:0.0000} deg, mean {shift.Mean:0.00000} deg; job's own check {report["normalBaseShift"]}");
+        Assert.True(shift.Max < 0.1, $"the normal base moved by {shift.Max:0.0000} degrees");
+        Assert.True((double)report["normalBaseShift"]! < 0.1);
+        Assert.Equal(0, (double)report["maxNormalRotation"]!);
+
         // Island texels outside the dilated mask are byte-identical in every map; gutter texels
         // change only within the re-pad width of it.
         var dilate = (double)report["dilate"]!;
@@ -81,18 +90,13 @@ public class CleanupFillReview(ITestOutputHelper output)
         var slopesBefore = NormalSlopes.Decode(before["normal"]);
         var slopesAfter = NormalSlopes.Decode(after["normal"]);
 
-        // Base change of the normal map inside the mask (policy keep): re-split of the output at σ_shape.
+        // Base change of the normal map inside the mask (policy keep): re-split of the written PNG at σ_shape.
         var shape = (float)(double)report["shapeSigma"]!;
-        var islandWeight = set.Islands.Select(id => id >= 0 ? 1f : 0f).ToArray();
-        var baseBefore = NormalSlopes.Split(slopesBefore, islandWeight, shape).Base;
-        var baseAfter = NormalSlopes.Split(slopesAfter, islandWeight, shape).Base;
-        var angles = NormalSlopes.AngleDegrees(baseBefore, baseAfter);
-        var inMask = Enumerable.Range(0, angles.Length).Where(i => set.Mask[i] > 0.5f && set.Islands[i] >= 0).ToList();
-        var maxBase = inMask.Max(i => angles[i]);
-        var meanBase = inMask.Average(i => angles[i]);
+        var (maxBase, meanBase) = ResplitShift(set, set.MapFiles.Single(m => m.Name == "normal").Path,
+            result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("torso_N_clean_")).Path, shape);
 
         var sheet = new ReviewSheet($"T3-3 torso cleanup-fill, 4 maps, seed 1, {seconds:F0} s: targets {report["targets"]}, unfilled {report["unfilled"]}, violations {report["violations"]}, " +
-            $"max frame angle {report["maxFrameAngle"]}, normal rotation up to {report["maxNormalRotation"]} deg", 8, Cell);
+            $"max frame angle {report["maxFrameAngle"]}, normal base shift {report["normalBaseShift"]} deg", 8, Cell);
         foreach (var (name, x, y, size) in set.Regions)
         {
             int x0 = Math.Clamp(x - size / 2, 0, set.Size - size), y0 = Math.Clamp(y - size / 2, 0, set.Size - size);
@@ -125,7 +129,7 @@ public class CleanupFillReview(ITestOutputHelper output)
         var notes = $"""
             T3-3 cleanup-fill on the G2F torso at 4096 ({seconds:F1} s for the job, UV maps included)
             report: {report.ToJsonString()}
-            normal base (policy keep) re-split at sigma_shape {shape}: max {maxBase:0.000} deg, mean {meanBase:0.0000} deg inside the mask
+            normal base (policy keep) re-split of the written PNG at sigma_shape {shape}, per island: max {maxBase:0.0000} deg, mean {meanBase:0.00000} deg inside the mask
             torso_cleanup.png rows: hair patch (keep normals), blemishes, island edge; columns: diffuse before/after, normal relit before/after (light from top left),
               specular before/after, gloss after, donor check (green valid, red violation, yellow unfilled)
             hair_patch_1to1.png: the hair patch at 1:1, diffuse and relit from four sides, before (top) and after (bottom)
@@ -133,6 +137,26 @@ public class CleanupFillReview(ITestOutputHelper output)
         File.WriteAllText(Path.Combine(outDir, "notes.txt"), notes);
         output.WriteLine(notes);
         Assert.Equal(0, (int)report["violations"]!);
+    }
+
+    /// <summary>
+    /// The base shift inside the mask: both normal maps' slopes masked-blurred at σ over each island
+    /// the mask touches (SPEC 5.2), compared texel by texel. Islands are blurred one at a time.
+    /// </summary>
+    private static (double Max, double Mean) ResplitShift(RealSet set, string beforePath, string afterPath, float sigma)
+    {
+        var before = NormalSlopes.Decode(ImageIO.Load(beforePath).Image);
+        var after = NormalSlopes.Decode(ImageIO.Load(afterPath).Image);
+        var inMask = Enumerable.Range(0, set.Islands.Length).Where(i => set.Mask[i] > 0.5f && set.Islands[i] >= 0).ToList();
+        var angles = new Dictionary<int, double>();
+        foreach (var id in inMask.Select(i => set.Islands[i]).Distinct())
+        {
+            var weight = set.Islands.Select(v => v == id ? 1f : 0f).ToArray();
+            var a = NormalSlopes.AngleDegrees(NormalSlopes.Split(before, weight, sigma).Base, NormalSlopes.Split(after, weight, sigma).Base);
+            foreach (var i in inMask.Where(i => set.Islands[i] == id))
+                angles[i] = a[i];
+        }
+        return (angles.Values.Max(), angles.Values.Average());
     }
 
     private static JsonNode Report(JobResult result) =>
