@@ -245,6 +245,32 @@ public class NormalMapTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(0f)]
+    [InlineData(1.5f)]
+    public void Curvature_with_a_weight_ignores_black_gutter_at_island_edges(float sigma)
+    {
+        const int w = 128, h = 96;
+        var source = Quantized(NormalSlopes.Encode(NormalSlopes.FromHeight(BumpHeight(w, h, 64f, 48f, 5f, 10f), w, h, 1f)));
+        var weight = new float[w * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var inside = x >= 16 && x < 112;
+                weight[y * w + x] = inside ? 1f : 0f;
+                if (!inside)
+                    for (var c = 0; c < 3; c++)
+                        source[c][y * w + x] = 0f; // black gutter: decodes to steep slopes
+            }
+
+        var kappa = NormalSlopes.Curvature(NormalSlopes.Decode(source), sigma, weight);
+
+        var mole = MathF.Abs(kappa[48 * w + 64]);
+        for (var y = 0; y < h; y++)
+            foreach (var x in new[] { 14, 15, 16, 17, 110, 111, 112, 113 })
+                Assert.True(MathF.Abs(kappa[y * w + x]) < 0.25f * mole, $"edge κ {kappa[y * w + x]} at ({x}, {y}) vs mole {mole}");
+    }
+
+    [Theory]
     [InlineData(70f, 40f, 10f, -1)] // dome: negative curvature
     [InlineData(30f, 60f, -10f, 1)] // pit: positive curvature
     public void Curvature_of_a_dome_is_a_single_blob_at_the_right_place(float cx, float cy, float amplitude, int sign)
