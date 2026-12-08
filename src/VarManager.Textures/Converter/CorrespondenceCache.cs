@@ -1,0 +1,230 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using VarManager.Textures.Uv;
+
+namespace VarManager.Textures.Converter;
+
+/// <summary>
+/// Caches hop A correspondences in a folder the caller owns (app data in the app, a temp or out/
+/// folder in tests); docs/phase2/SPEC.md 15.4: a route's correspondence depends only on the route
+/// and the resolution, so it is built once and every skin on that route only samples. One file per
+/// route + tile table + source files + tile + resolution. Nothing is ever written next to the .dsf files.
+/// </summary>
+/// <remarks>
+/// The same approach as <see cref="UvMapCache"/>: the full key is stored inside and checked on load
+/// (a hash collision or an old format is a miss, never wrong data), a damaged file is rebuilt, and
+/// saves go through a temp file that then replaces the old one. A file holds the per-texel map and
+/// graft bytes, then u, v only for texels that read a source, deflate-compressed.
+/// </remarks>
+public sealed class CorrespondenceCache
+{
+    /// <summary>Bump when the file layout or the meaning of any stored value changes.</summary>
+    private const int FormatVersion = 1;
+
+    private static readonly byte[] Magic = "VMCORR01"u8.ToArray();
+
+    private readonly Action<string>? _log;
+
+    /// <param name="folder">Where cache files go.</param>
+    /// <param name="log">Receives one line per lookup: a cache hit, or a build and save.</param>
+    public CorrespondenceCache(string folder, Action<string>? log = null)
+    {
+        Folder = Path.GetFullPath(folder);
+        _log = log;
+    }
+
+    public string Folder { get; }
+
+    /// <summary>
+    /// The cached correspondence of <paramref name="tile"/> at <paramref name="resolution"/>, built and
+    /// saved on a miss. <paramref name="uvMaps"/>, when given, caches the tile's rasterized UV maps too.
+    /// </summary>
+    public TileCorrespondence GetOrBuild(HopASource source, VamTile tile, int resolution, UvMapCache? uvMaps = null)
+    {
+        var path = PathFor(source, tile, resolution, out var key);
+        var watch = Stopwatch.StartNew();
+        if (TryLoad(path, key) is { } cached)
+        {
+            _log?.Invoke($"correspondence cache hit: route {source.RouteId}, tile {tile.Name}, {resolution} ({Path.GetFileName(path)}, {watch.ElapsedMilliseconds} ms)");
+            return cached;
+        }
+        var target = uvMaps?.GetOrBuild(source.Target, tile, resolution);
+        var built = HopA.Build(source, tile, resolution, target, _log);
+        Save(path, key, built);
+        _log?.Invoke($"correspondence cache miss: route {source.RouteId}, tile {tile.Name}, {resolution} built and saved in {watch.ElapsedMilliseconds} ms ({Path.GetFileName(path)})");
+        return built;
+    }
+
+    /// <summary>True when the correspondence is in the cache (a later <see cref="GetOrBuild"/> reads no .dsf).</summary>
+    public bool Contains(HopASource source, VamTile tile, int resolution) =>
+        TryLoad(PathFor(source, tile, resolution, out var key), key) is not null;
+
+    internal string PathFor(HopASource source, VamTile tile, int resolution, out string key)
+    {
+        foreach (var dsf in source.AllPaths)
+        {
+            if (string.Equals(Path.GetDirectoryName(dsf), Folder, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"The correspondence cache folder must not be the folder of {dsf}: derived data never goes next to DAZ files.");
+        }
+        key = $"v{FormatVersion}|{TableSignature(source.Tiles)}|{source.Identity}|{tile.Signature}|{resolution}";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
+        var safe = string.Concat((source.RouteId + "-" + tile.Name).Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '_'));
+        return Path.Combine(Folder, $"corr-{safe}-{resolution}-{hash}.bin");
+    }
+
+    /// <summary>A changed tile table must never hit an old cache.</summary>
+    private static string TableSignature(TileTable table) =>
+        table.RouteId + ":" + string.Join(";", table.Maps.Select(m => $"{m.Map}={string.Join(",", m.FigureGroups)}/{string.Join(",", m.GraftGroups)}"))
+        + ":ignored=" + string.Join(",", table.IgnoredGraftGroups);
+
+    private static TileCorrespondence? TryLoad(string path, string key)
+    {
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            using var file = File.OpenRead(path);
+            var magic = new byte[Magic.Length];
+            file.ReadExactly(magic);
+            if (!magic.AsSpan().SequenceEqual(Magic))
+                return null;
+            using var deflate = new DeflateStream(file, CompressionMode.Decompress);
+            using var reader = new BinaryReader(new BufferedStream(deflate, 1 << 20));
+            if (reader.ReadString() != key)
+                return null;
+            var route = reader.ReadString();
+            var tile = reader.ReadString();
+            var resolution = reader.ReadInt32();
+            var maps = ReadStrings(reader);
+            var grafts = ReadStrings(reader);
+            var unmapped = reader.ReadInt32();
+            var stats = new GraftProjectionStats(reader.ReadInt32(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble());
+            var n = checked(resolution * resolution);
+            var map = new sbyte[n];
+            var graft = new sbyte[n];
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(map.AsSpan()));
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(graft.AsSpan()));
+            var mapped = 0;
+            for (var i = 0; i < n; i++)
+            {
+                if (map[i] >= maps.Length || graft[i] >= grafts.Length)
+                    return null;
+                if (map[i] >= 0)
+                    mapped++;
+            }
+            var packedU = new float[mapped];
+            var packedV = new float[mapped];
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedU.AsSpan()));
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedV.AsSpan()));
+            var u = new float[n];
+            var v = new float[n];
+            for (int i = 0, j = 0; i < n; i++)
+            {
+                if (map[i] >= 0)
+                {
+                    u[i] = packedU[j];
+                    v[i] = packedV[j++];
+                }
+                else
+                {
+                    u[i] = v[i] = float.NaN;
+                }
+            }
+            return new TileCorrespondence(route, tile, resolution, maps, map, u, v, grafts, graft, unmapped, stats);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or EndOfStreamException or OverflowException
+            or OutOfMemoryException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void Save(string path, string key, TileCorrespondence c)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = File.Create(temp))
+            {
+                file.Write(Magic);
+                using var deflate = new DeflateStream(file, CompressionLevel.Fastest);
+                using var writer = new BinaryWriter(new BufferedStream(deflate, 1 << 20));
+                writer.Write(key);
+                writer.Write(c.RouteId);
+                writer.Write(c.Tile);
+                writer.Write(c.Resolution);
+                WriteStrings(writer, c.Maps);
+                WriteStrings(writer, c.Grafts);
+                writer.Write(c.UnmappedTexels);
+                var s = c.Projection;
+                writer.Write(s.Texels);
+                writer.Write(s.MeanCm);
+                writer.Write(s.P50Cm);
+                writer.Write(s.P99Cm);
+                writer.Write(s.MaxCm);
+                writer.Flush();
+                writer.BaseStream.Write(MemoryMarshal.AsBytes(c.Map.AsSpan()));
+                writer.BaseStream.Write(MemoryMarshal.AsBytes(c.Graft.AsSpan()));
+                var mapped = c.MappedTexels;
+                var packedU = new float[mapped];
+                var packedV = new float[mapped];
+                for (int i = 0, j = 0; i < c.TexelCount; i++)
+                {
+                    if (c.Map[i] >= 0)
+                    {
+                        packedU[j] = c.U[i];
+                        packedV[j++] = c.V[i];
+                    }
+                }
+                writer.BaseStream.Write(MemoryMarshal.AsBytes(packedU.AsSpan()));
+                writer.BaseStream.Write(MemoryMarshal.AsBytes(packedV.AsSpan()));
+            }
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (IOException)
+        {
+            // A cache that can't be written only costs a rebuild next time.
+            TryDelete(temp);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            TryDelete(temp);
+        }
+    }
+
+    private static string[] ReadStrings(BinaryReader reader)
+    {
+        var count = reader.ReadInt32();
+        if (count is < 0 or > sbyte.MaxValue)
+            throw new InvalidDataException("bad name count");
+        var values = new string[count];
+        for (var i = 0; i < count; i++)
+            values[i] = reader.ReadString();
+        return values;
+    }
+
+    private static void WriteStrings(BinaryWriter writer, IReadOnlyList<string> values)
+    {
+        writer.Write(values.Count);
+        foreach (var value in values)
+            writer.Write(value);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}

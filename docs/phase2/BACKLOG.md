@@ -139,8 +139,8 @@ Acceptance criteria:
 Port the prototype (docs/phase2/converter-prototype/convert.py): rasterize G2F target tiles, interpolate source UVs for normal polygons, project hidden-polygon texels onto grafts (SPEC 15.4). Cache correspondence per route and resolution.
 
 Acceptance criteria:
-- Graft projection p99 distance under 0.05 cm on the G3 kit
-- Correspondence cache reused on the second run (log shows cache hit)
+- [x] Graft projection p99 distance under 0.05 cm on the G3 kit
+- [x] Correspondence cache reused on the second run (log shows cache hit)
 
 ### T11-3 Hop B: G8 layout to G8.1 and G9
 
