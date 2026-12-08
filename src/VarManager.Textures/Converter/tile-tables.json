@@ -4,7 +4,7 @@
   "routes": [
     {
       "id": "g2f",
-      "comment": "A G2F character UV set paints the same surfaces as VaM's own tiles (SPEC 4.1).",
+      "comment": "ASSUMED, not verified (SPEC 15.5): a G2F character UV set paints the same surfaces as VaM's own tiles (SPEC 4.1). T11-5 confirms it per UV set.",
       "maps": [
         { "map": "face", "figureGroups": [ "Face", "Lips", "Nostrils" ] },
         { "map": "torso", "figureGroups": [ "Ears", "Head", "Hips", "Neck", "Nipples", "Torso" ] },

@@ -21,8 +21,8 @@ Acceptance criteria:
 From real presets and scenes in samples/ (or the user's library), find: skin material storable IDs and parameters, texture slot names per zone, the path format for local Custom textures, and how the character/UV set is recorded (O2, O3).
 
 Acceptance criteria:
-- SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
-- O2 and O3 marked answered or escalated
+- [x] SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
+- [x] O2 and O3 marked answered or escalated
 
 ## T1 Foundations
 
@@ -40,27 +40,27 @@ Acceptance criteria:
 Masked Gaussian (normalized convolution), frequency separation, distance transform with nearest-source index, morphology (dilate, erode, close, fill holes), structure tensor, DoG.
 
 Acceptance criteria:
-- Unit tests on synthetic images
-- Masked blur never mixes values across a mask boundary (test)
-- A 4096 px masked blur runs in under 2 s on the dev machine
+- [x] Unit tests on synthetic images
+- [x] Masked blur never mixes values across a mask boundary (test)
+- [x] A 4096 px masked blur runs in under 2 s on the dev machine
 
 ### T1-3 Normal map codec
 
 Decode/encode with OpenGL/DirectX toggle, slope space (p, q), renormalize, curvature, in-plane rotation of slope detail.
 
 Acceptance criteria:
-- Untouched normal map round-trips bit-identical
-- Split into base and detail then recombine: max angle error under 0.5 degrees
-- Curvature of a synthetic dome is a single blob at the right place
+- [x] Untouched normal map round-trips bit-identical
+- [x] Split into base and detail then recombine: max angle error under 0.5 degrees
+- [x] Curvature of a synthetic dome is a single blob at the right place
 
 ### T1-4 Job files and CLI skeleton
 
 job.json schema (inputs, parameters, seed, version); vmtex commands wired to run a job; output folder rules (never write next to inputs, hash-named files).
 
 Acceptance criteria:
-- Same job.json twice gives byte-identical outputs
-- vmtex refuses to write into an input folder or a .var
-- Inputs can be plain files or Phase 1 package paths
+- [x] Same job.json twice gives byte-identical outputs
+- [x] vmtex refuses to write into an input folder or a .var
+- [x] Inputs can be plain files or Phase 1 package paths
 
 ### T1-5 Review sheets
 
@@ -77,9 +77,9 @@ Acceptance criteria:
 Reader for DAZ .dsf files (JSON, optionally gzip): geometry (vertices, polylist, material groups), UV sets with polygon_vertex_indices overrides and UDIM offsets, geograft data (vertex_pairs, hidden_polys). SPEC 15.3. Tests find the user's .dsf files through the DAZ library setting or in samples/ (git-ignored) and skip when absent.
 
 Acceptance criteria:
-- Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
-- Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
-- Loads a Cayman graft with its hidden_polys and vertex_pairs
+- [x] Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
+- [x] Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
+- [x] Loads a Cayman graft with its hidden_polys and vertex_pairs
 
 ### T2-2 DAZ library settings and scan
 
@@ -94,9 +94,9 @@ Acceptance criteria:
 From the G2F .dsf and a UV set: island map, surface map, frame map (3D +U/+V directions, texel size in mm) and edge padding per tile and resolution, cached in app data. SPEC 4.2.
 
 Acceptance criteria:
-- Island overlay matches the VaM UV templates in samples/
-- Padding fills the gutter 8 px x s without touching island texels
-- Texel size in mm is plausible across the face tile (sanity range logged)
+- [x] Island overlay matches the VaM UV templates in samples/
+- [x] Padding fills the gutter 8 px x s without touching island texels
+- [x] Texel size in mm is plausible across the face tile (sanity range logged)
 
 ### T2-4 Seam table
 
@@ -395,6 +395,8 @@ Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with 
 Acceptance criteria:
 - Preset loads in VaM with the new textures (user check)
 - Re-running the job.json reproduces the files
+- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 

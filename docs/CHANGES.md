@@ -46,3 +46,10 @@ If D0-1 is finished, nothing in it needs redoing. D0-6 builds out its empty wind
 ## Jira (project VM)
 
 If the original CSV was imported, update Jira to match: create D0-6, D0-7, D2-6, D3-5, D3-6 and D3-7 under their epics; delete D6-3; retitle D3-1, D3-3 and D6-2; and refresh the descriptions of the other changed items from docs/BACKLOG.md. If it wasn't imported yet, import the new jira-import.csv instead.
+
+## 2026-12-08: new features, Phase 3 outline, parallel agents
+
+- `docs/BACKLOG.md`: a new "Additions" section at the end with four buckets requested after Phase 1 shipped: U1 App menu and package security (VM-200), D16 Library sorting and notes (VM-213), D17 Package Builder (VM-216), D18 Library health and safety (VM-222). They don't block Phase 2. Profiles that swap package sets in and out of AddonPackages are not planned (user decision).
+- `docs/phase3/README.md`: the Phase 3 outline (M1 and M2 Morph Studio, T12 skins to G8.1 and G9), each epic with a first prototype item.
+- `CLAUDE.md`: names Phase 3, points to the additions, replaces the one-item-at-a-time rule, and adds "Parallel agents": ask the user before running agents in parallel, at most 3, each branched from main with its dependencies merged, no stacked PRs, and a separate agent reviews each PR.
+- `.gitignore`: ignores `.claude/worktrees/`.

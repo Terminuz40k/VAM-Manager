@@ -18,12 +18,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Tile tables are data (texture hard rule 10); embedded so the exe stays one file. -->
+    <EmbeddedResource Include="Uv\vam-tiles.json" LogicalName="VarManager.Textures.Uv.vam-tiles.json" />
     <!-- Which DAZ files each converter route needs (SPEC 15.2): data, not code (texture hard rule 10). -->
     <EmbeddedResource Include="Daz\daz-requirements.json" />
     <!-- Which source map each surface reads from per route (SPEC 15.5): verified tables, never inferred from images. -->
     <EmbeddedResource Include="Converter\tile-tables.json" />
     <!-- Which file name words and preset channels name which source map and map type (SPEC 15.6): data, not code. -->
     <EmbeddedResource Include="Converter\source-map-keywords.json" />
+    <!-- Core for reading inputs out of .var packages (PackageEntryReader) and the shared JSON options. -->
+    <ProjectReference Include="..\VarManager.Core\VarManager.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

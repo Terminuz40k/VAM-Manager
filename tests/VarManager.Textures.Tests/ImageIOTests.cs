@@ -54,13 +54,12 @@ public class ImageIOTests
         Assert.Equal(before.Pixels, after.Pixels);
     }
 
-    [Fact]
+    [SamplesFact]
     public void Real_sample_png_saves_back_bit_identical()
     {
-        // A real 8-bit texture from the user's samples (git-ignored); skipped when it isn't there.
+        // A real 8-bit texture from the user's samples (git-ignored); skipped when samples/ isn't there.
         var sample = Samples.Find("converted", "*.png");
-        if (sample is null)
-            return;
+        Assert.NotNull(sample);
         using var dir = new TempDir();
         var loaded = ImageIO.Load(sample);
         if (loaded.BitDepth != 8)
