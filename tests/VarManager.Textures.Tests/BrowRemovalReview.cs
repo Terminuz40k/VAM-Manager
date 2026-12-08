@@ -197,14 +197,10 @@ public class BrowRemovalReview(ITestOutputHelper output)
         return BrowRemovalMeasures.Quantize(NormalSlopes.Encode(NormalSlopes.FromHeight(height, size, size, 1f)));
     }
 
+    /// <summary>Relief ratio over the whole edit (brow plus growth band) against the skin ring, before and after.</summary>
     private static (double Before, double After) Relief(Run run)
     {
-        var brow = new bool[run.Size * run.Size];
-        foreach (var b in run.Detection.Brows)
-        {
-            for (var i = 0; i < brow.Length; i++)
-                brow[i] |= b.Mask[i] > 0.5f;
-        }
+        var brow = run.Edit.Select(v => v > 0.5f).ToArray();
         var box = Math.Max(1, (int)MathF.Round(3f * run.Size / 4096f));
         double Ratio(PlanarImage map) => BrowRemovalMeasures.ReliefRms(map, brow, box) / BrowRemovalMeasures.ReliefRms(map, run.RingArea, box);
         return (Ratio(run.Normal), Ratio(run.NormalAfter));
@@ -241,6 +237,21 @@ public class BrowRemovalReview(ITestOutputHelper output)
                     Assert.Equal(run.Normal[c][i], run.NormalAfter[c][i]);
             }
         }
+    }
+
+    [SamplesFact]
+    public void Same_job_twice_gives_identical_bytes()
+    {
+        using var temp = new TempDir();
+        var first = Execute("converted/G8_*", 512, temp.File("a"), removeDiffuse: true);
+        var second = Execute("converted/G8_*", 512, temp.File("b"), removeDiffuse: true);
+        Assert.Equal(ImageIO.EncodePng(first.NormalAfter), ImageIO.EncodePng(second.NormalAfter));
+        Assert.Equal(ImageIO.EncodePng(first.DiffuseAfter!), ImageIO.EncodePng(second.DiffuseAfter!));
+        var a = Directory.EnumerateFiles(temp.File("a/out"), "*.png").Select(p => (Path.GetFileName(p), System.IO.File.ReadAllBytes(p))).OrderBy(x => x.Item1).ToList();
+        var b = Directory.EnumerateFiles(temp.File("b/out"), "*.png").Select(p => (Path.GetFileName(p), System.IO.File.ReadAllBytes(p))).OrderBy(x => x.Item1).ToList();
+        Assert.Equal(a.Select(x => x.Item1), b.Select(x => x.Item1));
+        foreach (var (x, y) in a.Zip(b))
+            Assert.Equal(x.Item2, y.Item2);
     }
 
     private static string ReviewFolder()

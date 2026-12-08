@@ -146,11 +146,14 @@ public class BrowRemovalTests(ITestOutputHelper output)
         Fill = new MultiMapFillOptions { PatchMatch = new PatchMatchOptions { Seed = seed } },
     };
 
-    /// <summary>The relief ratio: relit fine detail in the brow over that of the skin 20–60 px × s round the edit.</summary>
+    /// <summary>
+    /// The relief ratio: relit fine detail over the whole edit (the brow and its growth band, where
+    /// strands reach past the painted brow) over that of the skin 20–60 px × s round the edit.
+    /// </summary>
     private static (double Brow, double Skin, double Ratio) Relief(Fixture f, PlanarImage normal, float[] edit)
     {
         var s = f.Size / 1024f;
-        var browArea = f.BrowMask.Select(v => v > 0.5f).ToArray();
+        var browArea = edit.Select(v => v > 0.5f).ToArray();
         var ring = BrowRemovalMeasures.Ring(edit, f.Size, f.Size, 20 * s, 60 * s);
         var box = Math.Max(1, (int)MathF.Round(3 * s));
         var brow = BrowRemovalMeasures.ReliefRms(BrowRemovalMeasures.Quantize(normal), browArea, box);
@@ -250,6 +253,40 @@ public class BrowRemovalTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Specular_is_filled_with_the_diffuse_from_the_same_donors()
+    {
+        var f = Create(256, seed: 11);
+        // A specular map that is a known function of the diffuse: wherever both were copied from
+        // the same donor texel, the relation still holds.
+        var specular = new PlanarImage(f.Size, f.Size, 1);
+        for (var i = 0; i < specular.PixelCount; i++)
+            specular[0][i] = 0.1f + 0.8f * f.Diffuse[1][i];
+        var result = BrowRemoval.Remove(new BrowRemovalMaps { Normal = f.Normal, Diffuse = f.Diffuse, Specular = specular }, f.BrowMask, null,
+            Seeded(2, diffuse: true));
+        Assert.NotNull(result.Specular);
+        var donor = result.Fill.Match.Correspondence.Donor;
+        var alpha = result.Fill.Alpha;
+        int copied = 0, matched = 0, changed = 0;
+        for (var i = 0; i < donor.Length; i++)
+        {
+            if (result.Specular![0][i] != specular[0][i])
+                changed++;
+            if (donor[i] < 0 || alpha[i] < 1f)
+                continue;
+            copied++;
+            // Both replace-policy maps: membrane base + the donor's detail. The relation is linear,
+            // so the filled specular is that function of the filled diffuse (to rounding and clamping).
+            var expected = 0.1f + 0.8f * result.Diffuse![1][i];
+            if (MathF.Abs(result.Specular![0][i] - expected) < 2e-3f)
+                matched++;
+        }
+        output.WriteLine($"specular: {changed} texels changed, {matched} of {copied} fully filled texels match the diffuse's donor");
+        Assert.True(copied > 0);
+        Assert.True(changed > 0, "the specular wasn't edited");
+        Assert.True(matched >= 0.99 * copied, $"only {matched} of {copied} specular texels follow the diffuse's correspondence");
+    }
+
+    [Fact]
     public void Same_seed_gives_identical_maps()
     {
         var f = Create(256, seed: 3);
@@ -311,7 +348,7 @@ public class BrowRemovalTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_job_is_registered_and_refuses_bad_parameters_before_reading_anything()
+    public void The_job_is_registered_and_refuses_bad_parameters_before_writing_anything()
     {
         Assert.Contains(BrowRemoveJob.TypeName, JobRegistry.CreateDefault().Types);
         using var temp = new TempDir();
@@ -328,6 +365,7 @@ public class BrowRemovalTests(ITestOutputHelper output)
         Refused("editDilatePx", ("editDilatePx", -2));
         Refused("normalPolicy", ("normalPolicy", "melt"));
         Refused("eyeDonorMarginCm", ("eyeDonorMarginCm", 99));
+        Refused("normalConvention", ("normalConvention", "sideways"));
         Assert.False(Directory.Exists(temp.File("out")) && Directory.EnumerateFiles(temp.File("out")).Any());
     }
 
