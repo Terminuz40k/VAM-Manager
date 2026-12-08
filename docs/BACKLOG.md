@@ -1167,11 +1167,13 @@ Acceptance criteria:
 A free-text note per package ("skin normal map missing, otherwise fine"). Stored in `user.json` keyed by `Creator.Package`, applied immediately rather than through Pending. A note can optionally apply to one version only.
 
 Acceptance criteria:
-- [ ] Add, edit and clear a note from the detail pane and the context menu
-- [ ] Tiles and list rows show a note icon; hovering shows the note
-- [ ] A "Has note" filter, and search also matches note text
-- [ ] Notes survive rescans, new versions, archiving and moves
-- [ ] Notes are included in the plugin export and shown in the plugin's look detail (additive bridge field)
+- [x] Add, edit and clear a note from the detail pane and the context menu
+- [x] Tiles and list rows show a note icon; hovering shows the note
+- [x] A "Has note" filter, and search also matches note text
+- [x] Notes survive rescans, new versions, archiving and moves
+- [x] Notes are included in the plugin export and shown in the plugin's look detail (additive bridge field)
+
+Built (D16-2): `note` (every version) and `versionNotes` (by version number) per package in `user.json`, both left out when empty, so no schema change. A version's own note shows instead of the shared one; saving without "Only for vN" makes it the shared note again. The context menu's **Add note…** / **Edit note…** opens a note editor above the list for the whole selection; **Clear note** clears the note that shows on each selected package. The plugin index gets `note` per look; the plugin shows it in the look detail and its search matches it.
 
 ### D17: Package Builder
 

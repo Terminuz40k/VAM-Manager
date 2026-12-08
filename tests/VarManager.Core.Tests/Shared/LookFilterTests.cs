@@ -55,6 +55,17 @@ public class LookFilterTests
     }
 
     [Fact]
+    public void Search_also_matches_the_note()
+    {
+        var noted = Look("Moss.Zed.1");
+        noted.Note = "Skin normal map missing";
+        List<PluginLook> looks = [Look("Kestrel.Hana.1"), noted];
+
+        Assert.Equal(["Moss.Zed.1"], LookFilter.Apply(looks, new LookQuery { Search = "normal MAP" }).Select(l => l.FullName));
+        Assert.Equal(["Moss.Zed.1"], LookFilter.Apply(looks, new LookQuery { Search = "zed normal" }).Select(l => l.FullName));
+    }
+
+    [Fact]
     public void A_shortened_list_says_how_many_more_there_are()
     {
         Assert.Equal("\u2026 and 1,234 more", LookFilter.More(200, 1434));

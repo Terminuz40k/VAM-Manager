@@ -24,8 +24,20 @@ public sealed class PackageUserData
     /// <summary>Left out of the Looks list until hidden looks are shown (R1-15). Changes no files.</summary>
     public bool Hidden { get; set; }
 
+    /// <summary>A free-text note for every version (D16-2); null for none. Left out of the file when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
+
+    /// <summary>
+    /// Notes for one version only (D16-2), by version number. A version's own note shows instead of
+    /// <see cref="Note"/>. Null (and left out of the file) when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, string>? VersionNotes { get; set; }
+
     [JsonIgnore]
-    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0 && !BundleAccepted && !Hidden;
+    public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0 && !BundleAccepted && !Hidden
+        && Note is null && VersionNotes is not { Count: > 0 };
 }
 
 /// <summary>A tag and how many packages carry it.</summary>
@@ -147,6 +159,8 @@ public sealed class UserStore
                 if (data is null)
                     continue;
                 data.Tags = (data.Tags ?? []).Select(Normalize).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                data.Note = NormalizeNote(data.Note);
+                data.VersionNotes = TidyVersionNotes(data.VersionNotes);
                 packages[id] = data;
             }
             result.Value.Packages = packages;
@@ -547,6 +561,86 @@ public sealed class UserStore
         }
     }
 
+    /// <summary>
+    /// The note that shows on this version of the package (D16-2): the version's own note, else the
+    /// note for every version; null when there is none. A null version gets the note for every version.
+    /// </summary>
+    public string? Note(string? packageId, int? version) => Read(packageId, d => NoteOf(d, version));
+
+    /// <summary>Whether this version has a note of its own, rather than the note for every version.</summary>
+    public bool HasVersionNote(string? packageId, int? version) =>
+        version is { } v && Read(packageId, d => d.VersionNotes?.ContainsKey(v) == true);
+
+    /// <summary>The note for every version of the package; null when there is none.</summary>
+    public string? SharedNote(string? packageId) => Read(packageId, d => d.Note);
+
+    /// <summary>
+    /// Sets the note that shows on each package version and saves user.json at once (notes never go
+    /// through the pending queue). With <paramref name="versionOnly"/> (and a version), the note is
+    /// stored for that version only; otherwise it is the note for every version, and a version-only
+    /// note on that version is removed so the shared one shows. Empty text clears the note that
+    /// shows: the version's own note if it has one, else the note for every version.
+    /// </summary>
+    public void SetNote(IEnumerable<(string PackageId, int? Version)> targets, string? text, bool versionOnly = false)
+    {
+        var note = NormalizeNote(text);
+        var list = targets.Where(t => !string.IsNullOrEmpty(t.PackageId)).ToList();
+        if (list.Count == 0)
+            return;
+        var byId = list.GroupBy(t => t.PackageId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(t => t.Version).Distinct().ToList(), StringComparer.OrdinalIgnoreCase);
+        Update(byId.Keys, (id, d) =>
+        {
+            foreach (var version in byId[id])
+                SetNoteOn(d, version, note, versionOnly);
+        });
+    }
+
+    /// <summary>Clears the note that shows on each version (see <see cref="SetNote"/>).</summary>
+    public void ClearNote(IEnumerable<(string PackageId, int? Version)> targets) => SetNote(targets, null);
+
+    private static void SetNoteOn(PackageUserData d, int? version, string? note, bool versionOnly)
+    {
+        var hasOwn = version is { } v0 && d.VersionNotes?.ContainsKey(v0) == true;
+        if (note is null)
+        {
+            if (hasOwn)
+                d.VersionNotes!.Remove(version!.Value);
+            else
+                d.Note = null;
+        }
+        else if (versionOnly && version is { } v)
+        {
+            (d.VersionNotes ??= [])[v] = note;
+        }
+        else
+        {
+            d.Note = note;
+            if (hasOwn)
+                d.VersionNotes!.Remove(version!.Value);
+        }
+        if (d.VersionNotes is { Count: 0 })
+            d.VersionNotes = null;
+    }
+
+    private static string? NoteOf(PackageUserData d, int? version) =>
+        version is { } v && d.VersionNotes is { } notes && notes.TryGetValue(v, out var own) ? own : d.Note;
+
+    /// <summary>Trims a note and unifies line breaks; null when nothing is left. Inner spacing is kept.</summary>
+    public static string? NormalizeNote(string? note)
+    {
+        var text = (note ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        return text.Length == 0 ? null : text;
+    }
+
+    private static Dictionary<int, string>? TidyVersionNotes(Dictionary<int, string>? notes)
+    {
+        if (notes is null)
+            return null;
+        var tidy = notes.Select(n => (n.Key, Text: NormalizeNote(n.Value))).Where(n => n.Text is not null).ToDictionary(n => n.Key, n => n.Text!);
+        return tidy.Count == 0 ? null : tidy;
+    }
+
     /// <summary>Trims a tag and collapses runs of whitespace to one space.</summary>
     public static string Normalize(string? tag) =>
         string.Join(' ', (tag ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -576,7 +670,10 @@ public sealed class UserStore
     /// <see cref="Changed"/>. If the save fails the change stays in memory (and is saved with the
     /// next change) and the exception is passed on.
     /// </summary>
-    private void Update(IEnumerable<string> packageIds, Action<PackageUserData> change)
+    private void Update(IEnumerable<string> packageIds, Action<PackageUserData> change) =>
+        Update(packageIds, (_, data) => change(data));
+
+    private void Update(IEnumerable<string> packageIds, Action<string, PackageUserData> change)
     {
         var ids = packageIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (ids.Count == 0)
@@ -589,7 +686,7 @@ public sealed class UserStore
                 {
                     if (!_file.Packages.TryGetValue(id, out var data))
                         data = new PackageUserData();
-                    change(data);
+                    change(id, data);
                     if (data.IsEmpty)
                         _file.Packages.Remove(id);
                     else

@@ -37,6 +37,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string PresetColumn = "preset";
     public const string FavoriteColumn = "favorite";
     public const string RatingColumn = "rating";
+    public const string NoteColumn = "note";
 
     public const string GridMode = "grid";
     public const string ListMode = "list";
@@ -63,6 +64,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private readonly string _noun;
     private readonly UserStore? _user;
     private bool _favoritesOnly;
+    private bool _notesOnly;
+    private NoteEditorViewModel? _noteEditor;
     private bool _bloatOnly;
     private RatingFilterOption? _ratingFilter;
     private string? _tagFilter;
@@ -148,9 +151,13 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(HasSelectedCreator));
             OnPropertyChanged(nameof(DisableCreatorText));
             OnPropertyChanged(nameof(EnableCreatorText));
+            OnPropertyChanged(nameof(EditNoteText));
             UpdateSelectionTags();
             UpdateSelectionCollections();
             UpdateDetail();
+            // The editor above the list is for the packages it was opened on.
+            if (_noteEditor is not null && !_noteEditor.Rows.SequenceEqual(Selection.SelectedItems))
+                NoteEditor = null;
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         };
         CopyNamesCommand = new RelayCommand(
@@ -192,7 +199,72 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             p => AddToCollection(p as string ?? _collectionInput),
             p => CanMark && UserStore.Normalize(p as string ?? _collectionInput).Length > 0);
         RemoveFromCollectionCommand = new RelayCommand(p => RemoveFromCollection(p as string), p => CanMark && p is string);
+        EditNoteCommand = new RelayCommand(EditNote, () => CanMark);
+        ClearNoteCommand = new RelayCommand(ClearNote, () => CanMark && Selection.SelectedItems.Any(r => r.HasNote));
         RefreshCollections();
+    }
+
+    /// <summary>D16-2: opens the note editor above the list for the selected packages.</summary>
+    public ICommand EditNoteCommand { get; }
+
+    /// <summary>D16-2: clears the note that shows on each selected package.</summary>
+    public ICommand ClearNoteCommand { get; }
+
+    /// <summary>"Add note…" or "Edit note…", for the menu.</summary>
+    public string EditNoteText => Selection.SelectedItems.Any(r => r.HasNote) ? "Edit note\u2026" : "Add note\u2026";
+
+    /// <summary>The note editor above the list, opened from the context menu; null when closed.</summary>
+    public NoteEditorViewModel? NoteEditor
+    {
+        get => _noteEditor;
+        private set
+        {
+            if (SetProperty(ref _noteEditor, value))
+                OnPropertyChanged(nameof(IsNoteEditorOpen));
+        }
+    }
+
+    public bool IsNoteEditorOpen => _noteEditor is not null;
+
+    public void EditNote()
+    {
+        if (CanMark)
+            NoteEditor = NewNoteEditor(Selection.SelectedItems.ToList(), () => NoteEditor = null);
+    }
+
+    public void ClearNote()
+    {
+        if (CanMark)
+            SaveNote(Selection.SelectedItems.ToList(), null, false);
+    }
+
+    /// <summary>A note editor for these rows, for the detail pane (no close) or above the list.</summary>
+    public NoteEditorViewModel? NewNoteEditor(IReadOnlyList<PackageRowViewModel> rows, Action? close = null) =>
+        _user is null ? null : new NoteEditorViewModel(rows, SaveNote, close);
+
+    /// <summary>Saves at once (D16-2: notes never go through the queue); false, with a notice, when user.json couldn't be saved.</summary>
+    private bool SaveNote(IReadOnlyList<PackageRowViewModel> rows, string? note, bool versionOnly)
+    {
+        if (_user is null)
+            return false;
+        try
+        {
+            _user.SetNote(rows.Where(r => r.Record.PackageId is not null).Select(r => (r.Record.PackageId!, r.Version)).ToList(), note, versionOnly);
+            OnPropertyChanged(nameof(EditNoteText));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Notice = $"user.json couldn't be saved: {ex.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>Puts the user's note on a row: its version's own note, else the note for every version.</summary>
+    private void ApplyNote(PackageRowViewModel row)
+    {
+        var id = row.Record.PackageId;
+        row.SetNote(_user?.Note(id, row.Version), _user?.HasVersionNote(id, row.Version) == true);
     }
 
     /// <summary>What is typed in the collection box of the detail pane.</summary>
@@ -458,6 +530,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 row.IsDisabled = !row.IsInstalled && _user.Disabled(row.Record.FullName) is not null;
                 row.BundleAccepted = _user.BundleAccepted(id);
                 row.IsHidden = _user.IsHidden(id);
+                ApplyNote(row);
             }
         }
         RefreshTags();
@@ -465,9 +538,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         UpdateSelectionTags();
         UpdateSelectionCollections();
         RecountLocations();
-        if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn))
+        if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn) || Text.Equals(SortColumn, NoteColumn))
             Apply();
-        else if (LooksOnly || _favoritesOnly || _disabledOnly || _bloatOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
+        else if (LooksOnly || _favoritesOnly || _notesOnly || _searchText.Length > 0 || _disabledOnly || _bloatOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
             ApplyFilter();
     }
 
@@ -1068,6 +1141,17 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
+    /// <summary>Only packages with a note (D16-2).</summary>
+    public bool NotesOnly
+    {
+        get => _notesOnly;
+        set
+        {
+            if (SetProperty(ref _notesOnly, value))
+                FiltersChanged();
+        }
+    }
+
     /// <summary>The choices for the rating filter; the first, "Any", shows everything.</summary>
     public static IReadOnlyList<RatingFilterOption> RatingFilters { get; } =
     [
@@ -1140,7 +1224,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     public int ActiveFilterCount =>
         (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0)
-        + (_favoritesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0)
+        + (_favoritesOnly ? 1 : 0) + (_notesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0)
         + (_collectionFilter is not null ? 1 : 0) + (_disabledOnly ? 1 : 0) + (_bloatOnly ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
@@ -1381,6 +1465,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 if (_user is not null)
                     row.IsDisabled = !row.IsInstalled && _user.Disabled(record.FullName) is not null;
                 row.IsHidden = _user?.IsHidden(record.PackageId) ?? false;
+                ApplyNote(row);
                 _all.Add(row);
             }
         }
@@ -1524,6 +1609,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_favoritesOnly && !row.IsFavorite)
             return false;
+        if (_notesOnly && !row.HasNote)
+            return false;
         if (_disabledOnly && !row.IsDisabled)
             return false;
         if (_bloatOnly && !row.CanBeDebloated)
@@ -1580,6 +1667,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Chips.Add(new FilterChip("Archive: " + _archiveFilter.Name.ToLowerInvariant(), new RelayCommand(() => ArchiveFilter = ArchiveFilters[0])));
         if (_favoritesOnly)
             Chips.Add(new FilterChip("Favorites", new RelayCommand(() => FavoritesOnly = false)));
+        if (_notesOnly)
+            Chips.Add(new FilterChip("Has note", new RelayCommand(() => NotesOnly = false)));
         if (_disabledOnly)
             Chips.Add(new FilterChip("Archived by Var Manager", new RelayCommand(() => DisabledOnly = false)));
         if (_bloatOnly)
@@ -1594,7 +1683,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     private void ClearFilters()
     {
-        _missingOnly = _unreadableOnly = _favoritesOnly = _disabledOnly = _bloatOnly = false;
+        _missingOnly = _unreadableOnly = _favoritesOnly = _notesOnly = _disabledOnly = _bloatOnly = false;
+        OnPropertyChanged(nameof(NotesOnly));
         OnPropertyChanged(nameof(DisabledOnly));
         OnPropertyChanged(nameof(BloatOnly));
         _archiveFilter = null;
@@ -1794,6 +1884,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         // Favorites and the highest ratings first when ascending: that's what a click on the header is for.
         FavoriteColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.IsFavorite.CompareTo(a.IsFavorite)),
         RatingColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.Rating.CompareTo(a.Rating)),
+        // Packages with a note first, then by the note (D16-2).
+        NoteColumn => Comparer<PackageRowViewModel>.Create((a, b) =>
+            b.HasNote.CompareTo(a.HasNote) is var c && c != 0 ? c : Text.Compare(a.Note, b.Note)),
         _ => null,
     };
 

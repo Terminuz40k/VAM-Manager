@@ -56,6 +56,12 @@ public sealed class BridgeLook
     public List<string> Tags { get; set; } = [];
 
     public List<string> Collections { get; set; } = [];
+
+    /// <summary>
+    /// Your note on this version (D16-2): its own note, else the note for every version; null for none.
+    /// Added without a schema change; older plugins ignore it.
+    /// </summary>
+    public string? Note { get; set; }
 }
 
 /// <summary>One installed hair or clothing item as the plugin sees it (P7-1), from the Assets catalog (D15).</summary>
@@ -169,6 +175,7 @@ public static class BridgeExporter
                 Rating = user.Rating(id),
                 Tags = [.. user.Tags(id)],
                 Collections = [.. user.CollectionsOf(id)],
+                Note = user.Note(id, record.Version),
             });
         }
         return new BridgeIndexFile
