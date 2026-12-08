@@ -233,7 +233,13 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         var editor = _noteEditor;
         // Closed before saving: the save re-filters the list, which reports a selection change again.
         NoteEditor = null;
-        if (save && editor is { IsDirty: true })
+        if (!save || editor is not { IsDirty: true })
+            return;
+        // The box started empty because the packages had different notes: saving on the way out
+        // would replace them all, so only an explicit Save does that.
+        if (editor.IsMixed)
+            Notice = "Note not saved: the selected packages had different notes.";
+        else
             editor.Save();
     }
 

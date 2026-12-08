@@ -649,6 +649,9 @@ public sealed class UserStore
 
     private static string Key(int version) => version.ToString(CultureInfo.InvariantCulture);
 
+    private static bool IsPlainKey(string key) =>
+        int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version) && key == Key(version);
+
     /// <summary>Trims a note and unifies line breaks; null when nothing is left. Inner spacing is kept.</summary>
     public static string? NormalizeNote(string? note)
     {
@@ -665,18 +668,24 @@ public sealed class UserStore
         if (notes is null)
             return null;
         var tidy = new Dictionary<string, string>();
-        foreach (var (key, value) in notes)
+        var kept = notes.Select(n => (n.Key, Text: NormalizeNote(n.Value))).Where(n => n.Text is not null).ToList();
+        // Keys already written plainly ("2") first, so they keep their slot over "02" or " 2".
+        foreach (var (key, text) in kept.OrderBy(n => IsPlainKey(n.Key) ? 0 : 1))
         {
-            if (NormalizeNote(value) is not { } text)
-                continue;
-            if (int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version))
+            if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version))
             {
-                tidy[Key(version)] = text;
+                tidy[key] = text!;
+                warnings.Add($"{packageId}: version note under \"{key}\" skipped, it isn't a version number.");
+            }
+            else if (!tidy.ContainsKey(Key(version)))
+            {
+                tidy[Key(version)] = text!;
             }
             else
             {
-                tidy[key] = text;
-                warnings.Add($"{packageId}: version note under \"{key}\" skipped, it isn't a version number.");
+                // Two keys for the same version: the second is kept as it is, never shown, so nothing is lost.
+                tidy[key] = text!;
+                warnings.Add($"{packageId}: version note under \"{key}\" skipped, version {Key(version)} already has one.");
             }
         }
         return tidy.Count == 0 ? null : tidy;

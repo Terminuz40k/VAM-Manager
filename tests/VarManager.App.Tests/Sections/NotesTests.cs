@@ -276,6 +276,51 @@ public sealed class NotesTests : IDisposable
     }
 
     [Fact]
+    public void Leaving_an_editor_opened_on_different_notes_saves_nothing_and_says_so()
+    {
+        _user.SetNote([("Kestrel.Hana", 1)], "one");
+        _user.SetNote([("Velvet.Noor", 1)], "two");
+        Select("Hana", "Noor");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "would replace both";
+
+        Select("Bob");
+
+        Assert.False(_library.IsNoteEditorOpen);
+        Assert.Equal("one", _user.Note("Kestrel.Hana", 1));
+        Assert.Equal("two", _user.Note("Velvet.Noor", 1));
+        Assert.Contains("Note not saved", _library.Notice);
+
+        // The same with a filter hiding one of them; an explicit Save still replaces both.
+        Select("Hana", "Noor");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "would replace both";
+        _library.SearchText = "Hana";
+        Assert.Equal("two", _user.Note("Velvet.Noor", 1));
+
+        _library.SearchText = "";
+        Select("Hana", "Noor");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "both now";
+        _library.NoteEditor.SaveCommand.Execute(null);
+        Assert.Equal("both now", _user.Note("Velvet.Noor", 1));
+    }
+
+    [Fact]
+    public void Leaving_an_editor_opened_on_packages_with_the_same_note_saves()
+    {
+        _user.SetNote([("Kestrel.Hana", 1), ("Velvet.Noor", 1)], "same");
+        Select("Hana", "Noor");
+        _library.EditNote();
+        _library.NoteEditor!.Text = "same, edited";
+
+        Select("Bob");
+
+        Assert.Equal("same, edited", _user.Note("Kestrel.Hana", 1));
+        Assert.Equal("same, edited", _user.Note("Velvet.Noor", 1));
+    }
+
+    [Fact]
     public void A_filter_that_hides_an_edited_package_saves_and_closes_the_editor()
     {
         Select("Hana");

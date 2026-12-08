@@ -185,6 +185,31 @@ public class UserNoteTests : IDisposable
     }
 
     [Fact]
+    public void Two_keys_for_the_same_version_keep_both_notes()
+    {
+        Directory.CreateDirectory(DataFolder);
+        File.WriteAllText(Path.Combine(DataFolder, UserStore.FileName), """
+            { "schemaVersion": 1, "packages": {
+                "Kestrel.Hana": { "versionNotes": { "02": "zero two", "2": "plain two", " 2": "spaced two", "+3": "three" } } } }
+            """);
+
+        var store = Store();
+
+        // The plainly written key wins; "+3" alone becomes version 3.
+        Assert.Equal("plain two", store.Note("Kestrel.Hana", 2));
+        Assert.Equal("three", store.Note("Kestrel.Hana", 3));
+        Assert.Equal(2, store.LoadWarnings.Count(w => w.Contains("version 2 already has one")));
+
+        store.SetRating(["Kestrel.Hana"], 1);
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(DataFolder, UserStore.FileName)))!;
+        var notes = saved["packages"]!["Kestrel.Hana"]!["versionNotes"]!;
+        Assert.Equal("plain two", notes["2"]!.GetValue<string>());
+        Assert.Equal("zero two", notes["02"]!.GetValue<string>());
+        Assert.Equal("spaced two", notes[" 2"]!.GetValue<string>());
+        Assert.Equal("three", notes["3"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void Fields_from_a_newer_version_survive_a_load_and_save()
     {
         Directory.CreateDirectory(DataFolder);
