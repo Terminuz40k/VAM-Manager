@@ -104,7 +104,49 @@ public sealed class MeshLandmarks
                 _ => MeshLandmark.Point(rule.Name, side, MidlinePit(geometry, rule)),
             }).ToArray();
         }
+        Check(found, rules, geometry.Id);
         return new MeshLandmarks(found);
+    }
+
+    /// <summary>How far apart (cm) a left landmark and its mirrored right one may be.</summary>
+    public const float MirrorTolerance = 0.01f;
+
+    /// <summary>How far (cm) a midline landmark may be from x = 0.</summary>
+    public const float MidlineTolerance = 1f;
+
+    /// <summary>
+    /// Plausibility, so a wrong mesh or a misfound landmark fails here instead of producing masks in
+    /// the wrong place: each sided pair sits on its own side and mirrors the other, midline landmarks
+    /// sit near x = 0, and every landmark is above the ones its rule names in <c>above</c>.
+    /// </summary>
+    private static void Check(Dictionary<string, MeshLandmark[]> found, MaskRuleSet rules, string mesh)
+    {
+        foreach (var (name, landmarks) in found.OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            if (landmarks.Length == 2)
+            {
+                var (left, right) = (landmarks[0].Center, landmarks[1].Center);
+                if (!(left.X > 0 && right.X < 0))
+                    throw new InvalidOperationException($"Landmark '{name}' on mesh '{mesh}': the left one isn't on the left (+x) or the right one isn't on the right.");
+                var mirrored = new Vector3(-right.X, right.Y, right.Z);
+                if (!(Vector3.Distance(left, mirrored) <= MirrorTolerance))
+                    throw new InvalidOperationException(FormattableString.Invariant($"Landmark '{name}' on mesh '{mesh}': left and right don't mirror each other ({Vector3.Distance(left, mirrored):0.###} cm apart). Is this a symmetric G2F mesh?"));
+            }
+            else if (!(MathF.Abs(landmarks[0].Center.X) <= MidlineTolerance))
+            {
+                throw new InvalidOperationException(FormattableString.Invariant($"Landmark '{name}' on mesh '{mesh}' is {MathF.Abs(landmarks[0].Center.X):0.##} cm off the midline (at most {MidlineTolerance})."));
+            }
+        }
+        foreach (var rule in rules.Landmarks.Values)
+        {
+            foreach (var below in rule.Above)
+            {
+                var y = found[rule.Name].Min(l => l.Center.Y);
+                var other = found[below].Max(l => l.Center.Y);
+                if (!(y > other))
+                    throw new InvalidOperationException($"Landmark '{rule.Name}' on mesh '{mesh}' should be above '{below}' but isn't.");
+            }
+        }
     }
 
     private static Vector3 Position(DsfGeometry g, int v) => new(g.Positions[3 * v], g.Positions[3 * v + 1], g.Positions[3 * v + 2]);
@@ -245,6 +287,9 @@ public sealed class MeshLandmarks
         return new MeshLandmark(rule.Name, side, best.Center, starts, ends);
     }
 
+    /// <summary>The shallowest dent (cm) that counts as the navel: less is the belly's own unevenness.</summary>
+    public const float MinPitDepth = 0.1f;
+
     private static Vector3 MidlinePit(DsfGeometry geometry, LandmarkRule rule)
     {
         if (rule.PolygonGroups.Count == 0)
@@ -303,8 +348,8 @@ public sealed class MeshLandmarks
                 best = v;
             }
         }
-        if (best < 0 || !(bestDepth > 0))
-            throw new InvalidOperationException($"Landmark '{rule.Name}': no dent on the front midline of polygon groups {string.Join(", ", rule.PolygonGroups)}.");
+        if (best < 0 || !(bestDepth >= MinPitDepth))
+            throw new InvalidOperationException(FormattableString.Invariant($"Landmark '{rule.Name}': no dent at least {MinPitDepth} cm deep on the front midline of polygon groups {string.Join(", ", rule.PolygonGroups)}."));
         return Position(geometry, best);
     }
 }

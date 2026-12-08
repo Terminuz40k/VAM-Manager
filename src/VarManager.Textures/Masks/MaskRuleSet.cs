@@ -16,8 +16,9 @@ namespace VarManager.Textures.Masks;
 /// <param name="Midline">midlinePit: how far from x = 0 (cm) a vertex may be and still count as midline.</param>
 /// <param name="Inner">midlinePit: neighbours closer than this (cm, along y) are part of the pit.</param>
 /// <param name="Outer">midlinePit: neighbours farther than this (cm, along y) are ignored.</param>
+/// <param name="Above">Landmarks this one must be above on the mesh (a plausibility check when it's found).</param>
 public sealed record LandmarkRule(string Name, string Method, bool Sided, IReadOnlyList<string> Groups,
-    IReadOnlyList<string> PolygonGroups, float Midline, float Inner, float Outer)
+    IReadOnlyList<string> PolygonGroups, float Midline, float Inner, float Outer, IReadOnlyList<string> Above)
 {
     /// <summary>The centroid of the groups' vertices (per side when sided).</summary>
     public const string GroupCentroid = "groupCentroid";
@@ -98,7 +99,10 @@ public sealed class MaskRuleSet
     public string Hash { get; }
 
     /// <summary>The rules shipped with the library.</summary>
-    public static MaskRuleSet Default { get; } = LoadDefault();
+    public static MaskRuleSet Default => DefaultRules.Value;
+
+    // Lazy: loading uses the static key tables below, which a field initializer here would run before.
+    private static readonly Lazy<MaskRuleSet> DefaultRules = new(LoadDefault);
 
     /// <summary>
     /// The rule for a mask name: the rule itself, or a sided rule's half (<c>brow_search_L</c>).
@@ -138,28 +142,34 @@ public sealed class MaskRuleSet
         return Load(stream, "region-masks.json");
     }
 
+    /// <summary>A rule file; its tiles must be tiles of the default VaM tile table.</summary>
     public static MaskRuleSet Load(string path)
     {
         using var stream = File.OpenRead(path);
         return Load(stream, path);
     }
 
-    public static MaskRuleSet Load(Stream stream, string name)
+    /// <param name="tiles">The tile names a mask may name; null means the default VaM tile table's tiles.</param>
+    public static MaskRuleSet Load(Stream stream, string name, IReadOnlyCollection<string>? tiles = null)
     {
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
         var bytes = copy.ToArray();
+        tiles ??= Uv.VamTileTable.Default.Tiles.Select(t => t.Name).ToArray();
         try
         {
             using var document = JsonDocument.Parse(bytes, Options);
             var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new FormatException("the file is not a JSON object");
+            CheckKeys(root, RootKeys, "the file");
             var landmarks = new Dictionary<string, LandmarkRule>(StringComparer.OrdinalIgnoreCase);
-            foreach (var property in root.GetProperty("landmarks").EnumerateObject())
+            foreach (var property in Required(root, "landmarks", JsonValueKind.Object, "the file").EnumerateObject())
                 landmarks.Add(property.Name, ParseLandmark(property.Name, property.Value));
 
             var masks = new List<MaskRule>();
-            foreach (var mask in root.GetProperty("masks").EnumerateArray())
-                masks.Add(ParseMask(mask));
+            foreach (var mask in Required(root, "masks", JsonValueKind.Array, "the file").EnumerateArray())
+                masks.Add(ParseMask(mask, tiles));
             if (masks.Count == 0)
                 throw new FormatException("no masks");
             if (masks.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -175,9 +185,52 @@ public sealed class MaskRuleSet
         }
     }
 
+    private static readonly string[] RootKeys = ["schemaVersion", "about", "landmarks", "masks"];
+    private static readonly string[] LandmarkKeys = ["method", "sided", "groups", "polygonGroups", "midline", "inner", "outer", "above", "about"];
+    private static readonly string[] MaskKeys = ["name", "tiles", "sided", "feather", "regions", "exclude", "skip", "about"];
+
+    /// <summary>Per condition kind, the keys it may carry (the kind's own key first).</summary>
+    private static readonly Dictionary<string, string[]> ConditionKeys = new()
+    {
+        [MaskCondition.Group] = [MaskCondition.Group, "grow"],
+        [MaskCondition.Near] = [MaskCondition.Near, "radius"],
+        [MaskCondition.Box] = [MaskCondition.Box, "lateral", "up", "forward"],
+        [MaskCondition.Halfspace] = [MaskCondition.Halfspace, "normal", "offset"],
+        [MaskCondition.Mask] = [MaskCondition.Mask],
+    };
+
+    /// <summary>A misspelt key would silently fall back to a default: refuse every key the format doesn't know.</summary>
+    private static void CheckKeys(JsonElement e, IReadOnlyCollection<string> known, string where)
+    {
+        foreach (var property in e.EnumerateObject())
+        {
+            if (!known.Contains(property.Name, StringComparer.Ordinal))
+                throw new FormatException($"{where}: unknown key '{property.Name}' (known: {string.Join(", ", known)})");
+        }
+    }
+
+    private static JsonElement Required(JsonElement e, string property, JsonValueKind kind, string where)
+    {
+        if (!e.TryGetProperty(property, out var value))
+            throw new FormatException($"{where} has no '{property}'");
+        if (value.ValueKind != kind)
+            throw new FormatException($"{where}: '{property}' should be a JSON {kind.ToString().ToLowerInvariant()}");
+        return value;
+    }
+
     /// <summary>Every landmark and mask a rule names exists, and mask references don't loop.</summary>
     private void Validate()
     {
+        foreach (var landmark in Landmarks.Values)
+        {
+            foreach (var above in landmark.Above)
+            {
+                if (!Landmarks.ContainsKey(above))
+                    throw new FormatException($"landmark {landmark.Name}: 'above' names unknown landmark '{above}'");
+                if (string.Equals(above, landmark.Name, StringComparison.OrdinalIgnoreCase))
+                    throw new FormatException($"landmark {landmark.Name} can't be above itself");
+            }
+        }
         foreach (var mask in Masks)
         {
             foreach (var condition in mask.Regions.Concat(mask.Exclude).SelectMany(r => r))
@@ -205,24 +258,52 @@ public sealed class MaskRuleSet
 
     private static LandmarkRule ParseLandmark(string name, JsonElement e)
     {
-        var method = String(e, "method") ?? throw new FormatException($"landmark {name} has no method");
+        var where = $"landmark {name}";
+        if (e.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"{where} should be a JSON object");
+        CheckKeys(e, LandmarkKeys, where);
+        var method = String(e, "method") ?? throw new FormatException($"{where} has no method");
         if (method is not (LandmarkRule.GroupCentroid or LandmarkRule.Opening or LandmarkRule.MidlinePit))
-            throw new FormatException($"landmark {name}: unknown method '{method}'");
-        return new LandmarkRule(name, method, Bool(e, "sided"), Strings(e, "groups"), Strings(e, "polygonGroups"),
-            Number(e, "midline", 1f), Number(e, "inner", 1.5f), Number(e, "outer", 4f));
+            throw new FormatException($"{where}: unknown method '{method}'");
+        var midline = Number(e, "midline", 1f, where);
+        var inner = Number(e, "inner", 1.5f, where);
+        var outer = Number(e, "outer", 4f, where);
+        if (!(midline > 0))
+            throw new FormatException($"{where}: midline must be more than 0 cm");
+        if (!(inner >= 0 && inner < outer))
+            throw new FormatException($"{where}: inner and outer must satisfy 0 <= inner < outer");
+        var groups = Strings(e, "groups");
+        var polygonGroups = Strings(e, "polygonGroups");
+        if (method == LandmarkRule.MidlinePit ? polygonGroups.Length == 0 : groups.Length == 0)
+            throw new FormatException($"{where}: {method} needs {(method == LandmarkRule.MidlinePit ? "polygonGroups" : "groups")}");
+        return new LandmarkRule(name, method, Bool(e, "sided", where), groups, polygonGroups, midline, inner, outer, Strings(e, "above"));
     }
 
-    private static MaskRule ParseMask(JsonElement e)
+    private static MaskRule ParseMask(JsonElement e, IReadOnlyCollection<string> knownTiles)
     {
+        if (e.ValueKind != JsonValueKind.Object)
+            throw new FormatException("a mask should be a JSON object");
         var name = String(e, "name") ?? throw new FormatException("a mask has no name");
         if (name.Length == 0 || name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '_')))
             throw new FormatException($"mask name '{name}': use letters, digits and _ only");
+        var where = $"mask {name}";
+        CheckKeys(e, MaskKeys, where);
+        var tiles = Strings(e, "tiles");
+        if (tiles.Length == 0)
+            throw new FormatException($"{where} names no tiles");
+        foreach (var tile in tiles)
+        {
+            if (!knownTiles.Contains(tile, StringComparer.OrdinalIgnoreCase))
+                throw new FormatException($"{where}: unknown tile '{tile}' (tiles: {string.Join(", ", knownTiles)})");
+        }
+        var feather = Number(e, "feather", 0f, where);
+        if (!(feather >= 0))
+            throw new FormatException($"{where}: feather must be 0 cm or more");
         var regions = Regions(e, "regions", name);
         var skip = String(e, "skip");
         if (regions.Count == 0 && skip is null)
-            throw new FormatException($"mask {name} has no regions");
-        return new MaskRule(name, Strings(e, "tiles"), Bool(e, "sided"), Number(e, "feather", 0f), regions,
-            Regions(e, "exclude", name), skip, String(e, "about"));
+            throw new FormatException($"{where} has no regions");
+        return new MaskRule(name, tiles, Bool(e, "sided", where), feather, regions, Regions(e, "exclude", name), skip, String(e, "about"));
     }
 
     private static List<MaskCondition[]> Regions(JsonElement e, string property, string mask)
@@ -230,8 +311,12 @@ public sealed class MaskRuleSet
         var result = new List<MaskCondition[]>();
         if (!e.TryGetProperty(property, out var regions))
             return result;
+        if (regions.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"mask {mask}: {property} is a list of regions");
         foreach (var region in regions.EnumerateArray())
         {
+            if (region.ValueKind != JsonValueKind.Array)
+                throw new FormatException($"mask {mask}: a region is a list of conditions");
             var conditions = region.EnumerateArray().Select(c => ParseCondition(c, mask)).ToArray();
             if (conditions.Length == 0)
                 throw new FormatException($"mask {mask}: an empty region");
@@ -242,55 +327,107 @@ public sealed class MaskRuleSet
 
     private static MaskCondition ParseCondition(JsonElement e, string mask)
     {
-        if (e.TryGetProperty(MaskCondition.Group, out _))
+        var where = $"mask {mask}";
+        if (e.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"{where}: a condition should be a JSON object");
+        var kinds = ConditionKeys.Keys.Where(k => e.TryGetProperty(k, out _)).ToList();
+        if (kinds.Count == 0)
+            throw new FormatException($"{where}: a condition needs one of group, near, box, halfspace or mask");
+        if (kinds.Count > 1)
+            throw new FormatException($"{where}: a condition has one kind, not {string.Join(" and ", kinds)}");
+        var kind = kinds[0];
+        CheckKeys(e, ConditionKeys[kind], $"{where}, {kind} condition");
+
+        switch (kind)
         {
-            return new MaskCondition(MaskCondition.Group, Strings(e, MaskCondition.Group), Number(e, "grow", 0f), null, 0,
-                [null, null, null], [0, 0, 0], 0, null);
+            case MaskCondition.Group:
+            {
+                var grow = Number(e, "grow", 0f, where);
+                if (!(grow >= 0))
+                    throw new FormatException($"{where}: grow must be 0 cm or more");
+                var groups = Strings(e, MaskCondition.Group);
+                if (groups.Length == 0)
+                    throw new FormatException($"{where}: a group condition names no groups");
+                return new MaskCondition(MaskCondition.Group, groups, grow, null, 0, [null, null, null], [0, 0, 0], 0, null);
+            }
+            case MaskCondition.Near:
+            {
+                var radius = Number(e, "radius", 0f, where);
+                if (!(radius >= 0))
+                    throw new FormatException($"{where}: radius must be 0 cm or more");
+                return new MaskCondition(MaskCondition.Near, [], 0, Name(e, kind, where), radius, [null, null, null], [0, 0, 0], 0, null);
+            }
+            case MaskCondition.Box:
+            {
+                var ranges = new[] { Range(e, "lateral", where), Range(e, "up", where), Range(e, "forward", where) };
+                if (ranges.All(r => r is null))
+                    throw new FormatException($"{where}: a box needs at least one of lateral, up or forward");
+                return new MaskCondition(MaskCondition.Box, [], 0, Name(e, kind, where), 0, ranges, [0, 0, 0], 0, null);
+            }
+            case MaskCondition.Halfspace:
+            {
+                var normal = Floats(e, "normal", where);
+                if (normal.Length != 3)
+                    throw new FormatException($"{where}: a halfspace normal is [lateral, up, forward]");
+                var length = MathF.Sqrt(normal.Sum(v => v * v));
+                if (!(length > 0) || !float.IsFinite(length))
+                    throw new FormatException($"{where}: a halfspace normal can't be zero");
+                return new MaskCondition(MaskCondition.Halfspace, [], 0, Name(e, kind, where), 0, [null, null, null],
+                    normal.Select(v => v / length).ToArray(), Number(e, "offset", 0f, where), null);
+            }
+            default:
+                return new MaskCondition(MaskCondition.Mask, [], 0, null, 0, [null, null, null], [0, 0, 0], 0, Name(e, kind, where));
         }
-        if (String(e, MaskCondition.Near) is { } near)
-            return new MaskCondition(MaskCondition.Near, [], 0, near, Number(e, "radius", 0f), [null, null, null], [0, 0, 0], 0, null);
-        if (String(e, MaskCondition.Box) is { } box)
-        {
-            var ranges = new[] { Range(e, "lateral", mask), Range(e, "up", mask), Range(e, "forward", mask) };
-            return new MaskCondition(MaskCondition.Box, [], 0, box, 0, ranges, [0, 0, 0], 0, null);
-        }
-        if (String(e, MaskCondition.Halfspace) is { } plane)
-        {
-            var normal = Floats(e, "normal");
-            if (normal.Length != 3)
-                throw new FormatException($"mask {mask}: a halfspace normal is [lateral, up, forward]");
-            var length = MathF.Sqrt(normal.Sum(v => v * v));
-            if (!(length > 0))
-                throw new FormatException($"mask {mask}: a halfspace normal can't be zero");
-            return new MaskCondition(MaskCondition.Halfspace, [], 0, plane, 0, [null, null, null],
-                normal.Select(v => v / length).ToArray(), Number(e, "offset", 0f), null);
-        }
-        if (String(e, MaskCondition.Mask) is { } other)
-            return new MaskCondition(MaskCondition.Mask, [], 0, null, 0, [null, null, null], [0, 0, 0], 0, other);
-        throw new FormatException($"mask {mask}: a condition needs one of group, near, box, halfspace or mask");
     }
 
-    private static float[]? Range(JsonElement e, string property, string mask)
+    private static string Name(JsonElement e, string kind, string where) =>
+        String(e, kind) is { Length: > 0 } value ? value : throw new FormatException($"{where}: '{kind}' should name a {(kind == MaskCondition.Mask ? "mask" : "landmark")}");
+
+    private static float[]? Range(JsonElement e, string property, string where)
     {
         if (!e.TryGetProperty(property, out _))
             return null;
-        var values = Floats(e, property);
+        var values = Floats(e, property, where);
         if (values.Length != 2 || values[0] > values[1])
-            throw new FormatException($"mask {mask}: {property} is [min, max]");
+            throw new FormatException($"{where}: {property} is [min, max]");
         return values;
     }
 
     private static string? String(JsonElement e, string property) =>
         e.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static bool Bool(JsonElement e, string property) =>
-        e.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
+    private static bool Bool(JsonElement e, string property, string where)
+    {
+        if (!e.TryGetProperty(property, out var value))
+            return false;
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new FormatException($"{where}: {property} is true or false"),
+        };
+    }
 
-    private static float Number(JsonElement e, string property, float fallback) =>
-        e.TryGetProperty(property, out var value) ? value.GetSingle() : fallback;
+    private static float Number(JsonElement e, string property, float fallback, string where)
+    {
+        if (!e.TryGetProperty(property, out var value))
+            return fallback;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetSingle(out var number) || !float.IsFinite(number))
+            throw new FormatException($"{where}: {property} should be a finite number");
+        return number;
+    }
 
-    private static float[] Floats(JsonElement e, string property) =>
-        e.TryGetProperty(property, out var value) ? value.EnumerateArray().Select(v => v.GetSingle()).ToArray() : [];
+    private static float[] Floats(JsonElement e, string property, string where)
+    {
+        if (!e.TryGetProperty(property, out var value))
+            return [];
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{where}: {property} should be a list of numbers");
+        return value.EnumerateArray().Select(v =>
+            v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out var f) && float.IsFinite(f)
+                ? f
+                : throw new FormatException($"{where}: {property} should be a list of finite numbers")).ToArray();
+    }
 
     private static string[] Strings(JsonElement e, string property)
     {
@@ -298,6 +435,8 @@ public sealed class MaskRuleSet
             return [];
         if (value.ValueKind == JsonValueKind.String)
             return [value.GetString()!];
-        return value.EnumerateArray().Select(v => v.GetString() ?? throw new FormatException($"{property}: not a string")).ToArray();
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{property}: a name or a list of names");
+        return value.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String ? v.GetString()! : throw new FormatException($"{property}: not a string")).ToArray();
     }
 }

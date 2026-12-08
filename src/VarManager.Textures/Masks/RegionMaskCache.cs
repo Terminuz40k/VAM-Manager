@@ -11,7 +11,7 @@ namespace VarManager.Textures.Masks;
 /// <remarks>
 /// The <see cref="CacheFile"/> format the UV caches use (SHA-256 of the payload, full key inside,
 /// any failure while loading is a miss and the mask is generated again). The key holds the .dsf
-/// files' identity (path, size, time), the rule file's hash, the tile and resolution and the mask
+/// files' identity (path, size, time), the rule file's hash, the tile, the whole tile table, the resolution and the mask
 /// name, so a tuned rule or a replaced file is a miss. The values are stored as raw floats: a hit
 /// gives exactly what generating would, so job outputs stay byte-identical either way. A hit reads
 /// no .dsf file. The folder may not overlap a .dsf file's folder in either direction.
@@ -63,7 +63,9 @@ public sealed class RegionMaskCache
     internal string PathFor(UvMapSource source, VamTile tile, int resolution, string mask, MaskRuleSet rules, out string key)
     {
         CacheFile.CheckFolder(Folder, [source.GeometryPath, source.UvSetPath]);
-        key = $"v{FormatVersion}|{source.Identity}|{rules.Hash}|{tile.Signature}|{resolution}|{mask.ToLowerInvariant()}";
+        // The skin groups (for finding openings) come from every tile of the default table, so all of it is in the key.
+        var table = string.Join(";", VamTileTable.Default.Tiles.Select(t => t.Signature));
+        key = $"v{FormatVersion}|{source.Identity}|{rules.Hash}|{tile.Signature}|{table}|{resolution}|{mask.ToLowerInvariant()}";
         var safe = string.Concat($"{tile.Name}-{mask}".Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
         return Path.Combine(Folder, $"mask-{safe}-{resolution}-{CacheFile.KeyHash(key)}.bin");
     }

@@ -19,7 +19,7 @@ public class RegionMaskTests
     });
 
     private static MaskRuleSet Rules() =>
-        MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(SyntheticBody.Rules)), "synthetic-rules.json");
+        MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(SyntheticBody.Rules)), "synthetic-rules.json", ["body"]);
 
     private static float At(float[] mask, float x, float y)
     {
@@ -55,13 +55,38 @@ public class RegionMaskTests
         }
     }
 
+    private const string Nipple = """ "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Nipples" ] } """;
+    private const string Navel = """ "navel": { "method": "midlinePit", "polygonGroups": [ "abdomen" ] """;
+
     [Theory]
-    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "regions": [ [ { "near": "nowhere", "radius": 1 } ] ] } ] }""", "unknown landmark")]
-    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "regions": [ [ { "mask": "b" } ] ] }, { "name": "b", "regions": [ [ { "mask": "a" } ] ] } ] }""", "refers to itself")]
-    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "regions": [ [ { "box": "x", "up": [ 2, 1 ] } ] ] } ] }""", "[min, max]")]
-    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "regions": [ [ { "radius": 1 } ] ] } ] }""", "needs one of")]
-    [InlineData("""{ "landmarks": { "x": { "method": "guess" } }, "masks": [ { "name": "a", "regions": [ [ { "group": "A" } ] ] } ] }""", "unknown method")]
-    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a b", "regions": [ [ { "group": "A" } ] ] } ] }""", "letters, digits")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "near": "nowhere", "radius": 1 } ] ] } ] }""", "unknown landmark")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "mask": "b" } ] ] }, { "name": "b", "tiles": [ "torso" ], "regions": [ [ { "mask": "a" } ] ] } ] }""", "refers to itself")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "box": "x", "up": [ 2, 1 ] } ] ] } ] }""", "[min, max]")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "radius": 1 } ] ] } ] }""", "needs one of")]
+    [InlineData("""{ "landmarks": { "x": { "method": "guess" } }, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "unknown method")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a b", "tiles": [ "torso" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "letters, digits")]
+    // Ranges: feather, grow and radius at least 0; midline more than 0; 0 <= inner < outer.
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "feather": -1, "regions": [ [ { "group": "A" } ] ] } ] }""", "feather")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A", "grow": -0.5 } ] ] } ] }""", "grow")]
+    [InlineData("""{ "landmarks": {""" + Nipple + """}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "near": "nipple", "radius": -2 } ] ] } ] }""", "radius")]
+    [InlineData("""{ "landmarks": {""" + Navel + """, "midline": 0 } }, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "midline")]
+    [InlineData("""{ "landmarks": {""" + Navel + """, "inner": 4, "outer": 4 } }, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "inner < outer")]
+    [InlineData("""{ "landmarks": {""" + Navel + """, "inner": -1 } }, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "inner < outer")]
+    // Tiles must exist; every mask names one.
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "tors" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "unknown tile 'tors'")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "regions": [ [ { "group": "A" } ] ] } ] }""", "names no tiles")]
+    // Misspelt keys anywhere are refused, not silently defaulted.
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "fether": 1, "regions": [ [ { "group": "A" } ] ] } ] }""", "unknown key 'fether'")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A", "grwo": 1 } ] ] } ] }""", "unknown key 'grwo'")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A", "radius": 1 } ] ] } ] }""", "unknown key 'radius'")]
+    [InlineData("""{ "landmarks": {""" + Navel + """, "outter": 5 } }, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "unknown key 'outter'")]
+    [InlineData("""{ "landmark": {}, "masks": [] }""", "unknown key 'landmark'")]
+    // One kind per condition.
+    [InlineData("""{ "landmarks": {""" + Nipple + """}, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A", "near": "nipple" } ] ] } ] }""", "one kind")]
+    // Landmark order references must exist.
+    [InlineData("""{ "landmarks": { "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Nipples" ], "above": [ "navel" ] } }, "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "group": "A" } ] ] } ] }""", "unknown landmark 'navel'")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "sided": "yes", "regions": [ [ { "group": "A" } ] ] } ] }""", "true or false")]
+    [InlineData("""{ "landmarks": {}, "masks": [ { "name": "a", "tiles": [ "torso" ], "feather": "1", "regions": [ [ { "group": "A" } ] ] } ] }""", "finite number")]
     public void Rules_RejectBadFiles(string json, string message)
     {
         var e = Assert.Throws<FormatException>(() => MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(json)), "bad.json"));
@@ -96,7 +121,7 @@ public class RegionMaskTests
         var (geometry, _) = SyntheticBody.Load();
         var rules = MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes("""
             { "landmarks": { "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Areolae" ] } },
-              "masks": [ { "name": "a", "regions": [ [ { "near": "nipple", "radius": 1 } ] ] } ] }
+              "masks": [ { "name": "a", "tiles": [ "torso" ], "regions": [ [ { "near": "nipple", "radius": 1 } ] ] } ] }
             """)), "r.json");
         var e = Assert.Throws<InvalidOperationException>(() => new RegionMaskGenerator(geometry, rules, SyntheticBody.SkinGroups));
         Assert.Contains("Areolae", e.Message);
@@ -350,6 +375,105 @@ public class RegionMaskTests
         Assert.Equal(generated[0], hit[0]);
         Assert.False(cache.Contains(fresh, SyntheticBody.Tile, 64, "nipples", rules));
         Assert.Throws<InvalidOperationException>(() => new RegionMaskCache(dir.File("daz")).Contains(fresh, SyntheticBody.Tile, 64, "areola", rules));
+    }
+
+    private static MaskRuleSet LandmarkRules(string landmarks) => MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(
+        "{ \"landmarks\": { " + landmarks + " }, \"masks\": [ { \"name\": \"a\", \"tiles\": [ \"body\" ], \"regions\": [ [ { \"group\": \"Torso\" } ] ] } ] }")),
+        "landmarks.json", ["body"]);
+
+    [Theory]
+    [InlineData(""" "eyeball": { "method": "groupCentroid", "sided": true, "groups": [ "Sclera" ] } """, 0.5f, 0.6f, "don't mirror")]
+    [InlineData(""" "eyes": { "method": "groupCentroid", "groups": [ "Sclera" ] } """, 3f, 0.6f, "off the midline")]
+    [InlineData(""" "navel": { "method": "midlinePit", "polygonGroups": [ "abdomen" ] } """, 0f, 0.05f, "at least 0.1 cm deep")]
+    [InlineData(""" "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Nipples" ], "above": [ "eye" ] }, "eye": { "method": "opening", "sided": true, "groups": [ "Sclera" ] } """, 0f, 0.6f, "should be above 'eye'")]
+    public void Landmarks_ImplausibleOnesAreRefused_NamingTheLandmark(string landmarks, float rightEyeShift, float navelDepth, string message)
+    {
+        var (geometry, _) = SyntheticBody.Load(rightEyeShift, navelDepth);
+        var e = Assert.Throws<InvalidOperationException>(() => new RegionMaskGenerator(geometry, LandmarkRules(landmarks), SyntheticBody.SkinGroups));
+        Assert.Contains(message, e.Message);
+        Assert.Contains("Landmark '", e.Message);
+    }
+
+    [Fact]
+    public void Landmarks_PlausibleOnesPass()
+    {
+        var (geometry, _) = SyntheticBody.Load();
+        var rules = LandmarkRules("""
+            "navel": { "method": "midlinePit", "polygonGroups": [ "abdomen" ] },
+            "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Nipples" ], "above": [ "navel" ] },
+            "eye": { "method": "opening", "sided": true, "groups": [ "Sclera" ], "above": [ "nipple", "navel" ] }
+            """);
+        Assert.Equal(5, new RegionMaskGenerator(geometry, rules, SyntheticBody.SkinGroups).Landmarks.All.Count());
+    }
+
+    [Fact]
+    public void ManualMaskStore_NamesNeverShareAFolder_AndCantClimbOut()
+    {
+        using var dir = new TempDir();
+        var store = new ManualMaskStore(dir.File("masks"));
+        var paint = PlanarImage.FromPlanes(4, 4, Enumerable.Repeat(1f, 16).ToArray());
+
+        // Punctuation, spaces and non-ASCII letters all become _: the hash keeps the folders apart.
+        var names = new[] { "Base Female", "Base_Female", "Base.Female", "B\u00e4se Female", "B\u00f6se Female" };
+        var paths = names.Select(n => store.Save(n, null, "face", "lips", ManualMaskOp.Add, paint).Path).ToList();
+        Assert.Equal(names.Length, paths.Select(p => Path.GetDirectoryName(Path.GetDirectoryName(p))).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        foreach (var name in names)
+            Assert.Single(store.For(name, null, "face", "lips"));
+        // The same name in another case is the same folder (as on Windows).
+        Assert.Single(store.For("BASE FEMALE", null, "face", "lips"));
+
+        // Nothing climbs out of the store, whatever the names.
+        foreach (var hostile in new[] { "..", "../..", "..\\..\\x", "C:\\Windows", "/etc" })
+        {
+            var stored = store.Save("uv", hostile, hostile, "lips", ManualMaskOp.Add, paint);
+            Assert.StartsWith(store.Folder + Path.DirectorySeparatorChar, Path.GetFullPath(stored.Path));
+        }
+        Assert.Throws<ArgumentException>(() => store.Save("uv", null, "face", "../lips", ManualMaskOp.Add, paint));
+        Assert.Throws<ArgumentException>(() => store.Save(" ", null, "face", "lips", ManualMaskOp.Add, paint));
+    }
+
+    [Fact]
+    public void ManualMaskStore_DamagedPainting_FallsBackToBak_ThenNamesTheFile()
+    {
+        using var dir = new TempDir();
+        var store = new ManualMaskStore(dir.File("masks"));
+        var n = 4;
+        var first = PlanarImage.FromPlanes(n, n, Enumerable.Range(0, n * n).Select(i => i < 8 ? 1f : 0f).ToArray());
+        var second = PlanarImage.FromPlanes(n, n, Enumerable.Repeat(1f, n * n).ToArray());
+        store.Save("uv", null, "face", "lips", ManualMaskOp.Add, first);
+        var stored = store.Save("uv", null, "face", "lips", ManualMaskOp.Add, second); // first is now the .bak
+
+        File.WriteAllBytes(stored.Path, [0x89, 0x50, 0x4e, 0x47, 1, 2, 3]); // a broken PNG
+        var mask = store.Apply(new float[n * n], n, "uv", null, "face", "lips", out var applied);
+        Assert.Equal(8, mask.Count(v => v == 1f)); // the previous painting
+        var used = Assert.Single(applied);
+        Assert.True(used.FromBackup);
+        Assert.EndsWith(".bak", used.File);
+        Assert.Equal(64, used.Sha256.Length);
+
+        File.WriteAllBytes(stored.Path + ".bak", [1, 2, 3]);
+        var e = Assert.Throws<InvalidDataException>(() => store.Apply(new float[n * n], n, "uv", null, "face", "lips"));
+        Assert.Contains(stored.Path, e.Message);
+    }
+
+    [Fact]
+    public void ManualMaskStore_OpChange_LeavesOnePainting_AndNoTempFiles()
+    {
+        using var dir = new TempDir();
+        var store = new ManualMaskStore(dir.File("masks"));
+        var paint = PlanarImage.FromPlanes(4, 4, Enumerable.Repeat(1f, 16).ToArray());
+        var add = store.Save("uv", null, "face", "lips", ManualMaskOp.Add, paint);
+        var subtract = store.Save("uv", null, "face", "lips", ManualMaskOp.Subtract, paint);
+
+        Assert.Equal(ManualMaskOp.Subtract, Assert.Single(store.For("uv", null, "face", "lips")).Op);
+        Assert.True(File.Exists(subtract.Path));
+        Assert.False(File.Exists(add.Path));
+        Assert.True(File.Exists(add.Path + ".bak"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(add.Path)!, "*.tmp"));
+
+        // A save that fails (a one-plane check here) leaves the store as it was.
+        Assert.Throws<ArgumentException>(() => store.Save("uv", null, "face", "lips", ManualMaskOp.Add, new PlanarImage(4, 4, 3)));
+        Assert.Equal(ManualMaskOp.Subtract, Assert.Single(store.For("uv", null, "face", "lips")).Op);
     }
 
     private static double Iou(float[] a, float[] b)

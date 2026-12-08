@@ -28,8 +28,8 @@ internal static class SyntheticBody
 
     public static readonly string[] SkinGroups = ["Torso", "Nipples"];
 
-    public static float Z(float x, float y) =>
-        5f - 0.03f * x * x - 0.6f * MathF.Exp(-(x * x + (y - NavelY) * (y - NavelY)) / 0.8f);
+    public static float Z(float x, float y, float navelDepth = 0.6f) =>
+        5f - 0.03f * x * x - navelDepth * MathF.Exp(-(x * x + (y - NavelY) * (y - NavelY)) / 0.8f);
 
     /// <summary>(u, v) of a point on a half: left (side +1) or right (side −1).</summary>
     public static (float U, float V) Uv(float x, float y, int side) => side > 0
@@ -38,7 +38,9 @@ internal static class SyntheticBody
 
     private static float Dist(float x0, float y0, float x1, float y1) => MathF.Sqrt((x0 - x1) * (x0 - x1) + (y0 - y1) * (y0 - y1));
 
-    public static (string Figure, string UvSet) Json()
+    /// <param name="rightEyeShift">Moves the right eyeball quad sideways (cm): an asymmetric mesh for the landmark checks.</param>
+    /// <param name="navelDepth">How deep the navel dent is (cm).</param>
+    public static (string Figure, string UvSet) Json(float rightEyeShift = 0, float navelDepth = 0.6f)
     {
         var vertices = new List<(float X, float Y, float Z)>();
         var uvs = new List<(float U, float V)>();
@@ -53,7 +55,7 @@ internal static class SyntheticBody
                 for (var i = 0; i <= 10; i++)
                 {
                     var x = side * i;
-                    vertices.Add((x, y, Z(x, y)));
+                    vertices.Add((x, y, Z(x, y, navelDepth)));
                     uvs.Add(Uv(x, y, side));
                 }
             }
@@ -78,7 +80,7 @@ internal static class SyntheticBody
             var s = vertices.Count;
             foreach (var (dx, dy) in new[] { (-0.5f, -0.5f), (0.5f, -0.5f), (0.5f, 0.5f), (-0.5f, 0.5f) })
             {
-                vertices.Add((side * EyeX + dx, EyeY + dy, Z(side * EyeX, EyeY) - 1));
+                vertices.Add((side * EyeX + dx + (side < 0 ? rightEyeShift : 0), EyeY + dy, Z(side * EyeX, EyeY) - 1));
                 uvs.Add((0.48f + dx * 0.01f, 0.5f + dy * 0.01f));
             }
             polygons.Add((1, sclera, [s, s + 1, s + 2, s + 3]));
@@ -102,9 +104,9 @@ internal static class SyntheticBody
         return (figure.ToString(), uvSet.ToString());
     }
 
-    public static (DsfGeometry Geometry, DsfUvSet UvSet) Load()
+    public static (DsfGeometry Geometry, DsfUvSet UvSet) Load(float rightEyeShift = 0, float navelDepth = 0.6f)
     {
-        var (figure, uv) = Json();
+        var (figure, uv) = Json(rightEyeShift, navelDepth);
         return (DsfReader.LoadGeometry(new MemoryStream(Encoding.UTF8.GetBytes(figure)), "SyntheticBody.dsf"),
             DsfReader.LoadUvSet(new MemoryStream(Encoding.UTF8.GetBytes(uv)), "SyntheticUv.dsf"));
     }
@@ -132,8 +134,8 @@ internal static class SyntheticBody
     public const string Rules = """
         {
           "landmarks": {
-            "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Nipples" ] },
-            "eye": { "method": "opening", "sided": true, "groups": [ "Sclera" ] },
+            "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Nipples" ], "above": [ "navel" ] },
+            "eye": { "method": "opening", "sided": true, "groups": [ "Sclera" ], "above": [ "nipple" ] },
             "navel": { "method": "midlinePit", "polygonGroups": [ "abdomen" ], "midline": 1.0, "inner": 1.5, "outer": 4.0 },
           },
           "masks": [

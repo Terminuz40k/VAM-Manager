@@ -114,6 +114,12 @@ public static class ManualMasks
 public sealed record StoredMask(string UvSet, string? Look, string Tile, string Mask, ManualMaskOp Op, string Path);
 
 /// <summary>
+/// A painting as it was applied: the file actually read (the painting, or its .bak when the
+/// painting couldn't be decoded) and that file's SHA-256, so a job record names exactly what went in.
+/// </summary>
+public sealed record AppliedPainting(StoredMask Mask, string File, string Sha256, bool FromBackup);
+
+/// <summary>
 /// Keeps hand-painted masks in a folder the caller owns (app data in the app; SPEC 4.3): per UV set,
 /// or per look when a mask belongs to one character (a scar). Never in git, never next to DAZ or
 /// texture files. One painting per (scope, tile, mask); painting again replaces it and keeps the
@@ -121,8 +127,10 @@ public sealed record StoredMask(string UvSet, string? Look, string Tile, string 
 /// </summary>
 /// <remarks>
 /// Layout: <c>uvsets/&lt;uv set&gt;/&lt;tile&gt;/&lt;mask&gt;.&lt;op&gt;.png</c> and
-/// <c>looks/&lt;look&gt;/&lt;uv set&gt;/&lt;tile&gt;/&lt;mask&gt;.&lt;op&gt;.png</c>, names made file-safe. Applying
-/// runs the UV set's painting first and the look's on top of it.
+/// <c>looks/&lt;look&gt;/&lt;uv set&gt;/&lt;tile&gt;/&lt;mask&gt;.&lt;op&gt;.png</c>. Each folder name is the
+/// name made file-safe plus a short hash of the name itself (case-insensitive), so names that
+/// differ only in punctuation or non-ASCII letters never share a folder, and no name can climb out
+/// of the store. Applying runs the UV set's painting first and the look's on top of it.
 /// </remarks>
 public sealed class ManualMaskStore(string folder)
 {
@@ -135,17 +143,28 @@ public sealed class ManualMaskStore(string folder)
             throw new ArgumentException("A painted mask is one plane.", nameof(painted));
         var directory = Directory(uvSet, look, tile);
         System.IO.Directory.CreateDirectory(directory);
-        var path = System.IO.Path.Combine(directory, $"{Safe(mask)}.{ManualMasks.Name(op)}.png");
+        var path = System.IO.Path.Combine(directory, $"{MaskFileName(mask)}.{ManualMasks.Name(op)}.png");
 
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        ImageIO.SavePng(painted, temp);
-        foreach (var old in Find(directory, mask))
+        try
         {
-            File.Copy(old, old + ".bak", overwrite: true);
-            if (!string.Equals(old, path, StringComparison.OrdinalIgnoreCase))
-                File.Delete(old);
+            ImageIO.SavePng(painted, temp);
+            var old = Find(directory, mask);
+            foreach (var file in old)
+                File.Copy(file, file + ".bak", overwrite: true);
+            // The new painting goes into place first; only then does a painting under another op go.
+            File.Move(temp, path, overwrite: true);
+            foreach (var file in old)
+            {
+                if (!string.Equals(file, path, StringComparison.OrdinalIgnoreCase))
+                    File.Delete(file);
+            }
         }
-        File.Move(temp, path, overwrite: true);
+        finally
+        {
+            if (File.Exists(temp))
+                File.Delete(temp);
+        }
         return new StoredMask(uvSet, look, tile, mask, op, path);
     }
 
@@ -165,26 +184,60 @@ public sealed class ManualMaskStore(string folder)
     }
 
     /// <summary>Applies the stored paintings to a generated mask (a new array; the input is untouched).</summary>
-    public float[] Apply(float[] generated, int resolution, string uvSet, string? look, string tile, string mask)
+    public float[] Apply(float[] generated, int resolution, string uvSet, string? look, string tile, string mask) =>
+        Apply(generated, resolution, uvSet, look, tile, mask, out _);
+
+    /// <summary>
+    /// Applies the stored paintings and says which files went in. A painting that can't be decoded
+    /// falls back to its .bak (the previous painting); when that fails too, throws
+    /// <see cref="InvalidDataException"/> naming the file.
+    /// </summary>
+    public float[] Apply(float[] generated, int resolution, string uvSet, string? look, string tile, string mask,
+        out IReadOnlyList<AppliedPainting> applied)
     {
+        var used = new List<AppliedPainting>();
         var result = generated;
         foreach (var stored in For(uvSet, look, tile, mask))
         {
-            var painted = ManualMasks.ToPlane(ImageIO.Load(stored.Path).Image, resolution);
-            result = ManualMasks.Apply(result, painted, stored.Op);
+            var (image, file, hash) = LoadPainting(stored.Path);
+            used.Add(new AppliedPainting(stored, file, hash, !string.Equals(file, stored.Path, StringComparison.OrdinalIgnoreCase)));
+            result = ManualMasks.Apply(result, ManualMasks.ToPlane(image, resolution), stored.Op);
         }
+        applied = used;
         return ReferenceEquals(result, generated) ? (float[])generated.Clone() : result;
     }
 
+    private static (PlanarImage Image, string File, string Sha256) LoadPainting(string path)
+    {
+        Exception? first = null;
+        foreach (var file in new[] { path, path + ".bak" })
+        {
+            if (!File.Exists(file))
+                continue;
+            try
+            {
+                var bytes = File.ReadAllBytes(file);
+                var image = ImageIO.Load(new MemoryStream(bytes)).Image;
+                return (image, file, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant());
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // A damaged PNG can fail in many ways (I/O, format, codec errors): any of them means "try the backup".
+                first ??= e;
+            }
+        }
+        throw new InvalidDataException($"The painted mask {path} can't be read ({first?.Message ?? "it is gone"}), and it has no readable .bak backup.", first);
+    }
+
     private string Directory(string uvSet, string? look, string tile) => look is null
-        ? System.IO.Path.Combine(Folder, "uvsets", Safe(uvSet), Safe(tile))
-        : System.IO.Path.Combine(Folder, "looks", Safe(look), Safe(uvSet), Safe(tile));
+        ? System.IO.Path.Combine(Folder, "uvsets", SafeName(uvSet), SafeName(tile))
+        : System.IO.Path.Combine(Folder, "looks", SafeName(look), SafeName(uvSet), SafeName(tile));
 
     private static IEnumerable<string> Find(string directory, string mask)
     {
         if (!System.IO.Directory.Exists(directory))
             return [];
-        var prefix = Safe(mask) + ".";
+        var prefix = MaskFileName(mask) + ".";
         return System.IO.Directory.EnumerateFiles(directory, prefix + "*.png")
             .Where(p =>
             {
@@ -195,11 +248,27 @@ public sealed class ManualMaskStore(string folder)
             .ToList();
     }
 
-    /// <summary>A name as a file-safe folder or file name: letters, digits, - and _ kept, the rest _.</summary>
-    private static string Safe(string name)
+    /// <summary>A mask name as a file name: mask names are letters, digits and _ only (as in the rule file).</summary>
+    private static string MaskFileName(string mask)
+    {
+        if (string.IsNullOrEmpty(mask) || mask.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '_')))
+            throw new ArgumentException($"Mask name '{mask}': letters, digits and _ only.");
+        return mask;
+    }
+
+    /// <summary>
+    /// A name as a folder name: letters, digits, - and _ kept, the rest _, then "-" and 8 hex digits
+    /// of the SHA-256 of the name (upper-cased, so the folder is the same whatever the case, as on
+    /// Windows). "Base Female" and "Base_Female" get different folders; ".." can't climb out.
+    /// </summary>
+    internal static string SafeName(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("A mask store name can't be empty.");
-        return string.Concat(name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+        var safe = string.Concat(name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+        if (safe.Length > 40)
+            safe = safe[..40];
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name.ToUpperInvariant())))[..8].ToLowerInvariant();
+        return $"{safe}-{hash}";
     }
 }

@@ -44,7 +44,7 @@ public static class Program
                      mirror a mask to the other side of the body through the 3D surface
           vmtex mask combine <mask.png> <painted.png>... --op add|subtract|replace --out <folder>
                      apply hand-painted masks to a mask
-          vmtex mask save <painted.png> --store <folder> --uvset <name> [--look <name>] --tile <tile>
+          vmtex mask save <painted.png> --store <folder> --uvset <name> [--look <name>] [--rules <file>] --tile <tile>
                      --mask <name> --op add|subtract|replace
                      keep a painted mask in the store (per UV set, or per look); the old one becomes .bak
           vmtex uv-wire <figure.dsf> <uvset.dsf> [<genitalia.dsf> <genitalia-uvset.dsf>] --tile <name>
@@ -192,9 +192,10 @@ public static class Program
         int side;
         try
         {
-            rule = MaskRuleSet.Default.Find(mask, out side);
+            var rules = options.FullPath("--rules") is { } rulesPath ? MaskRuleSet.Load(rulesPath) : MaskRuleSet.Default;
+            rule = rules.Find(mask, out side);
         }
-        catch (KeyNotFoundException e)
+        catch (Exception e) when (e is KeyNotFoundException or FormatException)
         {
             throw new JobException("vmtex mask save: " + e.Message, e);
         }
@@ -210,6 +211,8 @@ public static class Program
         var image = input.LoadImage().Image;
         if (image.Width != image.Height)
             throw new JobException($"vmtex mask save: the painting is {image.Width}x{image.Height}; a tile mask is square.");
+        if (image.Width is < 16 or > 16384)
+            throw new JobException($"vmtex mask save: the painting is {image.Width} px; a tile is 16 to 16384.");
         var plane = ManualMasks.ToPlane(image, image.Width);
         var stored = store.Save(uvSet, options.Value("--look"), tile, mask, op, PlanarImage.FromPlanes(image.Width, image.Height, plane));
         Console.WriteLine($"stored {stored.Path}");

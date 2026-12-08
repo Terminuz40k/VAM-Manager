@@ -151,7 +151,8 @@ internal static class MaskJobInputs
 /// <c>cache</c> (a folder for the UV map and mask caches; it doesn't change the result);
 /// <c>store</c> (the painted mask folder: its paintings for the UV set, and for <c>look</c> when
 /// given, are applied on top); <c>uvSet</c> (the UV set's name in the store, default the UV set
-/// file's name). Writes <c>&lt;tile&gt;_&lt;mask&gt;</c> PNGs.
+/// file's name). Writes <c>&lt;tile&gt;_&lt;mask&gt;</c> PNGs and <c>&lt;tile&gt;_masks.json</c>, the
+/// record of the rule file's SHA-256 and every painting applied (file, op, SHA-256).
 /// </summary>
 public sealed class GenerateMaskJob : IJobHandler
 {
@@ -209,27 +210,85 @@ public sealed class GenerateMaskJob : IJobHandler
         var cache = cacheFolder is null ? null : new RegionMaskCache(cacheFolder);
         var store = storeFolder is null ? null : new ManualMaskStore(storeFolder);
         RegionMaskGenerator? generator = null;
+        var record = new List<(string Name, string Output, IReadOnlyList<AppliedPainting> Paintings)>();
         foreach (var name in names)
         {
             PlanarImage mask;
+            IReadOnlyList<AppliedPainting> applied = [];
             try
             {
                 mask = cache is not null
                     ? cache.GetOrGenerate(source, tile, maps, name, rules)
                     : (generator ??= new RegionMaskGenerator(source.Geometry, rules)).Generate(maps, name);
                 if (store is not null)
-                    mask = PlanarImage.FromPlanes(maps.Resolution, maps.Resolution, store.Apply(mask[0], maps.Resolution, uvSetName, look, tile.Name, name));
+                    mask = PlanarImage.FromPlanes(maps.Resolution, maps.Resolution, store.Apply(mask[0], maps.Resolution, uvSetName, look, tile.Name, name, out applied));
             }
             catch (Daz.DsfFormatException e)
             {
                 throw new JobException($"{TypeName}: {e.Message}", e);
             }
-            catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or ArgumentException)
+            catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or ArgumentException or InvalidDataException)
             {
                 throw new JobException($"{TypeName}: {e.Message}", e);
             }
-            context.Output.WritePng($"{tile.Name}_{name}", mask);
+            var written = context.Output.WritePng($"{tile.Name}_{name}", mask);
+            record.Add((name, Path.GetFileName(written.Path), applied));
         }
+        context.Output.Write($"{tile.Name}_masks", ".json", Record(context, tile, resolution, rules, uvSetName, look, storeFolder, record));
+    }
+
+    /// <summary>
+    /// What went into the masks beyond job.json (texture rule 5): the rule file by SHA-256, and every
+    /// painting applied from the store with its op, the file actually read and that file's SHA-256.
+    /// With this record the output is fully described even though the store can change later.
+    /// </summary>
+    private static byte[] Record(JobContext context, VamTile tile, int resolution, MaskRuleSet rules, string uvSet, string? look,
+        string? store, List<(string Name, string Output, IReadOnlyList<AppliedPainting> Paintings)> masks)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new System.Text.Json.Utf8JsonWriter(buffer, new System.Text.Json.JsonWriterOptions { Indented = true }))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("schemaVersion", 1);
+            json.WriteString("tile", tile.Name);
+            json.WriteNumber("resolution", resolution);
+            json.WriteStartObject("rules");
+            json.WriteString("file", context.Parameters.GetString("rules", null) is { } path ? Path.GetFullPath(path, context.BaseFolder) : "built-in region-masks.json");
+            json.WriteString("sha256", rules.Hash);
+            json.WriteEndObject();
+            if (store is not null)
+            {
+                json.WriteStartObject("store");
+                json.WriteString("folder", store);
+                json.WriteString("uvSet", uvSet);
+                if (look is not null)
+                    json.WriteString("look", look);
+                json.WriteEndObject();
+            }
+            json.WriteStartArray("masks");
+            foreach (var (name, output, paintings) in masks)
+            {
+                json.WriteStartObject();
+                json.WriteString("name", name);
+                json.WriteString("output", output);
+                json.WriteStartArray("paintings");
+                foreach (var painting in paintings)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("scope", painting.Mask.Look is null ? "uvSet" : "look");
+                    json.WriteString("op", ManualMasks.Name(painting.Mask.Op));
+                    json.WriteString("file", painting.File);
+                    json.WriteString("sha256", painting.Sha256);
+                    json.WriteBoolean("fromBackup", painting.FromBackup);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+        return buffer.ToArray();
     }
 }
 
@@ -332,6 +391,8 @@ public sealed class CombineMaskJob : IJobHandler
         if (image.Width != image.Height)
             throw new JobException($"{TypeName}: the mask is {image.Width}x{image.Height}; a tile mask is square.");
         var n = image.Width;
+        if (n is < MaskJobInputs.MinResolution or > MaskJobInputs.MaxResolution)
+            throw new JobException($"{TypeName}: the mask is {n} px; a tile is {MaskJobInputs.MinResolution} to {MaskJobInputs.MaxResolution}.");
         var mask = ManualMasks.ToPlane(image, n);
         for (var k = 1; k < context.Inputs.Count; k++)
             mask = ManualMasks.Apply(mask, ManualMasks.ToPlane(context.Inputs[k].LoadImage().Image, n), parsed.Length == 1 ? parsed[0] : parsed[k - 1]);

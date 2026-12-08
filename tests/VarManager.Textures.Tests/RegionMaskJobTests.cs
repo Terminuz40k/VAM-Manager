@@ -23,7 +23,7 @@ public class RegionMaskJobTests : IDisposable
     private (string Figure, string UvSet) Dsf() => SyntheticBody.Write(_temp.File("daz"));
 
     private static MaskRuleSet Rules() =>
-        MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(SyntheticBody.Rules)), "synthetic-rules.json");
+        MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(SyntheticBody.Rules)), "synthetic-rules.json", ["body"]);
 
     private static JobFile Job(string type, string output, IEnumerable<string> inputs, params (string Name, object Value)[] parameters)
     {
@@ -153,11 +153,11 @@ public class RegionMaskJobTests : IDisposable
     [Fact]
     public void CombineJob_AddsSubtractsReplaces()
     {
-        var n = 8;
+        var n = 16;
         var mask = _temp.File(Path.Combine("in", "mask.png"));
         var paint = _temp.File(Path.Combine("paint", "stroke.png"));
-        ImageIO.SavePng(PlanarImage.FromPlanes(n, n, Enumerable.Range(0, n * n).Select(i => i < 32 ? 1f : 0f).ToArray()), mask);
-        ImageIO.SavePng(PlanarImage.FromPlanes(4, 4, Enumerable.Range(0, 16).Select(i => i % 4 < 2 ? 1f : 0f).ToArray()), paint);
+        ImageIO.SavePng(PlanarImage.FromPlanes(n, n, Enumerable.Range(0, n * n).Select(i => i < n * n / 2 ? 1f : 0f).ToArray()), mask);
+        ImageIO.SavePng(PlanarImage.FromPlanes(8, 8, Enumerable.Range(0, 64).Select(i => i % 8 < 4 ? 1f : 0f).ToArray()), paint);
 
         var added = Run("add");
         Assert.Equal(1f, added[0][0]);
@@ -222,7 +222,7 @@ public class RegionMaskJobTests : IDisposable
         Assert.False(cache.Contains(fresh, SyntheticBody.Tile, 64, "areola", rules));
 
         // A tuned rule file is a miss.
-        var tuned = MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(SyntheticBody.Rules.Replace("\"grow\": 0.5", "\"grow\": 0.6"))), "tuned.json");
+        var tuned = MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(SyntheticBody.Rules.Replace("\"grow\": 0.5", "\"grow\": 0.6"))), "tuned.json", ["body"]);
         Assert.NotEqual(rules.Hash, tuned.Hash);
         cache.GetOrGenerate(fresh, SyntheticBody.Tile, maps, "areola", rules);
         Assert.False(cache.Contains(fresh, SyntheticBody.Tile, 64, "areola", tuned));
@@ -230,6 +230,55 @@ public class RegionMaskJobTests : IDisposable
         // The folder of the .dsf files, a folder inside it, or one containing it: all refused.
         foreach (var folder in new[] { _temp.File("daz"), _temp.File(Path.Combine("daz", "cache")), _temp.Path })
             Assert.Throws<InvalidOperationException>(() => new RegionMaskCache(folder).Contains(fresh, SyntheticBody.Tile, 64, "areola", rules));
+    }
+
+    [Fact]
+    public void GenerateJob_RecordsTheRulesAndEveryPaintingApplied_AndNamesADamagedOne()
+    {
+        var (figure, uv) = Dsf();
+        var rulesPath = WriteText("torso-rules.json", SyntheticBody.Rules.Replace("\"body\"", "\"torso\""));
+        var store = new ManualMaskStore(_temp.File("appdata-masks"));
+        var painting = store.Save("SyntheticUv", null, "torso", "areola", ManualMaskOp.Add,
+            PlanarImage.FromPlanes(16, 16, Enumerable.Range(0, 256).Select(i => i < 16 ? 1f : 0f).ToArray()));
+        JobFile Generate(string output) => Job(GenerateMaskJob.TypeName, output, [figure, uv],
+            ("tile", "torso"), ("masks", "areola"), ("resolution", Resolution), ("rules", rulesPath), ("store", store.Folder));
+
+        var result = JobRunner.Run(Generate(_temp.File("out")), _temp.Path);
+        var record = Assert.Single(result.Files, f => Path.GetFileName(f.Path).StartsWith("torso_masks_", StringComparison.Ordinal)).Path;
+        using (var json = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(record)))
+        {
+            var root = json.RootElement;
+            Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(rulesPath))).ToLowerInvariant(),
+                root.GetProperty("rules").GetProperty("sha256").GetString());
+            Assert.Equal(rulesPath, root.GetProperty("rules").GetProperty("file").GetString());
+            var mask = Assert.Single(root.GetProperty("masks").EnumerateArray().ToList());
+            Assert.Equal("areola", mask.GetProperty("name").GetString());
+            Assert.Contains(result.Files, f => Path.GetFileName(f.Path) == mask.GetProperty("output").GetString());
+            var applied = Assert.Single(mask.GetProperty("paintings").EnumerateArray().ToList());
+            Assert.Equal("add", applied.GetProperty("op").GetString());
+            Assert.Equal(painting.Path, applied.GetProperty("file").GetString());
+            Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(painting.Path))).ToLowerInvariant(),
+                applied.GetProperty("sha256").GetString());
+            Assert.False(applied.GetProperty("fromBackup").GetBoolean());
+        }
+
+        // The painting went in: its painted top row is on in the output (an add over the generated mask).
+        var png = Assert.Single(result.Files, f => Path.GetFileName(f.Path).StartsWith("torso_areola_", StringComparison.Ordinal)).Path;
+        Assert.Equal(1f, ImageIO.Load(png).Image[0][Resolution / 2], 2);
+
+        // A damaged painting with no backup fails the job, naming the file.
+        File.WriteAllBytes(painting.Path, [1, 2, 3]);
+        var e = Assert.ThrowsAny<JobException>(() => JobRunner.Run(Generate(_temp.File("out2")), _temp.Path));
+        Assert.Contains(painting.Path, e.Message);
+    }
+
+    [Fact]
+    public void CombineJob_RejectsATooSmallMask()
+    {
+        var mask = _temp.File(Path.Combine("in", "tiny.png"));
+        ImageIO.SavePng(PlanarImage.FromPlanes(8, 8, new float[64]), mask);
+        var e = Assert.ThrowsAny<JobException>(() => JobRunner.Run(Job(CombineMaskJob.TypeName, _temp.File("x"), [mask, mask], ("op", "add")), _temp.Path));
+        Assert.Contains("8 px", e.Message);
     }
 
     private string WriteText(string name, string text)
