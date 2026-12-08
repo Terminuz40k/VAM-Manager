@@ -152,12 +152,13 @@ Acceptance criteria:
 
 ### T11-4 Sampling, padding and diffuse end-to-end
 
-Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10).
+Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10). vmtex convert also wires T11-5's source map assignment: it prints the assignment and its issues, and takes the confirmation flags (choose a file per map and type, take a preset), moved here from T11-5.
 
 Acceptance criteria:
 - Prototype parity: mean dE under 0.5 per tile against the prototype outputs in samples/converted
 - G8.1 self-test: mean dE under 0.2 against the direct G8 route
 - Review sheets for V4, G3, G8, G9 samples generated and checked
+- `vmtex convert` prints the source map assignment and takes the confirmation flags (from T11-5)
 
 ### T11-5 Source map assignment
 
@@ -165,7 +166,9 @@ Read surface-to-image assignment from a DAZ material preset (.duf); filename and
 
 Acceptance criteria:
 - [x] All sample skins assign correctly by heuristics
-- [x] A .duf preset overrides the heuristics
+- [x] A .duf preset overrides the heuristics (tested on a synthetic preset: no sample preset references images through a channel)
+
+The CLI confirmation flags moved to T11-4 (`vmtex convert`), where the converter first calls the assignment.
 
 ### T11-6 Other map types
 

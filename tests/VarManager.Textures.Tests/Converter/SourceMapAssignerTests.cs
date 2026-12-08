@@ -194,6 +194,80 @@ public class SourceMapAssignerTests : IDisposable
         Assert.Null(result.FileFor("head", MapType.Diffuse));
     }
 
+    [Fact]
+    public void Several_channels_of_one_type_on_a_surface_use_the_best_ranked_one()
+    {
+        // Iray skins fill Glossy Layered Weight and Dual Lobe Specular Weight on every surface: that is
+        // not a tie between images, the first listed channel wins on each surface.
+        const string json = """
+            { "scene": { "materials": [
+              { "groups": [ "Face", "Lips", "Ears" ], "extra": [ { "channels": [
+                { "channel": { "id": "Dual Lobe Specular Weight", "image_file": "/a/dl.jpg" } },
+                { "channel": { "id": "Glossy Layered Weight", "image_file": "/a/spec.jpg" } } ] } ] } ] } }
+            """;
+        var files = Files("spec.jpg", "dl.jpg", "S_Head_D.jpg", "S_Body_D.jpg", "S_Arms_D.jpg", "S_Legs_D.jpg");
+
+        var result = SourceMapAssigner.Assign(Route("g3"), files, new SourceMapOptions { Preset = DufMaterialPreset.Parse(json) });
+
+        Assert.DoesNotContain(result.Issues, i => i.Kind == AssignmentIssueKind.Ambiguous);
+        Assert.Equal(File("spec.jpg"), result.FileFor("head", MapType.Specular));
+    }
+
+    [Fact]
+    public void A_preset_image_placed_only_by_its_tile_number_is_confirmed_not_guessed()
+    {
+        // A G8 base preset on the G8.1 route: its _1002 image is the G8 torso, but 1002 is the G8.1
+        // scalp. The preset names its UV set, so the tile number alone isn't trusted.
+        const string json = """
+            { "scene": { "materials": [
+              { "groups": [ "Torso" ], "uv_set": "/data/DAZ%203D/UV%20Sets/Base%20Female.dsf#Base%20Female",
+                "diffuse": { "channel": { "id": "diffuse", "image_file": "/a/body_1002.jpg" } } } ] } }
+            """;
+        var files = Files("body_1002.jpg");
+
+        var result = SourceMapAssigner.Assign(Route("g81"), files, new SourceMapOptions { Preset = DufMaterialPreset.Parse(json) });
+
+        Assert.Equal("Base Female", DufMaterialPreset.Parse(json).Images[0].UvSet);
+        var ask = Assert.Single(result.Issues, i => i.Kind == AssignmentIssueKind.Ambiguous && i.Map == "head");
+        Assert.Contains("Base Female", ask.Message);
+        Assert.Contains(result.Issues, i => i.Kind == AssignmentIssueKind.Note && i.Message.Contains("UV set Base Female"));
+    }
+
+    [Theory]
+    [InlineData("""{ "scene": { "materials": [ null, 3 ] } }""")]
+    [InlineData("""{ "scene": { "materials": [ { "groups": [ 1, null, "Face" ], "diffuse": { "channel": 5 } } ] } }""")]
+    [InlineData("""{ "scene": { "materials": [ { "groups": [ "Face" ], "diffuse": { "channel": { "id": "diffuse", "image_file": 7 } } } ] } }""")]
+    public void A_damaged_preset_parses_or_fails_with_invalid_data_never_crashes(string json)
+    {
+        try
+        {
+            DufMaterialPreset.Parse(json);
+        }
+        catch (InvalidDataException)
+        {
+        }
+    }
+
+    [Fact]
+    public void Folder_assignment_looks_in_subfolders_when_the_folder_has_no_images()
+    {
+        var sub = Path.Combine(_temp.Path, "skin", "Diffuse");
+        Directory.CreateDirectory(sub);
+        foreach (var name in new[] { "S_Head_D.jpg", "S_Body_D.jpg", "S_Arms_D.jpg", "S_Legs_D.jpg" })
+            System.IO.File.WriteAllText(Path.Combine(sub, name), "");
+
+        var result = SourceMapAssigner.AssignFolder(Route("g3"), Path.Combine(_temp.Path, "skin"));
+
+        Assert.True(result.Ready, result.Describe());
+    }
+
+    [Fact]
+    public void The_g2f_route_notes_that_its_table_is_assumed()
+    {
+        var result = SourceMapAssigner.Assign(Route("g2f"), Files("FaceD.jpg", "TorsoD.jpg", "LimbsD.jpg"));
+        Assert.Contains(result.Issues, i => i.Kind == AssignmentIssueKind.Note && i.Message.Contains("assumed"));
+    }
+
     /// <summary>
     /// A 3Delight-style material library entry (Face, Lips and Ears share it; Ears clears its diffuse
     /// with a null image), an Iray-style inline material with an extra channel list, and an
@@ -232,33 +306,42 @@ public class SourceMapAssignerTests : IDisposable
     /// The real sample skins (samples/, git-ignored) assign by heuristics alone: every route map gets
     /// exactly one diffuse image and nothing blocks. Asserts on the shape only, never on file names.
     /// </summary>
-    [Theory]
+    [SamplesTheory]
+    [InlineData("Genesis2female", "g2f")]
     [InlineData("Victoria4", "v4")]
     [InlineData("Genesis3female", "g3")]
     [InlineData("Genesis8female", "g3")]
     [InlineData("Genesis9", "g9")]
     public void Sample_skins_assign_by_heuristics(string folder, string route)
     {
-        if (Samples.Root is not { } root || !Directory.Exists(Path.Combine(root, folder)))
-            return;
+        var root = Samples.Root!;
+        Assert.True(Directory.Exists(Path.Combine(root, folder)), $"samples/{folder} not found");
         var images = Directory.EnumerateFiles(Path.Combine(root, folder), "*", SearchOption.AllDirectories).ToList();
 
         var result = SourceMapAssigner.Assign(Route(route), images);
 
         Assert.True(result.Ready, $"{folder}: {result.Issues.Count(i => i.Blocking)} blocking issue(s)");
-        Assert.Empty(result.Issues);
+        Assert.All(result.Issues, i => Assert.Equal(AssignmentIssueKind.Note, i.Kind)); // g2f notes its assumed table
         foreach (var map in result.Maps)
             Assert.Single(result.Assigned, a => a.Map == map && a.Type == MapType.Diffuse);
         Assert.Equal(result.Maps.Count, result.Assigned.Select(a => a.File).Distinct().Count());
         Assert.All(result.Assigned, a => Assert.Equal(AssignmentSource.Heuristic, a.Source));
     }
 
-    /// <summary>The real material presets in the sample product zips parse (gzip and plain), read in memory.</summary>
-    [Fact]
+    /// <summary>
+    /// The real material presets in samples/ parse (gzip and plain): inside the product zips, read in
+    /// memory, and loose .duf files. None of the sample presets references images through a channel,
+    /// so the preset criterion rests on the synthetic preset above; this only proves real files parse.
+    /// </summary>
+    [SamplesFact]
     public void Sample_presets_parse()
     {
-        if (Samples.Root is not { } root)
-            return;
+        var root = Samples.Root!;
+        foreach (var path in Directory.EnumerateFiles(root, "*.duf", SearchOption.AllDirectories))
+        {
+            var preset = DufMaterialPreset.Load(path);
+            Assert.All(preset.Images, i => Assert.False(string.IsNullOrEmpty(i.ImagePath)));
+        }
 
         foreach (var zipPath in Directory.EnumerateFiles(root, "*.zip", SearchOption.AllDirectories))
         {

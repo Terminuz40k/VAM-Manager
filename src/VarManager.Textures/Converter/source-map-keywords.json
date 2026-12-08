@@ -86,7 +86,7 @@
       }
     }
   ],
-  "presetChannelsComment": "DAZ material preset (.duf) channels per map type, matched against the channel's id, label or name, case-insensitively. 3Delight (DAZ Default), Iray Uber and PBR Skin names. Channels not listed here (translucency, makeup, detail, top coat, ...) are left out.",
+  "presetChannelsComment": "DAZ material preset (.duf) channels per map type, matched against the channel's id, label or name, case-insensitively. Each list is in priority order: when a surface fills several channels of one type, the first listed wins. 3Delight (DAZ Default), Iray Uber and PBR Skin names. Channels not listed here (translucency, makeup, detail, top coat, ...) are left out.",
   "presetChannels": [
     { "type": "diffuse", "channels": [ "diffuse", "Diffuse Color", "Base Color" ] },
     { "type": "specular", "channels": [ "specular", "Specular Color", "specular_strength", "Specular Strength", "Glossy Color", "Glossy Layered Weight", "Glossy Weight", "Glossy Reflectivity", "Dual Lobe Specular Weight", "Dual Lobe Specular Reflectivity" ] },

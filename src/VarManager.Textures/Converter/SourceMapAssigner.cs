@@ -139,9 +139,18 @@ public static class SourceMapAssigner
     public static readonly IReadOnlySet<string> ImageExtensions =
         new HashSet<string>([".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"], StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Assigns the images directly in <paramref name="folder"/> (not its subfolders, which often hold alternatives).</summary>
-    public static SourceMapAssignment AssignFolder(TileTable route, string folder, SourceMapOptions? options = null) =>
-        Assign(route, Directory.EnumerateFiles(folder), options);
+    /// <summary>
+    /// Assigns the images directly in <paramref name="folder"/> (subfolders often hold alternatives).
+    /// When the folder itself has no images, as when a skin keeps them in a <c>Diffuse\</c> subfolder,
+    /// its subfolders are used instead.
+    /// </summary>
+    public static SourceMapAssignment AssignFolder(TileTable route, string folder, SourceMapOptions? options = null)
+    {
+        var top = Directory.EnumerateFiles(folder).ToList();
+        return Assign(route, top.Any(f => ImageExtensions.Contains(Path.GetExtension(f)))
+            ? top
+            : Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories), options);
+    }
 
     /// <summary>
     /// Assigns <paramref name="files"/> (non-images are skipped) to the maps of <paramref name="route"/>.
@@ -151,8 +160,7 @@ public static class SourceMapAssigner
     {
         options ??= new SourceMapOptions();
         var keywords = options.Keywords ?? SourceMapKeywords.Default;
-        var maps = route.Maps.Select(m => m.Map).Concat(route.Udim.Select(u => u.Map))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var maps = route.MapNames.ToList();
         var images = files.Where(f => ImageExtensions.Contains(Path.GetExtension(f)))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -166,6 +174,9 @@ public static class SourceMapAssigner
             Preset(route, keywords, options.Preset, options.LibraryRoots, images, slots, ambiguous, issues);
         Overrides(maps, options.Overrides, slots, ambiguous, issues);
 
+        if (string.Equals(route.RouteId, "g2f", StringComparison.OrdinalIgnoreCase))
+            issues.Add(new AssignmentIssue(AssignmentIssueKind.Note, null, null,
+                "The G2F surface grouping is assumed, not verified (SPEC 15.5): check the converted tiles in the review sheet.", []));
         issues.InsertRange(0, ambiguous.Values);
         var assigned = slots.Values.OfType<AssignedMap>()
             .OrderBy(a => maps.FindIndex(m => string.Equals(m, a.Map, StringComparison.OrdinalIgnoreCase))).ThenBy(a => a.Type).ToList();
@@ -263,23 +274,43 @@ public static class SourceMapAssigner
         List<string> images, Dictionary<(string, MapType), AssignedMap?> slots, Dictionary<(string, MapType), AssignmentIssue> ambiguous,
         List<AssignmentIssue> issues)
     {
-        var votes = new List<(string Map, MapType Type, string Surface, string Image, string? File)>();
-        var resolved = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        // One image per (surface, map, type): a surface that fills several channels of a type (Iray's
+        // Glossy Layered Weight and Dual Lobe Specular Weight, say) uses its best-ranked channel.
+        var perSurface = new Dictionary<(string Surface, string Map, MapType Type), (DufSurfaceImage Entry, int Rank, bool ByUdim)>();
         foreach (var entry in preset.Images)
         {
             if (keywords.TypeOfChannel(entry.Channels) is not { } type)
                 continue;
             var map = route.MapForFigureGroup(entry.Surface) ?? route.MapForGraftGroup(entry.Surface);
+            var byUdim = false;
             if (map is null && SourceMapKeywords.UdimOf(SourceMapKeywords.Words(Path.GetFileNameWithoutExtension(entry.ImagePath))) is { } tile)
+            {
                 map = route.MapForUdim(tile);
+                byUdim = map is not null;
+            }
             if (map is null)
                 continue;
+            var rank = keywords.ChannelRank(type, entry.Channels);
+            var key = (entry.Surface, map, type);
+            if (!perSurface.TryGetValue(key, out var best) || rank < best.Rank)
+                perSurface[key] = (entry, rank, byUdim);
+        }
+
+        var uvSets = preset.Images.Select(i => i.UvSet).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (uvSets.Count > 0)
+            issues.Add(new AssignmentIssue(AssignmentIssueKind.Note, null, null,
+                $"The preset was made for UV set {string.Join(", ", uvSets)}.", []));
+
+        var votes = new List<(string Map, MapType Type, string Surface, string Image, string? File, bool ByUdim)>();
+        var resolved = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ((surface, map, type), (entry, _, byUdim)) in perSurface)
+        {
             if (!resolved.TryGetValue(entry.ImagePath, out var file))
                 resolved[entry.ImagePath] = file = DufMaterialPreset.Resolve(entry.ImagePath, libraryRoots, images);
             if (entry.Layered)
                 issues.Add(new AssignmentIssue(AssignmentIssueKind.Note, map, type,
-                    $"The preset's {Lower(type)} image on {entry.Surface} is layered; its base layer is used.", []));
-            votes.Add((map, type, entry.Surface, entry.ImagePath, file));
+                    $"The preset's {Lower(type)} image on {surface} is layered; its base layer is used.", []));
+            votes.Add((map, type, surface, entry.ImagePath, file, byUdim));
         }
 
         foreach (var group in votes.GroupBy(v => (v.Map, v.Type)))
@@ -298,6 +329,17 @@ public static class SourceMapAssigner
             }
 
             var winner = byImage[0];
+            // Placed only by the UDIM number in its name, from a preset that names its UV set: the number
+            // follows that set's layout, which may not be this route's (a G8 base image on the G8.1
+            // route, say). Ask instead of guessing.
+            if (uvSets.Count > 0 && group.Where(v => string.Equals(v.Image, winner.Image, StringComparison.OrdinalIgnoreCase)).All(v => v.ByUdim))
+            {
+                slots.Remove(group.Key);
+                ambiguous[group.Key] = new AssignmentIssue(AssignmentIssueKind.Ambiguous, group.Key.Map, group.Key.Type,
+                    $"The preset (UV set {string.Join(", ", uvSets)}) places its {Lower(group.Key.Type)} image on the {group.Key.Map} map only by the tile number in its name; confirm it.",
+                    [winner.File ?? winner.Image]);
+                continue;
+            }
             if (winner.File is null)
             {
                 issues.Add(new AssignmentIssue(AssignmentIssueKind.PresetImageNotFound, group.Key.Map, group.Key.Type,

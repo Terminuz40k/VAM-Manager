@@ -26,10 +26,11 @@ public sealed class SourceMapKeywords
 
     private readonly List<(MapType? Type, HashSet<string> Words, HashSet<string> Codes)> _types;
     private readonly Dictionary<string, Dictionary<string, string>> _routeWords;
-    private readonly List<(MapType Type, HashSet<string> Channels)> _presetChannels;
+    /// <summary>Preset channel names per map type, in priority order: the first one a surface has wins.</summary>
+    private readonly List<(MapType Type, List<string> Channels)> _presetChannels;
 
     private SourceMapKeywords(List<(MapType?, HashSet<string>, HashSet<string>)> types,
-        Dictionary<string, Dictionary<string, string>> routeWords, List<(MapType, HashSet<string>)> presetChannels)
+        Dictionary<string, Dictionary<string, string>> routeWords, List<(MapType, List<string>)> presetChannels)
     {
         _types = types;
         _routeWords = routeWords;
@@ -142,9 +143,22 @@ public sealed class SourceMapKeywords
     {
         var names = channelNames.ToList();
         foreach (var (type, channels) in _presetChannels)
-            if (names.Any(channels.Contains))
+            if (names.Any(n => channels.Contains(n, StringComparer.OrdinalIgnoreCase)))
                 return type;
         return null;
+    }
+
+    /// <summary>
+    /// The rank of a channel within its type's list (0 = preferred). Iray skins fill several channels
+    /// of one type (Glossy Layered Weight and Dual Lobe Specular Weight, say); a surface's image of a
+    /// type is the one in its best-ranked channel.
+    /// </summary>
+    public int ChannelRank(MapType type, IEnumerable<string> channelNames)
+    {
+        var channels = _presetChannels.First(p => p.Type == type).Channels;
+        var names = channelNames.ToList();
+        var rank = channels.FindIndex(c => names.Contains(c, StringComparer.OrdinalIgnoreCase));
+        return rank < 0 ? int.MaxValue : rank;
     }
 
     /// <summary>Reads keyword lists from a JSON document in the format of <c>source-map-keywords.json</c>.</summary>
@@ -174,10 +188,10 @@ public sealed class SourceMapKeywords
             routes[id] = words;
         }
 
-        var presetChannels = new List<(MapType, HashSet<string>)>();
+        var presetChannels = new List<(MapType, List<string>)>();
         foreach (var p in Array(root, "presetChannels"))
             presetChannels.Add((ParseType(p.GetProperty("type").GetString()) ?? throw new InvalidDataException("A preset channel list has no type."),
-                Set(p, "channels")));
+                Array(p, "channels").Select(c => c.GetString() ?? "").Distinct(StringComparer.OrdinalIgnoreCase).ToList()));
         CheckUnique(presetChannels.SelectMany(p => p.Item2), "preset channel");
 
         return new SourceMapKeywords(types, routes, presetChannels);

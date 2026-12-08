@@ -9,7 +9,8 @@ namespace VarManager.Textures.Daz;
 /// presets name the same channel differently. <see cref="ImagePath"/> is the path as the preset writes
 /// it, URL-decoded: usually relative to a DAZ content library (<c>/Runtime/Textures/...</c>).
 /// </summary>
-public sealed record DufSurfaceImage(string Surface, IReadOnlyList<string> Channels, string ImagePath, bool Layered);
+/// <param name="UvSet">The UV set the preset's material entry names (<c>uv_set</c>, URL-decoded), or null.</param>
+public sealed record DufSurfaceImage(string Surface, IReadOnlyList<string> Channels, string ImagePath, bool Layered, string? UvSet = null);
 
 /// <summary>
 /// A DAZ material preset (<c>.duf</c>, T11-5): which image each surface channel uses (SPEC 15.6).
@@ -67,6 +68,21 @@ public sealed class DufMaterialPreset
 
         using (doc)
         {
+            try
+            {
+                return ParseDocument(doc);
+            }
+            catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException or FormatException)
+            {
+                // A wrong value kind somewhere (a null material, a number as a group name): the file is damaged, not the app.
+                throw new InvalidDataException("The material preset has an unexpected structure: " + e.Message, e);
+            }
+        }
+    }
+
+    private static DufMaterialPreset ParseDocument(JsonDocument doc)
+    {
+        {
             var root = doc.RootElement;
             var imageLibrary = new Dictionary<string, (string Path, bool Layered)>(StringComparer.Ordinal);
             foreach (var image in Array(root, "image_library"))
@@ -85,9 +101,12 @@ public sealed class DufMaterialPreset
             var scene = root.TryGetProperty("scene", out var s) && s.ValueKind == JsonValueKind.Object ? s : default;
             foreach (var material in scene.ValueKind == JsonValueKind.Object ? Array(scene, "materials") : [])
             {
+                if (material.ValueKind != JsonValueKind.Object)
+                    continue;
                 var url = Text(material, "url") ?? "";
+                var uvSet = Text(material, "uv_set") is { Length: > 0 } uvUrl ? UvSetName(uvUrl) : null;
                 var fragment = url.StartsWith('#') ? Uri.UnescapeDataString(url[1..]) : null;
-                var surfaces = Array(material, "groups").Select(g => g.GetString()).OfType<string>().ToList();
+                var surfaces = Array(material, "groups").Where(g => g.ValueKind == JsonValueKind.String).Select(g => g.GetString()).OfType<string>().ToList();
                 if (surfaces.Count == 0 && (Text(material, "id") ?? fragment) is { } name)
                     surfaces.Add(Uri.UnescapeDataString(name));
 
@@ -100,7 +119,7 @@ public sealed class DufMaterialPreset
                 foreach (var surface in surfaces)
                     foreach (var channel in channels.Values)
                         if (!string.IsNullOrEmpty(channel.Image))
-                            images.Add(new DufSurfaceImage(surface, channel.Names, channel.Image, channel.Layered));
+                            images.Add(new DufSurfaceImage(surface, channel.Names, channel.Image, channel.Layered, uvSet));
             }
             return new DufMaterialPreset(images);
         }
@@ -195,6 +214,14 @@ public sealed class DufMaterialPreset
         if (byName is not null)
             return byName;
         return Path.IsPathFullyQualified(imagePath) && File.Exists(imagePath) ? imagePath : null;
+    }
+
+    /// <summary><c>/data/.../UV%20Sets/DAZ%203D/Base/Base%20Female.dsf#Base%20Female</c> → <c>Base Female</c>.</summary>
+    private static string UvSetName(string url)
+    {
+        var decoded = Uri.UnescapeDataString(url);
+        var hash = decoded.LastIndexOf('#');
+        return hash >= 0 && hash < decoded.Length - 1 ? decoded[(hash + 1)..] : Path.GetFileNameWithoutExtension(decoded);
     }
 
     private sealed record ChannelImage(List<string> Names, string? Image, bool Layered);
