@@ -32,7 +32,12 @@ public static class HopB
     /// graft is marked with it (hop B's graft borders are the new seams to review), otherwise it
     /// keeps hop A's. Texels hop B can't place join <see cref="TileCorrespondence.UnmappedTexels"/>.
     /// </summary>
-    public static TileCorrespondence Compose(TileCorrespondence hopA, HopBLookup lookup, Action<string>? log = null)
+    public static TileCorrespondence Compose(TileCorrespondence hopA, HopBLookup lookup, Action<string>? log = null) =>
+        Compose(hopA, lookup, out _, log);
+
+    /// <inheritdoc cref="Compose(TileCorrespondence, HopBLookup, Action{string}?)"/>
+    /// <param name="stats">How hop B placed hop A's texels (the T11-3 acceptance numbers).</param>
+    public static TileCorrespondence Compose(TileCorrespondence hopA, HopBLookup lookup, out HopBStats stats, Action<string>? log = null)
     {
         if (!string.Equals(hopA.RouteId, lookup.SourceRouteId, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Hop B of route {lookup.RouteId} reads the {lookup.SourceRouteId} route's correspondence, not {hopA.RouteId}.", nameof(hopA));
@@ -98,10 +103,8 @@ public static class HopB
         });
 
         int missed = rowMiss.Sum(), unpainted = rowUnpainted.Sum();
-        var mapped = rowInside.Sum() + rowNear.Sum() + missed;
-        log?.Invoke($"hop B {lookup.RouteId} {hopA.Tile} {res}: {mapped} texels from hop A, {rowInside.Sum()} inside a triangle, "
-            + $"{rowNear.Sum()} in a gap (max {rowGap.Max() * 4096:0.00} texels at 4096), {missed} without a source triangle "
-            + $"({(mapped == 0 ? 0 : 100.0 * missed / mapped):0.0000} %), {unpainted} on unpainted surfaces; {watch.ElapsedMilliseconds} ms");
+        stats = new HopBStats(rowInside.Sum() + rowNear.Sum() + missed, rowInside.Sum(), rowNear.Sum(), rowGap.Max(), missed, unpainted);
+        log?.Invoke($"hop B {lookup.RouteId} {hopA.Tile} {res}: {stats}; {watch.ElapsedMilliseconds} ms");
         return new TileCorrespondence(lookup.RouteId, hopA.Tile, res, lookup.Maps, map, u, v,
             hopA.Grafts.Concat(lookup.Grafts).ToArray(), graft, hopA.UnmappedTexels + missed + unpainted, hopA.Projection);
     }
@@ -242,8 +245,8 @@ public static class HopB
     /// <summary>
     /// How well a graft's base set agrees with the figure's base set where the graft is welded on:
     /// the largest UV distance between a welded graft vertex and its figure vertex, in texels at
-    /// 4096. Both use the vertex's own UV (seam overrides aside), so a few large values at UV seams
-    /// are normal; a base set in another layout is off everywhere.
+    /// 4096. Both use the vertex's own UV (seam overrides aside), so welded vertices on a UV seam
+    /// can be a whole tile apart; a base set in another layout is off everywhere, median included.
     /// </summary>
     private static string BaseSetFit(DsfGeometry figure, DsfUvSet figureBase, LayoutGraftFiles files)
     {
@@ -259,6 +262,29 @@ public static class HopB
             distances[k] = Math.Sqrt(du * du + dv * dv) * 4096;
         }
         Array.Sort(distances);
-        return distances.Length == 0 ? "no welded vertices" : $"median {distances[distances.Length / 2]:0.000} texels, max {distances[^1]:0.0} texels at 4096";
+        if (distances.Length == 0)
+            return "no welded vertices";
+        var close = distances.Count(d => d <= 1);
+        return $"median {distances[distances.Length / 2]:0.000} texels at 4096, {100.0 * close / distances.Length:0.0} % within 1 texel (the rest sit on UV seams)";
     }
+}
+
+/// <summary>How hop B placed one tile's hop A texels (<see cref="HopB.Compose(TileCorrespondence, HopBLookup, out HopBStats, Action{string}?)"/>).</summary>
+/// <param name="Texels">Texels hop A gave a point in the base layout.</param>
+/// <param name="Inside">Of those, texels inside a lookup triangle.</param>
+/// <param name="Near">Texels in a gap between islands, placed on the nearest triangle within <see cref="HopBLookup.GapUv"/>.</param>
+/// <param name="MaxGapUv">The largest such gap, in UV units.</param>
+/// <param name="Missed">Texels with no source triangle within reach: they read nothing.</param>
+/// <param name="Unpainted">Texels on a surface the route's tile table doesn't paint (the graft's ignored groups).</param>
+public sealed record HopBStats(int Texels, int Inside, int Near, double MaxGapUv, int Missed, int Unpainted)
+{
+    /// <summary>T11-3 acceptance: on G9, under 0.01 % of texels may lack a source triangle.</summary>
+    public const double MissedLimitPercent = 0.01;
+
+    /// <summary>Texels without a source triangle, in percent of <see cref="Texels"/>.</summary>
+    public double MissedPercent => Texels == 0 ? 0 : 100.0 * Missed / Texels;
+
+    public override string ToString() =>
+        $"{Texels} texels from hop A, {Inside} inside a triangle, {Near} in a gap (max {MaxGapUv * 4096:0.00} texels at 4096), "
+        + $"{Missed} without a source triangle ({MissedPercent:0.0000} %), {Unpainted} on unpainted surfaces";
 }

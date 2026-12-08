@@ -129,8 +129,7 @@ public static class UvTileMapBuilder
         return id;
     }
 
-    /// <summary>Per texel: the first triangle (of n, 6 UVs each, in 0..1) whose closed area holds its center, or −1.</summary>
-    internal static int[] Rasterize(float[] uv, int n, int resolution)
+    private static int[] Rasterize(float[] uv, int n, int resolution)
     {
         var map = new int[resolution * resolution];
         Array.Fill(map, -1);

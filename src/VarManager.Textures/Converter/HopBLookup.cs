@@ -46,6 +46,9 @@ public sealed class HopBLookup
     /// <summary>Barycentric slack for "inside": closes cracks along shared edges from rounding.</summary>
     private const double EdgeTolerance = 1e-9;
 
+    /// <summary>Base-layout UDIM tiles the lookup accepts (1001 to 1010); G8's skin uses four.</summary>
+    public const int MaxTiles = 10;
+
     /// <summary>Grid cells per UV unit per UDIM tile (16 texels of a 4096 tile per cell).</summary>
     private const int Cells = 256;
 
@@ -76,6 +79,26 @@ public sealed class HopBLookup
             throw new ArgumentException("Every per-triangle array must match the triangle count.");
         if (maps.Count > sbyte.MaxValue || grafts.Count > sbyte.MaxValue)
             throw new ArgumentException("At most 127 target maps and 127 grafts.");
+        foreach (var value in baseUv)
+        {
+            if (!double.IsFinite(value))
+                throw new InvalidDataException($"Route {routeId}: a base-layout UV is not a finite number.");
+        }
+        foreach (var value in targetUv)
+        {
+            if (!float.IsFinite(value))
+                throw new InvalidDataException($"Route {routeId}: a target-layout UV is not a finite number.");
+        }
+        for (var t = 0; t < n; t++)
+        {
+            if (map[t] < -1 || map[t] >= maps.Count || graft[t] < -1 || graft[t] >= grafts.Count)
+                throw new ArgumentException($"Triangle {t} names a map or graft that doesn't exist.");
+        }
+        foreach (var (name, tile) in sourceMapTile)
+        {
+            if (tile is < 0 or >= MaxTiles)
+                throw new ArgumentException($"Source map {name} is in UDIM tile {1001 + tile}; hop B reads tiles 1001 to {1000 + MaxTiles}.", nameof(sourceMapTile));
+        }
         RouteId = routeId;
         SourceRouteId = sourceRouteId;
         Maps = maps;
@@ -91,8 +114,8 @@ public sealed class HopBLookup
         for (var t = 0; t < n; t++)
         {
             var tile = (int)Math.Floor((baseUv[6 * t] + baseUv[6 * t + 2] + baseUv[6 * t + 4]) / 3);
-            if (tile < 0)
-                throw new InvalidDataException($"Route {routeId}: triangle {t} lies left of UDIM tile 1001 in the base layout.");
+            if (tile is < 0 or >= MaxTiles)
+                throw new InvalidDataException($"Route {routeId}: triangle {t} lies outside UDIM tiles 1001 to {1000 + MaxTiles} in the base layout.");
             _tile[t] = tile;
             for (var k = 0; k < 3; k++)
             {
