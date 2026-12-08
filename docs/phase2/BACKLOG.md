@@ -58,9 +58,9 @@ Acceptance criteria:
 job.json schema (inputs, parameters, seed, version); vmtex commands wired to run a job; output folder rules (never write next to inputs, hash-named files).
 
 Acceptance criteria:
-- Same job.json twice gives byte-identical outputs
-- vmtex refuses to write into an input folder or a .var
-- Inputs can be plain files or Phase 1 package paths
+- [x] Same job.json twice gives byte-identical outputs
+- [x] vmtex refuses to write into an input folder or a .var
+- [x] Inputs can be plain files or Phase 1 package paths
 
 ### T1-5 Review sheets
 
@@ -77,9 +77,9 @@ Acceptance criteria:
 Reader for DAZ .dsf files (JSON, optionally gzip): geometry (vertices, polylist, material groups), UV sets with polygon_vertex_indices overrides and UDIM offsets, geograft data (vertex_pairs, hidden_polys). SPEC 15.3. Tests find the user's .dsf files through the DAZ library setting or in samples/ (git-ignored) and skip when absent.
 
 Acceptance criteria:
-- Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
-- Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
-- Loads a Cayman graft with its hidden_polys and vertex_pairs
+- [x] Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
+- [x] Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
+- [x] Loads a Cayman graft with its hidden_polys and vertex_pairs
 
 ### T2-2 DAZ library settings and scan
 
@@ -395,6 +395,8 @@ Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with 
 Acceptance criteria:
 - Preset loads in VaM with the new textures (user check)
 - Re-running the job.json reproduces the files
+- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 
