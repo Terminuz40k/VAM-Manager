@@ -446,9 +446,11 @@ Facts verified on the user's files:
 
 ### 15.5 Tile tables (verified, do not auto-detect)
 
-Never decide a surface's source tile from image content. The prototype tried and failed: a skin with a pale background fill sent the Neck surface to the wrong map.
+The tables live in `src/VarManager.Textures/Converter/tile-tables.json` (T11-1); a test compares them with this section. Never decide a surface's source tile from image content. The prototype tried and failed: a skin with a pale background fill sent the Neck surface to the wrong map.
 
 **V4 source** (FACE, TORSO, LIMBS maps): the same grouping as the VaM target table in 4.1.
+
+**G2F character UV sets** (face, torso, limbs maps), *assumed, not verified*: the same grouping as the VaM target table in 4.1, since the set is on the G2F mesh. T11-5's source assignment confirms it per UV set; a set that splits its maps differently needs its own table here.
 
 **G3 kit on G2F** (head, body, arms, legs maps):
 
