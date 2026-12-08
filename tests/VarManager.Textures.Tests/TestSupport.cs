@@ -19,15 +19,28 @@ internal sealed class TempDir : IDisposable
         {
             Directory.Delete(Path, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }
 }
 
 /// <summary>
-/// The user's real sample files in samples/ (git-ignored, never in CI). Tests that use them return
-/// early when they're absent, so the suite passes anywhere.
+/// A test that needs the user's samples/ folder. It is reported as skipped, not passed, when the
+/// samples aren't there (CI, a fresh clone).
+/// </summary>
+internal sealed class SamplesFactAttribute : FactAttribute
+{
+    public SamplesFactAttribute()
+    {
+        if (Samples.Root is null)
+            Skip = "samples/ not found (set VM_SAMPLES to point at it).";
+    }
+}
+
+/// <summary>
+/// The user's real sample files in samples/ (git-ignored, never in CI). Tests that use them are
+/// marked [SamplesFact] so they show as skipped when the samples are absent.
 /// </summary>
 internal static class Samples
 {

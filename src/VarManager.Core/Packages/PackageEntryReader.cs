@@ -102,6 +102,9 @@ public static class PackageEntryReader
     /// Copies one entry of a .var into memory and returns it, positioned at the start. The entry name is
     /// matched case-insensitively, with either slash. The package is opened read-only and closed again.
     /// </summary>
+    /// <summary>The largest entry read into memory: far above any real texture.</summary>
+    public const long MaxEntryBytes = 512L * 1024 * 1024;
+
     public static MemoryStream Open(string varPath, string entry)
     {
         if (!File.Exists(varPath))
@@ -115,7 +118,10 @@ public static class PackageEntryReader
                 .OrderBy(e => e.FullName, StringComparer.Ordinal)
                 .FirstOrDefault()
                 ?? throw new FileNotFoundException($"\"{Path.GetFileName(varPath)}\" has no file \"{wanted}\".", varPath);
-            var copy = new MemoryStream(checked((int)Math.Max(0, match.Length)));
+            if (match.Length > MaxEntryBytes)
+                throw new InvalidDataException($"\"{wanted}\" in \"{Path.GetFileName(varPath)}\" claims {match.Length} bytes; entries over {MaxEntryBytes} bytes aren't read.");
+            // The header's length is only a hint: cap the up-front allocation.
+            var copy = new MemoryStream((int)Math.Clamp(match.Length, 0, 64L * 1024 * 1024));
             using (var source = match.Open())
                 source.CopyTo(copy);
             copy.Position = 0;

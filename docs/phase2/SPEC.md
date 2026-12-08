@@ -316,7 +316,7 @@ Phase 1 data that Phase 2 adds to (all additive): `settings.json` (DAZ library p
 | O2 | Which UV set does each base character use, and how is it recorded in presets and scenes? | T0-2 | user picks the UV set per look |
 | O7 | Which genitalia mesh and UV layout does VaM use for the genitals tile? The user's `VAM Template for G2 Genitalia` PSD and the "GENS" vs "GENS HIGH RES" templates are the starting point. | T11-8 | genitals tile = converted torso tile (current stopgap) |
 | O3 | Texture slots per zone, path format, skin material storables | T0-2 | — |
-| O4 | Does VaM load 16-bit PNG correctly? | T1-1, user test | 8-bit output only |
+| O4 | Does VaM load 16-bit PNG correctly? | T8-2, user test (moved from T1-1: 16-bit output is a developer option in `vmtex resave --16` until then) | 8-bit output only |
 | O5 | VaM normal map convention (assumed OpenGL, green = +V) | T1-3, user test | flip default |
 | O6 | ~~ImageSharp license acceptable?~~ Answered in T0-1: no ImageSharp; WPF's built-in codecs (section 2). | — | — |
 

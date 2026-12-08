@@ -395,6 +395,8 @@ Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with 
 Acceptance criteria:
 - Preset loads in VaM with the new textures (user check)
 - Re-running the job.json reproduces the files
+- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 
