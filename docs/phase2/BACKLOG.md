@@ -305,8 +305,10 @@ Acceptance criteria:
 Robust Lab statistics over all three body tiles, per-channel transfer with clamped spread, optional joint a/b transfer, strength slider, nails untouched (SPEC 6.1).
 
 Acceptance criteria:
-- Tanned sample set moves to within mean dE 2 of the pale original over the skin mask
-- Nails bit-identical outside the feather
+- [ ] Tanned sample set moves to within mean dE 2 of the pale original over the skin mask (met on a synthetic tan of the samples' G2F reference skin: mean dE 17.3 before, 0.58 after at 2048 and 0.59 to 0.65 per tile at 4096; waits for a real tanned/pale sample set in `samples/<look>/{original,new-set}/`)
+- [x] Nails bit-identical outside the feather (all fingernail and toenail texels unchanged on the real limbs tile)
+
+Job `tone-match` (`ToneMatchJob`, code in `src/VarManager.Textures/Tone/`).
 
 ### T5-2 Spatial mode and mix
 
