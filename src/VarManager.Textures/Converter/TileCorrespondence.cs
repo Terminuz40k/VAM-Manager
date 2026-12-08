@@ -27,7 +27,7 @@ public sealed record GraftProjectionStats(int Texels, double MeanCm, double P50C
 
     public override string ToString() => Texels == 0
         ? "no graft texels"
-        : $"{Texels} graft texels, projection distance mean {MeanCm:0.0000} cm, p50 {P50Cm:0.0000}, p99 {P99Cm:0.0000}, max {MaxCm:0.0000}";
+        : FormattableString.Invariant($"{Texels} graft texels, projection distance mean {MeanCm:0.0000} cm, p50 {P50Cm:0.0000}, p99 {P99Cm:0.0000}, max {MaxCm:0.0000}");
 }
 
 /// <summary>

@@ -71,7 +71,7 @@ public sealed class PatchFillResult(PlanarImage image, PatchMatchResult match, H
 /// outside the hole are copied bit-identical; texels in the hole whose island has no allowed donor get
 /// the base alone. Islands come from <c>constraints.Islands</c> or, if that is null, from the
 /// connected components of <c>valid</c>. Feathering, re-padding and the other maps of the tile are
-/// T3-3 (multi-map sync).
+/// in <see cref="MultiMapFill"/> (T3-3).
 /// </remarks>
 public static class PatchFill
 {
@@ -165,7 +165,7 @@ public static class PatchFill
     /// region), blurred over that region grown by the Gaussian's reach so the result there is the
     /// same as a whole-tile blur. Elsewhere base and detail stay 0.
     /// </summary>
-    private static FrequencyLayers SplitPerIsland(PlanarImage image, float[] known, DonorRules rules, float sigma, int patch)
+    internal static FrequencyLayers SplitPerIsland(PlanarImage image, float[] known, DonorRules rules, float sigma, int patch)
     {
         int w = image.Width, h = image.Height;
         var baseLayer = image.CreateLike();
@@ -228,8 +228,16 @@ public static class PatchFill
             }
         }
 
-        foreach (var (island, (x0, y0, x1, y1)) in boxes)
+        foreach (var (island, (ix0, iy0, ix1, iy1)) in boxes)
         {
+            // The texels written (the island's box inside the region PatchMatch reads), and round
+            // them the blur's reach: the crop must not end at the island's own edge, or the blur's
+            // clamped border would repeat island texels where the tile has gutter (weight 0).
+            int wx0 = Math.Max(ix0, rx0), wy0 = Math.Max(iy0, ry0), wx1 = Math.Min(ix1, rx1), wy1 = Math.Min(iy1, ry1);
+            if (wx0 > wx1 || wy0 > wy1)
+                continue;
+            int x0 = Math.Max(0, wx0 - reach), y0 = Math.Max(0, wy0 - reach);
+            int x1 = Math.Min(w - 1, wx1 + reach), y1 = Math.Min(h - 1, wy1 + reach);
             int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
             var whole = bw == w && bh == h;
             var weight = new float[bw * bh];
@@ -253,7 +261,6 @@ public static class PatchFill
             }
             var blurred = MaskedGaussian.Blur(crop, weight, sigma);
             // Write back only inside the region PatchMatch reads; the margin was there for the blur.
-            int wx0 = Math.Max(x0, rx0), wy0 = Math.Max(y0, ry0), wx1 = Math.Min(x1, rx1), wy1 = Math.Min(y1, ry1);
             for (var c = 0; c < image.Channels; c++)
             {
                 float[] source = image[c], blur = blurred[c], b = baseLayer[c], d = detail[c];
