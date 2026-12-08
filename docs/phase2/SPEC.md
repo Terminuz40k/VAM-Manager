@@ -111,7 +111,7 @@ Fingernails, toenails and lips come straight from the surface map where the mesh
 
 ### 5.2 Normal map representation
 
-- **Decode:** `n = 2·rgb − 1`, OpenGL convention (green = +V). A per-set "DirectX normal map" toggle flips green on decode and encode.
+- **Decode:** `n = 2·rgb − 1`, VaM convention green = −V (DirectX-style, O5; `NormalDefaults.VaM`): green is flipped on decode and encode so slopes are +v-up inside. A per-set "OpenGL normal map" toggle (`opengl`) keeps green as +V for maps made that way.
 - **Slope space:** `p = −nx/nz`, `q = −ny/nz`, with `nz` clamped at ≥ 0.05. Slopes are additive, so frequency separation, blending, filling and strand addition all happen in `(p, q)`.
 - **Encode:** `n = normalize(−p, −q, 1)`, then `rgb = (n + 1)/2`.
 - **Detail normals:** `detail = (p, q) − maskedBlur((p, q), σ_shape)`, with σ_shape = 40 px × s by default. The base layer holds shape: brow ridge, mons, muscle definition. Hair, pores and small moles are in the detail layer.
@@ -419,7 +419,7 @@ All package paths point under `Custom/Atom/Person/Textures/`. For a loose local 
 | O7 | Which genitalia mesh and UV layout does VaM use for the genitals tile? The user's `VAM Template for G2 Genitalia` PSD and the "GENS" vs "GENS HIGH RES" templates are the starting point. | T11-8 | genitals tile = converted torso tile (current stopgap) |
 | O3 | ~~Texture slots per zone, path format, skin material storables~~ Answered in T0-2: `textures` → `<zone><Map>Url`, `skin` parameters, package path forms (12.1). **Escalated:** the path form for loose local files wasn't in the data. Check in VaM: save an appearance preset that uses a texture from `Custom/Atom/Person/Textures/` and see how the `textures` storable writes the path (expected `Custom/Atom/Person/Textures/...`); note whether it is relative to the VaM folder or to the preset's own folder. T8-2's user check covers it too. | T0-2, user check | — |
 | O4 | Does VaM load 16-bit PNG correctly? | T8-2, user test (moved from T1-1: 16-bit output is a developer option in `vmtex resave --16` until then) | 8-bit output only |
-| O5 | VaM normal map convention (assumed OpenGL, green = +V). **Open:** T1-3 writes test maps `out/review/T1-3/o5-domes-opengl.png` and `o5-domes-directx.png` (a grid of raised domes; `VM_REVIEW=1 dotnet test --filter O5`). Check in VaM: load each as the torso normal map, light from above, and note which one shows the domes raised (bright on top) rather than sunken. | T1-3, user test | flip default |
+| O5 | VaM normal map convention. **Closed (VM-232): green = −V (DirectX-style), now the default (`NormalDefaults.VaM`).** Measured on real VaM skin normal maps instead of in VaM: a real surface's slope field is curl-free, so the convention that makes the decoded slopes integrable is the right one. Two independent sets of VaM skin normal maps (torso, face, limbs each) all chose green = −V; the ratio of curl energy to divergence energy was 8× and 180× lower on the torso maps (4×/15× face, 4×/1.5× limbs). The method was checked on synthetic maps encoded both ways (it picks the right one with a ratio over 10⁴). The T1-3 dome maps (`o5-domes-*.png`) can still confirm it in VaM: the DirectX one should look raised. | T1-3, VM-232 | done |
 | O6 | ~~ImageSharp license acceptable?~~ Answered in T0-1: no ImageSharp; WPF's built-in codecs (section 2). | — | — |
 
 ## 14. User gates

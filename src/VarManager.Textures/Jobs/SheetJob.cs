@@ -18,7 +18,7 @@ namespace VarManager.Textures.Jobs;
 ///   normal maps with <c>map</c> = <c>normal</c>), or before diffuse, after diffuse, before normal,
 ///   after normal. uv: inputs image, UV file (JSON, see <see cref="UvWireframe.ParseJson"/>).</item>
 /// <item><c>map</c>: what a two-input comparison compares, <c>diffuse</c> (default) or <c>normal</c>.</item>
-/// <item><c>convention</c>: normal maps' green channel, <c>opengl</c> (default) or <c>directx</c>.</item>
+/// <item><c>convention</c>: normal maps' green channel, <c>directx</c> (default, VaM) or <c>opengl</c>.</item>
 /// <item><c>cell</c>: the largest size a tile is shown at, in pixels (default 512).</item>
 /// <item><c>elevation</c>: light elevation in degrees (default 35).</item>
 /// <item><c>maxDeltaE</c>, <c>maxAngle</c>: the heatmaps' full scale (default 10 and 10°).</item>
@@ -63,7 +63,7 @@ public sealed class SheetJob : IJobHandler
         var options = new RelightOptions { ElevationDegrees = p.GetDouble("elevation", 35) };
         if (!double.IsFinite(options.ElevationDegrees) || options.ElevationDegrees is < MinElevation or > 90)
             throw new JobException($"sheet: elevation is {MinElevation} to 90 degrees, not {options.ElevationDegrees}.");
-        var convention = ParseConvention(p.GetString("convention", "opengl"));
+        var convention = ParseConvention(p.GetString("convention", NormalDefaults.VaMName));
         var inputs = context.Inputs;
         if (inputs.Count == 0)
             throw new JobException("sheet: the job has no inputs.");
@@ -146,7 +146,7 @@ public sealed class SheetJob : IJobHandler
         return NormalSlopes.Decode(image, convention);
     }
 
-    private static NormalConvention ParseConvention(string? value) => (value ?? "opengl").ToLowerInvariant() switch
+    private static NormalConvention ParseConvention(string? value) => (value ?? NormalDefaults.VaMName).ToLowerInvariant() switch
     {
         "opengl" or "gl" => NormalConvention.OpenGL,
         "directx" or "dx" => NormalConvention.DirectX,
