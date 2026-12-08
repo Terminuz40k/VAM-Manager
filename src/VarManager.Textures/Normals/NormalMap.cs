@@ -35,7 +35,7 @@ public sealed class NormalMap
     public int Height => Source.Height;
 
     /// <summary>Decodes <paramref name="source"/>; it is kept by reference, so don't change it afterwards.</summary>
-    public static NormalMap Decode(PlanarImage source, NormalConvention convention = NormalConvention.OpenGL) =>
+    public static NormalMap Decode(PlanarImage source, NormalConvention convention = NormalDefaults.VaM) =>
         new(source, NormalSlopes.Decode(source, convention), convention);
 
     /// <summary>A fresh copy of the decoded slopes (p, q) to edit.</summary>
