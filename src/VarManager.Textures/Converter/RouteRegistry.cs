@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using VarManager.Textures.Daz;
 
-namespace VarManager.Textures.Convert;
+namespace VarManager.Textures.Converter;
 
 /// <summary>
 /// One source map of a route and the surfaces it paints: material groups of the figure mesh and,

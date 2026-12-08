@@ -21,7 +21,7 @@
     <!-- Which DAZ files each converter route needs (SPEC 15.2): data, not code (texture hard rule 10). -->
     <EmbeddedResource Include="Daz\daz-requirements.json" />
     <!-- Which source map each surface reads from per route (SPEC 15.5): verified tables, never inferred from images. -->
-    <EmbeddedResource Include="Convert\tile-tables.json" />
+    <EmbeddedResource Include="Converter\tile-tables.json" />
   </ItemGroup>
 
   <ItemGroup>
