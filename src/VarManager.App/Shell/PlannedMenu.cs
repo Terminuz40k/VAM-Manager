@@ -84,7 +84,7 @@ public static class PlannedMenu
         try
         {
             var file = JsonSerializer.Deserialize<PlannedMenuFile>(stream, Options);
-            return file?.Items?.Where(i => !string.IsNullOrWhiteSpace(i.Id) && !string.IsNullOrWhiteSpace(i.Title)).ToList() ?? [];
+            return file?.Items?.Where(i => i is not null && !string.IsNullOrWhiteSpace(i.Id) && !string.IsNullOrWhiteSpace(i.Title)).ToList() ?? [];
         }
         catch (JsonException)
         {

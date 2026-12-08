@@ -162,6 +162,15 @@ public class PlannedMenuTests
     }
 
     [Fact]
+    public void A_null_entry_in_the_data_file_is_skipped()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(
+            "{ \"items\": [ null, { \"id\": \"a\", \"title\": \"A\", \"group\": \"tools\", \"phase\": \"Additions\" } ] }"));
+
+        Assert.Equal("a", Assert.Single(PlannedMenu.Parse(stream)).Id);
+    }
+
+    [Fact]
     public void The_data_file_allows_comments_and_trailing_commas()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(
