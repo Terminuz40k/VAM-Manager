@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using VarManager.Textures.Imaging;
+using VarManager.Textures.Normals;
 using VarManager.Textures.Uv;
 
 namespace VarManager.Textures.Converter;
@@ -19,6 +20,21 @@ public sealed class ConversionOptions
     /// <summary>Pad each source map inside its own islands before sampling (SPEC 15.8 step 1). Off only to show what it prevents.</summary>
     public bool PadSource { get; init; } = true;
 
+    /// <summary>
+    /// Turn normal maps into the target's tangent frames (SPEC 15.7). Off only for a control that
+    /// shows the lighting flips it prevents.
+    /// </summary>
+    public bool RotateNormals { get; init; } = true;
+
+    /// <summary>The source normal maps' convention (DAZ skins: OpenGL, green = +V).</summary>
+    public NormalConvention SourceNormalConvention { get; init; } = NormalConvention.OpenGL;
+
+    /// <summary>The written normal maps' convention: VaM's, assumed OpenGL (SPEC O5).</summary>
+    public NormalConvention OutputNormalConvention { get; init; } = NormalConvention.OpenGL;
+
+    /// <summary>The bump height in mm that a full 0 → 1 step of a bump map stands for (SPEC 15.7 strength).</summary>
+    public float BumpStrengthMm { get; init; } = MapSampler.DefaultBumpStrengthMm;
+
     /// <summary>The figure tiles of the default tile table.</summary>
     public static IReadOnlyList<VamTile> FigureTiles =>
         VamTileTable.Default.Tiles.Where(t => string.Equals(t.Mesh, VamTile.FigureMesh, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -27,6 +43,10 @@ public sealed class ConversionOptions
     {
         if (Resolution is < MinResolution or > MaxResolution)
             throw new ArgumentOutOfRangeException(nameof(Resolution), Resolution, $"The output resolution must be {MinResolution} to {MaxResolution}.");
+        if (!float.IsFinite(BumpStrengthMm) || BumpStrengthMm <= 0 || BumpStrengthMm > MapSampler.MaxBumpStrengthMm)
+            throw new ArgumentOutOfRangeException(nameof(BumpStrengthMm), BumpStrengthMm, $"The bump strength must be above 0 and at most {MapSampler.MaxBumpStrengthMm} mm.");
+        if (!Enum.IsDefined(SourceNormalConvention) || !Enum.IsDefined(OutputNormalConvention))
+            throw new ArgumentOutOfRangeException(nameof(SourceNormalConvention), "Unknown normal map convention.");
     }
 }
 
@@ -54,7 +74,18 @@ public sealed record TileCoverage(string Tile, int IslandTexels, int NoSourceTex
 /// <param name="Map">Per texel: the source map read, or −1 (gutter, or no source).</param>
 /// <param name="Graft">Per texel: the graft it was read through, or −1; indexes <paramref name="Grafts"/>.</param>
 public sealed record ConvertedTile(VamTile Tile, PlanarImage Image, sbyte[] Map, sbyte[] Graft, IReadOnlyList<string> Grafts,
-    IReadOnlyList<string> Maps, TileCoverage Coverage);
+    IReadOnlyList<string> Maps, TileCoverage Coverage)
+{
+    /// <summary>
+    /// The tile's other maps, converted through the same correspondence (SPEC 15.7): specular,
+    /// gloss and roughness as sampled; <see cref="MapType.Normal"/> the normal map (from the skin's
+    /// normal maps, its bump maps, or both added as slopes), encoded and padded.
+    /// </summary>
+    public IReadOnlyDictionary<MapType, PlanarImage> Layers { get; init; } = new Dictionary<MapType, PlanarImage>();
+
+    /// <summary>How the normal maps were turned, when the skin has any.</summary>
+    public FrameTransformStats? Frames { get; init; }
+}
 
 /// <summary>What a conversion did besides the tiles: coverage per tile and warnings for the user.</summary>
 public sealed record ConversionSummary(string RouteId, int Resolution, IReadOnlyList<TileCoverage> Coverage, IReadOnlyList<string> Warnings)
@@ -86,6 +117,16 @@ public static class SkinConverter
     /// so only one tile's correspondence and image are in memory at a time.
     /// </summary>
     public static ConversionSummary Convert(ConverterSource source, IReadOnlyDictionary<string, PlanarImage> diffuse, ConversionOptions options,
+        Action<ConvertedTile> onTile, CorrespondenceCache? cache = null, UvMapCache? uvMaps = null, Action<string>? log = null) =>
+        Convert(source, new SkinMaps(diffuse), options, onTile, cache, uvMaps, log);
+
+    /// <summary>
+    /// Converts every map of <paramref name="skin"/> (images padded in place) into VaM's tiles: the
+    /// diffuse as <see cref="ConvertedTile.Image"/>, the other types in <see cref="ConvertedTile.Layers"/>,
+    /// all through one correspondence per tile (SPEC 15.7, texture rule 6). Each finished tile goes
+    /// to <paramref name="onTile"/> and isn't kept.
+    /// </summary>
+    public static ConversionSummary Convert(ConverterSource source, SkinMaps skin, ConversionOptions options,
         Action<ConvertedTile> onTile, CorrespondenceCache? cache = null, UvMapCache? uvMaps = null, Action<string>? log = null)
     {
         options.Validate();
@@ -94,26 +135,60 @@ public static class SkinConverter
         var watch = Stopwatch.StartNew();
 
         var islands = source.Islands(cache, log);
-        var images = new PlanarImage[islands.Maps.Count];
         var warnings = new List<string>();
+        foreach (var type in skin.Types)
+        {
+            foreach (var extra in skin.Of(type).Keys.Where(k => islands.IndexOf(k) < 0))
+                throw new ArgumentException($"Route {source.RouteId} has no {extra} map; its maps are {string.Join(", ", islands.Maps)}.", nameof(skin));
+        }
+        var diffuse = skin.Of(MapType.Diffuse);
+        var images = new PlanarImage[islands.Maps.Count];
         for (var m = 0; m < islands.Maps.Count; m++)
         {
             var name = islands.Maps[m];
             var image = diffuse.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value
-                ?? throw new ArgumentException($"Route {source.RouteId} needs a diffuse image for its {name} map.", nameof(diffuse));
+                ?? throw new ArgumentException($"Route {source.RouteId} needs a diffuse image for its {name} map.", nameof(skin));
             if (image.Channels is not (1 or 3 or 4))
-                throw new ArgumentException($"The {name} map has {image.Channels} channels; a diffuse map has 1, 3 or 4.", nameof(diffuse));
+                throw new ArgumentException($"The {name} map has {image.Channels} channels; a diffuse map has 1, 3 or 4.", nameof(skin));
             if (Math.Max(image.Width, image.Height) * SmallSourceFactor < resolution)
                 warnings.Add($"The {name} map is {image.Width}x{image.Height}, much smaller than the {resolution} output: the result is no sharper than the source. A smaller resolution is enough.");
             images[m] = image;
         }
-        foreach (var extra in diffuse.Keys.Where(k => islands.IndexOf(k) < 0))
-            throw new ArgumentException($"Route {source.RouteId} has no {extra} map; its maps are {string.Join(", ", islands.Maps)}.", nameof(diffuse));
+
+        // The other types, indexed like the islands' maps (null: none of that type for that map).
+        var others = new Dictionary<MapType, PlanarImage?[]>();
+        foreach (var type in skin.Types.Where(t => t != MapType.Diffuse))
+        {
+            var byMap = new PlanarImage?[islands.Maps.Count];
+            foreach (var (name, image) in skin.Of(type))
+            {
+                var ok = type == MapType.Normal ? image.Channels is 3 or 4 : image.Channels is 1 or 3 or 4;
+                if (!ok)
+                    throw new ArgumentException($"The {name} {SkinMaps.Name(type)} map has {image.Channels} channels; it needs {(type == MapType.Normal ? "3 or 4" : "1, 3 or 4")}.", nameof(skin));
+                byMap[islands.IndexOf(name)] = image;
+            }
+            var missing = islands.Maps.Where((_, k) => byMap[k] is null).ToList();
+            if (missing.Count > 0)
+            {
+                if (SkinMaps.IsScalar(type))
+                    throw new ArgumentException($"A {SkinMaps.Name(type)} map is given for some maps but not for {string.Join(", ", missing)}; give one for every map of the route, or none.", nameof(skin));
+                warnings.Add($"No {SkinMaps.Name(type)} map for {string.Join(", ", missing)}: read as flat there.");
+            }
+            others[type] = byMap;
+        }
 
         if (options.PadSource)
         {
             for (var m = 0; m < images.Length; m++)
                 PadSource(images[m], islands, m);
+            foreach (var byMap in others.Values)
+            {
+                for (var m = 0; m < byMap.Length; m++)
+                {
+                    if (byMap[m] is { } image)
+                        PadSource(image, islands, m);
+                }
+            }
             log?.Invoke($"convert {source.RouteId}: source maps padded inside their islands ({watch.ElapsedMilliseconds} ms)");
         }
 
@@ -122,11 +197,51 @@ public static class SkinConverter
         {
             var c = source.Correspondence(tile, resolution, cache, uvMaps, log: log);
             var converted = SampleTile(c, tile, images, islands);
+            if (others.Count > 0)
+                converted = SampleOthers(source, c, converted, others, islands, options, uvMaps);
             coverage.Add(converted.Coverage);
             log?.Invoke($"convert {source.RouteId} {converted.Coverage} ({watch.ElapsedMilliseconds} ms)");
             onTile(converted);
         }
         return new ConversionSummary(source.RouteId, resolution, coverage, warnings);
+    }
+
+    /// <summary>
+    /// The tile's other maps through the same correspondence, on the texels the diffuse read, each
+    /// padded like the diffuse. Normal and bump maps make one normal map, their slopes added.
+    /// </summary>
+    private static ConvertedTile SampleOthers(ConverterSource source, TileCorrespondence c, ConvertedTile tile,
+        Dictionary<MapType, PlanarImage?[]> others, SourceIslands islands, ConversionOptions options, UvMapCache? uvMaps)
+    {
+        var layers = new Dictionary<MapType, PlanarImage>();
+        foreach (var (type, images) in others.Where(kv => SkinMaps.IsScalar(kv.Key)).OrderBy(kv => kv.Key))
+            layers[type] = MapSampler.SampleScalar(c, tile.Map, images, islands);
+
+        FrameTransformStats? frames = null;
+        var normals = others.GetValueOrDefault(MapType.Normal);
+        var bumps = others.GetValueOrDefault(MapType.Bump);
+        if (normals is not null || bumps is not null)
+        {
+            var n = c.Resolution;
+            var slopes = new PlanarImage(n, n, 2);
+            // The tile's own UV maps: exact tangent frames for both the turn and the bump slopes.
+            var target = uvMaps?.GetOrBuild(source.Target, tile.Tile, n)
+                ?? UvTileMapBuilder.Build(source.Target.Geometry, source.Target.UvSet, tile.Tile, n);
+            if (normals is not null)
+            {
+                var transform = options.RotateNormals ? FrameTransform.FromCorrespondence(c, tile.Map, target) : FrameTransform.Identity(n);
+                frames = transform.Stats;
+                MapSampler.AddNormalSlopes(c, tile.Map, normals, islands, transform, options.SourceNormalConvention, slopes);
+            }
+            if (bumps is not null)
+                MapSampler.AddBumpSlopes(c, tile.Map, bumps, islands, target, options.BumpStrengthMm, slopes);
+            var known = new bool[tile.Map.Length];
+            for (var i = 0; i < known.Length; i++)
+                known[i] = tile.Map[i] >= 0;
+            PadOutput(slopes, known);
+            layers[MapType.Normal] = NormalSlopes.Encode(slopes, options.OutputNormalConvention);
+        }
+        return tile with { Layers = layers, Frames = frames };
     }
 
     /// <summary>
@@ -148,13 +263,7 @@ public static class SkinConverter
     {
         var n = c.Resolution;
         // Correspondence maps → source images, by name (the tables agree, but never by position alone).
-        var imageOf = new int[c.Maps.Count];
-        for (var m = 0; m < c.Maps.Count; m++)
-        {
-            imageOf[m] = islands.IndexOf(c.Maps[m]);
-            if (imageOf[m] < 0)
-                throw new InvalidDataException($"The {c.RouteId} correspondence reads map {c.Maps[m]}, which the route's islands don't have.");
-        }
+        var imageOf = MapSampler.ImageIndices(c, islands);
         var output = new PlanarImage(n, n, 3);
         var map = (sbyte[])c.Map.Clone();
         var rowBad = new int[n];

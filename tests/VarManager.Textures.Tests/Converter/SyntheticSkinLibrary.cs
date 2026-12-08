@@ -23,7 +23,9 @@ internal sealed class SyntheticSkinLibrary
             .SelectMany(t => t.MaterialGroups)).Distinct().ToArray();
 
     /// <param name="omitGroup">A tile's material group to leave out of the figure, so building that tile fails.</param>
-    public SyntheticSkinLibrary(string root, string? omitGroup = null)
+    /// <param name="torsoSourceTurns">Quarter turns (counterclockwise) of the Torso quad's source UVs about the quad's centre (T11-6 frames).</param>
+    /// <param name="mirrorLegsSource">Mirror the Legs quad's source UVs left to right (a flipped source frame).</param>
+    public SyntheticSkinLibrary(string root, string? omitGroup = null, int torsoSourceTurns = 0, bool mirrorLegsSource = false)
     {
         var groups = AllGroups.Where(g => !string.Equals(g, omitGroup, StringComparison.OrdinalIgnoreCase)).ToArray();
         Root = root;
@@ -41,7 +43,15 @@ internal sealed class SyntheticSkinLibrary
             {
                 vertices.Add($"[{F(10 * q + 5 * x)}, {F(5 * y)}, 0]");
                 baseUv.Add($"[{F(BaseMin + (BaseMax - BaseMin) * x)}, {F(BaseMin + (BaseMax - BaseMin) * y)}]");
-                sourceUv.Add($"[{F(SourceMin + (SourceMax - SourceMin) * x)}, {F(SourceMin + (SourceMax - SourceMin) * y)}]");
+                var (sx, sy) = (x, y);
+                if (Groups[q] == "Torso")
+                {
+                    for (var turn = 0; turn < ((torsoSourceTurns % 4) + 4) % 4; turn++)
+                        (sx, sy) = (1 - sy, sx);
+                }
+                if (Groups[q] == "Legs" && mirrorLegsSource)
+                    sx = 1 - sx;
+                sourceUv.Add($"[{F(SourceMin + (SourceMax - SourceMin) * sx)}, {F(SourceMin + (SourceMax - SourceMin) * sy)}]");
             }
             polys.Add($"[0, {q}, {4 * q}, {4 * q + 1}, {4 * q + 2}, {4 * q + 3}]");
         }

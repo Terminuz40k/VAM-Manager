@@ -1,0 +1,349 @@
+using VarManager.Textures.Uv;
+
+namespace VarManager.Textures.Converter;
+
+/// <summary>
+/// Per texel of a converted tile: how a tangent-space normal's in-plane part turns from the source
+/// layout's UV frame into the target layout's (docs/phase2/SPEC.md 15.7). The target's +U axis lies
+/// at angle θ in the source frame, and the target frame is either that turn (sign +1) or that turn
+/// mirrored (sign −1, a layout flipped relative to the other). A source normal's tangent components
+/// (x, y), or its slopes (p, q), become
+/// <c>x' = cos θ·x + sin θ·y</c>, <c>y' = sign·(−sin θ·x + cos θ·y)</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Built from the correspondence itself, not from the meshes: the correspondence maps each target
+/// texel to a source UV, so its derivative along the target's +u and +v axes gives the target frame
+/// expressed in source UV coordinates. That holds for every route alike, through grafts and through
+/// both hops (the hops compose, and so does their derivative), and it needs nothing a cached
+/// correspondence doesn't already hold. The tangent a renderer uses is the +U direction (the
+/// bitangent follows from it and the handedness), so θ is the angle of the target's +U axis.
+/// Given the tile's UV maps, the frames are exact: the target's 3D frame per triangle, and the
+/// source's 3D frame from it through the inverse of that derivative, both taken as a renderer takes
+/// them (T along +U in the face plane, B = ±N × T by handedness). Without them the source UVs are
+/// assumed unsheared and θ is the turn of the target's +U axis in source UV.
+/// </para>
+/// <para>
+/// Derivatives are one-texel differences to neighbours that read the same source map through the
+/// same graft. Where a source seam runs between two texels the source UV jumps, so of the two
+/// one-sided differences the shorter is taken (both, averaged, when they agree). A texel with no
+/// usable neighbour on either axis takes the transform of an estimated neighbour, and failing that
+/// the identity. Every texel is computed on its own: the result doesn't depend on thread timing.
+/// </para>
+/// </remarks>
+public sealed class FrameTransform
+{
+    /// <summary>Passes of neighbour copying for texels whose transform couldn't be estimated.</summary>
+    public const int FillPasses = 8;
+
+    /// <summary>The turn counted as "turned" in <see cref="Stats"/>, in degrees.</summary>
+    public const double TurnedDegrees = 10;
+
+    private FrameTransform(int resolution, float[] cos, float[] sin, sbyte[] sign, FrameTransformStats stats)
+    {
+        Resolution = resolution;
+        Cos = cos;
+        Sin = sin;
+        Sign = sign;
+        Stats = stats;
+    }
+
+    public int Resolution { get; }
+
+    /// <summary>Per texel: cos θ (1 where nothing turns, and in the gutter).</summary>
+    public float[] Cos { get; }
+
+    /// <summary>Per texel: sin θ.</summary>
+    public float[] Sin { get; }
+
+    /// <summary>Per texel: +1, or −1 where the target frame is the source frame mirrored.</summary>
+    public sbyte[] Sign { get; }
+
+    public FrameTransformStats Stats { get; }
+
+    /// <summary>No turn anywhere: what a conversion without normal rotation applies (a control).</summary>
+    public static FrameTransform Identity(int resolution)
+    {
+        var n = checked(resolution * resolution);
+        var cos = new float[n];
+        Array.Fill(cos, 1f);
+        var sign = new sbyte[n];
+        Array.Fill(sign, (sbyte)1);
+        return new FrameTransform(resolution, cos, new float[n], sign, new FrameTransformStats(0, 0, 0, 0, 0, 0));
+    }
+
+    /// <summary>Turns source tangent components (x, y) into the target frame at texel <paramref name="i"/>.</summary>
+    public (float X, float Y) Apply(int i, float x, float y)
+    {
+        float c = Cos[i], s = Sin[i];
+        return (c * x + s * y, Sign[i] * (c * y - s * x));
+    }
+
+    /// <summary>The turn at texel <paramref name="i"/> in degrees, −180 to 180.</summary>
+    public double AngleDegrees(int i) => Math.Atan2(Sin[i], Cos[i]) * 180 / Math.PI;
+
+    /// <summary>
+    /// The transform of every texel of <paramref name="c"/> that reads a source map. <paramref name="map"/>
+    /// overrides <see cref="TileCorrespondence.Map"/> (a sampled tile drops texels with damaged UVs).
+    /// With <paramref name="target"/> (the tile's UV maps) the frames are exact 3D tangent frames:
+    /// the target's own per triangle, and the source's from it through the correspondence's
+    /// derivative (dP/d(source uv) = dP/d(target uv) · J⁻¹), so stretched or sheared UVs on either
+    /// side are handled. Without it the source UVs are taken as unsheared (the turn of the target's
+    /// +U axis in source UV).
+    /// </summary>
+    public static FrameTransform FromCorrespondence(TileCorrespondence c, sbyte[]? map = null, UvTileMaps? target = null)
+    {
+        if (target is not null && target.Resolution != c.Resolution)
+            throw new ArgumentException($"The UV maps are at {target.Resolution}, the correspondence at {c.Resolution}.", nameof(target));
+        var axes = target is null ? null : TriangleAxes(target);
+        map ??= c.Map;
+        var n = c.Resolution;
+        if (map.Length != c.TexelCount)
+            throw new ArgumentException($"The map holds {map.Length} texels; the tile has {c.TexelCount}.", nameof(map));
+        float[] u = c.U, v = c.V;
+        var graft = c.Graft;
+        var cos = new float[c.TexelCount];
+        var sin = new float[c.TexelCount];
+        var sign = new sbyte[c.TexelCount];
+        var known = new bool[c.TexelCount];
+        var rowOneAxis = new int[n];
+
+        Parallel.For(0, n, y =>
+        {
+            for (var x = 0; x < n; x++)
+            {
+                var i = y * n + x;
+                cos[i] = 1f;
+                sign[i] = 1;
+                if (map[i] < 0 || !float.IsFinite(u[i]) || !float.IsFinite(v[i]))
+                    continue;
+                // Target +u is +x; target +v is −y (row 0 is the top).
+                var hasA = Derivative(x - 1 >= 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1, out var ax, out var ay);
+                var hasB = Derivative(y + 1 < n ? i + n : -1, y - 1 >= 0 ? i - n : -1, out var bx, out var by);
+                if (!hasA && !hasB)
+                    continue;
+                if (!hasA)
+                {
+                    // The +V axis alone: +U is it turned a quarter clockwise (an unmirrored frame).
+                    (ax, ay) = (by, -bx);
+                    rowOneAxis[y]++;
+                }
+                else if (!hasB)
+                {
+                    (bx, by) = (-ay, ax);
+                    rowOneAxis[y]++;
+                }
+                if (axes is not null)
+                {
+                    var t = target!.Triangle[i];
+                    if (t < 0 || !Exact(axes, 9 * t, ax, ay, bx, by, out var ec, out var es, out var esign))
+                        continue;
+                    (cos[i], sin[i], sign[i]) = (ec, es, esign);
+                    known[i] = true;
+                    continue;
+                }
+                var length = Math.Sqrt(ax * ax + ay * ay);
+                if (!(length > 0) || !double.IsFinite(length))
+                    continue;
+                cos[i] = (float)(ax / length);
+                sin[i] = (float)(ay / length);
+                sign[i] = ax * by - ay * bx < 0 ? (sbyte)-1 : (sbyte)1;
+                known[i] = true;
+
+                // The derivative of the source UV along one target axis, from the neighbours before
+                // and after texel i on that axis (−1 where there is none).
+                bool Derivative(int before, int after, out double dx, out double dy)
+                {
+                    var hasBefore = Usable(before);
+                    var hasAfter = Usable(after);
+                    dx = dy = 0;
+                    if (!hasBefore && !hasAfter)
+                        return false;
+                    double fx = 0, fy = 0, bx2 = 0, by2 = 0;
+                    if (hasAfter)
+                    {
+                        fx = (double)u[after] - u[i];
+                        fy = (double)v[after] - v[i];
+                    }
+                    if (hasBefore)
+                    {
+                        bx2 = (double)u[i] - u[before];
+                        by2 = (double)v[i] - v[before];
+                    }
+                    if (hasBefore && hasAfter)
+                    {
+                        double lf = Math.Sqrt(fx * fx + fy * fy), lb = Math.Sqrt(bx2 * bx2 + by2 * by2);
+                        double ex = fx - bx2, ey = fy - by2;
+                        if (Math.Sqrt(ex * ex + ey * ey) <= 0.25 * (lf + lb))
+                        {
+                            (dx, dy) = ((fx + bx2) / 2, (fy + by2) / 2);
+                            return true;
+                        }
+                        // A source seam on one side: the shorter step stays on this texel's island.
+                        (dx, dy) = lf <= lb ? (fx, fy) : (bx2, by2);
+                        return true;
+                    }
+                    (dx, dy) = hasAfter ? (fx, fy) : (bx2, by2);
+                    return true;
+                }
+
+                bool Usable(int j) => j >= 0 && map[j] == map[i] && graft[j] == graft[i] && float.IsFinite(u[j]) && float.IsFinite(v[j]);
+            }
+        });
+
+        var estimated = 0;
+        var mapped = 0;
+        for (var i = 0; i < known.Length; i++)
+        {
+            if (map[i] >= 0)
+                mapped++;
+            if (known[i])
+                estimated++;
+        }
+
+        // Texels with no usable neighbour (single-texel slivers between seams): copy an estimated
+        // neighbour's transform, a ring at a time, in a fixed neighbour order.
+        var filled = 0;
+        for (var pass = 0; pass < FillPasses && estimated + filled < mapped; pass++)
+        {
+            var next = (bool[])known.Clone();
+            var rowFilled = new int[n];
+            Parallel.For(0, n, y =>
+            {
+                for (var x = 0; x < n; x++)
+                {
+                    var i = y * n + x;
+                    if (known[i] || map[i] < 0)
+                        continue;
+                    foreach (var j in (ReadOnlySpan<int>)[x > 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1, y > 0 ? i - n : -1, y + 1 < n ? i + n : -1])
+                    {
+                        if (j < 0 || !known[j] || map[j] != map[i])
+                            continue;
+                        cos[i] = cos[j];
+                        sin[i] = sin[j];
+                        sign[i] = sign[j];
+                        next[i] = true;
+                        rowFilled[y]++;
+                        break;
+                    }
+                }
+            });
+            known = next;
+            filled += rowFilled.Sum();
+        }
+
+        var turned = 0;
+        var mirrored = 0;
+        var limit = Math.Cos(TurnedDegrees * Math.PI / 180);
+        for (var i = 0; i < map.Length; i++)
+        {
+            if (map[i] < 0)
+                continue;
+            if (sign[i] < 0)
+                mirrored++;
+            else if (cos[i] < limit)
+                turned++;
+        }
+        var stats = new FrameTransformStats(mapped, estimated, rowOneAxis.Sum(), filled, turned, mirrored);
+        return new FrameTransform(n, cos, sin, sign, stats);
+    }
+
+    /// <summary>Per tile triangle: dP/du, dP/dv (cm per UV unit) and the unit face normal; 9 values, zero when degenerate.</summary>
+    private static double[] TriangleAxes(UvTileMaps target)
+    {
+        var axes = new double[9 * target.TriangleCount];
+        var uv = target.TriangleUv;
+        var p = target.TrianglePositions;
+        for (var t = 0; t < target.TriangleCount; t++)
+        {
+            int o = 6 * t, q = 9 * t;
+            double du1 = uv[o + 2] - uv[o], dv1 = uv[o + 3] - uv[o + 1], du2 = uv[o + 4] - uv[o], dv2 = uv[o + 5] - uv[o + 1];
+            var det = du1 * dv2 - du2 * dv1;
+            if (Math.Abs(det) < 1e-14)
+                continue;
+            double e1x = p[q + 3] - p[q], e1y = p[q + 4] - p[q + 1], e1z = p[q + 5] - p[q + 2];
+            double e2x = p[q + 6] - p[q], e2y = p[q + 7] - p[q + 1], e2z = p[q + 8] - p[q + 2];
+            double nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+            var nl = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (!(nl > 1e-20))
+                continue;
+            axes[q] = (e1x * dv2 - e2x * dv1) / det;
+            axes[q + 1] = (e1y * dv2 - e2y * dv1) / det;
+            axes[q + 2] = (e1z * dv2 - e2z * dv1) / det;
+            axes[q + 3] = (e2x * du1 - e1x * du2) / det;
+            axes[q + 4] = (e2y * du1 - e1y * du2) / det;
+            axes[q + 5] = (e2z * du1 - e1z * du2) / det;
+            axes[q + 6] = nx / nl;
+            axes[q + 7] = ny / nl;
+            axes[q + 8] = nz / nl;
+        }
+        return axes;
+    }
+
+    /// <summary>
+    /// The exact transform at one texel: (a, b) are the source UV steps along the target's +u and +v
+    /// (columns of J). The source's dP/du, dP/dv follow as the target's times J⁻¹; both frames are
+    /// then taken as a renderer does (T along +U in the face plane, B = ±N × T by handedness).
+    /// </summary>
+    private static bool Exact(double[] axes, int o, double ax, double ay, double bx, double by, out float cos, out float sin, out sbyte sign)
+    {
+        cos = 1;
+        sin = 0;
+        sign = 1;
+        double nx = axes[o + 6], ny = axes[o + 7], nz = axes[o + 8];
+        var det = ax * by - bx * ay;
+        if (Math.Abs(det) < 1e-30 || (nx == 0 && ny == 0 && nz == 0))
+            return false;
+        // J⁻¹ = [by −bx; −ay ax] / det (columns a, b of J). Scale doesn't matter: frames are normalized.
+        double i00 = by / det, i01 = -bx / det, i10 = -ay / det, i11 = ax / det;
+        Span<double> tu = [axes[o], axes[o + 1], axes[o + 2]];
+        Span<double> tv = [axes[o + 3], axes[o + 4], axes[o + 5]];
+        Span<double> su = stackalloc double[3];
+        Span<double> sv = stackalloc double[3];
+        for (var k = 0; k < 3; k++)
+        {
+            su[k] = tu[k] * i00 + tv[k] * i10;
+            sv[k] = tu[k] * i01 + tv[k] * i11;
+        }
+        if (!Tangent(su, sv, nx, ny, nz, out var ts, out var signS) || !Tangent(tu, tv, nx, ny, nz, out var tt, out var signT))
+            return false;
+        // B_s = signS·N × T_s. cos = T_s·T_t, sin = B_s·T_t.
+        double bsx = signS * (ny * ts.Z - nz * ts.Y), bsy = signS * (nz * ts.X - nx * ts.Z), bsz = signS * (nx * ts.Y - ny * ts.X);
+        cos = (float)(ts.X * tt.X + ts.Y * tt.Y + ts.Z * tt.Z);
+        sin = (float)(bsx * tt.X + bsy * tt.Y + bsz * tt.Z);
+        sign = (sbyte)(signS * signT);
+        return true;
+    }
+
+    private static bool Tangent(ReadOnlySpan<double> du, ReadOnlySpan<double> dv, double nx, double ny, double nz, out (double X, double Y, double Z) t, out int handedness)
+    {
+        var d = du[0] * nx + du[1] * ny + du[2] * nz;
+        double x = du[0] - d * nx, y = du[1] - d * ny, z = du[2] - d * nz;
+        var l = Math.Sqrt(x * x + y * y + z * z);
+        t = (0, 0, 0);
+        handedness = 1;
+        if (!(l > 0) || !double.IsFinite(l))
+            return false;
+        t = (x / l, y / l, z / l);
+        double cx = du[1] * dv[2] - du[2] * dv[1], cy = du[2] * dv[0] - du[0] * dv[2], cz = du[0] * dv[1] - du[1] * dv[0];
+        handedness = cx * nx + cy * ny + cz * nz < 0 ? -1 : 1;
+        return true;
+    }
+}
+
+/// <summary>What <see cref="FrameTransform.FromCorrespondence"/> found on one tile.</summary>
+/// <param name="Texels">Texels that read a source map.</param>
+/// <param name="Estimated">Of those, texels whose frame came from their own neighbours.</param>
+/// <param name="OneAxis">Of the estimated, texels with a usable neighbour on one axis only (assumed unmirrored).</param>
+/// <param name="Filled">Texels that took an estimated neighbour's frame; the rest of the texels keep the identity.</param>
+/// <param name="Turned">Texels whose frame turns by more than <see cref="FrameTransform.TurnedDegrees"/>.</param>
+/// <param name="Mirrored">Texels whose frame is mirrored.</param>
+public sealed record FrameTransformStats(int Texels, int Estimated, int OneAxis, int Filled, int Turned, int Mirrored)
+{
+    public int Unestimated => Texels - Estimated - Filled;
+
+    private double Percent(int count) => Texels == 0 ? 0 : 100.0 * count / Texels;
+
+    public override string ToString() => FormattableString.Invariant(
+        $"normal frames: {Percent(Turned):0.00} % of texels turned more than {FrameTransform.TurnedDegrees:0}°, {Percent(Mirrored):0.00} % mirrored; {Filled} taken from a neighbour, {Unestimated} left unturned");
+}

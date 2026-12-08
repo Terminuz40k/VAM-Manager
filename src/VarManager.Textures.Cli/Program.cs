@@ -58,9 +58,10 @@ public static class Program
           vmtex convert <skin folder or images>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
                         [--res|--resolution 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
                         [--uvset <name or .dsf>] [--tiles face,torso,limbs] [--name <stem>] [--16] [--no-pad]
-                        [--save <job.json>] [--confirm]
-                     convert a legacy DAZ skin's diffuse maps into VaM's tiles: prints which image is which
-                     map (preset, then file names; --map chooses a file, an empty file means none), and
+                        [--bump-strength <mm>] [--normal-convention opengl|directx] [--save <job.json>] [--confirm]
+                     convert a legacy DAZ skin into VaM's tiles (diffuse, and normal, bump, specular, gloss,
+                     roughness maps when it has them): prints which image is which map and type (preset,
+                     then file names; --map chooses a file, an empty file means none), and
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
                      --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
                      assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
@@ -318,8 +319,7 @@ public static class Program
         }
 
         Console.Write(assignment.Describe());
-        if (assignment.Assigned.Any(a => a.Type != MapType.Diffuse))
-            Console.WriteLine("note: only the diffuse maps are converted for now; the other map types follow (T11-6).");
+        var inputs = ConvertInputs(table, assignment);
         if (!assignment.Ready)
             throw new JobException("vmtex convert: the assignment needs your input (ERROR lines above). Choose a file with --map <map>=<file> "
                 + "(or <map>:<type>=<file>), or give the skin's material preset with --preset.");
@@ -331,9 +331,15 @@ public static class Program
             return 0;
         }
 
-        var job = BuildJob(ConvertJob.TypeName, table.MapNames.Select(m => assignment.FileFor(m, MapType.Diffuse)!), options);
+        var job = BuildJob(ConvertJob.TypeName, inputs.Select(i => i.File), options);
         job.Parameters["route"] = table.RouteId;
-        job.Parameters["maps"] = string.Join(",", table.MapNames);
+        job.Parameters["maps"] = string.Join(",", inputs.Select(i => i.Map));
+        if (inputs.Any(i => i.Type != MapType.Diffuse))
+            job.Parameters["types"] = string.Join(",", inputs.Select(i => SkinMaps.Name(i.Type)));
+        if (options.Value("--bump-strength") is { } bump)
+            job.Parameters["bumpStrength"] = ParamValue(bump);
+        if (options.Value("--normal-convention") is { } convention)
+            job.Parameters["normalConvention"] = convention;
         job.Parameters["daz"] = string.Join(";", dazRoots);
         if ((options.Value("--resolution") ?? options.Value("--res")) is { } res)
             job.Parameters["resolution"] = ParamValue(res);
@@ -374,6 +380,37 @@ public static class Program
         if (ReportFlagged(text))
             return Fail("vmtex convert: converted, but coverage is FLAGGED (see the report above); check the review sheet.", ExitFlagged);
         return 0;
+    }
+
+    /// <summary>
+    /// The files to convert, in a fixed order: the diffuse of every map, then each other type the
+    /// assignment holds. Specular, gloss and roughness only when every map has one (they have no
+    /// neutral value); normal and bump maps for the maps that have them (the rest read as flat).
+    /// </summary>
+    private static List<(string Map, MapType Type, string File)> ConvertInputs(TileTable table, SourceMapAssignment assignment)
+    {
+        var inputs = new List<(string Map, MapType Type, string File)>();
+        foreach (var type in new[] { MapType.Diffuse, MapType.Normal, MapType.Bump, MapType.Specular, MapType.Gloss, MapType.Roughness })
+        {
+            var files = table.MapNames.Select(m => (Map: m, File: assignment.FileFor(m, type))).ToList();
+            var given = files.Where(f => f.File is not null).ToList();
+            if (type == MapType.Diffuse || given.Count == 0)
+            {
+                inputs.AddRange(given.Select(f => (f.Map, type, f.File!)));
+                continue;
+            }
+            var lacking = files.Where(f => f.File is null).Select(f => f.Map).ToList();
+            if (lacking.Count > 0 && SkinMaps.IsScalar(type))
+            {
+                Console.WriteLine($"note: no {SkinMaps.Name(type)} map for {string.Join(", ", lacking)}, so the {SkinMaps.Name(type)} maps are not converted. "
+                    + $"Add the missing ones with --map <map>:{SkinMaps.Name(type)}=<file>.");
+                continue;
+            }
+            if (lacking.Count > 0)
+                Console.WriteLine($"note: no {SkinMaps.Name(type)} map for {string.Join(", ", lacking)}; those areas get a flat normal.");
+            inputs.AddRange(given.Select(f => (f.Map, type, f.File!)));
+        }
+        return inputs;
     }
 
     /// <summary>True when a convert job's report flags its coverage (a line starting with <see cref="ConvertJob.FlaggedLine"/>).</summary>
