@@ -120,6 +120,87 @@ public class SettingsSectionViewModelTests : IDisposable
         Assert.Contains("disk full", vm.SaveError);
     }
 
+    [Fact]
+    public async Task Choosing_a_DAZ_library_scans_it_and_reports_what_is_missing()
+    {
+        var daz = Directory.CreateDirectory(_temp.Combine("DAZ")).FullName;
+        var figure = Path.Combine(daz, "data", "DAZ 3D", "Genesis 2", "Female");
+        Directory.CreateDirectory(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base"));
+        File.WriteAllBytes(Path.Combine(figure, "Genesis2Female.dsf"), []);
+        File.WriteAllBytes(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), []);
+        var vm = Create();
+        Row(vm, FolderField.VamRoot).Path = _vam;
+
+        Row(vm, FolderField.DazLibrary).Path = daz;
+        await vm.DazScanTask;
+
+        Assert.True(vm.DazScan!.Route("g2f")!.Available);
+        var note = Row(vm, FolderField.DazLibrary).Note;
+        Assert.Contains("G2F character UVs: available", note);
+        Assert.Contains("Victoria 4: missing Victoria 4 for Genesis 2 Female (DAZ 16559)", note);
+        Assert.Contains("G2F UV sets: DAZ 3D/Base/Base Female", note);
+        Assert.True(vm.CanScan);
+        Assert.Equal(daz, _settings.Folders.DazLibrary);
+
+        Row(vm, FolderField.DazLibrary).Path = "";
+        await vm.DazScanTask;
+        Assert.False(vm.DazScan!.Route("g2f")!.Available);
+        Assert.Contains("G2F character UVs: missing", Row(vm, FolderField.DazLibrary).Note);
+    }
+
+    [Fact]
+    public async Task Files_dropped_in_the_apps_DAZ_files_folder_are_found_without_a_library()
+    {
+        var vm = Create();
+        await vm.DazScanTask;
+        var drop = vm.DazDropFolderPath;
+        Assert.True(File.Exists(Path.Combine(drop, "README.txt")));
+        Assert.True(Directory.Exists(Path.Combine(drop, "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Base")));
+        File.WriteAllBytes(Path.Combine(drop, "Genesis 2", "Female", "Genesis2Female.dsf"), []);
+        File.WriteAllBytes(Path.Combine(drop, "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), []);
+
+        var fresh = Create();
+        await fresh.DazScanTask;
+
+        Assert.True(fresh.DazScan!.Route("g2f")!.Available);
+        Assert.Contains(drop, Row(fresh, FolderField.DazLibrary).Note);
+        Assert.Null(_settings.Folders.DazLibrary);
+    }
+
+    [Fact]
+    public async Task Rescan_finds_files_dropped_in_after_the_first_scan()
+    {
+        var vm = Create();
+        await vm.DazScanTask;
+        Assert.False(vm.DazScan!.Route("g2f")!.Available);
+        var drop = vm.DazDropFolderPath;
+        File.WriteAllBytes(Path.Combine(drop, "Genesis 2", "Female", "Genesis2Female.dsf"), []);
+        File.WriteAllBytes(Path.Combine(drop, "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), []);
+
+        vm.RescanDazCommand.Execute(null);
+        await vm.DazScanTask;
+
+        Assert.True(vm.DazScan!.Route("g2f")!.Available);
+    }
+
+    [Fact]
+    public async Task A_drop_folder_that_cant_be_set_up_still_scans_the_library()
+    {
+        File.WriteAllText(Path.Combine(_temp.Path, "DAZ files"), "a file where the folder should be");
+        var daz = Directory.CreateDirectory(_temp.Combine("DAZ")).FullName;
+        var figure = Path.Combine(daz, "data", "DAZ 3D", "Genesis 2", "Female");
+        Directory.CreateDirectory(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base"));
+        File.WriteAllBytes(Path.Combine(figure, "Genesis2Female.dsf"), []);
+        File.WriteAllBytes(Path.Combine(figure, "UV Sets", "DAZ 3D", "Base", "Base Female.dsf"), []);
+        var vm = Create();
+
+        Row(vm, FolderField.DazLibrary).Path = daz;
+        await vm.DazScanTask;
+
+        Assert.True(vm.DazScan!.Route("g2f")!.Available);
+        Assert.Contains("couldn't be set up", Row(vm, FolderField.DazLibrary).Note);
+    }
+
     private SettingsSectionViewModel Create() =>
         new(_settings, s => _saved.Add(s), _ => _nextPick, _temp.Path);
 

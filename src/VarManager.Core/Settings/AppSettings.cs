@@ -61,6 +61,13 @@ public sealed class FolderSettings
     /// (the default) means there is no Keep folder.
     /// </summary>
     public string? KeepFolder { get; set; }
+
+    /// <summary>
+    /// The user's DAZ content library (Phase 2, T2-2), the folder that holds <c>data</c>. Texture
+    /// Studio reads figure and UV set files from it and never writes there. Blank (the default)
+    /// means no DAZ library: everything else works as before.
+    /// </summary>
+    public string? DazLibrary { get; set; }
 }
 
 public sealed class UiState
