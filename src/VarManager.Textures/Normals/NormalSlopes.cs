@@ -98,6 +98,9 @@ public static class NormalSlopes
     /// <summary>
     /// Renormalizes a normal map whose vectors have drifted off unit length (after resampling,
     /// remapping or painting): decode, then encode fresh. Alpha, if any, is kept.
+    /// For whole-map remaps only: it re-encodes every texel (gutter included), so after a masked
+    /// edit it would break texture rule 3. <see cref="NormalMap.Encode"/> already writes unit
+    /// vectors for edited texels and keeps the rest.
     /// </summary>
     public static PlanarImage Renormalize(PlanarImage rgb, NormalConvention convention = NormalConvention.OpenGL) =>
         Encode(Decode(rgb, convention), convention, rgb.Channels == 4 ? rgb[3] : null);
@@ -157,12 +160,16 @@ public static class NormalSlopes
     /// Curvature κ = ∂p/∂u + ∂q/∂v, the Laplacian of the implied height (SPEC 5.2), by central
     /// differences (one-sided at the border). A raised bump (mole) is a negative blob, a pit a
     /// positive one. With <paramref name="sigma"/> &gt; 0 the slopes are smoothed first (masked
-    /// when <paramref name="weight"/> is given), which picks the blob scale.
+    /// when <paramref name="weight"/> is given), which picks the blob scale. With a
+    /// <paramref name="weight"/>, κ is 0 at every texel whose stencil touches a weight-0 texel, so
+    /// gutter slopes (black gutter decodes to steep slopes) never show as curvature along island edges.
     /// </summary>
     public static float[] Curvature(PlanarImage slopes, float sigma = 0f, float[]? weight = null)
     {
         CheckSlopes(slopes);
         int width = slopes.Width, height = slopes.Height;
+        if (weight is not null)
+            Gaussian.CheckPlane(weight, width, height, nameof(weight));
         float[] p = slopes[0], q = slopes[1];
         if (sigma > 0f)
         {
@@ -182,7 +189,12 @@ public static class NormalSlopes
                 var dpdu = (p[y * width + right] - p[y * width + left]) / (right - left == 0 ? 1 : right - left);
                 // +v is up the image (−y): ∂q/∂v = −∂q/∂y.
                 var dqdv = -(q[down * width + x] - q[up * width + x]) * dyScale;
-                kappa[y * width + x] = dpdu + dqdv;
+                var i = y * width + x;
+                kappa[i] = weight is not null
+                    && (weight[i] <= 0f || weight[y * width + left] <= 0f || weight[y * width + right] <= 0f
+                        || weight[up * width + x] <= 0f || weight[down * width + x] <= 0f)
+                    ? 0f
+                    : dpdu + dqdv;
             }
         });
         return kappa;

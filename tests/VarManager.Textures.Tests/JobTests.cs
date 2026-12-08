@@ -51,11 +51,11 @@ public class JobTests : IDisposable
         Assert.Equal(bytes, second.Files.Select(f => File.ReadAllBytes(f.Path)).ToList());
     }
 
-    [Fact]
+    [SamplesFact]
     public void Real_sample_resaves_identically_twice()
     {
-        if (Samples.Find("Genesis2female", "*.jpg") is not { } sample)
-            return;
+        var sample = Samples.Find("Genesis2female", "*.jpg");
+        Assert.NotNull(sample);
         var job = Job(ResaveJob.TypeName, _temp.File("a"), sample);
         var first = JobRunner.Run(job, _temp.Path);
         job.Output = _temp.File("b");
@@ -192,6 +192,67 @@ public class JobTests : IDisposable
         byReference.Packages = packages;
         Assert.Throws<JobRefusedException>(() => JobRunner.Run(byReference, _temp.Path));
         Assert.False(Directory.Exists(Path.Combine(packages, "generated")));
+    }
+
+    [Fact]
+    public void Refuses_the_packages_folder_for_a_var_path_input_too()
+    {
+        var packages = _temp.File("AddonPackages");
+        var var = new VarBuilder("A", "Skin", 1).AddFile("Custom/t.png", ImageIO.EncodePng(Gradient(8, 8, 3))).Build(Path.Combine(packages, "sub"));
+        var job = Job(ResaveJob.TypeName, Path.Combine(packages, "gen"), var + ":/Custom/t.png");
+        job.Packages = packages;
+
+        Assert.Throws<JobRefusedException>(() => JobRunner.Run(job, _temp.Path));
+        Assert.False(Directory.Exists(Path.Combine(packages, "gen")));
+    }
+
+    [Fact]
+    public void Refuses_an_output_that_reaches_the_input_folder_through_a_link()
+    {
+        var input = WritePng("inputs", "torsoD.png", Gradient(8, 8, 3));
+        var link = _temp.File("alias");
+        try
+        {
+            Directory.CreateSymbolicLink(link, Path.GetDirectoryName(input)!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return; // symbolic links need developer mode or admin rights on Windows
+        }
+
+        Assert.Throws<JobRefusedException>(() => JobRunner.Run(Job(ResaveJob.TypeName, link, input), _temp.Path));
+        Assert.Throws<JobRefusedException>(() => JobRunner.Run(Job(ResaveJob.TypeName, Path.Combine(link, "sub"), input), _temp.Path));
+    }
+
+    [Fact]
+    public void Refuses_an_unknown_parameter_before_writing_anything()
+    {
+        var input = WritePng("inputs", "torsoD.png", Gradient(8, 8, 3));
+        var job = Job(ResaveJob.TypeName, _temp.File("out"), input);
+        job.Parameters["bitdepht"] = 16;
+
+        var ex = Assert.Throws<JobException>(() => JobRunner.Run(job, _temp.Path));
+        Assert.Contains("bitdepht", ex.Message);
+        Assert.False(Directory.Exists(_temp.File("out")));
+    }
+
+    [Fact]
+    public void The_job_copy_records_the_concrete_package_and_input_hash()
+    {
+        var packages = _temp.File("AddonPackages");
+        var bytes = ImageIO.EncodePng(Gradient(8, 8, 3));
+        new VarBuilder("A", "Skin", 1).AddFile("Custom/t.png", bytes).Build(packages);
+        var newest = new VarBuilder("A", "Skin", 2).AddFile("Custom/t.png", bytes).Build(packages);
+        var job = Job(ResaveJob.TypeName, _temp.File("out"), "A.Skin.latest:/Custom/t.png");
+        job.Packages = packages;
+
+        var result = JobRunner.Run(job, _temp.Path);
+
+        var copy = JobFile.Load(result.Files[^1].Path);
+        Assert.Equal(["A.Skin.latest:/Custom/t.png"], copy.Inputs);
+        var resolved = Assert.Single(copy.ResolvedInputs!);
+        Assert.Equal(newest, resolved.Package, ignoreCase: true);
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), resolved.Sha256);
     }
 
     // --- package inputs ------------------------------------------------------------------------

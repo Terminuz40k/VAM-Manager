@@ -25,14 +25,14 @@ public static class OutputRules
     {
         if (string.IsNullOrWhiteSpace(outputFolder))
             throw new JobException("The job has no output folder.");
-        var output = Normalize(outputFolder);
+        var output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputFolder));
         if (output.Split(Path.DirectorySeparatorChar).Any(IsVarName))
             throw new JobRefusedException($"Won't write into a .var (texture rule 1): \"{outputFolder}\". Choose an output folder outside the package.");
         if (File.Exists(output))
             throw new JobRefusedException($"The output \"{outputFolder}\" is a file, not a folder.");
         foreach (var folder in protectedFolders)
         {
-            if (IsSameOrInside(output, Normalize(folder)))
+            if (OutputGuard.IsInside(output, folder))
                 throw new JobRefusedException($"Won't write into an input's folder (texture rule 1): \"{outputFolder}\" is in \"{folder}\". Choose another output folder.");
         }
     }
@@ -44,22 +44,7 @@ public static class OutputRules
         return $"{name}_{hash}{extension}";
     }
 
-    internal static bool IsSameOrInside(string path, string folder)
-    {
-        if (string.Equals(path, folder, StringComparison.OrdinalIgnoreCase))
-            return true;
-        var prefix = folder.EndsWith(Path.DirectorySeparatorChar) ? folder : folder + Path.DirectorySeparatorChar;
-        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-    }
-
     private static bool IsVarName(string segment) => segment.EndsWith(".var", StringComparison.OrdinalIgnoreCase);
-
-    private static string Normalize(string path)
-    {
-        var full = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(full) ?? "";
-        return full.Length > root.Length ? full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : full;
-    }
 }
 
 /// <summary>
@@ -107,8 +92,16 @@ public sealed class JobOutputWriter
         {
             Directory.CreateDirectory(Folder);
             var temp = path + ".tmp";
-            File.WriteAllBytes(temp, bytes);
-            File.Move(temp, path, overwrite: false);
+            try
+            {
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, path, overwrite: false);
+            }
+            finally
+            {
+                if (File.Exists(temp))
+                    File.Delete(temp);
+            }
             result = new JobOutputFile(path, Written: true);
         }
         _files.Add(result);

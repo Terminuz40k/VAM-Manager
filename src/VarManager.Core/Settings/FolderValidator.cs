@@ -9,6 +9,7 @@ public enum FolderField
     InboxFolder,
     ToBeDeleted,
     Keep,
+    DazLibrary,
 }
 
 public sealed record FolderProblem(FolderField Field, string Message);
@@ -16,8 +17,9 @@ public sealed record FolderProblem(FolderField Field, string Message);
 /// <summary>Outcome of checking the folder settings. Scanning is only allowed when it is valid.</summary>
 public sealed class FolderValidation
 {
-    public FolderValidation(IReadOnlyList<FolderProblem> problems, VamFolders? vam, string? archiveRoot, string? inboxFolder, string? toBeDeleted = null, string? keep = null)
+    public FolderValidation(IReadOnlyList<FolderProblem> problems, VamFolders? vam, string? archiveRoot, string? inboxFolder, string? toBeDeleted = null, string? keep = null, string? dazLibrary = null)
     {
+        DazLibrary = dazLibrary;
         Problems = problems;
         Vam = vam;
         ArchiveRoot = archiveRoot;
@@ -28,7 +30,11 @@ public sealed class FolderValidation
 
     public IReadOnlyList<FolderProblem> Problems { get; }
 
-    public bool IsValid => Problems.Count == 0;
+    /// <summary>
+    /// True when packages can be scanned. A problem with the DAZ library (Phase 2, T2-2) doesn't
+    /// count: it only affects Texture Studio, never the package library.
+    /// </summary>
+    public bool IsValid => Problems.All(p => p.Field == FolderField.DazLibrary);
 
     /// <summary>Derived VaM folders, set when the VaM root itself is usable.</summary>
     public VamFolders? Vam { get; }
@@ -42,6 +48,9 @@ public sealed class FolderValidation
 
     /// <summary>Where Keep parks looks out of VaM while sorting (R1-13); null until the user chooses one.</summary>
     public string? Keep { get; }
+
+    /// <summary>The user's DAZ library (Phase 2, T2-2); null until the user chooses one or when it doesn't exist.</summary>
+    public string? DazLibrary { get; }
 
     public string? ProblemFor(FolderField field) => Problems.FirstOrDefault(p => p.Field == field)?.Message;
 }
@@ -120,9 +129,13 @@ public static class FolderValidator
             }
         }
 
+        // T2-2: the DAZ library is only read, never written, so it may sit anywhere.
+        var dazLibrary = CheckOptional(folders.DazLibrary, FolderField.DazLibrary, problems);
+
         return new FolderValidation(problems, vam, archive, inbox,
             problems.Any(p => p.Field == FolderField.ToBeDeleted) ? null : toBeDeleted,
-            problems.Any(p => p.Field == FolderField.Keep) ? null : keep);
+            problems.Any(p => p.Field == FolderField.Keep) ? null : keep,
+            dazLibrary);
     }
 
     /// <summary>Full path without surrounding quotes, whitespace or a trailing separator; null if blank or malformed.</summary>

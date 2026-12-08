@@ -45,6 +45,14 @@ public sealed class JobFile : IVersionedData
     /// <summary>Where to find packages named by reference (searched recursively), or null.</summary>
     public string? Packages { get; set; }
 
+    /// <summary>
+    /// Written by the runner into the job copy next to the outputs: what each input resolved to on
+    /// that run (the concrete .var for a reference such as <c>.latest</c>) and the SHA-256 of its
+    /// bytes. Ignored when a job is run; <see cref="Inputs"/> stays as written, so a copy can be run
+    /// again against an updated package.
+    /// </summary>
+    public List<ResolvedInput>? ResolvedInputs { get; set; }
+
     public static JobFile Load(string path) => Parse(File.ReadAllText(path, Encoding.UTF8));
 
     public static JobFile Parse(string json)
@@ -96,5 +104,29 @@ public sealed class JobRefusedException : JobException
     public JobRefusedException(string message)
         : base(message)
     {
+    }
+}
+
+/// <summary>One input as a run resolved it. See <see cref="JobFile.ResolvedInputs"/>.</summary>
+public sealed class ResolvedInput
+{
+    /// <summary>The input as the job names it.</summary>
+    public string Input { get; set; } = "";
+
+    /// <summary>The .var file the input was read from, or null for a plain file.</summary>
+    public string? Package { get; set; }
+
+    /// <summary>SHA-256 of the input's bytes, lower-case hex.</summary>
+    public string Sha256 { get; set; } = "";
+
+    internal static ResolvedInput Of(JobInput input)
+    {
+        using var stream = input.OpenRead();
+        return new ResolvedInput
+        {
+            Input = input.Source,
+            Package = input.VarPath,
+            Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream)),
+        };
     }
 }

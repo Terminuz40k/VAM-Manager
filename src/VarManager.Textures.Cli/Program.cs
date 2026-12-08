@@ -170,7 +170,7 @@ public static class Program
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
             return l;
         if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
-            return d;
+            return double.IsFinite(d) ? d : throw new JobException($"\"{text}\" isn't a finite number.");
         if (bool.TryParse(text, out var b))
             return b;
         return text;
