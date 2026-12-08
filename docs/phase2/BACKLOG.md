@@ -268,8 +268,10 @@ Acceptance criteria:
 Normal map brow removal with policy keep; optional diffuse removal; remove-only mode (SPEC 9.2).
 
 Acceptance criteria:
-- Relit preview shows no strand relief in the brow area
-- Base layer change under 1 degree (brow ridge intact)
+- [x] Relit preview shows no strand relief in the brow area
+- [x] Base layer change under 1 degree (brow ridge intact)
+
+As built: `BrowRemoval` (library) and job `brow-remove` (inputs: figure .dsf, UV set .dsf, face diffuse, face normal; optional specular and gloss with the diffuse option). The job finds the brows as `brow-detect` does, grows both masks by 12 px × s and fills them with the T3 fill engine, normal policy keep. Donors exclude the eye surroundings (`eyeDonorMarginCm`, 1 cm) and stray dark texels the detector saw outside the masks. `removeDiffuse` (default off) also fills the diffuse (and specular and gloss) with policy replace and the same correspondence. `mode` is `removeOnly`; `generate` is refused until T4-4. Both criteria are measured independently of the fill's own numbers: relit fine relief in the brow over that of the skin 3–10 mm round it, and the angle between σ_shape-blurred unit normals before and after. Each measure has a control that fails it: the unedited map for relief, and a fill with policy replace for the base. The samples hold no face normal maps, so the real-face runs use pseudo normal maps (diffuse darkness as height plus a ridge along the spine). Not yet checked on a real face normal map; recheck at T4-6 (user gate).
 
 ### T4-3 Flow field
 

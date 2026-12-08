@@ -353,32 +353,33 @@ public sealed class CleanupFillJob : IJobHandler
         }
     }
 
-    private static MultiMapFillOptions Options(JobContext context)
+    /// <summary>The fill parameters shared with other jobs that run <see cref="MultiMapFill"/> (brow removal); messages name <paramref name="typeName"/>.</summary>
+    internal static MultiMapFillOptions Options(JobContext context, string typeName = TypeName)
     {
         var p = context.Parameters;
         var tolerance = p.GetDouble("tolerance", HarmonicFillOptions.DefaultTolerance);
         if (!(tolerance is > 0 and < 1))
-            throw new JobException($"{TypeName}: tolerance is above 0 and below 1, not {tolerance}.");
+            throw new JobException($"{typeName}: tolerance is above 0 and below 1, not {tolerance}.");
         var patchSize = p.GetInt("patchSize", 0);
         if (patchSize != 0 && patchSize is < 3 or > PatchMatchOptions.MaxPatchSize)
-            throw new JobException($"{TypeName}: patchSize is 3 to {PatchMatchOptions.MaxPatchSize} texels, not {patchSize}.");
+            throw new JobException($"{typeName}: patchSize is 3 to {PatchMatchOptions.MaxPatchSize} texels, not {patchSize}.");
         var em = p.GetInt("emIterations", 4);
         var search = p.GetInt("searchIterations", 4);
         if (em is < 1 or > PatchMatchOptions.MaxIterations || search is < 1 or > PatchMatchOptions.MaxIterations)
-            throw new JobException($"{TypeName}: emIterations and searchIterations are 1 to {PatchMatchOptions.MaxIterations}, not {em} and {search}.");
+            throw new JobException($"{typeName}: emIterations and searchIterations are 1 to {PatchMatchOptions.MaxIterations}, not {em} and {search}.");
         var coarsest = p.GetInt("coarsestSize", PatchMatchOptions.DefaultCoarsestSize);
         if (coarsest is < 4 or > 4096)
-            throw new JobException($"{TypeName}: coarsestSize is 4 to 4096 texels, not {coarsest}.");
-        var baseSigma = Sigma(p, "baseSigma");
-        var shapeSigma = Sigma(p, "shapeSigma");
-        float? dilate = p.Has("dilate") ? Radius(p, "dilate") : null;
-        float? feather = p.Has("feather") ? Radius(p, "feather") : null;
+            throw new JobException($"{typeName}: coarsestSize is 4 to 4096 texels, not {coarsest}.");
+        var baseSigma = Sigma(p, "baseSigma", typeName);
+        var shapeSigma = Sigma(p, "shapeSigma", typeName);
+        float? dilate = p.Has("dilate") ? Radius(p, "dilate", typeName) : null;
+        float? feather = p.Has("feather") ? Radius(p, "feather", typeName) : null;
         int? padding = null;
         if (p.Has("padding"))
         {
             padding = p.GetInt("padding", 0);
             if (padding is < 0 or > MultiMapFillOptions.MaxPadRadius)
-                throw new JobException($"{TypeName}: padding is 0 to {MultiMapFillOptions.MaxPadRadius} texels, not {padding}.");
+                throw new JobException($"{typeName}: padding is 0 to {MultiMapFillOptions.MaxPadRadius} texels, not {padding}.");
         }
         return new MultiMapFillOptions
         {
@@ -388,7 +389,7 @@ public sealed class CleanupFillJob : IJobHandler
             BaseSigma = baseSigma,
             ShapeSigma = shapeSigma,
             RotateNormals = p.GetBool("rotateNormals", false),
-            BaseCorrectionPasses = BaseCorrection(p),
+            BaseCorrectionPasses = BaseCorrection(p, typeName),
             Harmonic = new HarmonicFillOptions { Tolerance = tolerance },
             PatchMatch = new PatchMatchOptions
             {
@@ -401,27 +402,27 @@ public sealed class CleanupFillJob : IJobHandler
         };
     }
 
-    private static int BaseCorrection(JobParameters p)
+    private static int BaseCorrection(JobParameters p, string typeName)
     {
         var passes = p.GetInt("baseCorrection", MultiMapFillOptions.DefaultBaseCorrectionPasses);
         if (passes is < 0 or > MultiMapFillOptions.MaxBaseCorrectionPasses)
-            throw new JobException($"{TypeName}: baseCorrection is 0 to {MultiMapFillOptions.MaxBaseCorrectionPasses} passes, not {passes}.");
+            throw new JobException($"{typeName}: baseCorrection is 0 to {MultiMapFillOptions.MaxBaseCorrectionPasses} passes, not {passes}.");
         return passes;
     }
 
-    private static float Sigma(JobParameters p, string name)
+    private static float Sigma(JobParameters p, string name, string typeName)
     {
         var value = p.GetDouble(name, 0);
         if (!double.IsFinite(value) || value < 0 || value > 1024)
-            throw new JobException($"{TypeName}: {name} is 0 (automatic) to 1024 texels, not {value}.");
+            throw new JobException($"{typeName}: {name} is 0 (automatic) to 1024 texels, not {value}.");
         return (float)value;
     }
 
-    private static float Radius(JobParameters p, string name)
+    private static float Radius(JobParameters p, string name, string typeName)
     {
         var value = p.GetDouble(name, 0);
         if (!double.IsFinite(value) || value < 0 || value > MultiMapFillOptions.MaxRadius)
-            throw new JobException($"{TypeName}: {name} is 0 to {MultiMapFillOptions.MaxRadius} texels, not {value}.");
+            throw new JobException($"{typeName}: {name} is 0 to {MultiMapFillOptions.MaxRadius} texels, not {value}.");
         return (float)value;
     }
 
