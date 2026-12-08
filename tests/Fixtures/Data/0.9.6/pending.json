@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "11111111-0000-0000-0000-000000000001",
+      "action": "Disable",
+      "title": "Archive Velvet.Noor.2",
+      "stagedAt": "2026-12-06T21:00:00+01:00",
+      "steps": [
+        {
+          "kind": "move",
+          "source": "C:\\VaM\\AddonPackages\\Velvet.Noor.2.var",
+          "destination": "D:\\VaM Archive\\Velvet\\Velvet.Noor.2.var",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "entry": null,
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": true
+        }
+      ],
+      "warnings": [],
+      "group": null,
+      "size": 0
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000002",
+      "action": "Delete",
+      "title": "Delete Moss.Grove.1",
+      "stagedAt": "2026-12-06T21:00:00+01:00",
+      "steps": [
+        {
+          "kind": "move",
+          "source": "C:\\VaM\\AddonPackages\\Moss.Grove.1.var",
+          "destination": "D:\\To be deleted\\Moss.Grove.1.var",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "entry": null,
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": true
+        }
+      ],
+      "warnings": [],
+      "group": null,
+      "size": 0
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000003",
+      "action": "Extract",
+      "title": "Extract morph Nose from Kestrel.Hana.1",
+      "stagedAt": "2026-12-06T21:00:00+01:00",
+      "steps": [
+        {
+          "kind": "extract",
+          "source": "C:\\VaM\\AddonPackages\\Kestrel.Hana.1.var",
+          "destination": "C:\\VaM\\Custom\\Atom\\Person\\Morphs\\female\\Kestrel\\Nose.vmi",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "entry": "Custom/Atom/Person/Morphs/female/Kestrel/Nose.vmi",
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": false
+        },
+        {
+          "kind": "extract",
+          "source": "C:\\VaM\\AddonPackages\\Kestrel.Hana.1.var",
+          "destination": "C:\\VaM\\Custom\\Atom\\Person\\Morphs\\female\\Kestrel\\Nose.vmb",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "entry": "Custom/Atom/Person/Morphs/female/Kestrel/Nose.vmb",
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": false
+        }
+      ],
+      "warnings": [],
+      "group": null,
+      "size": 0
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000004",
+      "action": "Keep",
+      "title": "Keep Wren.Mia.1",
+      "stagedAt": "2026-12-06T21:00:00+01:00",
+      "steps": [
+        {
+          "kind": "copy",
+          "source": "C:\\VaM\\AddonPackages\\Looks\\Wren.Mia.1.var",
+          "destination": "D:\\VaM Archive\\Wren\\Wren.Mia.1.var",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "entry": null,
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": false
+        },
+        {
+          "kind": "move",
+          "source": "C:\\VaM\\AddonPackages\\Looks\\Wren.Mia.1.var",
+          "destination": "D:\\VaM Keep\\Looks\\Wren.Mia.1.var",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "entry": null,
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": true
+        }
+      ],
+      "warnings": [],
+      "group": null,
+      "size": 0
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000005",
+      "action": "MoveBack",
+      "title": "Move Wren.Ada.1 back to AddonPackages",
+      "stagedAt": "2026-12-06T21:00:00+01:00",
+      "steps": [
+        {
+          "kind": "move",
+          "source": "D:\\VaM Keep\\Wren.Ada.1.var",
+          "destination": "C:\\VaM\\AddonPackages\\Wren.Ada.1.var",
+          "archiveCopy": null,
+          "repack": null,
+          "derived": null,
+          "entry": null,
+          "sourceSize": null,
+          "sourceModifiedUtc": null,
+          "removesSource": true
+        }
+      ],
+      "warnings": [],
+      "group": "Move kept looks back to AddonPackages (1)",
+      "size": 0
+    }
+  ]
+}

@@ -27,6 +27,26 @@ public sealed class Compatibility094Tests() : CompatibilitySince094Tests("0.9.4"
 /// <summary>R1-18: data files exactly as version 0.9.5 wrote them, kept in tests/Fixtures/Data/0.9.5.</summary>
 public sealed class Compatibility095Tests() : CompatibilitySince094Tests("0.9.5");
 
+/// <summary>R1-19: data files exactly as version 0.9.6 wrote them, kept in tests/Fixtures/Data/0.9.6.</summary>
+public sealed class Compatibility096Tests() : CompatibilitySince096Tests("0.9.6");
+
+/// <summary>The saved data of a version from 0.9.6 on: the 0.9.4 checks plus the DAZ library folder (T2-2).</summary>
+public abstract class CompatibilitySince096Tests(string version) : CompatibilitySince094Tests(version)
+{
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        settings.Folders.DazLibrary = @"D:\DAZ Library";
+    }
+
+    [Fact]
+    public void The_DAZ_library_folder_from_0_9_6_loads()
+    {
+        var settings = new SettingsStore(CopySaved()).Load().Value;
+        Assert.Equal(@"D:\DAZ Library", settings.Folders.DazLibrary);
+    }
+}
+
 /// <summary>The saved data of a version from 0.9.4 on: the 0.9.1 checks plus the Keep folder, Keep and Move back entries and hidden looks.</summary>
 public abstract class CompatibilitySince094Tests(string version) : CompatibilitySince091Tests(version)
 {
