@@ -11,10 +11,11 @@ using Xunit.Abstractions;
 namespace VarManager.Textures.Tests;
 
 /// <summary>
-/// T5-1 on the user's real G2F reference skin in samples/ (git-ignored). There is no real tanned and
-/// pale sample set yet (samples/&lt;look&gt;/{original,new-set}), so the "tanned set" is made here
-/// from the reference skin by a non-linear per-channel tan in linear RGB, written to a temp folder,
-/// never into samples/ or git. The job then brings it back onto the reference skin.
+/// T5-1 on the user's real G2F reference skin in samples/ (git-ignored): a synthetic check next to
+/// the acceptance on two different real skins (<see cref="ToneMatchTwoSkins"/>). The "tanned set" is
+/// made here from the reference skin by a non-linear per-channel tan in linear RGB, written to a temp
+/// folder, never into samples/ or git. The job then brings it back onto the reference skin, so
+/// per-texel ΔE is meaningful here.
 /// <see cref="Write_review_sheets"/> writes sheets to out/review/T5-1/ (or VM_REVIEW_OUT/T5-1).
 /// </summary>
 public class ToneMatchReview(ITestOutputHelper output)
