@@ -70,6 +70,15 @@ Acceptance criteria:
 - [x] vmtex sheet produces the PNGs in out/review/
 - [x] Relit preview of a synthetic bump looks correct from all 4 lights
 
+### T1-6 Job types found by discovery
+
+Shared contract for items built side by side: `JobRegistry.CreateDefault` finds every top-level public `IJobHandler` (each needs a parameterless constructor; one without throws) in VarManager.Textures, so a new job type is a new class and never an edit to `JobRunner.cs`.
+
+Acceptance criteria:
+- [x] Every existing job type is still registered (test)
+- [x] A new handler class is registered without editing `JobRunner.cs`
+- [x] Duplicate type names still fail clearly
+
 ## T2 UV data
 
 ### T2-1 DSF reader
@@ -149,8 +158,8 @@ Acceptance criteria:
 Inverse lookup per G8 UDIM tile with exact barycentrics; G9 graft through its default (G8 layout) UV set; compose with Hop A into one correspondence (SPEC 15.4). Port of chain_g8.py.
 
 Acceptance criteria:
-- Under 0.01% of texels without a source triangle on G9
-- Composed correspondence samples the source once
+- [x] Under 0.01% of texels without a source triangle on G9
+- [x] Composed correspondence samples the source once
 
 ### T11-4 Sampling, padding and diffuse end-to-end
 
@@ -220,8 +229,8 @@ Acceptance criteria:
 Multi-scale PatchMatch with EM voting on a stacked guide; donor constraints (same island, outside masks, radius or donor region, frame angle within 20 degrees).
 
 Acceptance criteria:
-- Removes painted dots from a procedural skin texture with no visible repetition
-- No donor texel violates a constraint (debug map)
+- [x] Removes painted dots from a procedural skin texture with no visible repetition
+- [x] No donor texel violates a constraint (debug map)
 
 ### T3-3 Multi-map sync
 
@@ -230,6 +239,8 @@ One correspondence applied to diffuse, normal, specular and gloss detail layers;
 Acceptance criteria:
 - Texels outside the dilated mask are bit-identical in every map
 - With policy keep, the normal base layer is unchanged inside the mask (under 0.1 degrees)
+- The cleanup job passes the tile's frame map to the donor rules (frame angle within 20 degrees), with a test that a donor across a frame turn is refused
+- The cleanup job passes the other edit masks and the exclusion masks to the donor rules, with a test that no donor lies in any of them
 
 ### T3-4 Seam fix-up for edits
 

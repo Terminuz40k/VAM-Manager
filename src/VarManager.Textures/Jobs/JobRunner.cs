@@ -129,19 +129,45 @@ public sealed class JobParameters
         _values.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 }
 
-/// <summary>The job types vmtex knows. Later items register their handlers in <see cref="CreateDefault"/>.</summary>
+/// <summary>
+/// The job types vmtex knows. <see cref="CreateDefault"/> finds every public, non-abstract
+/// <see cref="IJobHandler"/> with a parameterless constructor in this assembly, so a new job type
+/// is a new class and never an edit here (items built side by side don't touch the same lines).
+/// </summary>
 public sealed class JobRegistry
 {
     private readonly Dictionary<string, IJobHandler> _handlers = new(StringComparer.OrdinalIgnoreCase);
 
-    public static JobRegistry CreateDefault() => new JobRegistry()
-        .Register(new ResaveJob())
-        .Register(new UvWireJob())
-        .Register(new SheetJob())
-        .Register(new FillJob())
-        .Register(new Masks.GenerateMaskJob())
-        .Register(new Masks.MirrorMaskJob())
-        .Register(new Masks.CombineMaskJob());
+    public static JobRegistry CreateDefault()
+    {
+        var registry = new JobRegistry();
+        foreach (var type in DiscoverHandlerTypes())
+            registry.Register((IJobHandler)Activator.CreateInstance(type)!);
+        return registry;
+    }
+
+    /// <summary>
+    /// The handler classes <see cref="CreateDefault"/> registers: top-level, public, concrete, in a
+    /// fixed (ordinal name) order. A public handler without a parameterless constructor throws
+    /// rather than being skipped silently.
+    /// </summary>
+    /// <remarks>
+    /// Reflection is invisible to the trimmer: if publishing ever turns on PublishTrimmed or
+    /// NativeAOT, root these types (DynamicallyAccessedMembers or a descriptor) or handlers vanish.
+    /// </remarks>
+    internal static IEnumerable<Type> DiscoverHandlerTypes()
+    {
+        var types = typeof(JobRegistry).Assembly.GetTypes()
+            .Where(t => t is { IsPublic: true, IsAbstract: false, IsInterface: false } && typeof(IJobHandler).IsAssignableFrom(t))
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
+            .ToList();
+        foreach (var type in types)
+        {
+            if (type.GetConstructor(Type.EmptyTypes) is null)
+                throw new InvalidOperationException($"Job handler {type.FullName} needs a public parameterless constructor to be registered.");
+        }
+        return types;
+    }
 
     public IEnumerable<string> Types => _handlers.Keys.Order(StringComparer.Ordinal);
 
