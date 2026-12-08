@@ -459,6 +459,9 @@ public partial class App : Application
         _ = CheckBloatAsync();
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync, StageBulkStripAsync);
         missingSection.Load(library.Current);
+        // Security scan (U1-4): the results the scan stored in the index; flagged packages open in the Library.
+        var securitySection = new SecuritySectionViewModel(librarySection.Open);
+        securitySection.Load(library.Current);
 
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
         var assetsSection = new AssetsSectionViewModel(
@@ -558,6 +561,7 @@ public partial class App : Application
                 librarySection.Load(library.Current);
                 looksSection.Load(library.Current);
                 missingSection.Load(library.Current);
+                securitySection.Load(library.Current);
                 _ = assetsSection.LoadAsync(library.Current);
                 cleanupSection.Invalidate();
                 reportSection.Invalidate();
@@ -673,7 +677,7 @@ public partial class App : Application
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,

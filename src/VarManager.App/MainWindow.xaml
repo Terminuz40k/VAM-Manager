@@ -41,10 +41,64 @@
         <DataTemplate DataType="{x:Type sections:SettingsSectionViewModel}">
             <sections:SettingsView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:SecuritySectionViewModel}">
+            <sections:SecurityView />
+        </DataTemplate>
 
         <!-- Detail pane content, chosen by what the current section's selection is. -->
         <DataTemplate DataType="{x:Type sections:PackageDetailViewModel}">
             <sections:PackageDetailView />
+        </DataTemplate>
+        <!-- U1-4: every flag of one package, with file, line and reason. -->
+        <DataTemplate DataType="{x:Type sections:SecurityDetailViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock x:Name="Subtitle" Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Show in Library" Command="{Binding OpenCommand}"
+                            ToolTip="Open the package in the Library, where you can disable or delete it through the Pending screen." />
+                    <StackPanel Visibility="{Binding HasFlags, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="{Binding FlagsHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ItemsControl ItemsSource="{Binding Flags}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type sections:SecurityFlagViewModel}">
+                                    <Border Margin="0,0,0,8" Padding="10,8" CornerRadius="6"
+                                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock x:Name="Level" Text="{Binding Level}" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                            <TextBlock Margin="0,2,0,0" Text="{Binding Reason}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}">
+                                                <Run Text="{Binding File, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Where, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Margin="0,4,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap"
+                                                       Text="{Binding Excerpt}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       Visibility="{Binding HasExcerpt, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsPossibleMalware}" Value="True">
+                                            <Setter TargetName="Level" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Margin="0,18,0,6" Text="{Binding CodeFilesHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ItemsControl ItemsSource="{Binding CodeFiles}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,2" Style="{StaticResource SecondaryText}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,18,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding NotProof}" />
+                </StackPanel>
+            </ScrollViewer>
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:MissingDetailViewModel}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
