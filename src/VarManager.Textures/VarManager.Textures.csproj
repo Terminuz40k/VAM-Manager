@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Core for reading inputs out of .var packages (PackageEntryReader) and the shared JSON options. -->
+    <ProjectReference Include="..\VarManager.Core\VarManager.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="VarManager.Textures.Tests" />
   </ItemGroup>
 
