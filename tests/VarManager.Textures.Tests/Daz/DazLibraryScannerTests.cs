@@ -150,6 +150,53 @@ public class DazLibraryScannerTests : IDisposable
         Assert.Equal(before, Directory.EnumerateFileSystemEntries(_temp.Path, "*", SearchOption.AllDirectories).Order());
     }
 
+    [Fact]
+    public void The_drop_folder_gets_a_folder_per_required_file_and_a_README()
+    {
+        var root = DazDropFolder.Ensure(_temp.Path);
+
+        Assert.Equal(_temp.File("DAZ files"), root);
+        foreach (var file in DazLibraryScanner.Routes.SelectMany(r => r.Files))
+        {
+            var folder = Path.GetDirectoryName(file.Path.Replace('/', Path.DirectorySeparatorChar))!;
+            Assert.True(Directory.Exists(Path.Combine(root, folder)), folder);
+        }
+        var readme = File.ReadAllText(Path.Combine(root, "README.txt"));
+        Assert.Contains(@"Genesis 2\Female\Genesis2Female.dsf", readme);
+        Assert.Contains("Victoria 4 for Genesis 2 Female (DAZ 16559)", readme);
+    }
+
+    [Fact]
+    public void Ensuring_the_drop_folder_again_leaves_the_users_files_alone()
+    {
+        var root = DazDropFolder.Ensure(_temp.Path);
+        var mine = Path.Combine(root, "Genesis 2", "Female", "Genesis2Female.dsf");
+        File.WriteAllText(mine, "mine");
+        var readme = Path.Combine(root, "README.txt");
+        var written = File.GetLastWriteTimeUtc(readme);
+
+        DazDropFolder.Ensure(_temp.Path);
+
+        Assert.Equal("mine", File.ReadAllText(mine));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(readme));
+    }
+
+    [Fact]
+    public void Dropped_files_are_found_and_win_over_the_library()
+    {
+        var drop = DazDropFolder.Ensure(_temp.Path);
+        Touch("DAZ files/Genesis 2/Female/Genesis2Female.dsf");
+        Touch("Library/data/DAZ 3D/Genesis 2/Female/Genesis2Female.dsf");
+        Touch("Library/data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf");
+
+        var scan = DazLibraryScanner.Scan([drop, _temp.File("Library"), _temp.File("gone")]);
+
+        var g2f = scan.Route("g2f")!;
+        Assert.True(g2f.Available);
+        Assert.StartsWith(drop, g2f.Files[0].FoundAt);
+        Assert.StartsWith(_temp.File("Library"), g2f.Files[1].FoundAt);
+    }
+
     /// <summary>The real samples/ folder (not a DAZ library layout, but the same file names). Skips without samples.</summary>
     [Fact]
     public void Samples_have_the_G2F_figure_and_its_base_UV_set()
