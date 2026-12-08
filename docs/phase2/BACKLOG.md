@@ -205,8 +205,8 @@ Acceptance criteria:
 Membrane (Laplace) fill of a masked region from its boundary, multigrid or CG, per channel.
 
 Acceptance criteria:
-- Fills a 300 px hole at 4K in under 3 s
-- Result has no visible edge on a smooth gradient test
+- [x] Fills a 300 px hole at 4K in under 3 s
+- [x] Result has no visible edge on a smooth gradient test
 
 ### T3-2 PatchMatch completion
 

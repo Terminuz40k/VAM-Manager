@@ -125,7 +125,8 @@ public sealed class JobRegistry
 
     public static JobRegistry CreateDefault() => new JobRegistry()
         .Register(new ResaveJob())
-        .Register(new SheetJob());
+        .Register(new SheetJob())
+        .Register(new FillJob());
 
     public IEnumerable<string> Types => _handlers.Keys.Order(StringComparer.Ordinal);
 
