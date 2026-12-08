@@ -166,12 +166,14 @@ Acceptance criteria:
 Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10). vmtex convert also wires T11-5's source map assignment: it prints the assignment and its issues, and takes the confirmation flags (choose a file per map and type, take a preset), moved here from T11-5.
 
 Acceptance criteria:
-- Prototype parity: mean dE under 0.5 per tile against the prototype outputs in samples/converted
-- G8.1 self-test: mean dE under 0.2 against the direct G8 route
-- Review sheets for V4, G3, G8, G9 samples generated and checked
-- `vmtex convert` prints the source map assignment and takes the confirmation flags (from T11-5)
-- `vmtex convert` builds or loads the Hop A correspondence (T11-2) from the job file (route, tile, resolution; cache in app data)
-- The G3 kit's crown reads the body map at about 7x magnification (seen in T11-2's sheets): the G3 and G8 review sheets show the crown, checked for a bald look
+- [x] Prototype parity: mean dE under 0.5 per tile against the prototype outputs in samples/converted
+- [x] G8.1 self-test: mean dE under 0.2 against the direct G8 route
+- [x] Review sheets for V4, G3, G8, G9 samples generated and checked
+- [x] `vmtex convert` prints the source map assignment and takes the confirmation flags (from T11-5)
+- [x] `vmtex convert` builds or loads the Hop A correspondence (T11-2) from the job file (route, tile, resolution; cache in app data)
+- [x] The G3 kit's crown reads the body map at about 7x magnification (seen in T11-2's sheets): the G3 and G8 review sheets show the crown, checked for a bald look
+
+Measured (4096, samples/): parity mean dE 0.27 to 0.41 per tile (V4 highest: 2000 px sources; the prototype truncated to 8 bits where the port rounds). G8.1 self-test at 2048: face 0.028, torso 0.004, limbs 0.001, with the G8.1 maps made at the G8 maps' own 4096 (made at 2048 they add a second resampling of the skin and measure about 0.4). A conversion with a cached correspondence takes 7 to 13 s per skin, PNGs and review sheet included.
 
 ### T11-5 Source map assignment
 

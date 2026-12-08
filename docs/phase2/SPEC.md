@@ -503,6 +503,8 @@ The graft's `Mouth Cavity` group is ignored.
 4. Report target texels that found no source (the prototype had about 45 of 30 million on the G9 route). Fill them by padding; flag the job if there are more than 0.01%.
 5. Output resolution: default 4096, 8192 optional. Warn when the source is much smaller (V4 skins are often 2000 px).
 
+As built (T11-4): the source island mask is the map's source-layout triangles rasterized at the image size and grown by one texel, as in the prototype. Push-pull runs its pyramid down to 1 × 1, so a texel far from any island never fills with black (the prototype stopped when one side reached 1). Bicubic is Keys' cubic with a = −0.75 and mirrored edges, without OpenCV's 1/32-texel rounding. The output is edge-padded (4.2), then the rest of the gutter is push-pull filled. A source map in a UDIM tile (G8.1) is read with its tile offset removed. `vmtex convert` prints the assignment (15.6) and runs only with `--confirm`; the job file holds the confirmed files, the route, the DAZ folders and the cache folder (correspondences, UV maps and source islands, all keyed by the .dsf files' path, size and time).
+
 ### 15.9 Known gaps
 
 - **G9 fingernails.** G9 paints its nails onto the fingertip skin, while G8 and G2F have separate nail polygons, which land in an empty area of the G9 arms map and come out soft. Fix: fill the target nail islands with the fill engine, toned from the source fingertip nail area. That's T11-7.
@@ -517,7 +519,7 @@ The graft's `Mouth Cavity` group is ignored.
 ### 15.10 Checks
 
 - **Review sheet per conversion:** full tiles with gutters darkened, plus crops of the graft areas (neck/jaw, both shoulders, both thighs), the face, and the hands with nails.
-- **Self-test (no real skin needed):** remap any G8 skin into the G8.1 layout (same mesh), convert that through the G8.1 route, and compare it with the direct G8 route. Prototype result: mean ΔE 0.09 face, 0.03 torso, 0.02 limbs; no texel over ΔE 5. The port must match that within mean ΔE 0.2.
+- **Self-test (no real skin needed):** remap any G8 skin into the G8.1 layout (same mesh), convert that through the G8.1 route, and compare it with the direct G8 route. Prototype result: mean ΔE 0.09 face, 0.03 torso, 0.02 limbs; no texel over ΔE 5. The port must match that within mean ΔE 0.2. Make the G8.1 maps at the G8 maps' own resolution: made smaller, they resample the skin a second time and that alone costs about 0.4 (T11-4 measured face 0.028, torso 0.004, limbs 0.001 with 4096 maps and 2048 output).
 - **Prototype parity:** for the sample skins, C# output vs prototype output, mean ΔE < 0.5 per tile.
 - **Graft projection:** p99 distance < 0.05 cm, else fail the route with a clear message (wrong or modified kit files).
 - **Performance:** the prototype takes about 60 s per skin at 4096 in Python. Target for the C# version: under 15 s per skin with a cached correspondence.
