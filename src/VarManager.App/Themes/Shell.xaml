@@ -112,10 +112,68 @@
         </Setter>
     </Style>
 
+    <!--
+        A sub-entry under a section (U1-2), such as Installed under Looks: indented to the section's
+        title, its count on the right. The one the open section shows gets accent text and a short
+        accent bar at the indent.
+    -->
+    <Style x:Key="NavSubItem" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Margin="6,0,6,1" Background="Transparent">
+                        <Border x:Name="Bg" Margin="36,0,0,0" CornerRadius="4" Background="Transparent" />
+                        <Border x:Name="FocusRing" Margin="36,0,0,0" CornerRadius="4" BorderThickness="2" Visibility="Collapsed"
+                                BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Border x:Name="Indicator" Margin="36,0,0,0" Width="3" Height="12" CornerRadius="1.5" HorizontalAlignment="Left"
+                                Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                        <Grid Margin="46,5,10,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="Label" VerticalAlignment="Center" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="{Binding Count, StringFormat={}{0:N0}}" />
+                        </Grid>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                            <Setter TargetName="Indicator" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                        </DataTrigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <DataTemplate x:Key="NavSubItemTemplate">
+        <Button Style="{StaticResource NavSubItem}" Command="{Binding ChooseCommand}" ToolTip="{Binding ToolTip}"
+                Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.Name="{Binding Title}" />
+    </DataTemplate>
+
     <DataTemplate x:Key="NavItemTemplate">
-        <RadioButton Style="{StaticResource NavItem}" GroupName="Sections"
-                     IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                     AutomationProperties.Name="{Binding Title}" />
+        <StackPanel>
+            <RadioButton Style="{StaticResource NavItem}" GroupName="Sections"
+                         IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                         AutomationProperties.Name="{Binding Title}" />
+            <ItemsControl ItemsSource="{Binding SubEntries}" ItemTemplate="{StaticResource NavSubItemTemplate}" Focusable="False"
+                          Visibility="{Binding HasSubEntries, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
     </DataTemplate>
 
     <!--

@@ -1104,9 +1104,9 @@ Acceptance criteria:
 The Looks entry in the sidebar gets sub-entries for the quick location filters (R1-7): Installed, Kept, Archived, All. After U1-1.
 
 Acceptance criteria:
-- [ ] Each sub-entry opens Looks with the matching filter, and the toolbar shows the same filter as selected
-- [ ] Each sub-entry shows its count
-- [ ] Choosing a filter in the toolbar highlights the matching sub-entry
+- [x] Each sub-entry opens Looks with the matching filter, and the toolbar shows the same filter as selected
+- [x] Each sub-entry shows its count
+- [x] Choosing a filter in the toolbar highlights the matching sub-entry
 
 #### U1-3 Greyed-out menu items for planned features
 
