@@ -94,9 +94,9 @@ Acceptance criteria:
 From the G2F .dsf and a UV set: island map, surface map, frame map (3D +U/+V directions, texel size in mm) and edge padding per tile and resolution, cached in app data. SPEC 4.2.
 
 Acceptance criteria:
-- Island overlay matches the VaM UV templates in samples/
-- Padding fills the gutter 8 px x s without touching island texels
-- Texel size in mm is plausible across the face tile (sanity range logged)
+- [x] Island overlay matches the VaM UV templates in samples/
+- [x] Padding fills the gutter 8 px x s without touching island texels
+- [x] Texel size in mm is plausible across the face tile (sanity range logged)
 
 ### T2-4 Seam table
 

@@ -38,6 +38,16 @@ internal sealed class SamplesFactAttribute : FactAttribute
     }
 }
 
+/// <summary>A theory that needs samples/: skipped, not passed, when they aren't there.</summary>
+internal sealed class SamplesTheoryAttribute : TheoryAttribute
+{
+    public SamplesTheoryAttribute()
+    {
+        if (Samples.Root is null)
+            Skip = "samples/ not found (set VM_SAMPLES to point at it).";
+    }
+}
+
 /// <summary>
 /// The user's real sample files in samples/ (git-ignored, never in CI). Tests that use them are
 /// marked [SamplesFact] so they show as skipped when the samples are absent.

@@ -423,7 +423,7 @@ Facts verified on the user's files:
 - `uv_set_library[0]`:
   - `uvs.values`: [u, v] list
   - `polygon_vertex_indices`: `[poly, vertex, uv_index]` overrides for seam-split corners; every other corner uses uv index = vertex index
-  - UDIM tiles are encoded as integer offsets in u (G8: u in 0–4)
+  - UDIM tiles are encoded as integer offsets in u (G8: skin tiles 0–4; G8 Base Female uses tiles up to 6 for the other surfaces)
 - A graft geometry also has `graft.vertex_count` and `graft.poly_count` (the target figure's counts, used for validation), `graft.vertex_pairs` (graft vertex → figure vertex) and `graft.hidden_polys` (figure polygons the graft replaces).
 - Quads triangulate as (0,1,2) and (0,2,3).
 
