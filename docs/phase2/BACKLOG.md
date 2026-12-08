@@ -31,9 +31,9 @@ Acceptance criteria:
 Create VarManager.Textures and VarManager.Textures.Cli. Planar float32 image type; PNG/JPG load, PNG save (8- and 16-bit); sRGB, linear, XYZ and Lab conversions. Image I/O through WPF's built-in codecs (O6, decided in T0-1).
 
 Acceptance criteria:
-- Load then save of an untouched 8-bit PNG is bit-identical
-- Lab conversion matches reference values within 0.01
-- No runtime NuGet package added
+- [x] Load then save of an untouched 8-bit PNG is bit-identical
+- [x] Lab conversion matches reference values within 0.01
+- [x] No runtime NuGet package added
 
 ### T1-2 Filters
 

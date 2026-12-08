@@ -3,11 +3,14 @@
     <Project Path="src/VarManager.App/VarManager.App.csproj" />
     <Project Path="src/VarManager.Core/Shared/VarManager.Core.Shared.csproj" />
     <Project Path="src/VarManager.Core/VarManager.Core.csproj" />
+    <Project Path="src/VarManager.Textures/VarManager.Textures.csproj" />
+    <Project Path="src/VarManager.Textures.Cli/VarManager.Textures.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fixtures/VarManager.Fixtures.csproj" />
     <Project Path="tests/VarManager.App.Tests/VarManager.App.Tests.csproj" />
     <Project Path="tests/VarManager.Core.Tests/VarManager.Core.Tests.csproj" />
     <Project Path="tests/VarManager.Plugin.Compile/VarManager.Plugin.Compile.csproj" />
+    <Project Path="tests/VarManager.Textures.Tests/VarManager.Textures.Tests.csproj" />
   </Folder>
 </Solution>

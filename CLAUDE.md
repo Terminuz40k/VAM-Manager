@@ -84,10 +84,11 @@ src/VarManager.App/            WPF app (views, view models)
 src/VarManager.Core/           scanning, index and data files, file operations, domain services
 src/VarManager.Core/Shared/    plugin-compatible pure logic (naming, versions, references, look heuristic)
 src/VarManager.Plugin/         the VaM plugin (compiled by VaM from source)
-src/VarManager.Textures/       Phase 2 image processing, desktop only (from T1-1)
-src/VarManager.Textures.Cli/   Phase 2 `vmtex` command-line harness (from T1-1)
+src/VarManager.Textures/       Phase 2 image processing, desktop only (net10.0-windows: WPF codecs)
+src/VarManager.Textures.Cli/   Phase 2 `vmtex` command-line harness (developer tool, not published with the app)
 tests/VarManager.Core.Tests/
 tests/VarManager.App.Tests/    view model tests
+tests/VarManager.Textures.Tests/  Phase 2 image library tests (procedural images; samples/ tests skip when absent)
 tests/VarManager.Plugin.Compile/  compiles the plugin with C# 7.3 against VaM API stubs
 tests/Fixtures/                generators that build synthetic .var files for tests
 ```
