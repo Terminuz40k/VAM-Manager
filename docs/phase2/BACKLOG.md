@@ -77,9 +77,9 @@ Acceptance criteria:
 Reader for DAZ .dsf files (JSON, optionally gzip): geometry (vertices, polylist, material groups), UV sets with polygon_vertex_indices overrides and UDIM offsets, geograft data (vertex_pairs, hidden_polys). SPEC 15.3. Tests find the user's .dsf files through the DAZ library setting or in samples/ (git-ignored) and skip when absent.
 
 Acceptance criteria:
-- Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
-- Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
-- Loads a Cayman graft with its hidden_polys and vertex_pairs
+- [x] Loads Genesis2Female.dsf: 21556 vertices, 21098 polygons, 28 material groups
+- [x] Loads Base Female, Victoria 4 and Genesis 3 Female UV sets for G2F with correct per-corner UVs
+- [x] Loads a Cayman graft with its hidden_polys and vertex_pairs
 
 ### T2-2 DAZ library settings and scan
 
