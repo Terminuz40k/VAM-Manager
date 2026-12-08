@@ -65,11 +65,24 @@ public sealed class BrowFlowField
     /// <summary>Structure tensor coherence c, 0 .. 1.</summary>
     public float[] Coherence { get; }
 
-    /// <summary>Strand contrast: the RMS gradient of the high-passed L (CIELAB L per texel at 4096 px).</summary>
+    /// <summary>Strand contrast relative to the surrounding skin: the RMS gradient of the high-passed L over the skin's median (1 = as busy as the skin).</summary>
     public float[] Contrast { get; }
 
     /// <summary>The blend weight w of the measured direction, 0 .. 1 (0 = template only).</summary>
     public float[] Weight { get; }
+
+    private float _skinLeft, _skinRight;
+
+    /// <summary>The median strand contrast of the skin around the brow on side +1 (left) or −1 (right), raw (CIELAB L per texel), at least the floor; 0 when not measured.</summary>
+    public float SkinContrast(int side) => side > 0 ? _skinLeft : _skinRight;
+
+    internal void SetSkinContrast(int side, float value)
+    {
+        if (side > 0)
+            _skinLeft = value;
+        else
+            _skinRight = value;
+    }
 
     /// <summary>True when the field covers no texels (no brow found).</summary>
     public bool IsEmpty => Width == 0 || Height == 0;
@@ -131,7 +144,8 @@ public sealed class BrowFlowField
 /// <item><b>Measured:</b> structure tensor of the high-passed CIELAB L, coherence c; the line's
 /// sign is the one that agrees with the template.</item>
 /// <item><b>Blend:</b> turn the template toward the measured line by
-/// w = clamp((c − 0.3)/0.4, 0, 1) · fidelity, faded to 0 just outside the brow mask.</item>
+/// w = clamp((c − 0.3)/0.4, 0, 1) · (strand contrast over the skin's, gated) · fidelity, faded to 0
+/// just outside the brow mask and as the measured line nears perpendicular to the template.</item>
 /// </list>
 /// Pure and deterministic: every texel depends only on the inputs.
 /// </summary>
@@ -201,6 +215,8 @@ public static class BrowFlow
             return DistanceTransform.Compute(crop, w, h).Distance;
         }).ToArray();
 
+        // Pass 1: owner, template, measured line, coherence and raw strand contrast per texel.
+        var distance = new float[w * h];
         Parallel.For(0, h, row =>
         {
             for (var col = 0; col < w; col++)
@@ -223,9 +239,9 @@ public static class BrowFlow
                     continue;
                 var brow = brows[owner];
                 var spine = brow.Spine!;
-                var (t, distance) = spine.Project(tx, ty);
+                var (t, along) = spine.Project(tx, ty);
                 var (tanX, tanY, upX, upY) = spine.FrameAt(t);
-                var angle = TemplateAngle(options, t, distance, spineBlendPx) * (MathF.PI / 180f);
+                var angle = TemplateAngle(options, t, along, spineBlendPx) * (MathF.PI / 180f);
                 float cos = MathF.Cos(angle), sin = MathF.Sin(angle);
                 var templateX = cos * tanX + sin * upX;
                 var templateY = cos * tanY + sin * upY;
@@ -239,26 +255,58 @@ public static class BrowFlow
                     mx = -mx;
                     my = -my;
                 }
-                var coherence = tensor.Coherence[j];
-                var contrast = MathF.Sqrt(Math.Max(0f, tensor.Energy[j])) * scale;
-                var near = best <= 0 ? 1f : featherPx > 0 ? Math.Max(0f, 1f - best / featherPx) : 0f;
-                var weight = MeasuredWeight(options, coherence, contrast) * near;
-
-                // slerp(template, measured, w): turn the template by w times the angle between them.
-                var delta = MathF.Atan2(templateX * my - templateY * mx, templateX * mx + templateY * my);
-                var turn = weight * delta;
-                float c = MathF.Cos(turn), s = MathF.Sin(turn);
-                var dx = c * templateX - s * templateY;
-                var dy = s * templateX + c * templateY;
-                Normalize(ref dx, ref dy);
-
+                distance[i] = best;
                 field.Owner[i] = (sbyte)brow.Side;
                 field.TemplateX[i] = templateX;
                 field.TemplateY[i] = templateY;
                 field.MeasuredX[i] = mx;
                 field.MeasuredY[i] = my;
-                field.Coherence[i] = coherence;
+                field.Coherence[i] = tensor.Coherence[j];
+                field.Contrast[i] = MathF.Sqrt(Math.Max(0f, tensor.Energy[j]));
+            }
+        });
+
+        // The skin's own texture contrast per brow: the median over the skin ring between the
+        // measured feather and the reach. Strand contrast is judged relative to it, so an upscaled,
+        // pale or dark-on-dark skin is judged the same as a crisp one.
+        var skinFrom = Math.Max(2 * featherPx, 0.5f * reachPx);
+        foreach (var brow in brows)
+        {
+            var ring = new List<float>();
+            for (var i = 0; i < distance.Length; i++)
+            {
+                if (field.Owner[i] == brow.Side && distance[i] > skinFrom)
+                    ring.Add(field.Contrast[i]);
+            }
+            ring.Sort();
+            var median = ring.Count > 0 ? ring[ring.Count / 2] : 0f;
+            field.SetSkinContrast(brow.Side, Math.Max(median, options.SkinContrastFloor / scale));
+        }
+
+        // Pass 2: relative contrast, the blend weight and the flow.
+        Parallel.For(0, h, row =>
+        {
+            for (var col = 0; col < w; col++)
+            {
+                var i = row * w + col;
+                if (field.Owner[i] == 0)
+                    continue;
+                var skin = field.SkinContrast(field.Owner[i]);
+                var contrast = skin > 1e-6f ? field.Contrast[i] / skin : 0f;
                 field.Contrast[i] = contrast;
+                float templateX = field.TemplateX[i], templateY = field.TemplateY[i], mx = field.MeasuredX[i], my = field.MeasuredY[i];
+                var best = distance[i];
+                var near = best <= 0 ? 1f : featherPx > 0 ? Math.Max(0f, 1f - best / featherPx) : 0f;
+
+                // slerp(template, measured, w): turn the template by w times the angle between them.
+                // Near 90 degrees the measured line's sign is a coin toss, so w fades out there.
+                var delta = MathF.Atan2(templateX * my - templateY * mx, templateX * mx + templateY * my);
+                var weight = MeasuredWeight(options, field.Coherence[i], contrast) * near * PerpendicularFade(options, delta);
+                var turn = weight * delta;
+                float c = MathF.Cos(turn), s = MathF.Sin(turn);
+                var dx = c * templateX - s * templateY;
+                var dy = s * templateX + c * templateY;
+                Normalize(ref dx, ref dy);
                 field.Weight[i] = weight;
                 field.DirectionX[i] = dx;
                 field.DirectionY[i] = dy;
@@ -268,10 +316,10 @@ public static class BrowFlow
     }
 
     /// <summary>
-    /// w before the mask fade: clamp((c − coherenceLow)/coherenceRange, 0, 1) ·
-    /// clamp((contrast − contrastLow)/contrastRange, 0, 1) · fidelity. The contrast factor keeps
-    /// faint streaks (a soft, airbrushed brow) on the template: coherence alone doesn't see how
-    /// faint a pattern is.
+    /// w before the mask and perpendicular fades: clamp((c − coherenceLow)/coherenceRange, 0, 1) ·
+    /// clamp((contrast − contrastLow)/contrastRange, 0, 1) · fidelity, with contrast relative to the
+    /// surrounding skin's (1 = as busy as the skin). The contrast factor keeps faint streaks (a soft,
+    /// airbrushed brow) on the template: coherence alone doesn't see how faint a pattern is.
     /// </summary>
     public static float MeasuredWeight(BrowFlowOptions options, float coherence, float contrast)
     {
@@ -283,6 +331,18 @@ public static class BrowFlow
         return Math.Clamp((coherence - options.CoherenceLow) / options.CoherenceRange, 0f, 1f) * strands * options.Fidelity;
     }
 
+    /// <summary>
+    /// 1 while the measured line is within 90° − <see cref="BrowFlowOptions.PerpendicularFade"/> of
+    /// the template, falling linearly in cos δ to 0 at 90°, where the sign chosen to agree with the
+    /// template flips between neighbouring texels.
+    /// </summary>
+    public static float PerpendicularFade(BrowFlowOptions options, float delta)
+    {
+        if (options.PerpendicularFade <= 0)
+            return 1f;
+        var limit = MathF.Sin(options.PerpendicularFade * MathF.PI / 180f);
+        return Math.Clamp(MathF.Abs(MathF.Cos(delta)) / limit, 0f, 1f);
+    }
     /// <summary>
     /// The template angle in degrees from the spine tangent, positive toward the up side, at
     /// <paramref name="t"/> along the spine and <paramref name="distance"/> texels from it (positive

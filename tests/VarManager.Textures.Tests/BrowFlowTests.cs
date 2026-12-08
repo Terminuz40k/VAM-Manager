@@ -200,7 +200,9 @@ public class BrowFlowTests(ITestOutputHelper output)
         var scene = Build(mirrorLayout);
         var image = Paint(scene.Maps, circles);
         var detection = Detect(scene, image);
-        var field = BrowFlow.Compute(image, scene.Maps, detection);
+        // Without the perpendicular fade: this measures how well every painted angle is read,
+        // including those nearly across the template (see PerpendicularLines_FadeToTheTemplate).
+        var field = BrowFlow.Compute(image, scene.Maps, detection, NoFade);
         var template = BrowFlow.Compute(image, scene.Maps, detection, new BrowFlowOptions { Fidelity = 0 });
         var centers = Centers(scene.Maps);
 
@@ -244,6 +246,41 @@ public class BrowFlowTests(ITestOutputHelper output)
             Assert.True(templateErrors.Average() > 20f, $"The template alone is {templateErrors.Average():0.0}° from the rays: the test can't tell.");
     }
 
+    private static readonly BrowFlowOptions NoFade = new() { PerpendicularFade = 0 };
+
+    [Fact]
+    public void PerpendicularLines_FadeToTheTemplate()
+    {
+        // Painted rays cross the template at every angle. Where they are within 55 degrees of it the
+        // flow is the paint; nearly across it (sign a coin toss), the flow stays near the template.
+        var scene = Build(false);
+        var image = Paint(scene.Maps);
+        var detection = Detect(scene, image);
+        var field = BrowFlow.Compute(image, scene.Maps, detection);
+        var unfaded = BrowFlow.Compute(image, scene.Maps, detection, NoFade);
+        var centers = Centers(scene.Maps);
+        List<float> nearErrors = [], acrossTurns = [], unfadedTurns = [];
+        foreach (var (i, x, y, side, _) in Interior(scene, detection, field, 12f).Where(t => t.A < Split))
+        {
+            var (px, py) = Painted(x, y, centers[side], false);
+            var offTemplate = LineError(field.TemplateX[i], field.TemplateY[i], px, py);
+            if (offTemplate < 55f)
+                nearErrors.Add(LineError(field.DirectionX[i], field.DirectionY[i], px, py));
+            else if (offTemplate > 85f)
+            {
+                acrossTurns.Add(LineError(field.DirectionX[i], field.DirectionY[i], field.TemplateX[i], field.TemplateY[i]));
+                unfadedTurns.Add(LineError(unfaded.DirectionX[i], unfaded.DirectionY[i], unfaded.TemplateX[i], unfaded.TemplateY[i]));
+            }
+        }
+        output.WriteLine($"within 55°: {nearErrors.Count} texels, error mean {nearErrors.Average():0.00}°; " +
+            $"beyond 85°: {acrossTurns.Count} texels, turn from the template mean {acrossTurns.Average():0.00}° (without the fade {unfadedTurns.Average():0.00}°)");
+        Assert.True(nearErrors.Count > 300 && acrossTurns.Count > 100);
+        Assert.True(nearErrors.Average() < 4f);
+        // The fade goes to 0 at 90 degrees: the turn there is small, and far below the unfaded one.
+        Assert.True(acrossTurns.Average() < 20f);
+        Assert.True(acrossTurns.Average() < 0.25 * unfadedTurns.Average());
+    }
+
     [Fact]
     public void TurningThePaintedStrands_TurnsTheFlow()
     {
@@ -252,9 +289,9 @@ public class BrowFlowTests(ITestOutputHelper output)
         var scene = Build(false);
         var rays = Paint(scene.Maps, circles: false);
         var circles = Paint(scene.Maps, circles: true);
-        var a = BrowFlow.Compute(rays, scene.Maps, Detect(scene, rays));
+        var a = BrowFlow.Compute(rays, scene.Maps, Detect(scene, rays), NoFade);
         var detection = Detect(scene, circles);
-        var b = BrowFlow.Compute(circles, scene.Maps, detection);
+        var b = BrowFlow.Compute(circles, scene.Maps, detection, NoFade);
         var strands = Interior(scene, detection, b, 12f).Where(t => t.A < Split).ToList();
         var angles = strands.Select(t => LineError(a.DirectionX[a.IndexOf(t.X, t.Y)], a.DirectionY[a.IndexOf(t.X, t.Y)], b.DirectionX[t.I], b.DirectionY[t.I])).ToList();
         output.WriteLine($"rays vs circles: mean {angles.Average():0.0}°, 5th percentile {Percentile(angles, 0.05):0.0}°");
@@ -356,6 +393,9 @@ public class BrowFlowTests(ITestOutputHelper output)
         Assert.Equal(0f, BrowFlow.MeasuredWeight(o, 0.9f, o.ContrastLow));
         Assert.Equal(0.5f, BrowFlow.MeasuredWeight(o, 0.9f, o.ContrastLow + o.ContrastRange / 2), 5);
         Assert.Equal(1f, BrowFlow.MeasuredWeight(new BrowFlowOptions { ContrastLow = 0, ContrastRange = 0 }, 0.9f, 0));
+        Assert.Equal(1f, BrowFlow.PerpendicularFade(o, 50 * MathF.PI / 180));
+        Assert.Equal(0f, BrowFlow.PerpendicularFade(o, MathF.PI / 2), 5);
+        Assert.Equal(1f, BrowFlow.PerpendicularFade(NoFade, MathF.PI / 2));
     }
 
     [Fact]

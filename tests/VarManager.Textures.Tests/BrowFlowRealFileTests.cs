@@ -110,9 +110,10 @@ public class BrowFlowRealFileTests(ITestOutputHelper output)
 
     /// <summary>
     /// Σ(∂L along)² / Σ(∂L across)² over the brow masks (2 px inset), with central differences of
-    /// CIELAB L one texel either side, for the flow or for the template.
+    /// CIELAB L one texel either side, for the flow or for the template, optionally turned by
+    /// <paramref name="turnDegrees"/> (a control).
     /// </summary>
-    private static double AlongAcross(Run run, bool template)
+    private static double AlongAcross(Run run, bool template, float turnDegrees = 0)
     {
         var n = Resolution;
         var light = new float[n * n];
@@ -137,6 +138,11 @@ public class BrowFlowRealFileTests(ITestOutputHelper output)
                     if (inner[y * n + x] <= 0.5f || field.Owner[i] != brow.Side)
                         continue;
                     float dx = template ? field.TemplateX[i] : field.DirectionX[i], dy = template ? field.TemplateY[i] : field.DirectionY[i];
+                    if (turnDegrees != 0)
+                    {
+                        float cos = MathF.Cos(turnDegrees * MathF.PI / 180), sin = MathF.Sin(turnDegrees * MathF.PI / 180);
+                        (dx, dy) = (cos * dx - sin * dy, sin * dx + cos * dy);
+                    }
                     var a = Sample(light, n, x + dx, y + dy) - Sample(light, n, x - dx, y - dy);
                     var c = Sample(light, n, x - dy, y + dx) - Sample(light, n, x + dy, y - dx);
                     along += a * a;
@@ -183,15 +189,20 @@ public class BrowFlowRealFileTests(ITestOutputHelper output)
             }
             contrast.Sort();
             coherence.Sort();
-            output.WriteLine($"  contrast p10 {contrast[contrast.Count / 10]:0.00} p50 {contrast[contrast.Count / 2]:0.00} p90 {contrast[contrast.Count * 9 / 10]:0.00}; " +
+            output.WriteLine($"  skin contrast {run.Field.SkinContrast(brow.Side):0.00}; relative contrast p10 {contrast[contrast.Count / 10]:0.00} p50 {contrast[contrast.Count / 2]:0.00} p90 {contrast[contrast.Count * 9 / 10]:0.00}; " +
                 $"coherence p10 {coherence[coherence.Count / 10]:0.00} p50 {coherence[coherence.Count / 2]:0.00} p90 {coherence[coherence.Count * 9 / 10]:0.00}");
         }
         var flow = AlongAcross(run, template: false);
         var template = AlongAcross(run, template: true);
-        output.WriteLine($"{label}: along/across lightness change, flow {flow:0.000}, template only {template:0.000}");
-        // Along the flow the lightness changes less than across it, on every face.
-        Assert.True(flow < 0.9, $"{label}: along/across {flow:0.000}.");
+        var turned = AlongAcross(run, template: false, turnDegrees: 90);
+        var share = run.Detection.Brows.Average(b => BrowFlowJob.Stats(b, run.Field).MeasuredShare);
+        output.WriteLine($"{label}: along/across lightness change, flow {flow:0.000}, template only {template:0.000}, flow turned 90° {turned:0.000}; measured share {share:P1}");
+        // Control: the same flow turned across the strands scores far worse.
+        Assert.True(flow < 0.5 * turned, $"{label}: flow {flow:0.000}, turned 90° {turned:0.000}.");
         Assert.True(flow <= template + 1e-6, $"{label}: the flow ({flow:0.000}) runs across the strands more than the template ({template:0.000}).");
+        // Where the measured flow dominates, it must beat the template clearly.
+        if (share >= 0.5)
+            Assert.True(flow < 0.85 * template, $"{label}: measured share {share:P1}, flow {flow:0.000}, template {template:0.000}.");
     }
 
     [SamplesFact]

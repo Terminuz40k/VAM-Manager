@@ -61,16 +61,29 @@ public sealed class BrowFlowOptions
     public float CoherenceRange { get; init; } = 0.4f;
 
     /// <summary>
-    /// Strand contrast (RMS gradient of the high-passed CIELAB L, per texel at 4096 px) below which
-    /// the measured direction doesn't count (deviation from SPEC 9.3, seen on the samples): a soft,
-    /// airbrushed brow has faint streaks along its length that are coherent but are not strands.
-    /// Both this and <see cref="ContrastRange"/> at 0 turn the gate off.
+    /// Strand contrast, relative to the surrounding skin's, below which the measured direction
+    /// doesn't count (deviation from SPEC 9.3, seen on the samples): a soft, airbrushed brow has
+    /// faint streaks along its length that are coherent but are not strands. Contrast is the RMS
+    /// gradient of the high-passed L over the median of the skin ring between the measured feather
+    /// and the reach, so 1 means "as busy as the skin". Both this and <see cref="ContrastRange"/> at
+    /// 0 turn the gate off.
     /// </summary>
-    public float ContrastLow { get; init; } = 0.6f;
+    public float ContrastLow { get; init; } = 3f;
 
-    /// <summary>Contrast span over which the measured direction rises from not counting to counting fully.</summary>
-    public float ContrastRange { get; init; } = 0.6f;
+    /// <summary>Relative contrast span over which the measured direction rises from not counting to counting fully.</summary>
+    public float ContrastRange { get; init; } = 1.5f;
 
+    /// <summary>
+    /// The skin contrast used as the reference is at least this (CIELAB L per texel at 4096 px), so a
+    /// perfectly smooth or blurred skin doesn't make every faint streak count as a strand.
+    /// </summary>
+    public float SkinContrastFloor { get; init; } = 0.1f;
+
+    /// <summary>
+    /// The measured direction fades out over this many degrees before it is perpendicular to the
+    /// template (linearly in cos δ), where its sign is a coin toss. 0 turns the fade off.
+    /// </summary>
+    public float PerpendicularFade { get; init; } = 30f;
     /// <summary>The fidelity slider: 0 is the template only, 1 trusts the painted strands fully (SPEC default 1).</summary>
     public float Fidelity { get; init; } = 1f;
 
@@ -106,6 +119,8 @@ public sealed class BrowFlowOptions
         Check(CoherenceRange, "coherenceRange", 0, 1, lowOpen: true);
         Check(ContrastLow, "contrastLow", 0, 100, lowOpen: false);
         Check(ContrastRange, "contrastRange", 0, 100, lowOpen: false);
+        Check(SkinContrastFloor, "skinContrastFloor", 0, 100, lowOpen: true);
+        Check(PerpendicularFade, "perpendicularFade", 0, 90, lowOpen: false);
         Check(Fidelity, "fidelity", 0, 1, lowOpen: false);
         Check(MeasuredFeatherPx, "measuredFeatherPx", 0, 128, lowOpen: false);
     }

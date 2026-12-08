@@ -16,14 +16,16 @@ namespace VarManager.Textures.Brows;
 /// <c>bodyAngleBelow</c> (25), <c>bodyAngleAbove</c> (−20), <c>tailAngleStart</c> (−5),
 /// <c>tailAngleEnd</c> (−10), <c>spineBlendMm</c> (0.5), <c>reachMm</c> (6), <c>detailSigmaPx</c> (4),
 /// <c>gradientSigmaPx</c> (1.5), <c>integrationSigmaPx</c> (4), <c>coherenceLow</c> (0.3),
-/// <c>coherenceRange</c> (0.4), <c>contrastLow</c> (0.6), <c>contrastRange</c> (0.6), <c>fidelity</c> (1),
+/// <c>coherenceRange</c> (0.4), <c>contrastLow</c> (3, relative to the skin), <c>contrastRange</c> (1.5),
+/// <c>skinContrastFloor</c> (0.1), <c>perpendicularFade</c> (30), <c>fidelity</c> (1),
 /// <c>measuredFeatherPx</c> (8).
 /// </para>
 /// <para>
 /// Writes <c>face_brow_flow_overlay</c> (<see cref="BrowFlowOverlay"/>, the brow area),
 /// <c>face_brow_flow_template</c> (the same with the template only), <c>face_brow_flow</c> (16-bit
 /// over the whole tile: R, G = 0.5 + 0.5 · the direction's x, y in texels with y down, B = the
-/// measured weight w; undefined texels are 0.5, 0.5, 0) and <c>face_brow_flow.json</c> (parameters
+/// measured weight w; undefined texels are 0.5, 0.5, 0; renormalize decoded directions, and treat a
+/// length near 0 as undefined) and <c>face_brow_flow.json</c> (parameters
 /// and per brow: mean coherence and share of the mask that follows the measured strands).
 /// </para>
 /// </summary>
@@ -37,7 +39,7 @@ public sealed class BrowFlowJob : IJobHandler
     [
         "headEnd", "tailStart", "zoneBlend", "headAngleMedial", "headAngleEnd", "bodyAngleBelow", "bodyAngleAbove",
         "tailAngleStart", "tailAngleEnd", "spineBlendMm", "reachMm", "detailSigmaPx", "gradientSigmaPx", "integrationSigmaPx",
-        "coherenceLow", "coherenceRange", "contrastLow", "contrastRange", "fidelity", "measuredFeatherPx",
+        "coherenceLow", "coherenceRange", "contrastLow", "contrastRange", "skinContrastFloor", "perpendicularFade", "fidelity", "measuredFeatherPx",
     ];
 
     public IReadOnlyCollection<string>? ParameterNames { get; } = [.. new BrowDetectJob().ParameterNames!, .. FlowParameters];
@@ -106,6 +108,8 @@ public sealed class BrowFlowJob : IJobHandler
             CoherenceRange = (float)parameters.GetDouble("coherenceRange", d.CoherenceRange),
             ContrastLow = (float)parameters.GetDouble("contrastLow", d.ContrastLow),
             ContrastRange = (float)parameters.GetDouble("contrastRange", d.ContrastRange),
+            SkinContrastFloor = (float)parameters.GetDouble("skinContrastFloor", d.SkinContrastFloor),
+            PerpendicularFade = (float)parameters.GetDouble("perpendicularFade", d.PerpendicularFade),
             Fidelity = (float)parameters.GetDouble("fidelity", d.Fidelity),
             MeasuredFeatherPx = (float)parameters.GetDouble("measuredFeatherPx", d.MeasuredFeatherPx),
         };
@@ -258,6 +262,7 @@ public sealed class BrowFlowJob : IJobHandler
             json.WriteString("tile", BrowDetectJob.Tile);
             json.WriteNumber("resolution", detection.Resolution);
             json.WriteString("directions", "unit vectors in texels, x right, y down (row 0 at the top), from a hair's root toward its tip");
+            json.WriteString("flowMap", "R, G = 0.5 + 0.5 * direction x, y; B = measured weight w. Renormalize (2R - 1, 2G - 1) after decoding; a length near 0 (0.5, 0.5) means undefined");
             json.WriteStartObject("parameters");
             json.WriteNumber("headEnd", options.HeadEnd);
             json.WriteNumber("tailStart", options.TailStart);
@@ -277,6 +282,8 @@ public sealed class BrowFlowJob : IJobHandler
             json.WriteNumber("coherenceRange", options.CoherenceRange);
             json.WriteNumber("contrastLow", options.ContrastLow);
             json.WriteNumber("contrastRange", options.ContrastRange);
+            json.WriteNumber("skinContrastFloor", options.SkinContrastFloor);
+            json.WriteNumber("perpendicularFade", options.PerpendicularFade);
             json.WriteNumber("fidelity", options.Fidelity);
             json.WriteNumber("measuredFeatherPx", options.MeasuredFeatherPx);
             json.WriteEndObject();
@@ -304,6 +311,7 @@ public sealed class BrowFlowJob : IJobHandler
                 else
                 {
                     var stats = Stats(brow, field);
+                    json.WriteNumber("skinContrast", Round(field.SkinContrast(brow.Side), 5));
                     json.WriteNumber("maskTexels", stats.MaskTexels);
                     json.WriteNumber("meanCoherence", Round(stats.MeanCoherence, 4));
                     json.WriteNumber("measuredShare", Round(stats.MeasuredShare, 4));

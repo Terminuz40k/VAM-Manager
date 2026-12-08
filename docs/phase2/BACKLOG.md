@@ -279,7 +279,7 @@ Acceptance criteria:
 - [x] Flow overlay sheet shows the herringbone pattern on a soft-brow face
 - [x] On a detailed-brow face, flow follows the painted strands
 
-As built: job `brow-flow` (SPEC 9.3 "As built"). Deviation: the measured direction also needs strand contrast, not only coherence, so a soft airbrushed brow keeps the herringbone template.
+As built: job `brow-flow` (SPEC 9.3 "As built"). Deviation: the measured direction also needs strand contrast relative to the surrounding skin, not only coherence, so a soft airbrushed brow keeps the herringbone template; T4-6 should revisit the gate's defaults.
 
 ### T4-4 Strand renderer
 
