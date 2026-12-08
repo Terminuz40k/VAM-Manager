@@ -26,13 +26,16 @@
 //
 // Product choices (conservative: more flags, clearly worded):
 //   - Network access, opening links, file access with .NET, reflection and encoded data are suspicious.
+//   - "using System.Diagnostics" alone is not flagged (many plugins use it only for Stopwatch);
+//     process-start catches the fully qualified System.Diagnostics.Process and ProcessStartInfo,
+//     so a type alias ("using P = System.Diagnostics.Process;") is flagged where it is declared.
 //   - Starting programs, the registry, native Windows calls, loading compiled code and embedded
 //     Windows programs are possible malware.
 //   - A .dll is suspicious; Windows programs and scripts (.exe, .bat, .cmd, .ps1, .vbs, .scr) are
 //     possible malware. These count as code, so a package with only an .exe is not "no plugins".
 {
   "schemaVersion": 1,
-  "version": 2,
+  "version": 3,
   "codeExtensions": [ ".cs", ".cslist", ".dll", ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr" ],
   "rules": [
     { "id": "net-www", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
@@ -65,9 +68,6 @@
     { "id": "process-start", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
       "pattern": "(\\bProcess\\s*\\.\\s*Start\\b|\\bProcessStartInfo\\b|\\bStartInfo\\b|\\bnew\\s+Process\\s*\\(|\\bSystem\\s*\\.\\s*Diagnostics\\s*\\.\\s*Process\\b)",
       "reason": "Starts another program on your computer. A VaM plugin has no need to do this." },
-    { "id": "diagnostics-namespace", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
-      "pattern": "\\busing\\s+System\\s*\\.\\s*Diagnostics\\s*;",
-      "reason": "Uses .NET's System.Diagnostics, which has the tools to start other programs. Many plugins use it only to time things." },
     { "id": "shell-command", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "text",
       "pattern": "(?i)\\b(cmd\\.exe|powershell(\\.exe)?|rundll32|regsvr32|mshta|wscript|cscript)\\b",
       "reason": "Names a Windows command tool (such as cmd or PowerShell) that can run commands on your computer." },

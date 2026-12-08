@@ -91,11 +91,29 @@ public class SecurityEvasionTests : IDisposable
     }
 
     [Fact]
-    public void Using_System_Diagnostics_is_suspicious()
+    public void A_type_alias_for_Process_is_possible_malware_where_it_is_declared()
     {
-        var flags = Scan("using System.Diagnostics;");
+        var flags = Scan("using P = System.Diagnostics.Process;", "class C {", "  void Go() { P.Start(\"x\"); }", "}");
 
-        Assert.Equal(SecurityVerdict.Suspicious, Single(flags, "diagnostics-namespace").Level);
+        var flag = Single(flags, "process-start");
+        Assert.Equal(1, flag.Line);
+        Assert.Equal(SecurityVerdict.PossibleMalware, flag.Level);
+    }
+
+    [Fact]
+    public void A_type_alias_for_ProcessStartInfo_is_possible_malware()
+    {
+        var flags = Scan("using Info = System.Diagnostics.ProcessStartInfo;", "var i = new Info(\"x\");");
+
+        Assert.Equal(SecurityVerdict.PossibleMalware, Single(flags, "process-start").Level);
+    }
+
+    [Fact]
+    public void Using_System_Diagnostics_for_a_Stopwatch_is_not_flagged()
+    {
+        var flags = Scan("using System.Diagnostics;", "var w = Stopwatch.StartNew();", "Debug.Log(w.Elapsed);");
+
+        Assert.Empty(flags);
     }
 
     [Fact]
