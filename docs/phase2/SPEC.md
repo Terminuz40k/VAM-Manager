@@ -394,7 +394,7 @@ Facts verified on the user's files:
 
 ### 15.5 Tile tables (verified, do not auto-detect)
 
-The tables live in `src/VarManager.Textures/Convert/tile-tables.json` (T11-1); a test compares them with this section. Never decide a surface's source tile from image content. The prototype tried and failed: a skin with a pale background fill sent the Neck surface to the wrong map.
+The tables live in `src/VarManager.Textures/Converter/tile-tables.json` (T11-1); a test compares them with this section. Never decide a surface's source tile from image content. The prototype tried and failed: a skin with a pale background fill sent the Neck surface to the wrong map.
 
 **V4 source** (FACE, TORSO, LIMBS maps): the same grouping as the VaM target table in 4.1.
 

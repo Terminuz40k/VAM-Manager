@@ -1,8 +1,8 @@
 using System.Text.RegularExpressions;
-using VarManager.Textures.Convert;
+using VarManager.Textures.Converter;
 using VarManager.Textures.Daz;
 
-namespace VarManager.Textures.Tests.Convert;
+namespace VarManager.Textures.Tests.Converter;
 
 /// <summary>T11-1: the route registry and the tile tables (SPEC 15.2 and 15.5).</summary>
 public class RouteRegistryTests : IDisposable
