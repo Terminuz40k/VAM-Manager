@@ -30,6 +30,31 @@ public sealed class Compatibility095Tests() : CompatibilitySince094Tests("0.9.5"
 /// <summary>R1-19: data files exactly as version 0.9.6 wrote them, kept in tests/Fixtures/Data/0.9.6.</summary>
 public sealed class Compatibility096Tests() : CompatibilitySince096Tests("0.9.6");
 
+/// <summary>R1-20: data files exactly as version 0.9.7 wrote them, kept in tests/Fixtures/Data/0.9.7.</summary>
+public sealed class Compatibility097Tests() : CompatibilitySince097Tests("0.9.7");
+
+/// <summary>The saved data of a version from 0.9.7 on: the 0.9.6 checks plus package notes (D16-2).</summary>
+public abstract class CompatibilitySince097Tests(string version) : CompatibilitySince096Tests(version)
+{
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        user.SetNote([("Kestrel.Hana", 1)], "skin normal map missing, otherwise fine");
+        user.SetNote([("Velvet.Noor", 2)], "v2 lost its gloss map", versionOnly: true);
+    }
+
+    [Fact]
+    public void The_package_notes_from_0_9_7_load()
+    {
+        var user = new UserStore(CopySaved());
+        user.Load();
+        Assert.Equal("skin normal map missing, otherwise fine", user.Note("Kestrel.Hana", 1));
+        Assert.Equal("skin normal map missing, otherwise fine", user.SharedNote("Kestrel.Hana"));
+        Assert.Equal("v2 lost its gloss map", user.Note("Velvet.Noor", 2));
+        Assert.True(user.HasVersionNote("Velvet.Noor", 2));
+    }
+}
+
 /// <summary>The saved data of a version from 0.9.6 on: the 0.9.4 checks plus the DAZ library folder (T2-2).</summary>
 public abstract class CompatibilitySince096Tests(string version) : CompatibilitySince094Tests(version)
 {

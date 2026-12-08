@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "packages": {
+    "Kestrel.Hana": {
+      "look": "none",
+      "favorite": false,
+      "rating": 0,
+      "tags": [
+        "keep"
+      ],
+      "bundleAccepted": false,
+      "hidden": false,
+      "note": "skin normal map missing, otherwise fine"
+    },
+    "Gale.Bob": {
+      "look": "none",
+      "favorite": false,
+      "rating": 0,
+      "tags": [],
+      "bundleAccepted": false,
+      "hidden": true
+    },
+    "Velvet.Noor": {
+      "look": "none",
+      "favorite": false,
+      "rating": 0,
+      "tags": [],
+      "bundleAccepted": false,
+      "hidden": false,
+      "versionNotes": {
+        "2": "v2 lost its gloss map"
+      }
+    }
+  },
+  "collections": [],
+  "disabled": {
+    "Velvet.Noor.2": {
+      "folder": "",
+      "archiveCopy": "D:\\VaM Archive\\Velvet\\Velvet.Noor.2.var",
+      "disabledAt": "2026-12-06T21:00:00+01:00"
+    }
+  },
+  "strips": {}
+}
