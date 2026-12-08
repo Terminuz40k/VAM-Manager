@@ -139,8 +139,8 @@ Acceptance criteria:
 Port the prototype (docs/phase2/converter-prototype/convert.py): rasterize G2F target tiles, interpolate source UVs for normal polygons, project hidden-polygon texels onto grafts (SPEC 15.4). Cache correspondence per route and resolution.
 
 Acceptance criteria:
-- Graft projection p99 distance under 0.05 cm on the G3 kit
-- Correspondence cache reused on the second run (log shows cache hit)
+- [x] Graft projection p99 distance under 0.05 cm on the G3 kit
+- [x] Correspondence cache reused on the second run (log shows cache hit)
 
 ### T11-3 Hop B: G8 layout to G8.1 and G9
 
@@ -159,6 +159,8 @@ Acceptance criteria:
 - G8.1 self-test: mean dE under 0.2 against the direct G8 route
 - Review sheets for V4, G3, G8, G9 samples generated and checked
 - `vmtex convert` prints the source map assignment and takes the confirmation flags (from T11-5)
+- `vmtex convert` builds or loads the Hop A correspondence (T11-2) from the job file (route, tile, resolution; cache in app data)
+- The G3 kit's crown reads the body map at about 7x magnification (seen in T11-2's sheets): the G3 and G8 review sheets show the crown, checked for a bald look
 
 ### T11-5 Source map assignment
 
