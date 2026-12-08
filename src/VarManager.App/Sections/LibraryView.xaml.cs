@@ -186,6 +186,19 @@ public partial class LibraryView : UserControl
         }
     }
 
+    /// <summary>D16-2: the note editor above the list takes the keyboard when it opens.</summary>
+    private void OnNoteBoxVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true && sender is TextBox box)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                box.Focus();
+                box.CaretIndex = box.Text.Length;
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+    }
+
     private static int? RatingKey(Key key) => key switch
     {
         >= Key.D0 and <= Key.D5 => key - Key.D0,

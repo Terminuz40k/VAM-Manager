@@ -45,11 +45,49 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
             : missingDependencies == 0 ? "OK"
             : $"{missingDependencies:N0} missing";
         DependencyRank = record.Unreadable ? int.MaxValue : missingDependencies;
-        SearchText = $"{Creator}.{Package}";
+        _nameText = $"{Creator}.{Package}";
     }
 
-    /// <summary>What search matches against: "Creator.Package".</summary>
-    public string SearchText { get; }
+    private readonly string _nameText;
+    private string? _note;
+    private bool _hasOwnNote;
+
+    /// <summary>What search matches against: "Creator.Package", and the note (D16-2) on a line of its own.</summary>
+    public string SearchText => _note is null ? _nameText : _nameText + "\n" + _note;
+
+    /// <summary>The user's note on this version (D16-2): its own note, else the note for every version; null for none.</summary>
+    public string? Note
+    {
+        get => _note;
+        private set
+        {
+            if (!SetProperty(ref _note, value))
+                return;
+            OnPropertyChanged(nameof(HasNote));
+            OnPropertyChanged(nameof(NoteLine));
+            OnPropertyChanged(nameof(SearchText));
+            OnPropertyChanged(nameof(ToolTip));
+        }
+    }
+
+    public bool HasNote => _note is not null;
+
+    /// <summary>The note's first line, for the list column.</summary>
+    public string NoteLine => _note is null ? "" : _note.Split('\n')[0];
+
+    /// <summary>The note is for this version only, not for every version.</summary>
+    public bool HasOwnNote
+    {
+        get => _hasOwnNote;
+        private set => SetProperty(ref _hasOwnNote, value);
+    }
+
+    /// <summary>Sets the note shown on this row, from user.json.</summary>
+    public void SetNote(string? note, bool versionOnly)
+    {
+        Note = string.IsNullOrWhiteSpace(note) ? null : note;
+        HasOwnNote = Note is not null && versionOnly;
+    }
 
     public IndexRecord Record { get; }
 
@@ -212,8 +250,15 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>Sort key: OK first, then by missing count, unreadable last.</summary>
     public int DependencyRank { get; }
 
-    /// <summary>The unreadable reason or the full name, for the tooltip.</summary>
-    public string ToolTip => Record.Unreadable ? Record.Reason ?? "Unreadable" : Record.FullName ?? Record.Path;
+    /// <summary>The unreadable reason or the full name, then the note (D16-2), for the tooltip.</summary>
+    public string ToolTip
+    {
+        get
+        {
+            var name = Record.Unreadable ? Record.Reason ?? "Unreadable" : Record.FullName ?? Record.Path;
+            return _note is null ? name : $"{name}\n\nNote: {_note}";
+        }
+    }
 
     /// <summary>Created when a view first asks for it; null without a thumbnail source.</summary>
     public ThumbnailViewModel? Thumbnail => _thumbnail ??= _thumbnails?.Invoke(Record);

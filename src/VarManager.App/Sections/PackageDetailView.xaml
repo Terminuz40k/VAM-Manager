@@ -91,6 +91,44 @@
                         ToolTip="Stage moving it from the Keep folder back into AddonPackages, to the subfolder it came from." />
             </WrapPanel>
 
+            <!-- D16-2: the package's note, saved at once (never through Pending). -->
+            <StackPanel DataContext="{Binding NoteEditor}"
+                        Visibility="{Binding DataContext.HasNoteEditor, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Note" Style="{StaticResource PaneHeader}" />
+                <Grid>
+                    <TextBox x:Name="NoteBox" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="56" MaxHeight="200" VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False"
+                             AutomationProperties.Name="Note">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SaveCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Margin="12,6,12,0" VerticalAlignment="Top" IsHitTestVisible="False" TextWrapping="Wrap"
+                               Text="Add a note, such as &quot;normal map missing, otherwise fine&quot;"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=NoteBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+                <CheckBox Margin="0,6,0,0" Content="{Binding VersionOnlyText}" IsChecked="{Binding VersionOnly}"
+                          Visibility="{Binding CanBeVersionOnly, Converter={StaticResource BoolToVisibility}}"
+                          ToolTip="Ticked: the note shows on this version only. Unticked: it shows on every version of the package, new ones too." />
+                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                    <Button Padding="10,4" Content="Save note" Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}"
+                            ToolTip="Save the note (Ctrl+Enter). It is saved at once, not through Pending." />
+                    <Button Margin="8,0,0,0" Padding="10,4" Content="Clear" Command="{Binding ClearCommand}"
+                            ToolTip="Remove the note. A note for this version only is removed first; the note for every version then shows again." />
+                </StackPanel>
+            </StackPanel>
+
             <TextBlock Text="Location" Style="{StaticResource PaneHeader}" />
             <TextBlock Text="{Binding LocationText}" Style="{StaticResource PaneText}" />
             <TextBlock Margin="0,2,0,0" Text="{Binding ArchiveText}">
