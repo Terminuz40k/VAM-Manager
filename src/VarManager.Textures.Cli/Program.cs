@@ -58,7 +58,7 @@ public static class Program
           vmtex convert <skin folder or images>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
                         [--res|--resolution 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
                         [--uvset <name or .dsf>] [--tiles face,torso,limbs] [--name <stem>] [--16] [--no-pad]
-                        [--bump-strength <mm>] [--normal-convention opengl|directx] [--save <job.json>] [--confirm]
+                        [--bump-strength <mm>] [--normal-convention directx|opengl] [--save <job.json>] [--confirm]
                      convert a legacy DAZ skin into VaM's tiles (diffuse, and normal, bump, specular, gloss,
                      roughness maps when it has them): prints which image is which map and type (preset,
                      then file names; --map chooses a file, an empty file means none), and

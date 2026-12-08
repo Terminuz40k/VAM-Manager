@@ -42,8 +42,9 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>padSource</c>: pad source maps inside their islands (default true; false only to show the bleed it prevents).</item>
 /// <item><c>review</c>: write the review sheets (default true).</item>
 /// <item><c>bumpStrength</c>: the height in mm a full 0 to 1 step of a bump map stands for (default 1; above 0, at most 100).</item>
-/// <item><c>normalConvention</c>: the source normal maps' convention, opengl (default) or directx.</item>
-/// <item><c>outputNormalConvention</c>: the written normal map's convention, opengl (default, VaM as SPEC O5 assumes) or directx.</item>
+/// <item><c>normalConvention</c>: the source normal maps' convention, directx (default, VaM's, green = −V) or opengl;
+/// DAZ skins come either way.</item>
+/// <item><c>outputNormalConvention</c>: the written normal map's convention, directx (default, VaM's, SPEC O5) or opengl.</item>
 /// <item><c>rotateNormals</c>: turn normal maps into the target's tangent frames (default true; false only to show the lighting flips it prevents).</item>
 /// </list>
 /// </remarks>
@@ -294,9 +295,9 @@ public sealed class ConvertJob : IJobHandler
 
     private static string Name(NormalConvention convention) => convention == NormalConvention.DirectX ? "DirectX (green = -V)" : "OpenGL (green = +V)";
 
-    private static NormalConvention Convention(string? text, string parameter) => text?.Trim().ToLowerInvariant() switch
+    private static NormalConvention Convention(string? text, string parameter) => (text ?? NormalDefaults.VaMName).Trim().ToLowerInvariant() switch
     {
-        null or "opengl" => NormalConvention.OpenGL,
+        "opengl" => NormalConvention.OpenGL,
         "directx" => NormalConvention.DirectX,
         _ => throw new JobException($"convert: {parameter} is opengl or directx, not \"{text}\"."),
     };

@@ -6,8 +6,8 @@ namespace VarManager.Textures.Tests.Converter;
 /// <summary>Measurements for the T11-6 checks on converted normal maps (shared by the synthetic and real-file tests).</summary>
 internal static class NormalChecks
 {
-    /// <summary>A normal map (OpenGL, 0..1) of slopes p = k·∂h/∂u, q = k·∂h/∂v of a height function over the map's UV.</summary>
-    public static PlanarImage FromHeight(int size, Func<double, double, double> height, double k)
+    /// <summary>A normal map (0..1, VaM's convention unless given) of slopes p = k·∂h/∂u, q = k·∂h/∂v of a height function over the map's UV.</summary>
+    public static PlanarImage FromHeight(int size, Func<double, double, double> height, double k, NormalConvention convention = NormalDefaults.VaM)
     {
         var slopes = new PlanarImage(size, size, 2);
         const double e = 1e-4;
@@ -20,7 +20,7 @@ internal static class NormalChecks
                 slopes[1][y * size + x] = (float)(k * (height(u, v + e) - height(u, v - e)) / (2 * e));
             }
         }
-        return NormalSlopes.Encode(slopes);
+        return NormalSlopes.Encode(slopes, convention);
     }
 
     /// <summary>A grey image of a height function over the map's UV.</summary>

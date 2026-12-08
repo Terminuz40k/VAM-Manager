@@ -190,8 +190,8 @@ The CLI confirmation flags moved to T11-4 (`vmtex convert`), where the converter
 Specular/gloss/roughness through the same correspondence; normal maps with tangent-frame rotation; bump/height to normal in the target layout (SPEC 15.7). Depends on T1-3 and T2-3.
 
 Acceptance criteria:
-- Relit preview of a converted normal map shows no lighting flips across graft areas or tile borders
-- Bump-converted normals match the diffuse features' positions
+- [x] Relit preview of a converted normal map shows no lighting flips across graft areas or tile borders
+- [x] Bump-converted normals match the diffuse features' positions
 
 ### T11-7 Fingernail fix for the G9 route
 

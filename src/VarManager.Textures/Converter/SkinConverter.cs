@@ -26,11 +26,14 @@ public sealed class ConversionOptions
     /// </summary>
     public bool RotateNormals { get; init; } = true;
 
-    /// <summary>The source normal maps' convention (DAZ skins: OpenGL, green = +V).</summary>
-    public NormalConvention SourceNormalConvention { get; init; } = NormalConvention.OpenGL;
+    /// <summary>
+    /// The source normal maps' convention. DAZ skins come either way, so this is a parameter; it
+    /// defaults to VaM's (<see cref="NormalDefaults.VaM"/>, green = −V) like every other normal input.
+    /// </summary>
+    public NormalConvention SourceNormalConvention { get; init; } = NormalDefaults.VaM;
 
-    /// <summary>The written normal maps' convention: VaM's, assumed OpenGL (SPEC O5).</summary>
-    public NormalConvention OutputNormalConvention { get; init; } = NormalConvention.OpenGL;
+    /// <summary>The written normal maps' convention: VaM's (<see cref="NormalDefaults.VaM"/>, SPEC O5).</summary>
+    public NormalConvention OutputNormalConvention { get; init; } = NormalDefaults.VaM;
 
     /// <summary>The bump height in mm that a full 0 → 1 step of a bump map stands for (SPEC 15.7 strength).</summary>
     public float BumpStrengthMm { get; init; } = MapSampler.DefaultBumpStrengthMm;

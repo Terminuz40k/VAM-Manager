@@ -298,17 +298,20 @@ public class OtherMapTypesTests : IDisposable
     }
 
     [Fact]
-    public void DirectX_source_normals_are_read_with_green_flipped()
+    public void OpenGL_source_normals_are_read_with_green_flipped()
     {
         const int size = 64, n = 64;
         var source = V4(TurnedLibrary());
-        var gl = NormalChecks.FromHeight(size, Height, 0.05);
-        var dx = gl.Clone();
-        for (var i = 0; i < dx[1].Length; i++)
-            dx[1][i] = 1 - dx[1][i];
-        var a = Convert(source, Skin(size).Add(MapType.Normal, "face", gl), new ConversionOptions { Resolution = n, Tiles = [VamTileTable.Default["face"]] });
-        var b = Convert(source, Skin(size).Add(MapType.Normal, "face", dx),
-            new ConversionOptions { Resolution = n, Tiles = [VamTileTable.Default["face"]], SourceNormalConvention = NormalConvention.DirectX });
+        var dx = NormalChecks.FromHeight(size, Height, 0.05);
+        Assert.Equal(NormalConvention.DirectX, NormalDefaults.VaM);
+        var gl = dx.Clone();
+        for (var i = 0; i < gl[1].Length; i++)
+            gl[1][i] = 1 - gl[1][i];
+        Assert.Equal(NormalConvention.DirectX, new ConversionOptions().SourceNormalConvention);
+        Assert.Equal(NormalConvention.DirectX, new ConversionOptions().OutputNormalConvention);
+        var a = Convert(source, Skin(size).Add(MapType.Normal, "face", dx), new ConversionOptions { Resolution = n, Tiles = [VamTileTable.Default["face"]] });
+        var b = Convert(source, Skin(size).Add(MapType.Normal, "face", gl),
+            new ConversionOptions { Resolution = n, Tiles = [VamTileTable.Default["face"]], SourceNormalConvention = NormalConvention.OpenGL });
         var sa = NormalSlopes.Decode(a["face"].Layers[MapType.Normal]);
         var sb = NormalSlopes.Decode(b["face"].Layers[MapType.Normal]);
         for (var i = 0; i < n * n; i++)
