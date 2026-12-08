@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="VarManager.App.Sections.SettingsView"
+<UserControl x:Class="VarManager.App.Sections.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -90,6 +90,10 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+
+            <Button HorizontalAlignment="Left" Margin="0,0,0,12" Padding="12,4" Content="Rescan DAZ files"
+                    Command="{Binding RescanDazCommand}"
+                    ToolTip="Look again for the DAZ files, after you've copied them into the DAZ files folder or the library" />
 
             <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,0,0,12" Text="{Binding SaveError}"
                        Foreground="{DynamicResource SystemFillColorCriticalBrush}" />

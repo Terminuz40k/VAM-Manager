@@ -198,11 +198,10 @@ public class DazLibraryScannerTests : IDisposable
     }
 
     /// <summary>The real samples/ folder (not a DAZ library layout, but the same file names). Skips without samples.</summary>
-    [Fact]
+    [SamplesFact]
     public void Samples_have_the_G2F_figure_and_its_base_UV_set()
     {
-        if (Samples.Root is not { } root)
-            return;
+        var root = Samples.Root!;
 
         var scan = DazLibraryScanner.Scan(root);
 
