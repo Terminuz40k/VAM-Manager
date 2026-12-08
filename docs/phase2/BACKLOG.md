@@ -239,10 +239,10 @@ Acceptance criteria:
 One correspondence applied to diffuse, normal, specular and gloss detail layers; normal patch rotation; base policies replace/keep; feathered composite; re-padding.
 
 Acceptance criteria:
-- Texels outside the dilated mask are bit-identical in every map
-- With policy keep, the normal base layer is unchanged inside the mask (under 0.1 degrees)
-- The cleanup job passes the tile's frame map to the donor rules (frame angle within 20 degrees), with a test that a donor across a frame turn is refused
-- The cleanup job passes the other edit masks and the exclusion masks to the donor rules, with a test that no donor lies in any of them
+- [x] Texels outside the dilated mask are bit-identical in every map (gutter texels within the re-pad width of it are re-padded, texture rule 4)
+- [x] With policy keep, the normal base layer is unchanged inside the mask (under 0.1 degrees)
+- [x] The cleanup job passes the tile's frame map to the donor rules (frame angle within 20 degrees), with a test that a donor across a frame turn is refused
+- [x] The cleanup job passes the other edit masks and the exclusion masks to the donor rules, with a test that no donor lies in any of them
 
 ### T3-4 Seam fix-up for edits
 
