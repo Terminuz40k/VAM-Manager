@@ -249,7 +249,9 @@ Acceptance criteria:
 When a mask touches an island boundary with a seam partner, level that seam segment on every edited map.
 
 Acceptance criteria:
-- Synthetic edit across a seam leaves no step in the seam strip
+- [x] Synthetic edit across a seam leaves no step in the seam strip
+
+As built: `SeamFixup` (library, same tile or several tiles) and cleanup-fill step 7 (same tile; on by default with .dsf inputs). A cleanup-fill job over two tiles at once (torso|genitals, SPEC 8.4) is left to the pubic hair item, which builds that job; the library already levels a seam across two tiles (reviewed on the shoulder, torso|limbs).
 
 ## T4 Eyebrows on normal maps
 
