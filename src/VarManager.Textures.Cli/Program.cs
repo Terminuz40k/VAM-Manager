@@ -1,47 +1,75 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using VarManager.Core.Packages;
 using VarManager.Textures.Color;
-using VarManager.Textures.Imaging;
+using VarManager.Textures.Jobs;
 
 namespace VarManager.Textures.Cli;
 
 /// <summary>
 /// vmtex: the command-line harness for the Phase 2 texture algorithms (docs/phase2/SPEC.md).
-/// Every algorithm becomes reachable here before any UI exists; T1-4 adds job files.
+/// Every algorithm is a job type: vmtex builds job files and runs them (texture rule 5).
 /// </summary>
 public static class Program
 {
+    /// <summary>Exit code for a bad command, a bad job or a failed read.</summary>
+    public const int ExitError = 1;
+
+    /// <summary>Exit code when a job would break a texture safety rule (write into an input folder or a .var, overwrite).</summary>
+    public const int ExitRefused = 2;
+
     private const string Usage = """
         vmtex - Var Manager texture tools
 
         Usage:
-          vmtex info <image>                 size, channels, bit depth and mean Lab of an image
-          vmtex resave <image> <out.png> [--16]
-                                             load and save again as PNG (8-bit, or 16-bit with --16);
-                                             the output may not be in the input's folder
+          vmtex info <input> [--packages <folder>]
+                     size, channels, bit depth and mean Lab of an image
+          vmtex run <job.json> [--packages <folder>]
+                     run a job file; outputs get content-hash names, plus a copy of the job
+          vmtex job new <type> <input>... --out <folder> [--seed <n>] [--param <name>=<value>]...
+                        [--packages <folder>] [--save <job.json>]
+                     write a job file (to stdout without --save); types: {types}
+          vmtex resave <input>... --out <folder> [--16] [--packages <folder>]
+                     run a resave job directly: each input saved again as PNG (8-bit, or 16-bit)
+
+        An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
+        VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
+        Outputs never go into an input's folder or a .var (exit code 2 when refused).
         """;
 
     public static int Main(string[] args)
     {
         try
         {
-            return args.FirstOrDefault()?.ToLowerInvariant() switch
+            var command = args.FirstOrDefault()?.ToLowerInvariant();
+            var options = Options.Parse(args.Skip(1));
+            return command switch
             {
-                "info" when args.Length == 2 => Info(args[1]),
-                "resave" when args.Length is 3 or 4 => Resave(args[1], args[2], args.Skip(3).Contains("--16")),
-                _ => Fail(Usage),
+                "info" when options.Positional.Count == 1 => Info(options),
+                "run" when options.Positional.Count == 1 => Run(options),
+                "job" when options.Positional.Count >= 2 && options.Positional[0].Equals("new", StringComparison.OrdinalIgnoreCase) => NewJob(options),
+                "resave" when options.Positional.Count >= 1 => Resave(options),
+                _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or FileFormatException)
+        catch (JobRefusedException ex)
+        {
+            return Fail("vmtex: refused: " + ex.Message, ExitRefused);
+        }
+        catch (Exception ex) when (ex is JobException or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException
+            or InvalidOperationException or InvalidDataException or JsonException or System.Runtime.InteropServices.COMException or FileFormatException)
         {
             return Fail("vmtex: " + ex.Message);
         }
     }
 
-    private static int Info(string path)
+    private static int Info(Options options)
     {
-        var loaded = ImageIO.Load(path);
+        var input = JobInput.Resolve(options.Positional[0], Environment.CurrentDirectory, options.FullPath("--packages"));
+        var loaded = input.LoadImage();
         var image = loaded.Image;
-        Console.WriteLine($"{Path.GetFileName(path)}: {image.Width}x{image.Height}, {image.Channels} channel(s), {loaded.BitDepth}-bit{(loaded.HasAlpha ? ", alpha" : "")}");
+        Console.WriteLine($"{input.Name}: {image.Width}x{image.Height}, {image.Channels} channel(s), {loaded.BitDepth}-bit{(loaded.HasAlpha ? ", alpha" : "")}");
         if (image.Channels >= 3)
         {
             var lab = ColorSpace.SrgbToLab(image);
@@ -55,21 +83,127 @@ public static class Program
         return 0;
     }
 
-    private static int Resave(string input, string output, bool sixteen)
+    private static int Run(Options options) =>
+        Report(JobRunner.RunFile(options.Positional[0], options.FullPath("--packages")));
+
+    private static int NewJob(Options options)
     {
-        var inputFolder = Path.GetDirectoryName(Path.GetFullPath(input));
-        var outputFolder = Path.GetDirectoryName(Path.GetFullPath(output));
-        if (string.Equals(inputFolder, outputFolder, StringComparison.OrdinalIgnoreCase))
-            return Fail("vmtex: won't write into the input's folder (texture rule 1); choose another output folder.");
-        var loaded = ImageIO.Load(input);
-        ImageIO.SavePng(loaded.Image, output, sixteen ? 16 : 8);
-        Console.WriteLine($"wrote {output}");
+        var job = BuildJob(options.Positional[1], options.Positional.Skip(2), options);
+        if (options.Value("--save") is { } save)
+        {
+            if (File.Exists(save))
+                throw new JobRefusedException($"\"{save}\" exists; won't overwrite a job file.");
+            job.Save(save);
+            Console.WriteLine($"wrote {save}");
+        }
+        else
+        {
+            Console.WriteLine(job.ToJson());
+        }
         return 0;
     }
 
-    private static int Fail(string message)
+    private static int Resave(Options options)
+    {
+        var job = BuildJob(ResaveJob.TypeName, options.Positional, options);
+        if (options.Has("--16"))
+            job.Parameters["bitDepth"] = 16;
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>A job with absolute paths, so the file means the same wherever it's run from.</summary>
+    private static JobFile BuildJob(string type, IEnumerable<string> inputs, Options options)
+    {
+        var job = new JobFile
+        {
+            Type = JobRegistry.CreateDefault().Get(type).Type,
+            Inputs = inputs.Select(AbsoluteInput).ToList(),
+            Output = options.FullPath("--out") ?? throw new JobException("Give an output folder with --out."),
+            Packages = options.FullPath("--packages"),
+        };
+        if (options.Value("--seed") is { } seed)
+        {
+            job.Seed = int.TryParse(seed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var s)
+                ? s
+                : throw new JobException($"--seed {seed} isn't a whole number.");
+        }
+        foreach (var param in options.Values("--param"))
+        {
+            var equals = param.IndexOf('=');
+            if (equals <= 0)
+                throw new JobException($"--param {param}: write it as name=value.");
+            job.Parameters[param[..equals]] = ParamValue(param[(equals + 1)..]);
+        }
+        return job;
+    }
+
+    /// <summary>Plain files and .var paths made absolute; references stay references.</summary>
+    private static string AbsoluteInput(string input)
+    {
+        if (!PackageEntryReader.TryParse(input, out var package))
+            return Path.GetFullPath(input);
+        return package!.VarPath is { } varPath ? (package with { VarPath = Path.GetFullPath(varPath) }).ToString() : package.ToString();
+    }
+
+    /// <summary>Numbers and booleans become JSON numbers and booleans; anything else a string.</summary>
+    private static JsonNode? ParamValue(string text)
+    {
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+            return l;
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+            return double.IsFinite(d) ? d : throw new JobException($"\"{text}\" isn't a finite number.");
+        if (bool.TryParse(text, out var b))
+            return b;
+        return text;
+    }
+
+    private static int Report(JobResult result)
+    {
+        foreach (var file in result.Files)
+            Console.WriteLine($"{(file.Written ? "wrote" : "same ")} {file.Path}");
+        return 0;
+    }
+
+    private static int Fail(string message, int code = ExitError)
     {
         Console.Error.WriteLine(message);
-        return 1;
+        return code;
+    }
+
+    /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
+    private sealed class Options
+    {
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16" };
+        private readonly List<(string Name, string? Value)> _named = [];
+
+        public List<string> Positional { get; } = [];
+
+        public static Options Parse(IEnumerable<string> args)
+        {
+            var options = new Options();
+            using var e = args.GetEnumerator();
+            while (e.MoveNext())
+            {
+                var arg = e.Current;
+                if (!arg.StartsWith("--", StringComparison.Ordinal))
+                    options.Positional.Add(arg);
+                else if (Flags.Contains(arg))
+                    options._named.Add((arg, null));
+                else if (e.MoveNext())
+                    options._named.Add((arg, e.Current));
+                else
+                    throw new JobException($"{arg} needs a value.");
+            }
+            return options;
+        }
+
+        public bool Has(string name) => _named.Any(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        public IEnumerable<string> Values(string name) =>
+            _named.Where(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && n.Value is not null).Select(n => n.Value!);
+
+        public string? Value(string name) => Values(name).LastOrDefault();
+
+        public string? FullPath(string name) => Value(name) is { } v ? Path.GetFullPath(v) : null;
     }
 }
