@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "about": "Region mask rules over the Genesis 2 Female mesh (docs/phase2/SPEC.md 4.3), in cm. Data, not code: tune here. Landmarks are found on the mesh at runtime from group names (MeshLandmarks); no vertex index or coordinate from a DAZ file belongs in this file (texture hard rule 7). Each landmark is checked when found: left and right mirror each other, midline ones sit near x = 0, and each is above the landmarks in its 'above' list. Axes: lateral = away from the midline (negative toward it), up = +y, forward = +z. A mask is a union of regions; a region is the intersection of its conditions; exclude regions are cut out; the edge is then feathered outward by 'feather' cm.",
+  "landmarks": {
+    "nipple": { "method": "groupCentroid", "sided": true, "groups": [ "Nipples" ], "above": [ "navel" ] },
+    "eye": { "method": "opening", "sided": true, "groups": [ "Sclera", "Cornea" ], "above": [ "mouth" ] },
+    "mouth": { "method": "opening", "groups": [ "Lips" ], "above": [ "nipple" ] },
+    "navel": { "method": "midlinePit", "polygonGroups": [ "abdomen", "hip" ], "midline": 1.0, "inner": 1.5, "outer": 4.0 }
+  },
+  "masks": [
+    {
+      "name": "areola",
+      "tiles": [ "torso" ],
+      "about": "Tone stats exclusion: the Nipples group (nipple and areola on G2F) grown a little, plus a disc around each nipple for textures with larger areolas.",
+      "feather": 0.5,
+      "regions": [
+        [ { "group": [ "Nipples" ], "grow": 0.4 } ],
+        [ { "near": "nipple", "radius": 2.6 }, { "group": [ "Nipples", "Torso" ] } ]
+      ]
+    },
+    {
+      "name": "pubic_search",
+      "tiles": [ "torso", "genitals" ],
+      "about": "Pubic hair detection search area: the front of the body between the hips, from 5 cm below the navel down onto the crotch, narrowing toward the bottom; a narrow strip continues a few cm under the crotch. Forward stops 9 cm behind the navel, so the search never reaches round to the back (tuned in T2-6: at -13 it reached the top of the cleft). The genitals tile part waits for open check O7.",
+      "feather": 1.0,
+      "regions": [
+        [
+          { "box": "navel", "lateral": [ 0, 9 ], "up": [ -24, -5 ], "forward": [ -9, 6 ] },
+          { "halfspace": "navel", "normal": [ 1, -0.35, 0 ], "offset": 9.0 },
+          { "group": [ "Hips", "Torso" ] }
+        ],
+        [
+          { "box": "navel", "lateral": [ 0, 2 ], "up": [ -24, -17 ], "forward": [ -9, 6 ] },
+          { "group": [ "Hips", "Torso" ] }
+        ]
+      ]
+    },
+    {
+      "name": "brow_search",
+      "tiles": [ "face" ],
+      "sided": true,
+      "about": "Brow detection search area: above each eye, from the nose bridge to the temple, up into the forehead.",
+      "feather": 0.4,
+      "regions": [
+        [
+          { "box": "eye", "lateral": [ -2.2, 3.2 ], "up": [ 0.7, 3.8 ], "forward": [ -4, 5 ] },
+          { "group": [ "Face" ] }
+        ]
+      ]
+    },
+    {
+      "name": "face_features",
+      "tiles": [ "face" ],
+      "about": "Blemish detection exclusion: lips, nostrils, eye openings grown by a margin, and the brow search areas.",
+      "feather": 0.3,
+      "regions": [
+        [ { "group": [ "Lips" ], "grow": 0.3 } ],
+        [ { "group": [ "Nostrils" ], "grow": 0.3 } ],
+        [ { "near": "eye", "radius": 0.6 } ],
+        [ { "mask": "brow_search" } ]
+      ]
+    },
+    {
+      "name": "lips",
+      "tiles": [ "face" ],
+      "about": "Straight from the surface map: the Lips group.",
+      "regions": [ [ { "group": [ "Lips" ] } ] ]
+    },
+    {
+      "name": "fingernails",
+      "tiles": [ "limbs" ],
+      "about": "Straight from the surface map: the Fingernails group.",
+      "regions": [ [ { "group": [ "Fingernails" ] } ] ]
+    },
+    {
+      "name": "toenails",
+      "tiles": [ "limbs" ],
+      "about": "Straight from the surface map: the Toenails group.",
+      "regions": [ [ { "group": [ "Toenails" ] } ] ]
+    },
+    {
+      "name": "genital_mucosa",
+      "tiles": [ "genitals" ],
+      "about": "Tone stats exclusion: inner genital surfaces.",
+      "skip": "the genitals tile has no mesh yet (open check O7: which genitalia mesh and UV layout VaM uses)"
+    }
+  ]
+}

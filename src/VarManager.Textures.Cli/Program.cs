@@ -3,7 +3,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using VarManager.Core.Packages;
 using VarManager.Textures.Color;
+using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
+using VarManager.Textures.Masks;
 
 namespace VarManager.Textures.Cli;
 
@@ -32,6 +34,19 @@ public static class Program
                      write a job file (to stdout without --save); types: {types}
           vmtex resave <input>... --out <folder> [--16] [--packages <folder>]
                      run a resave job directly: each input saved again as PNG (8-bit, or 16-bit)
+          vmtex mask generate --figure <Genesis2Female.dsf> --uv <UV set .dsf> --tile <face|torso|limbs>
+                     [--mask <name>]... [--res 4096] [--rules <file>] [--cache <folder>]
+                     [--store <folder> [--uvset <name>] [--look <name>]] --out <folder>
+                     region masks from the 3D rules (all of the tile's masks without --mask), with the
+                     store's painted masks applied on top
+          vmtex mask mirror <mask.png> --figure <.dsf> --uv <.dsf> --tile <tile> [--mode add|replace|only]
+                     [--from left|right] [--max-distance <cm>] [--cache <folder>] --out <folder>
+                     mirror a mask to the other side of the body through the 3D surface
+          vmtex mask combine <mask.png> <painted.png>... --op add|subtract|replace --out <folder>
+                     apply hand-painted masks to a mask
+          vmtex mask save <painted.png> --store <folder> --uvset <name> [--look <name>] [--rules <file>] --tile <tile>
+                     --mask <name> --op add|subtract|replace
+                     keep a painted mask in the store (per UV set, or per look); the old one becomes .bak
           vmtex uv-wire <figure.dsf> <uvset.dsf> [<genitalia.dsf> <genitalia-uvset.dsf>] --tile <name>
                         --out <folder> [--background <png>] [--resolution <n>] [--cache <folder>] [--no-seams]
                      UV wireframe and seam overlay of one tile (face, torso, limbs, genitals)
@@ -59,6 +74,7 @@ public static class Program
                 "run" when options.Positional.Count == 1 => Run(options),
                 "job" when options.Positional.Count >= 2 && options.Positional[0].Equals("new", StringComparison.OrdinalIgnoreCase) => NewJob(options),
                 "resave" when options.Positional.Count >= 1 => Resave(options),
+                "mask" when options.Positional.Count >= 1 => Mask(options),
                 "uv-wire" when options.Positional.Count >= 2 => UvWire(options),
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
@@ -120,6 +136,97 @@ public static class Program
         if (options.Has("--16"))
             job.Parameters["bitDepth"] = 16;
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>vmtex mask generate|mirror|combine: builds the mask job (logic in VarManager.Textures.Masks) and runs it.</summary>
+    private static int Mask(Options options)
+    {
+        var sub = options.Positional[0].ToLowerInvariant();
+        var rest = options.Positional.Skip(1);
+        if (sub == "save")
+            return SaveMask(options);
+        var (type, inputs) = sub switch
+        {
+            "generate" or "mirror" => (sub == "generate" ? GenerateMaskJob.TypeName : MirrorMaskJob.TypeName, MaskSources(options).Concat(rest)),
+            "combine" => (CombineMaskJob.TypeName, rest),
+            _ => throw new JobException($"vmtex mask {sub}: use generate, mirror, combine or save."),
+        };
+        var job = BuildJob(type, inputs, options);
+        foreach (var (option, parameter) in new[] { ("--tile", "tile"), ("--mode", "mode"), ("--from", "from"), ("--op", "op"), ("--look", "look"), ("--uvset", "uvSet") })
+        {
+            if (options.Value(option) is { } value)
+                job.Parameters[parameter] = value;
+        }
+        foreach (var (option, parameter) in new[] { ("--rules", "rules"), ("--cache", "cache"), ("--store", "store") })
+        {
+            if (options.FullPath(option) is { } value)
+                job.Parameters[parameter] = value;
+        }
+        if (options.Values("--mask").Any())
+            job.Parameters["masks"] = string.Join(",", options.Values("--mask"));
+        if (options.Value("--res") is { } res)
+            job.Parameters["resolution"] = ParamValue(res);
+        if (options.Value("--max-distance") is { } maxDistance)
+            job.Parameters["maxDistance"] = ParamValue(maxDistance);
+        if (type == GenerateMaskJob.TypeName && options.Value("--tile") is { } tile)
+        {
+            foreach (var note in MaskSourceFiles.Notes(tile))
+                Console.WriteLine("note: " + note);
+        }
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>
+    /// vmtex mask save: keeps a painted PNG in the painted mask store (the user's data in app data;
+    /// SPEC 4.3). Not a job: it stores the user's painting, it doesn't compute an output.
+    /// </summary>
+    private static int SaveMask(Options options)
+    {
+        if (options.Positional.Count != 2)
+            throw new JobException("vmtex mask save: give one painted PNG.");
+        string Required(string option) => options.Value(option) ?? throw new JobException($"vmtex mask save: give {option}.");
+        var store = new ManualMaskStore(options.FullPath("--store") ?? throw new JobException("vmtex mask save: give --store."));
+        var tile = Required("--tile");
+        var mask = Required("--mask");
+        MaskRule rule;
+        int side;
+        try
+        {
+            var rules = options.FullPath("--rules") is { } rulesPath ? MaskRuleSet.Load(rulesPath) : MaskRuleSet.Default;
+            rule = rules.Find(mask, out side);
+        }
+        catch (Exception e) when (e is KeyNotFoundException or FormatException)
+        {
+            throw new JobException("vmtex mask save: " + e.Message, e);
+        }
+        if (rule.Sided && side == 0)
+            throw new JobException($"vmtex mask save: {rule.Name} has a left and a right half: use {rule.Name}_L or {rule.Name}_R.");
+        if (!rule.Tiles.Contains(tile, StringComparer.OrdinalIgnoreCase))
+            throw new JobException($"vmtex mask save: mask {mask} is on the {string.Join(" and ", rule.Tiles)} tile, not {tile}.");
+        var op = ManualMasks.ParseOp(Required("--op"));
+        var uvSet = Required("--uvset");
+        var input = JobInput.Resolve(options.Positional[1], Environment.CurrentDirectory, options.FullPath("--packages"));
+        if (input.ProtectedFolders.Any(f => OutputGuard.IsInside(store.Folder, f) || OutputGuard.IsInside(f, store.Folder)))
+            throw new JobRefusedException($"The store {store.Folder} overlaps the painting's folder; keep the store in app data, apart from the files it's made from.");
+        var image = input.LoadImage().Image;
+        if (image.Width != image.Height)
+            throw new JobException($"vmtex mask save: the painting is {image.Width}x{image.Height}; a tile mask is square.");
+        if (image.Width is < 16 or > 16384)
+            throw new JobException($"vmtex mask save: the painting is {image.Width} px; a tile is 16 to 16384.");
+        var plane = ManualMasks.ToPlane(image, image.Width);
+        var stored = store.Save(uvSet, options.Value("--look"), tile, mask, op, PlanarImage.FromPlanes(image.Width, image.Height, plane));
+        Console.WriteLine($"stored {stored.Path}");
+        return 0;
+    }
+
+    /// <summary>The figure and UV set .dsf files, checked first so a missing one is named clearly.</summary>
+    private static string[] MaskSources(Options options)
+    {
+        var figure = options.FullPath("--figure") ?? throw new JobException("Give the figure with --figure: " + MaskSourceFiles.FigureDescription + ".");
+        var uv = options.FullPath("--uv") ?? throw new JobException("Give the UV set with --uv: " + MaskSourceFiles.UvSetDescription + ".");
+        MaskSourceFiles.Require(figure, MaskSourceFiles.FigureDescription);
+        MaskSourceFiles.Require(uv, MaskSourceFiles.UvSetDescription);
+        return [figure, uv];
     }
 
     private static int UvWire(Options options)

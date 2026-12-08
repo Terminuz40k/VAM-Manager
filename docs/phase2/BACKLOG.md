@@ -120,10 +120,12 @@ Acceptance criteria:
 Position map per texel. Generate the region masks from 3D rules over the G2F mesh, rasterized through the UV set (SPEC 4.3); the rules are a data file in cm, not tied to any texture. Manual masks (PNG in the CLI, brush later in T9-2) add to, subtract from or replace a generated mask, stored per UV set or per look in app data. Mirror any mask to the other side of the body through the 3D position (vmtex mask mirror). Done before T2-5, which is optional.
 
 Acceptance criteria:
-- Overlay sheets on the VaM UV templates show every generated mask in the right place (areolas, pubic area, brows, face features)
-- A mask painted on one nipple, mirrored, covers the other nipple on the overlay sheet
-- Mirroring a mask twice gives the original back (within the feather)
-- Masks are generated, never committed; missing DAZ files give a clear error naming the file
+- [x] Overlay sheets on the VaM UV templates show every generated mask in the right place (areolas, pubic area, brows, face features)
+- [x] A mask painted on one nipple, mirrored, covers the other nipple on the overlay sheet
+- [x] Mirroring a mask twice gives the original back (within the feather)
+- [x] Masks are generated, never committed; missing DAZ files give a clear error naming the file
+
+Deferred to O7 (T11-8): `genital_mucosa` and the genitals-tile part of `pubic_search`; the rules file marks them skipped.
 
 ### T2-5 Optional plugin mesh dump
 

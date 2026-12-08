@@ -27,6 +27,8 @@
     <EmbeddedResource Include="Converter\tile-tables.json" />
     <!-- Which file name words and preset channels name which source map and map type (SPEC 15.6): data, not code. -->
     <EmbeddedResource Include="Converter\source-map-keywords.json" />
+    <!-- Region mask rules (SPEC 4.3) are data too: cm over the mesh, no values from DAZ files. -->
+    <EmbeddedResource Include="Masks\region-masks.json" LogicalName="VarManager.Textures.Masks.region-masks.json" />
     <!-- Core for reading inputs out of .var packages (PackageEntryReader) and the shared JSON options. -->
     <ProjectReference Include="..\VarManager.Core\VarManager.Core.csproj" />
   </ItemGroup>
