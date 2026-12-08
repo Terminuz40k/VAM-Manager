@@ -257,11 +257,34 @@ public class HopATests : IDisposable
     }
 
     [Fact]
-    public void Cache_refuses_the_folder_of_a_dsf_file()
+    public void Cache_refuses_folders_overlapping_a_dsf_folder()
     {
         var source = WriteSource();
-        var cache = new CorrespondenceCache(Path.GetDirectoryName(source.SourceUvSetPath)!);
-        Assert.Throws<InvalidOperationException>(() => cache.GetOrBuild(source, Face, Resolution));
+        var dsfFolder = Path.GetDirectoryName(source.SourceUvSetPath)!;
+        foreach (var folder in new[] { dsfFolder, Path.Combine(dsfFolder, "cache"), Path.GetDirectoryName(dsfFolder)! })
+            Assert.Throws<InvalidOperationException>(() => new CorrespondenceCache(folder).GetOrBuild(source, Face, Resolution));
+    }
+
+    [Fact]
+    public void Cache_rebuilds_on_any_flipped_byte_instead_of_loading_wrong_data()
+    {
+        var cache = new CorrespondenceCache(_temp.File("cache"));
+        var source = WriteSource();
+        var good = cache.GetOrBuild(source, Face, Resolution);
+        var file = Directory.GetFiles(_temp.File("cache")).Single();
+        var original = File.ReadAllBytes(file);
+        var random = new Random(3);
+        for (var trial = 0; trial < 60; trial++)
+        {
+            var bytes = (byte[])original.Clone();
+            bytes[random.Next(bytes.Length)] ^= 0x10;
+            File.WriteAllBytes(file, bytes);
+            var fresh = new HopASource(Table, source.Target.GeometryPath, source.Target.UvSetPath, source.SourceUvSetPath, source.Grafts);
+            Assert.False(cache.Contains(fresh, Face, Resolution));
+            var rebuilt = cache.GetOrBuild(fresh, Face, Resolution);
+            Assert.Equal(good.Map, rebuilt.Map);
+            Assert.Equal(good.U, rebuilt.U);
+        }
     }
 
     [Fact]

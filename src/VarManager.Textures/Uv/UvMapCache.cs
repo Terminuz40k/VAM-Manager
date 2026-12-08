@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using VarManager.Textures.Daz;
+using VarManager.Textures.Imaging;
 
 namespace VarManager.Textures.Uv;
 
@@ -57,9 +58,10 @@ public sealed class UvMapSource
 public sealed class UvMapCache
 {
     /// <summary>Bump when the file layout or the meaning of any stored value changes.</summary>
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
-    private static readonly byte[] Magic = "VMUVMAP1"u8.ToArray();
+    /// <summary>Version 2 adds a SHA-256 of the compressed payload after the magic (raw deflate has no checksum).</summary>
+    private static readonly byte[] Magic = "VMUVMAP2"u8.ToArray();
 
     public UvMapCache(string folder) => Folder = Path.GetFullPath(folder);
 
@@ -84,8 +86,11 @@ public sealed class UvMapCache
     {
         foreach (var dsf in new[] { source.GeometryPath, source.UvSetPath })
         {
-            if (string.Equals(Path.GetDirectoryName(dsf), Folder, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"The UV map cache folder must not be the folder of {dsf}: derived data never goes next to DAZ files.");
+            // Texture rule 1: never write into the DAZ library. The cache may not be the .dsf's
+            // folder, inside it, or a folder that contains it (such as the library root).
+            var dsfFolder = Path.GetDirectoryName(Path.GetFullPath(dsf))!;
+            if (OutputGuard.IsInside(Folder, dsfFolder) || OutputGuard.IsInside(dsfFolder, Folder))
+                throw new InvalidOperationException($"The UV map cache folder {Folder} overlaps the folder of {dsf}: derived data never goes into the DAZ library.");
         }
         key = $"v{FormatVersion}|{source.Identity}|{tile.Signature}|{resolution}";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
@@ -99,12 +104,14 @@ public sealed class UvMapCache
             return null;
         try
         {
-            using var file = File.OpenRead(path);
-            var magic = new byte[Magic.Length];
-            file.ReadExactly(magic);
-            if (!magic.AsSpan().SequenceEqual(Magic))
+            var bytes = File.ReadAllBytes(path);
+            const int hashLength = 32;
+            if (bytes.Length < Magic.Length + hashLength || !bytes.AsSpan(0, Magic.Length).SequenceEqual(Magic))
                 return null;
-            using var deflate = new DeflateStream(file, CompressionMode.Decompress);
+            var payload = bytes.AsMemory(Magic.Length + hashLength);
+            if (!SHA256.HashData(payload.Span).AsSpan().SequenceEqual(bytes.AsSpan(Magic.Length, hashLength)))
+                return null; // damaged: rebuild
+            using var deflate = new DeflateStream(new MemoryStream(bytes, Magic.Length + hashLength, payload.Length, writable: false), CompressionMode.Decompress);
             using var reader = new BinaryReader(new BufferedStream(deflate, 1 << 20));
             if (reader.ReadString() != key)
                 return null;
@@ -121,11 +128,17 @@ public sealed class UvMapCache
             var uv = ReadFloats(reader, 6 * n);
             var positions = ReadFloats(reader, 9 * n);
             var triangle = ReadInts(reader, checked(resolution * resolution));
+            // Belt and braces after the checksum: indices must be in range, or a later lookup would throw.
+            if (islandCount < 0
+                || Array.Exists(triangle, t => t < -1 || t >= n)
+                || Array.Exists(island, i => (uint)i >= (uint)islandCount)
+                || Array.Exists(surface, s => (uint)s >= (uint)surfaceNames.Length))
+                return null;
             return new UvTileMaps(tile, resolution, surfaceNames, islandCount, polygon, island, surface, uv, positions, triangle);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or EndOfStreamException or OverflowException
-            or OutOfMemoryException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception)
         {
+            // A cache file is only ever a shortcut: anything wrong with it means rebuild, never a crash.
             return null;
         }
     }
@@ -136,11 +149,10 @@ public sealed class UvMapCache
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (var file = File.Create(temp))
+            var compressed = new MemoryStream();
+            using (var deflate = new DeflateStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+            using (var writer = new BinaryWriter(new BufferedStream(deflate, 1 << 20)))
             {
-                file.Write(Magic);
-                using var deflate = new DeflateStream(file, CompressionLevel.Fastest);
-                using var writer = new BinaryWriter(new BufferedStream(deflate, 1 << 20));
                 writer.Write(key);
                 writer.Write(maps.Tile);
                 writer.Write(maps.Resolution);
@@ -155,6 +167,13 @@ public sealed class UvMapCache
                 WriteFloats(writer, maps.TriangleUv);
                 WriteFloats(writer, maps.TrianglePositions);
                 WriteInts(writer, maps.Triangle);
+            }
+            var payload = compressed.GetBuffer().AsSpan(0, (int)compressed.Length);
+            using (var file = File.Create(temp))
+            {
+                file.Write(Magic);
+                file.Write(SHA256.HashData(payload));
+                file.Write(payload);
             }
             File.Move(temp, path, overwrite: true);
         }

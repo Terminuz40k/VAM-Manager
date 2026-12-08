@@ -5,8 +5,9 @@ using Xunit.Abstractions;
 namespace VarManager.Textures.Tests;
 
 /// <summary>
-/// The reader on the user's own DAZ files in samples/ (git-ignored). Each test returns early when
-/// its files are absent. Geograft kits that ship as .rar are expected extracted under samples/kits/.
+/// The reader on the user's own DAZ files in samples/ (git-ignored). Each test is skipped when
+/// samples/ is absent, and fails when samples/ is there but its file is missing. Geograft kits that
+/// ship as .rar are expected extracted under samples/kits/.
 /// </summary>
 public class DsfRealFileTests(ITestOutputHelper output)
 {
@@ -24,14 +25,16 @@ public class DsfRealFileTests(ITestOutputHelper output)
             .FirstOrDefault();
     }
 
-    private static DsfGeometry? LoadG2F() =>
-        FindPath("Genesis 2/Female/Genesis2Female.dsf") is { } path ? DsfReader.LoadGeometry(path) : null;
+    /// <summary>The file under samples/ ending with <paramref name="suffix"/>; fails the test when it's missing.</summary>
+    private static string Require(string suffix) =>
+        FindPath(suffix) ?? throw new Xunit.Sdk.XunitException($"\"{suffix}\" not found under samples/.");
 
-    [Fact]
+    private static DsfGeometry LoadG2F() => DsfReader.LoadGeometry(Require("Genesis 2/Female/Genesis2Female.dsf"));
+
+    [SamplesFact]
     public void Genesis2Female_Counts()
     {
-        if (LoadG2F() is not { } g)
-            return;
+        var g = LoadG2F();
         output.WriteLine($"vertices {g.VertexCount}, polygons {g.PolygonCount}, material groups {g.MaterialGroups.Length}, corners {g.CornerCount}, polygon groups {g.PolygonGroups.Length}");
         Assert.Equal(21556, g.VertexCount);
         Assert.Equal(21098, g.PolygonCount);
@@ -46,19 +49,20 @@ public class DsfRealFileTests(ITestOutputHelper output)
         Assert.InRange(heights.Max() - heights.Min(), 150, 200);
     }
 
-    [Fact]
+    [SamplesFact]
     public void BaseFemale_UvSet()
     {
-        if (LoadG2F() is not { } g || FindPath(G2FUvSets + "DAZ 3D/Base/Base Female.dsf") is not { } path)
-            return;
+        var g = LoadG2F();
+        var path = Require(G2FUvSets + "DAZ 3D/Base/Base Female.dsf");
         CheckUvSet(g, DsfReader.LoadUvSet(path), maxU: 1);
     }
 
-    [Fact]
+    [SamplesFact]
     public void Victoria4_UvSet_FromProductZip()
     {
-        if (LoadG2F() is not { } g || Samples.Find("Victoria4", "*Victoria4forGenesis2Female.zip") is not { } zipPath)
-            return;
+        var g = LoadG2F();
+        var zipPath = Samples.Find("Victoria4", "*Victoria4forGenesis2Female.zip");
+        Assert.NotNull(zipPath);
         using var zip = ZipFile.OpenRead(zipPath);
         var entry = zip.Entries.Single(e => e.FullName.Replace('\\', '/')
             .EndsWith(G2FUvSets + "DAZ 3D/Victoria 4/Victoria 4.dsf", StringComparison.OrdinalIgnoreCase));
@@ -66,20 +70,19 @@ public class DsfRealFileTests(ITestOutputHelper output)
         CheckUvSet(g, DsfReader.LoadUvSet(stream, entry.FullName), maxU: 1);
     }
 
-    [Fact]
+    [SamplesFact]
     public void Genesis3Female_UvSet()
     {
-        if (LoadG2F() is not { } g || FindPath(G2FUvSets + "Cayman/Genesis 3 UVs/Genesis 3 Female.dsf") is not { } path)
-            return;
+        var g = LoadG2F();
+        var path = Require(G2FUvSets + "Cayman/Genesis 3 UVs/Genesis 3 Female.dsf");
         CheckUvSet(g, DsfReader.LoadUvSet(path), maxU: 1);
     }
 
-    [Fact]
+    [SamplesFact]
     public void Genesis8Female_UdimUvSet()
     {
-        if (FindPath("Genesis 8/Female/Genesis8Female.dsf") is not { } figurePath
-            || FindPath("Genesis 8/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") is not { } uvPath)
-            return;
+        var figurePath = Require("Genesis 8/Female/Genesis8Female.dsf");
+        var uvPath = Require("Genesis 8/Female/UV Sets/DAZ 3D/Base/Base Female.dsf");
         var g = DsfReader.LoadGeometry(figurePath);
         var uv = DsfReader.LoadUvSet(uvPath);
         output.WriteLine($"G8F: vertices {g.VertexCount}, polygons {g.PolygonCount}, material groups {g.MaterialGroups.Length}");
@@ -92,13 +95,14 @@ public class DsfRealFileTests(ITestOutputHelper output)
         Assert.All(tiles, t => Assert.InRange(t, 0, 6));
     }
 
-    [Fact]
+    [SamplesFact]
     public void CaymanGrafts()
     {
-        if (LoadG2F() is not { } figure || Samples.Root is not { } root)
-            return;
+        var figure = LoadG2F();
         // The Genesis 3 UVs kit's head, shoulder and leg grafts (gg_head_989.dsf and so on).
-        foreach (var path in Directory.EnumerateFiles(root, "gg_*.dsf", SearchOption.AllDirectories).Order())
+        var grafts = Directory.EnumerateFiles(Samples.Root!, "gg_*.dsf", SearchOption.AllDirectories).Order().ToList();
+        Assert.NotEmpty(grafts);
+        foreach (var path in grafts)
             CheckGraft(figure, path);
     }
 
@@ -130,9 +134,11 @@ public class DsfRealFileTests(ITestOutputHelper output)
         }
 
         // The graft's own UV set (next to it under UV Sets/) resolves against the graft mesh.
-        var uvPath = Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(path)!, "UV Sets"), "*.dsf", SearchOption.AllDirectories).FirstOrDefault();
-        if (uvPath is not null)
-            CheckUvSet(g, DsfReader.LoadUvSet(uvPath), maxU: 1);
+        var uvFolder = Path.Combine(Path.GetDirectoryName(path)!, "UV Sets");
+        Assert.True(Directory.Exists(uvFolder), $"{Path.GetFileName(path)} has no UV Sets folder next to it");
+        var uvPath = Directory.EnumerateFiles(uvFolder, "*.dsf", SearchOption.AllDirectories).Order().FirstOrDefault();
+        Assert.NotNull(uvPath);
+        CheckUvSet(g, DsfReader.LoadUvSet(uvPath), maxU: 1);
     }
 
     private static float Sq(float x) => x * x;
@@ -178,6 +184,6 @@ public class DsfRealFileTests(ITestOutputHelper output)
                 degenerate++;
         }
         output.WriteLine($"  triangles {tris.Count}, degenerate in UV {degenerate}");
-        Assert.True(degenerate < tris.Count / 100, $"{degenerate} of {tris.Count} triangles are degenerate in UV space");
+        Assert.True(degenerate == 0, $"{degenerate} of {tris.Count} triangles are degenerate in UV space");
     }
 }

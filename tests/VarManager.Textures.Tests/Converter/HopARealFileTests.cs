@@ -53,11 +53,11 @@ public class HopARealFileTests(ITestOutputHelper output) : IDisposable
         return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "vmtex-review", "T11-2")).FullName;
     }
 
-    [Fact]
+    [SamplesFact]
     public void G3_kit_projection_p99_is_under_the_limit_and_the_cache_is_reused()
     {
-        if (Scan() is not { } scan || !scan.Route("g3")!.Available)
-            return;
+        var scan = Scan()!;
+        Assert.True(scan.Route("g3")!.Available, scan.Route("g3")!.Describe());
         const int resolution = 4096;
         var log = new List<string>();
         void Log(string line)
@@ -105,11 +105,11 @@ public class HopARealFileTests(ITestOutputHelper output) : IDisposable
             output.WriteLine($"  {Path.GetFileName(file)}: {new FileInfo(file).Length / 1024} KB");
     }
 
-    [Fact]
+    [SamplesFact]
     public void V4_route_maps_every_texel_without_grafts()
     {
-        if (Scan() is not { } scan || !scan.Route("v4")!.Available)
-            return;
+        var scan = Scan()!;
+        Assert.True(scan.Route("v4")!.Available, scan.Route("v4")!.Describe());
         var source = HopASource.FromScan(scan, "v4");
         foreach (var name in Tiles)
         {
@@ -120,11 +120,11 @@ public class HopARealFileTests(ITestOutputHelper output) : IDisposable
         }
     }
 
-    [Fact]
+    [SamplesFact]
     public void G2f_route_with_the_base_set_as_source_is_the_identity()
     {
-        if (Scan() is not { } scan || !scan.Route("g2f")!.Available)
-            return;
+        var scan = Scan()!;
+        Assert.True(scan.Route("g2f")!.Available, scan.Route("g2f")!.Describe());
         var baseSet = scan.Route("g2f")!.Files.Single(f => f.File.Path.EndsWith("Base Female.dsf", StringComparison.OrdinalIgnoreCase)).FoundAt!;
         var source = HopASource.FromScan(scan, "g2f", baseSet);
         const int resolution = 1024;

@@ -70,6 +70,17 @@ public static class UvTileMapBuilder
             }
         }
 
+        // A VaM tile is one 0..1 square. A triangle in another UDIM tile would fall outside the raster
+        // and vanish silently, so refuse it. The tile of a triangle comes from its corners' mean u, so
+        // corners exactly on the right edge (u = 1) stay in tile 0.
+        for (var i = 0; i < n; i++)
+        {
+            var udim = DsfUvSet.PolygonTile([uv[6 * i], uv[6 * i + 2], uv[6 * i + 4]]);
+            if (udim != 0)
+                throw new InvalidOperationException(
+                    $"UV set '{uvSet.Id}' ({uvSet.Source}) puts polygon {polygon[i]} of tile '{tile.Name}' in UDIM tile {udim}; VaM tile maps need every surface in tile 0.");
+        }
+
         var island = Islands(uvIndex, n, out var islandCount);
         var triangleMap = Rasterize(uv, n, resolution);
         return new UvTileMaps(tile.Name, resolution, geometry.MaterialGroups, islandCount,

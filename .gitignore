@@ -21,3 +21,6 @@ VarManagerData/
 # Phase 2: textures, DAZ content and generated outputs never go in git (CLAUDE.md, texture rule 7)
 samples/
 out/
+
+# Claude Code worktrees
+.claude/worktrees/

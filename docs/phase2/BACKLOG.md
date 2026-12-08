@@ -21,8 +21,8 @@ Acceptance criteria:
 From real presets and scenes in samples/ (or the user's library), find: skin material storable IDs and parameters, texture slot names per zone, the path format for local Custom textures, and how the character/UV set is recorded (O2, O3).
 
 Acceptance criteria:
-- SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
-- O2 and O3 marked answered or escalated
+- [x] SPEC section 12 rows for material storables, UV set record and path format are filled with real examples
+- [x] O2 and O3 marked answered or escalated
 
 ## T1 Foundations
 
@@ -40,35 +40,35 @@ Acceptance criteria:
 Masked Gaussian (normalized convolution), frequency separation, distance transform with nearest-source index, morphology (dilate, erode, close, fill holes), structure tensor, DoG.
 
 Acceptance criteria:
-- Unit tests on synthetic images
-- Masked blur never mixes values across a mask boundary (test)
-- A 4096 px masked blur runs in under 2 s on the dev machine
+- [x] Unit tests on synthetic images
+- [x] Masked blur never mixes values across a mask boundary (test)
+- [x] A 4096 px masked blur runs in under 2 s on the dev machine
 
 ### T1-3 Normal map codec
 
 Decode/encode with OpenGL/DirectX toggle, slope space (p, q), renormalize, curvature, in-plane rotation of slope detail.
 
 Acceptance criteria:
-- Untouched normal map round-trips bit-identical
-- Split into base and detail then recombine: max angle error under 0.5 degrees
-- Curvature of a synthetic dome is a single blob at the right place
+- [x] Untouched normal map round-trips bit-identical
+- [x] Split into base and detail then recombine: max angle error under 0.5 degrees
+- [x] Curvature of a synthetic dome is a single blob at the right place
 
 ### T1-4 Job files and CLI skeleton
 
 job.json schema (inputs, parameters, seed, version); vmtex commands wired to run a job; output folder rules (never write next to inputs, hash-named files).
 
 Acceptance criteria:
-- Same job.json twice gives byte-identical outputs
-- vmtex refuses to write into an input folder or a .var
-- Inputs can be plain files or Phase 1 package paths
+- [x] Same job.json twice gives byte-identical outputs
+- [x] vmtex refuses to write into an input folder or a .var
+- [x] Inputs can be plain files or Phase 1 package paths
 
 ### T1-5 Review sheets
 
 Relit preview (4 azimuths), before/after comparison sheet with difference heatmap, UV wireframe overlay. Seam strip is added in T6-1.
 
 Acceptance criteria:
-- vmtex sheet produces the PNGs in out/review/
-- Relit preview of a synthetic bump looks correct from all 4 lights
+- [x] vmtex sheet produces the PNGs in out/review/
+- [x] Relit preview of a synthetic bump looks correct from all 4 lights
 
 ## T2 UV data
 
@@ -103,8 +103,8 @@ Acceptance criteria:
 Paired sample points along every island boundary with a partner, named seams (SPEC 4.2). vmtex uv-wire export.
 
 Acceptance criteria:
-- Each seam pair maps to the same 3D position within 0.1 mm
-- Seam overlay sheet shows face|torso exactly along the neck
+- [x] Each seam pair maps to the same 3D position within 0.1 mm
+- [x] Seam overlay sheet shows face|torso exactly along the neck
 
 ### T2-6 Region masks: generated, manual and mirrored
 
@@ -152,20 +152,25 @@ Acceptance criteria:
 
 ### T11-4 Sampling, padding and diffuse end-to-end
 
-Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10).
+Source island padding, bicubic sampling, output padding, coverage report (SPEC 15.8). vmtex convert for diffuse on all routes with review sheets (SPEC 15.10). vmtex convert also wires T11-5's source map assignment: it prints the assignment and its issues, and takes the confirmation flags (choose a file per map and type, take a preset), moved here from T11-5.
 
 Acceptance criteria:
 - Prototype parity: mean dE under 0.5 per tile against the prototype outputs in samples/converted
 - G8.1 self-test: mean dE under 0.2 against the direct G8 route
 - Review sheets for V4, G3, G8, G9 samples generated and checked
+- `vmtex convert` prints the source map assignment and takes the confirmation flags (from T11-5)
+- `vmtex convert` builds or loads the Hop A correspondence (T11-2) from the job file (route, tile, resolution; cache in app data)
+- The G3 kit's crown reads the body map at about 7x magnification (seen in T11-2's sheets): the G3 and G8 review sheets show the crown, checked for a bald look
 
 ### T11-5 Source map assignment
 
 Read surface-to-image assignment from a DAZ material preset (.duf); filename and UDIM heuristics as fallback; confirmation via CLI flags (UI in T9) (SPEC 15.6).
 
 Acceptance criteria:
-- All sample skins assign correctly by heuristics
-- A .duf preset overrides the heuristics
+- [x] All sample skins assign correctly by heuristics
+- [x] A .duf preset overrides the heuristics (tested on a synthetic preset: no sample preset references images through a channel)
+
+The CLI confirmation flags moved to T11-4 (`vmtex convert`), where the converter first calls the assignment.
 
 ### T11-6 Other map types
 
@@ -205,8 +210,8 @@ Acceptance criteria:
 Membrane (Laplace) fill of a masked region from its boundary, multigrid or CG, per channel.
 
 Acceptance criteria:
-- Fills a 300 px hole at 4K in under 3 s
-- Result has no visible edge on a smooth gradient test
+- [x] Fills a 300 px hole at 4K in under 3 s
+- [x] Result has no visible edge on a smooth gradient test
 
 ### T3-2 PatchMatch completion
 
@@ -395,6 +400,8 @@ Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with 
 Acceptance criteria:
 - Preset loads in VaM with the new textures (user check)
 - Re-running the job.json reproduces the files
+- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 

@@ -58,6 +58,30 @@ public class RouteRegistryTests : IDisposable
         Assert.Throws<InvalidDataException>(() => RouteRegistry.ParseTileTables("""{ "schemaVersion": 2, "routes": [] }"""));
     }
 
+    [Theory]
+    [InlineData("""{ "id": "x", "maps": [ { "map": "a" } ] }, { "id": "X", "maps": [ { "map": "a" } ] }""", "listed twice")]
+    [InlineData("""{ "id": "x", "maps": [ { "map": "a" }, { "map": "A" } ] }""", "map a is listed twice")]
+    [InlineData("""{ "id": "x", "maps": [ { "map": "body" } ], "udim": [ { "tile": 1001, "map": "bdy" } ] }""", "tile 1001 names map bdy")]
+    [InlineData("""{ "id": "x", "udim": [ { "tile": 1001, "map": "a" } ], "ignoredUdim": [ 1001 ] }""", "tile 1001 is both")]
+    [InlineData("""{ "id": "x", "maps": [ { "map": "a", "graftGroups": [ "Mouth" ] } ], "ignoredGraftGroups": [ "mouth" ] }""", "mouth is both")]
+    [InlineData("""{ "id": "x", "maps": [ { "map": "a", "FigureGroups": [ "Face" ] } ] }""", "unknown property \"FigureGroups\"")]
+    [InlineData("""{ "id": "x", "udim": [ { "tile": "1001", "map": "a" } ] }""", "route x")]
+    [InlineData("""{ "id": "x", "maps": [ { "map": "a", "figureGroups": [ null ] } ] }""", "route x")]
+    [InlineData("""{ "maps": [] }""", "\"id\" is missing")]
+    public void A_bad_table_is_refused_with_a_clear_message(string routes, string expected)
+    {
+        var json = """{ "schemaVersion": 1, "routes": [ """ + routes + " ] }";
+        var ex = Assert.Throws<InvalidDataException>(() => RouteRegistry.ParseTileTables(json));
+        Assert.Contains(expected, ex.Message);
+    }
+
+    [Fact]
+    public void Map_names_include_udim_only_maps()
+    {
+        Assert.Equal(["face", "torso", "limbs"], RouteRegistry.TilesFor("v4")!.MapNames);
+        Assert.NotEmpty(RouteRegistry.TilesFor("g81")!.MapNames);
+    }
+
     // SPEC 15.5 is the source of truth: these tests read its tables and compare them with the data file.
 
     [Fact]
