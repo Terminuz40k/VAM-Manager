@@ -5,6 +5,7 @@ A two-part tool for managing a Virt-A-Mate 1.x (VaM) library of 2,000–10,000 `
 - **Desktop app**: a Windows app in C#/.NET with full file access. It handles packages as files: index, archive, inbox, enabling/disabling, cleanup, tags, dependency stripping, de-bloat.
 - **VaM plugin**: the character workspace inside VaM. It handles the look browser, applying looks, and generating appearance and physics presets.
 - **Texture Studio** (Phase 2, current phase): skin texture tools in the desktop app: body swap that keeps the face, cleanup, normal-map eyebrows, and a converter for legacy DAZ skins.
+- **Morph Studio and DAZ conversions** (Phase 3, not started): converting characters and skins between DAZ figures and VaM's G2F, both ways. Outline: `docs/phase3/README.md`.
 
 Phase 1 (desktop app and plugin): spec `docs/SPEC.md`, desktop UI `docs/UI.md`, work plan `docs/BACKLOG.md`. Phase 2: spec `docs/phase2/SPEC.md`, work plan `docs/phase2/BACKLOG.md`.
 
@@ -24,7 +25,9 @@ Phase 2: Texture Studio. Spec: `docs/phase2/SPEC.md`. Backlog: `docs/phase2/BACK
 
 Phase 1 (complete, maintained): the desktop app (buckets D0 → D13 and the R1 release items) and the VaM plugin (the P items in `docs/BACKLOG.md`). The plugin's code is in `src/VarManager.Plugin`, and the logic it shares with the desktop app stays in `src/VarManager.Core/Shared`, plugin-compatible (see "Shared code constraints"). `tools/build-plugin.ps1` assembles the plugin folder for VaM; `tools/check-plugin.ps1 -Vam <folder>` compiles it against the VaM installed on the machine (run it after changing plugin code that calls VaM).
 
-Work on one backlog item at a time. Each item has an ID (for example `D2-3` or `T1-1`) and acceptance criteria. An item is done when its acceptance criteria pass and its tests are green.
+Additions requested after Phase 1 shipped (U1, D16, D17, D18) are at the end of `docs/BACKLOG.md`, under "Additions". They don't block Phase 2; their order and timing are in the table there. Items labelled `after-phase2` in Jira (D17) wait for Phase 2 unless an agent is free.
+
+Each item has an ID (for example `D2-3` or `T1-1`) and acceptance criteria. An item is done when its acceptance criteria pass and its tests are green.
 
 ## Tech stack: standalone, no runtime dependencies
 
@@ -185,8 +188,8 @@ Extract the `.rar` kits into a git-ignored folder (for example `samples/kits/`),
 
 ## Working agreement
 
-- Work in order: the next item is the first unfinished one in `docs/BACKLOG.md`, unless the user names another.
-- One backlog item per branch/PR, and only one item in progress at a time.
+- Work in order: the next item is the first unfinished one in the current phase's backlog, unless the user names another.
+- One backlog item per branch/PR, each in its own worktree when items run side by side.
 - Put the Jira key first so Jira links the branch, commits and PR to the issue. Branch: `VM-<n>-<item-id>-<short-slug>`, for example `VM-14-D2-3-incremental-scan`. Commit messages and the PR title start with `VM-<n>`. If you don't know the key for an item, ask the user rather than guessing.
 - Jira board flow: To Do → In Progress → In Review (PR open) → Waiting on me → Done. "Waiting on me" means the user has to act: a **verify in VaM** item, or a question you stopped on. If you have Jira access, move the issue as you go; otherwise tell the user which status it should be in.
 - When an item is done, tick its acceptance criteria in `docs/BACKLOG.md` in the same PR.
@@ -194,3 +197,26 @@ Extract the `.rar` kits into a git-ignored folder (for example `samples/kits/`),
 - Every PR description lists which acceptance criteria are met and anything deferred.
 - If an item turns out bigger than about a day of work, split it and update `docs/BACKLOG.md` in the same PR.
 - Anything marked **verify in VaM** needs the user to test in VaM. Stop and ask instead of guessing.
+
+## Parallel agents
+
+The user is not a developer. You decide when parallel agents make sense.
+
+Before starting work, say in plain language which items you'd run, whether in parallel or one at a time, and why. Wait for the user's OK before starting parallel agents.
+
+Run items in parallel only when all of these are true:
+- Every item they depend on is merged into main.
+- They don't change the same files or shared formats (job.json schema, CLI command registration, shared image types, `user.json` fields, the sidebar menu).
+- Each can be tested on its own.
+- They are big enough to be worth the extra token usage.
+If unsure, work one item at a time.
+
+When you do:
+- At most 3 at once, each in its own worktree, branch and PR, branched from main. Don't stack PRs.
+- List the files you expect to change first. Stop and tell the user if another open PR touches them.
+- A change to a shared contract goes in its own small PR first.
+- Worktrees have no `samples/`: set `VM_SAMPLES` to the main checkout's `samples` folder, and report any test that skipped.
+- Build and run the tests for each. Have a separate agent that didn't write the code review each PR.
+- If many items are already In Review, help clear those before starting new ones.
+
+Afterwards, tell the user what is done, what failed, and what they need to check themselves.
