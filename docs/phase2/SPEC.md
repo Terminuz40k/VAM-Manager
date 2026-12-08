@@ -450,6 +450,8 @@ The tables live in `src/VarManager.Textures/Converter/tile-tables.json` (T11-1);
 
 **V4 source** (FACE, TORSO, LIMBS maps): the same grouping as the VaM target table in 4.1.
 
+**G2F character UV sets** (face, torso, limbs maps), *assumed, not verified*: the same grouping as the VaM target table in 4.1, since the set is on the G2F mesh. T11-5's source assignment confirms it per UV set; a set that splits its maps differently needs its own table here.
+
 **G3 kit on G2F** (head, body, arms, legs maps):
 
 | Source map | G2F material groups | Graft material groups |
