@@ -10,8 +10,8 @@ using VarManager.Textures.Uv;
 namespace VarManager.Textures.Jobs;
 
 /// <summary>
-/// "tone-match": global tone match of a new body set onto the original character's skin tone
-/// (docs/phase2/SPEC.md 6.1). Writes <c>&lt;new tile&gt;_tone_&lt;hash&gt;.png</c> per body tile and
+/// "tone-match": tone match of a new body set onto the original character's skin tone, global
+/// (docs/phase2/SPEC.md 6.1), spatial (6.2) or a mix of the two. Writes <c>&lt;new tile&gt;_tone_&lt;hash&gt;.png</c> per body tile and
 /// <c>tone-report_&lt;hash&gt;.json</c>.
 /// </summary>
 /// <remarks>
@@ -27,6 +27,12 @@ namespace VarManager.Textures.Jobs;
 /// <list type="bullet">
 /// <item><c>tiles</c>: comma-separated body tiles, default <c>torso,limbs,genitals</c>.</item>
 /// <item><c>strength</c>: 0 (the new set unchanged, bit-identical) to 1 (default).</item>
+/// <item><c>mode</c>: <c>global</c> (default) or <c>spatial</c>. Spatial is <c>base(O) + detail(N)</c>:
+/// each island's masked low-pass in Lab from the original, its detail from the new set, so the
+/// original's tone map (blush, tan lines or none) carries across. Needs O and N tiles of one size.</item>
+/// <item><c>mix</c>: 0 (global output, byte-identical to the global mode) to 1 (spatial output),
+/// blended in Lab; default 0 in global mode and 1 in spatial mode.</item>
+/// <item><c>spatialSigma</c>: σ_tone of the low-pass in texels at 4096, scaled with the tile (default 60).</item>
 /// <item><c>abTransfer</c>: <c>separate</c> (default, one scale per channel) or <c>joint</c>
 /// (Monge–Kantorovich linear map on a and b).</item>
 /// <item><c>minScale</c>, <c>maxScale</c>: the clamp on σO/σN, default 0.7 and 1.3.</item>
@@ -48,7 +54,7 @@ public sealed class ToneMatchJob : IJobHandler
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
-        ["tiles", "strength", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet"];
+        ["tiles", "strength", "mode", "mix", "spatialSigma", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet"];
 
     public void Run(JobContext context)
     {
@@ -93,6 +99,21 @@ public sealed class ToneMatchJob : IJobHandler
         var feather = p.GetDouble("feather", ToneMasks.DefaultFeather);
         if (!(feather is >= 0 and <= 256))
             throw new JobException($"{TypeName}: feather is 0 to 256 texels (at 4096), not {feather}.");
+        var mode = (p.GetString("mode", "global") ?? "global").ToLowerInvariant();
+        if (mode is not ("global" or "spatial"))
+            throw new JobException($"{TypeName}: mode is global or spatial, not \"{mode}\".");
+        var mix = p.GetDouble("mix", mode == "spatial" ? 1 : 0);
+        if (!(mix is >= 0 and <= 1))
+            throw new JobException($"{TypeName}: mix is 0 (global) to 1 (spatial), not {mix}.");
+        if (mode == "global" && mix > 0)
+            throw new JobException($"{TypeName}: mix {mix} needs mode spatial (mode global is mix 0).");
+        if (mode == "spatial" && mix == 0)
+            throw new JobException($"{TypeName}: mode spatial with mix 0 is the global mode; use mode global, or a mix above 0.");
+        var spatialSigma = p.GetDouble("spatialSigma", ToneSpatial.DefaultSigma);
+        if (!(spatialSigma is >= 4 and <= 512))
+            throw new JobException($"{TypeName}: spatialSigma is 4 to 512 texels (at 4096), not {spatialSigma}.");
+        if (mix == 0 && p.Has("spatialSigma"))
+            throw new JobException($"{TypeName}: spatialSigma means nothing in the global mode (mix 0).");
         var dither = p.GetBool("dither", true);
         int? bitDepth = p.Has("bitDepth") ? p.GetInt("bitDepth", 8) : null;
         if (bitDepth is not (null or 8 or 16))
@@ -171,9 +192,25 @@ public sealed class ToneMatchJob : IJobHandler
             var loaded = Load(input, tiles[k], "new set");
             var tileMasks = masks.For(tiles[k], loaded.Image, notes);
             var depth = bitDepth ?? loaded.BitDepth;
-            var output = ToneApply.Apply(loaded.Image, transform, tileMasks.Keep,
-                new ToneApplyOptions { Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tiles[k]) });
-            if (tileMasks.Island is { } island && !transform.IsIdentity)
+            float[][]? shift = null;
+            if (mix > 0 && transformOptions.Strength > 0)
+            {
+                // Spatial (SPEC 6.2): base(O) − base(N) per island, the gutter, nails and any flat
+                // background taking no part. The original is read again here, one tile at a time.
+                var o = Load(inputs[k], tiles[k], "original");
+                if (!o.Image.SameSize(loaded.Image))
+                    throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {tiles[k]} tile at one size " +
+                        $"({o.Image.Width}×{o.Image.Height} and {loaded.Image.Width}×{loaded.Image.Height}); resize one first, or use mode global.");
+                var om = masks.For(tiles[k], o.Image, notes);
+                shift = ToneSpatial.BaseShift(o.Image, om.Regions, loaded.Image, tileMasks.Regions, ToneMasks.Scaled((float)spatialSigma, loaded.Image.Width));
+            }
+            var applyOptions = new ToneApplyOptions
+            {
+                Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tiles[k]),
+                SpatialShift = shift, Mix = mix, SpatialStrength = transformOptions.Strength,
+            };
+            var output = ToneApply.Apply(loaded.Image, transform, tileMasks.Keep, applyOptions);
+            if (tileMasks.Island is { } island && !ToneApply.IsUnchanged(transform, applyOptions))
                 EdgePadding.Apply(output, island);
             result.Add(output, tileMasks.Stats);
             var bytes = ImageIO.EncodePng(output, depth);
@@ -206,7 +243,7 @@ public sealed class ToneMatchJob : IJobHandler
         var report = new JsonObject
         {
             ["schemaVersion"] = 1,
-            ["mode"] = "global",
+            ["mode"] = mix == 0 ? "global" : mix == 1 ? "spatial" : "mix",
             ["abTransfer"] = abMode,
             ["strength"] = transformOptions.Strength,
             ["tiles"] = tileRecords,
@@ -227,6 +264,12 @@ public sealed class ToneMatchJob : IJobHandler
             },
             ["notes"] = new JsonArray(notes.Distinct().Select(n => (JsonNode)n).ToArray()),
         };
+        if (mix > 0)
+        {
+            // Added only for the spatial mode, so a global run's report stays as T5-1 wrote it.
+            report["mix"] = mix;
+            report["spatialSigma"] = spatialSigma;
+        }
         foreach (var (name, bytes) in pending)
             context.Output.Write(name, ".png", bytes);
         context.Output.Write("tone-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
@@ -297,8 +340,10 @@ public sealed class ToneMatchJob : IJobHandler
     /// <summary>
     /// The masks of one tile image. <c>Keep</c> is 1 where the texel is left exactly as in the new set
     /// (gutter or flat background, nails), feathered round the nails, 0 where the transform applies.
+    /// <c>Regions</c> is the spatial mode's region map: the island id, or −1 on the gutter, nail
+    /// surfaces and a flat background (one region for a tile without UV data).
     /// </summary>
-    private sealed record TileMasks(int[]? Island, float[]? Keep, float[] Stats, int NailTexels, int BackgroundTexels);
+    private sealed record TileMasks(int[]? Island, float[]? Keep, float[] Stats, int NailTexels, int BackgroundTexels, int[] Regions);
 
     /// <summary>
     /// Builds each tile's masks: from the UV set once per tile and resolution, or, for a tile without
@@ -322,7 +367,13 @@ public sealed class ToneMatchJob : IJobHandler
                 notes.Add(background is null
                     ? $"The {tile} tile ({w}×{h}) has no flat background far from the skin colour: every texel was edited and counted (minus outliers)."
                     : $"The {tile} tile ({w}×{h}): {count} flat-background texels left unchanged.");
-                return new TileMasks(null, background, ToneMasks.StatsMask(w, h, null, background, null, 0), 0, count);
+                var regions = new int[w * h];
+                if (background is not null)
+                {
+                    for (var i = 0; i < regions.Length; i++)
+                        regions[i] = background[i] > 0.5f ? -1 : 0;
+                }
+                return new TileMasks(null, background, ToneMasks.StatsMask(w, h, null, background, null, 0), 0, count, regions);
             }
             if (_built.TryGetValue((tile, w, h), out var found))
                 return found;
@@ -340,7 +391,10 @@ public sealed class ToneMatchJob : IJobHandler
             var stats = ToneMasks.StatsMask(w, h, maps.Island, nails, exclusions, ToneMasks.Scaled(ToneMasks.StatsErosion, w));
             // The gutter is not edited: island texels get the transform, then the pad is rebuilt from them.
             var keep = ToneMasks.WithGutter(nails, maps.Island);
-            var masks = new TileMasks(maps.Island, keep, stats, kept.Count(v => v > 0.5f), maps.Island.Count(i => i < 0));
+            var islandRegions = new int[w * h];
+            for (var i = 0; i < islandRegions.Length; i++)
+                islandRegions[i] = kept[i] > 0.5f ? -1 : maps.Island[i];
+            var masks = new TileMasks(maps.Island, keep, stats, kept.Count(v => v > 0.5f), maps.Island.Count(i => i < 0), islandRegions);
             _built[(tile, w, h)] = masks;
             return masks;
         }
