@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "about": "Names for the seams of the seam table (docs/phase2/SPEC.md 4.2). Each seam edge takes the first rule that matches its two sides. Side A is the tile listed first in vam-tiles.json (face, torso, limbs, genitals); within one tile, the surface that sorts first. 'tiles' and 'surfaces' match either order. Names and parts may use {tileA}, {tileB}, {surfaceA}, {surfaceB}. A seam also gets a side (left, right or center) from where it sits on the body, so parts don't name sides. Color is for the uv-wire overlay only.",
+  "rules": [
+    { "tiles": [ "face", "torso" ], "surfaces": [ "Face", "Neck" ], "name": "face|torso", "part": "neck", "color": "#e01e1e" },
+    { "tiles": [ "face", "torso" ], "surfaces": [ "Face", "Head" ], "name": "face|torso", "part": "hairline", "color": "#b4146e" },
+    { "tiles": [ "face", "torso" ], "surfaces": [ "Face", "Ears" ], "name": "face|torso", "part": "ear", "color": "#8c3cc8" },
+    { "tiles": [ "face", "torso" ], "name": "face|torso", "color": "#e01e1e" },
+    { "tiles": [ "torso", "limbs" ], "surfaces": [ "Torso", "Shoulders" ], "name": "torso|limbs", "part": "shoulder", "color": "#1e6ee0" },
+    { "tiles": [ "torso", "limbs" ], "surfaces": [ "Hips", "Legs" ], "name": "torso|limbs", "part": "hip", "color": "#14a03c" },
+    { "tiles": [ "torso", "limbs" ], "name": "torso|limbs", "color": "#1e6ee0" },
+    { "tiles": [ "torso", "genitals" ], "name": "torso|genitals", "color": "#c814c8" },
+    { "crossTile": true, "name": "{tileA}|{tileB}", "color": "#e08c14" },
+    { "name": "{tileA}:{surfaceA}|{surfaceB}", "color": "#d2a01e" }
+  ]
+}
