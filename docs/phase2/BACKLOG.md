@@ -147,8 +147,8 @@ Acceptance criteria:
 Inverse lookup per G8 UDIM tile with exact barycentrics; G9 graft through its default (G8 layout) UV set; compose with Hop A into one correspondence (SPEC 15.4). Port of chain_g8.py.
 
 Acceptance criteria:
-- Under 0.01% of texels without a source triangle on G9
-- Composed correspondence samples the source once
+- [x] Under 0.01% of texels without a source triangle on G9
+- [x] Composed correspondence samples the source once
 
 ### T11-4 Sampling, padding and diffuse end-to-end
 
