@@ -47,7 +47,7 @@ public class UvTileMapTests
             Polygons.Select(p => p[1]).ToArray(), ["All"], Groups, null, null);
     }
 
-    internal static DsfUvSet UvSet() => new("Base", Positions.Length / 3, Uvs, [], [], []);
+    internal static DsfUvSet UvSet() => new("Base", "Base.dsf", Positions.Length / 3, Uvs, [], [], []);
 
     [Fact]
     public void DefaultTileTable_MatchesSpec()
@@ -356,12 +356,54 @@ public class UvTileMapTests
         Assert.True(cache.Contains(new UvMapSource(geometryPath, uvPath), Face, 64));
     }
 
-    [Fact]
-    public void Cache_RefusesTheDsfFolder()
+    [Theory]
+    [InlineData("daz")]           // the .dsf folder
+    [InlineData("daz/cache")]     // inside it
+    [InlineData(".")]             // a folder that contains it (the library root)
+    public void Cache_RefusesFoldersOverlappingTheDsfFolder(string folder)
     {
         using var dir = new TempDir();
         var (geometryPath, uvPath) = WriteDsf(dir.File("daz"));
-        var cache = new UvMapCache(dir.File("daz"));
+        var cache = new UvMapCache(Path.Combine(dir.Path, folder));
         Assert.Throws<InvalidOperationException>(() => cache.GetOrBuild(new UvMapSource(geometryPath, uvPath), Face, 16));
+    }
+
+    [Fact]
+    public void Cache_AnyFlippedBitRebuildsInsteadOfThrowingOrLying()
+    {
+        using var dir = new TempDir();
+        var (geometryPath, uvPath) = WriteDsf(dir.File("daz"));
+        var cache = new UvMapCache(dir.File("cache"));
+        var good = cache.GetOrBuild(new UvMapSource(geometryPath, uvPath), Face, 32);
+        var file = cache.PathFor(new UvMapSource(geometryPath, uvPath), Face, 32, out _);
+        var original = File.ReadAllBytes(file);
+        var random = new Random(5);
+        for (var trial = 0; trial < 100; trial++)
+        {
+            var bytes = (byte[])original.Clone();
+            var bit = random.Next(bytes.Length * 8);
+            bytes[bit / 8] ^= (byte)(1 << (bit % 8));
+            File.WriteAllBytes(file, bytes);
+            var source = new UvMapSource(geometryPath, uvPath);
+            var maps = cache.GetOrBuild(source, Face, 32);
+            Assert.True(source.AnyLoaded, $"bit {bit}: a damaged file was used");
+            Assert.Equal(good.Triangle, maps.Triangle);
+        }
+    }
+
+    [Fact]
+    public void Build_RefusesTrianglesOutsideUdimTile0_ButKeepsCornersOnTheEdge()
+    {
+        var geometry = Geometry();
+        var onEdge = (float[])Uvs.Clone();
+        onEdge[2] = 1f; // quad A's second corner exactly on the right edge: still tile 0
+        UvTileMapBuilder.Build(geometry, new DsfUvSet("Base", "Base.dsf", Positions.Length / 3, onEdge, [], [], []), Face, 16);
+
+        var shifted = (float[])Uvs.Clone();
+        for (var i = 0; i < 8; i += 2)
+            shifted[i] += 2f; // quad A in UDIM tile 2
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            UvTileMapBuilder.Build(geometry, new DsfUvSet("Base", "Base.dsf", Positions.Length / 3, shifted, [], [], []), Face, 16));
+        Assert.Contains("UDIM tile 2", ex.Message);
     }
 }

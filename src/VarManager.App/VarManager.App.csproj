@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\VarManager.Core\VarManager.Core.csproj" />
+    <ProjectReference Include="..\VarManager.Textures\VarManager.Textures.csproj" />
   </ItemGroup>
 
 </Project>

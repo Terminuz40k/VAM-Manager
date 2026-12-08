@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\VarManager.Textures\VarManager.Textures.csproj" />
+    <ProjectReference Include="..\..\src\VarManager.Textures.Cli\VarManager.Textures.Cli.csproj" />
+    <ProjectReference Include="..\Fixtures\VarManager.Fixtures.csproj" />
   </ItemGroup>
 
 </Project>

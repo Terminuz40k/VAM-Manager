@@ -302,21 +302,73 @@ Filled in by T0-1 from the Phase 1 code at version 0.9.5. Rows marked T0-2 come 
 | Shared folder protocol (mesh dump output) | `<VaM>/Saves/PluginData/VarManager/` (`Settings/VamFolders.PluginData`), documented in `docs/bridge.md`. Files: `index.json` (desktop → plugin, `Bridge/BridgeExport.cs`), `queue.json` (plugin → desktop, `Bridge/BridgeQueue.cs`, `Shared/PluginQueue.cs`), `queue-done.json` (desktop → plugin). UTF-8 JSON with `schemaVersion`; desktop writes atomically. Each side writes only its own files. The plugin writes with VaM's `FileManagerSecure` (allowed under `Saves/` and `Custom/`); requests are read only at start-up and Refresh (no file watching). | The mesh dump (T2-5) becomes a new plugin-written file, for example `meshdump-<uvset>.json`, added to `docs/bridge.md`. A 21,556-vertex dump as JSON is a few MB; fine. Additive, no schema bump of existing files. |
 | Preset writer (to produce the textured preset) | **No desktop preset writer.** Presets are made by the plugin: `Shared/PresetTransform.Extract(sceneJson, atomId, package, physicsDefaults)` turns a scene's Person atom into appearance (`.vap`) and physics preset text (storables kept by an explicit list: `geometry`, `skin`, `textures`, eye and mouth materials, anatomy, hair and clothing item storables), rewriting `SELF:/` to `Creator.Package.Version:/`. `Shared/PresetGeneration` plans targets: `Custom/Atom/Person/Appearance/<Creator>/<Package>/Preset_<Scene>_<Atom>.vap`. The plugin writes the files with `FileManagerSecure`; the desktop only finds them afterwards (`OwnContent/GeneratedPresets.cs`). Preset JSON is parsed in Shared with `Shared/JsonLite.cs` (desktop code uses System.Text.Json). | Desktop T8-2 can reuse `PresetTransform` (pure, callable from Core) to get the appearance preset text, then replace texture paths in the `textures` storable and material values in `skin`. Writing the preset and textures into the VaM folder is a desktop file write: see conflict C2. |
 | UI framework and theme (Texture Studio screen) | WPF with `ThemeMode="System"` (built-in Fluent, light/dark) in `App.xaml`, plus `Themes/Shell.xaml`. MVVM: `Mvvm/ObservableObject.cs`, `Mvvm/RelayCommand.cs`. A screen is a `Shell/SectionViewModel` subclass (key, title, glyph, badge, detail pane, `QuickApply` for "Apply now" notices) with a `DataTemplate` in `MainWindow.xaml`; sections are created and wired in `App.xaml.cs` and listed in `ShellViewModel`. Long work runs off the UI thread with `IProgress<T>` + `CancellationToken` (see `Shell/ScanStatusViewModel.cs`). Image display today: `Thumbnails/ThumbnailLoader.cs` (WPF `BitmapImage`). Folder settings: `Settings/AppSettings.cs` (`FolderSettings`), validated in `Settings/FolderValidator.cs`, edited through `Sections/SettingsSectionViewModel.cs` + `FolderSettingViewModel.cs`. UI conventions: `docs/UI.md`. | Texture Studio = a new `TextureStudioSectionViewModel` and view (T9). DAZ library path (T2-2) = a new `FolderSettings.DazLibrary` (null default, old behavior unchanged) plus a `FolderField` row in Settings. |
-| Skin material storable IDs and parameter names | T0-2 | from real presets. Phase 1 already knows the storable ids `skin` and `textures` from appearance presets (`PresetTransform.AppearanceIds`), not their parameters. |
-| How a preset or scene records the character / UV set | T0-2 | from real presets |
-| Texture path format for local Custom files | T0-2 | from real presets |
+| Skin material storable IDs and parameter names | T0-2: storable `skin` holds the skin material values (`Skin Color`, `Specular Color`, `Subsurface Color` as HSV objects; `Specular Intensity`, `Gloss`, `Specular Fresnel`, `Diffuse Bumpiness`, `Specular Bumpiness` and the `* Texture Offset` values as number strings). Texture files live in a separate storable `textures`. Other Person material storables: `irises`, `sclera`, `lacrimals`, `teeth`, `tongue`, `mouth`, `FemaleEyelashes`, `MaleEyelashes`. Details in 12.1. | Phase 1 already keeps `skin` and `textures` in appearance presets (`PresetTransform.AppearanceIds`). Material equalization (7.3) edits values in `skin`; texture output edits `textures`. |
+| How a preset or scene records the character / UV set | T0-2: storable `geometry`, field `character`, a VaM character name (seen: `Female 1`, `Female Custom`, `Lexi`, `Kayla`, `Evey`, `Futa Kayla`). Nothing in a preset or scene names the UV set. Appearance presets often leave `character` out and keep the current one. Details in 12.1. | Assumed: character → UV set is a fixed VaM mapping that presets don't record; it needs a VaM check (O2). |
+| Texture path format for local Custom files | T0-2: no real example of a loose local file; all real paths are package or file-relative. Seen: `Creator.Package.latest:/Custom/Atom/Person/Textures/...`, `SELF:/Custom/Atom/Person/Textures/...`, and a bare file name relative to the saved file's folder. Expected for loose files (inferred, needs a VaM check): `Custom/Atom/Person/Textures/<folder>/<file>.png`, relative to the VaM folder, forward slashes. Details in 12.1. | T8-2 writes the inferred form; its user check (preset loads in VaM) confirms it (O3). |
 
 Phase 1 data that Phase 2 adds to (all additive): `settings.json` (DAZ library path, texture output root), `user.json` (texture set favorites, per-character brow and material choices), new rebuildable caches in `VarManagerData/` (UV maps, correspondences; safe to delete, never backed up by `UpgradeBackup`).
+
+### 12.1 Preset format (T0-2)
+
+Read from the user's library sample (26 packages: 77 `.vap` appearance presets, 11 scenes, 14 Person appearances with skin data). VaM writes only values that differ from the default, so any field below can be missing. Examples are anonymized.
+
+**Skin material: storable `skin`.**
+
+| Parameter | Kind | Example |
+| --- | --- | --- |
+| `Skin Color` | HSV object | `{"h": "0.0445", "s": "0.1355", "v": "1"}` |
+| `Specular Color` | HSV object | `{"h": "0.0620", "s": "0.1103", "v": "1"}` |
+| `Subsurface Color` | HSV object | `{"h": "0.0698", "s": "0.1870", "v": "0.9020"}` |
+| `Specular Intensity` | number | `"0.5"`, `"0.819"`, `"2.5"` |
+| `Gloss` | number | `"6"`, `"8"`, `"6.689"` |
+| `Specular Fresnel` | number | `"1"`, `"0.651"` |
+| `Diffuse Bumpiness` | number (inferred from the name: normal map strength on diffuse lighting) | `"0"`, `"0.551"`, `"2"` |
+| `Specular Bumpiness` | number (inferred from the name: normal map strength on specular) | `"0.464"`, `"2"` |
+| `Diffuse Texture Offset`, `Specular Texture Offset`, `Gloss Texture Offset` | number | `"0.032"`, `"-0.032"`, `"0.428"` |
+| `Global Illumination Filter` | number | `"0"`, `"1"` |
+| `Face`, `Nails`, `Pubic Hair` | VaM option name | `"Nude"`, `"Purple"`, `"Shaved"` |
+| `customTexture_MainTex`, `_SpecTex`, `_GlossTex`, `_DecalTex` | path, always empty in the sample | `""` |
+| `customTexture<n>TileX/TileY/OffsetX/OffsetY` | number | `"1"`, `"0"` |
+| `hideMaterial`, `renderQueue` | bool, number | `"false"`, `"1999"` |
+
+All values are strings, as VaM's JSON stores them. Colors are HSV, each part 0 to 1. In the sample (77 presets, 11 scenes) the skin's maps were always in the `textures` storable and the `customTexture_*` slots were always empty. That is an observation, not a rule: code reading presets must still handle filled slots.
+
+Other Person material storables use the same parameter names, plus `Diffuse Color` and a slot list of their own: `irises`, `sclera` (with `customTexture_BumpMap`), `lacrimals`, `teeth`, `tongue`, `mouth`, `FemaleEyelashes`, `MaleEyelashes` (with `Alpha Adjust`, `Alpha Cutoff`, `customTexture_AlphaTex`). Clothing and hair materials are storables named `<Creator>:<Item>Material<Name>` and aren't Phase 2's concern.
+
+**Texture slots: storable `textures`.** One key per zone and map, `<zone><Map>Url`:
+
+| Zone | Diffuse | Specular | Gloss | Normal | Decal | Detail |
+| --- | --- | --- | --- | --- | --- | --- |
+| face | `faceDiffuseUrl` | `faceSpecularUrl` | `faceGlossUrl` | `faceNormalUrl` | `faceDecalUrl` | `faceDetailUrl` |
+| torso | `torsoDiffuseUrl` | `torsoSpecularUrl` | `torsoGlossUrl` | `torsoNormalUrl` | `torsoDecalUrl` | `torsoDetailUrl` |
+| limbs | `limbsDiffuseUrl` | `limbsSpecularUrl` | `limbsGlossUrl` | `limbsNormalUrl` | `limbsDecalUrl` | `limbsDetailUrl` |
+| genitals | `genitalsDiffuseUrl` | `genitalsSpecularUrl` | `genitalsGlossUrl` | `genitalsNormalUrl` | `genitalsDecalUrl` | `genitalsDetailUrl` |
+
+An empty string means the slot is unset. `*DetailUrl` was always empty in the sample. The same storable holds the genital blend settings: `autoBlendGenitalTextures`, `autoBlendGenitalSpecGlossNormalTextures` (`"true"`/`"false"`), `autoBlendGenitalHueOffset`, `autoBlendGenitalSaturationOffset`, `autoBlendGenitalLightenDarken` (numbers, for example `"0.04"`). Files seen: `.jpg` (141) and `.png` (53).
+
+**Path formats seen in `textures`.**
+
+| Form | Example | Seen |
+| --- | --- | --- |
+| Another package, newest version | `Creator.Package.latest:/Custom/Atom/Person/Textures/Creator/Look/torsoD.jpg` | 81 |
+| The same package | `SELF:/Custom/Atom/Person/Textures/Creator/Look/faceD.jpg` | 97 |
+| Relative to the saved file's folder | `torsoD.jpg` (a scene in a package, with the file next to it under `Saves/scene/`) | 16 |
+| Fixed version `Creator.Package.12:/...` | none in `textures` in the sample; Phase 1's `PresetTransform` writes it when it rewrites `SELF:/` | 0 |
+| Loose local file under the VaM folder | none in the sample | 0 |
+
+All package paths point under `Custom/Atom/Person/Textures/`. For a loose local file the expected form is `Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/<hash>.png`: relative to the VaM folder, forward slashes, no prefix. This is inferred, not seen. Whether VaM ever writes a path relative to the preset's own folder isn't known: the bare file names above came from scenes inside packages, not from presets pointing at loose files. T8-2 writes the VaM-folder-relative form, and its user check (O3) notes which form VaM writes when it saves the preset.
+
+**Character and UV set: storable `geometry`.** The field `character` holds a VaM character name. Values seen: `Female 1`, `Female Custom`, `Lexi`, `Kayla`, `Evey`, `Futa Kayla`. Every scene Person atom had it. Only 7 of the 77 appearance presets had a `geometry` storable at all (most were partial: skin or clothing only), and 6 of those 7 left `character` out, so loading them keeps the current character. No field names the UV set, and no other field in `geometry`, `skin` or `textures` changes it (`geometry` also holds `morphs`, `hair`, `clothing`, `disableAnatomy` and collider and morph-gender switches). The UV set follows from the character through VaM's own fixed mapping, which the files don't record.
 
 ## 13. Open checks
 
 | # | Question | When | Fallback |
 | --- | --- | --- | --- |
 | O1 | ~~Can the plugin read the mesh?~~ No longer blocking: UV data comes from `.dsf` files (4.1). The optional dump (T2-5) still needs plugin mesh access. | T2-5 | skip the dump |
-| O2 | Which UV set does each base character use, and how is it recorded in presets and scenes? | T0-2 | user picks the UV set per look |
+| O2 | ~~How is the UV set recorded in presets and scenes?~~ Answered in T0-2: only as the character name, `geometry` → `character` (12.1). **Escalated:** which UV set each VaM character uses isn't in any file. Check in VaM: for each base character in the Character list, load a known Base Female texture set and see if it lines up; note the ones that don't (expected: a few, such as Olympia). The plugin mesh dump (T2-5) can confirm it per character. | T0-2, user check | user picks the UV set per look |
 | O7 | Which genitalia mesh and UV layout does VaM use for the genitals tile? The user's `VAM Template for G2 Genitalia` PSD and the "GENS" vs "GENS HIGH RES" templates are the starting point. | T11-8 | genitals tile = converted torso tile (current stopgap) |
-| O3 | Texture slots per zone, path format, skin material storables | T0-2 | — |
-| O4 | Does VaM load 16-bit PNG correctly? | T1-1, user test | 8-bit output only |
+| O3 | ~~Texture slots per zone, path format, skin material storables~~ Answered in T0-2: `textures` → `<zone><Map>Url`, `skin` parameters, package path forms (12.1). **Escalated:** the path form for loose local files wasn't in the data. Check in VaM: save an appearance preset that uses a texture from `Custom/Atom/Person/Textures/` and see how the `textures` storable writes the path (expected `Custom/Atom/Person/Textures/...`); note whether it is relative to the VaM folder or to the preset's own folder. T8-2's user check covers it too. | T0-2, user check | — |
+| O4 | Does VaM load 16-bit PNG correctly? | T8-2, user test (moved from T1-1: 16-bit output is a developer option in `vmtex resave --16` until then) | 8-bit output only |
 | O5 | VaM normal map convention (assumed OpenGL, green = +V) | T1-3, user test | flip default |
 | O6 | ~~ImageSharp license acceptable?~~ Answered in T0-1: no ImageSharp; WPF's built-in codecs (section 2). | — | — |
 
@@ -344,6 +396,8 @@ Where a source layout can't be expressed on the G2F mesh (a G2F polygon would st
 
 Paths are relative to the user's DAZ library (`data/...`), configured once in settings. The app scans the library, shows which routes are available, and names the missing product for each unavailable one. **These files are the user's licensed content: read them in place, never copy them into the repo or ship them.**
 
+The app reads this table from a data file, `src/VarManager.Textures/Daz/daz-requirements.json` (T2-2). The app looks for the files first in its own drop-in folder, `VarManagerData\DAZ files\`, which it creates with one empty folder per required file and a README listing them (user decision, T2-2). The user copies their own files in once, so they survive app updates. The folder is on the user's machine only: never in git or in the exe. Then it looks in the DAZ library setting, if one is set. Each path there is matched as a case-insensitive suffix of the `.dsf` files found in the library, so a product is found whatever content folder it's installed in.
+
 | Source | Route | Files needed | Product |
 | --- | --- | --- | --- |
 | G2F character UVs | same mesh | the UV set `.dsf` under `Genesis 2/Female/UV Sets/` | (the character) |
@@ -369,7 +423,7 @@ Facts verified on the user's files:
 - `uv_set_library[0]`:
   - `uvs.values`: [u, v] list
   - `polygon_vertex_indices`: `[poly, vertex, uv_index]` overrides for seam-split corners; every other corner uses uv index = vertex index
-  - UDIM tiles are encoded as integer offsets in u (G8: u in 0–4)
+  - UDIM tiles are encoded as integer offsets in u (G8: skin tiles 0–4; G8 Base Female uses tiles up to 6 for the other surfaces)
 - A graft geometry also has `graft.vertex_count` and `graft.poly_count` (the target figure's counts, used for validation), `graft.vertex_pairs` (graft vertex → figure vertex) and `graft.hidden_polys` (figure polygons the graft replaces).
 - Quads triangulate as (0,1,2) and (0,2,3).
 
