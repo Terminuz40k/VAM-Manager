@@ -38,26 +38,47 @@ public sealed class ReviewSheet
 
     public int Count => _tiles.Count;
 
-    /// <summary>Adds a tile (any channel count; shown as RGB) with a label above it.</summary>
+    /// <summary>The most pixels a sheet may have (about 1.2 GB as float planes); larger layouts are refused.</summary>
+    public const long MaxPixels = 100_000_000;
+
+    /// <summary>
+    /// Adds a tile (any channel count; shown as RGB) with a label above it. The tile is fitted to the
+    /// cell right away, so a sheet of 4096 px tiles doesn't hold every full-size render until Render.
+    /// </summary>
     public ReviewSheet Add(string label, PlanarImage tile)
     {
-        _tiles.Add((label, tile));
+        CheckSize(_tiles.Count + 1);
+        _tiles.Add((label, SheetImages.ToRgb(SheetImages.Fit(tile, CellSize, CellSize))));
         return this;
     }
 
     /// <summary>Leaves a cell empty, to keep rows aligned.</summary>
     public ReviewSheet AddEmpty(string label = "")
     {
+        CheckSize(_tiles.Count + 1);
         _tiles.Add((label, null));
         return this;
+    }
+
+    private (long Width, long Height) SizeFor(int count)
+    {
+        var rows = Math.Max(1, (count + Columns - 1) / Columns);
+        return (Padding + (long)Columns * (CellSize + Padding), TitleHeight + (long)rows * (LabelHeight + CellSize + Padding) + Padding);
+    }
+
+    private void CheckSize(int count)
+    {
+        var (width, height) = SizeFor(count);
+        if (width * height > MaxPixels)
+            throw new ArgumentException($"The sheet would be {width} x {height} pixels, over the limit of {MaxPixels / 1_000_000} million; use a smaller cell or fewer regions.");
     }
 
     /// <summary>Renders the sheet: a 3-plane sRGB image.</summary>
     public PlanarImage Render()
     {
-        var rows = Math.Max(1, (_tiles.Count + Columns - 1) / Columns);
-        var width = Padding + Columns * (CellSize + Padding);
-        var height = TitleHeight + rows * (LabelHeight + CellSize + Padding) + Padding;
+        CheckSize(_tiles.Count);
+        var (longWidth, longHeight) = SizeFor(_tiles.Count);
+        int width = (int)longWidth, height = (int)longHeight;
         var sheet = new PlanarImage(width, height, 3);
         for (var c = 0; c < 3; c++)
             Array.Fill(sheet[c], Background);
@@ -73,7 +94,7 @@ public sealed class ReviewSheet
             Fill(sheet, x, cellTop, CellSize, CellSize, CellBackground);
             if (tile is null)
                 continue;
-            var fitted = SheetImages.ToRgb(SheetImages.Fit(tile, CellSize, CellSize));
+            var fitted = tile; // fitted in Add
             Paste(sheet, fitted, x + (CellSize - fitted.Width) / 2, cellTop + (CellSize - fitted.Height) / 2);
         }
         return sheet;

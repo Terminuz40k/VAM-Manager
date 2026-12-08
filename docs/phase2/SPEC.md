@@ -290,6 +290,8 @@ Sliders: density, length, thickness, strength, fidelity (template ↔ measured),
 
 All sheets go to `out/review/<job or item>/` as PNGs.
 
+Sheet labels are drawn with WPF text (Segoe UI), so a sheet is byte-identical only on the same machine with the same fonts. Sheets are for people to look at, not texture outputs: they are the one exception to texture rule 5's byte-identical rule, and no test compares sheet bytes across machines. Texture outputs never contain text.
+
 ## 12. Integration with Phase 1 (filled in by T0-1/T0-2)
 
 Filled in by T0-1 from the Phase 1 code at version 0.9.5. Rows marked T0-2 come from real presets.

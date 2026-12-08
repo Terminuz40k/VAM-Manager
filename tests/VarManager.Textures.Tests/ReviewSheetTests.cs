@@ -238,5 +238,33 @@ public class ReviewSheetTests : IDisposable
         offTile.Parameters["regions"] = System.Text.Json.Nodes.JsonNode.Parse("""[{ "x": 100, "y": 0, "width": 8, "height": 8 }]""");
         Assert.Throws<JobException>(() => JobRunner.Run(offTile, _temp.Path));
         Assert.Throws<JobRefusedException>(() => JobRunner.Run(new JobFile { Type = "sheet", Inputs = [normal], Output = _temp.File("in") }, _temp.Path));
+
+        JobFile With(string name, System.Text.Json.Nodes.JsonNode value)
+        {
+            var job = new JobFile { Type = "sheet", Inputs = [normal], Output = output };
+            job.Parameters[name] = value;
+            return job;
+        }
+        Assert.Contains("elevaton", Assert.Throws<JobException>(() => JobRunner.Run(With("elevaton", 20), _temp.Path)).Message);
+        Assert.Throws<JobException>(() => JobRunner.Run(With("elevation", "NaN"), _temp.Path));
+        Assert.Throws<JobException>(() => JobRunner.Run(With("elevation", 0.001), _temp.Path));
+        var nanScale = new JobFile { Type = "sheet", Inputs = [flatNormal, normal], Output = output };
+        nanScale.Parameters["kind"] = "compare";
+        nanScale.Parameters["map"] = "normal";
+        nanScale.Parameters["maxAngle"] = "NaN";
+        Assert.Throws<JobException>(() => JobRunner.Run(nanScale, _temp.Path));
+    }
+
+    [Fact]
+    public void A_sheet_too_large_to_hold_is_refused_before_rendering()
+    {
+        var sheet = new ReviewSheet("big", columns: 6, cellSize: 4096);
+        var tile = new PlanarImage(4, 4, 3);
+        var ex = Assert.Throws<ArgumentException>(() =>
+        {
+            for (var i = 0; i < 6 * 41; i++)
+                sheet.Add("x", tile);
+        });
+        Assert.Contains("million", ex.Message);
     }
 }

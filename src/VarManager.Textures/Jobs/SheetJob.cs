@@ -34,6 +34,12 @@ public sealed class SheetJob : IJobHandler
 
     public string Type => TypeName;
 
+    public IReadOnlyCollection<string>? ParameterNames { get; } =
+        ["kind", "map", "convention", "cell", "elevation", "maxDeltaE", "maxAngle", "regions"];
+
+    /// <summary>The lowest light elevation: below it the diffuse scale (1 / sin elevation) blows every texel out to white.</summary>
+    public const double MinElevation = 5;
+
     public void Run(JobContext context)
     {
         try
@@ -55,8 +61,8 @@ public sealed class SheetJob : IJobHandler
         if (cell is < 64 or > 4096)
             throw new JobException($"sheet: cell is 64 to 4096 pixels, not {cell}.");
         var options = new RelightOptions { ElevationDegrees = p.GetDouble("elevation", 35) };
-        if (options.ElevationDegrees is <= 0 or > 90)
-            throw new JobException($"sheet: elevation is above 0 and at most 90 degrees, not {options.ElevationDegrees}.");
+        if (!double.IsFinite(options.ElevationDegrees) || options.ElevationDegrees is < MinElevation or > 90)
+            throw new JobException($"sheet: elevation is {MinElevation} to 90 degrees, not {options.ElevationDegrees}.");
         var convention = ParseConvention(p.GetString("convention", "opengl"));
         var inputs = context.Inputs;
         if (inputs.Count == 0)
@@ -95,7 +101,7 @@ public sealed class SheetJob : IJobHandler
                         _ => throw new JobException("sheet compare: give before and after (2 inputs), or before and after diffuse then before and after normal (4 inputs)."),
                     };
                     sheet = ReviewSheets.Compare($"Compare: {inputs[0].Name} → {inputs[1].Name}", pair, Regions(context.Job.Parameters), cell,
-                        (float)p.GetDouble("maxDeltaE", ReviewSheets.DefaultMaxDeltaE), (float)p.GetDouble("maxAngle", ReviewSheets.DefaultMaxAngle), options);
+                        Positive(p, "maxDeltaE", ReviewSheets.DefaultMaxDeltaE), Positive(p, "maxAngle", ReviewSheets.DefaultMaxAngle), options);
                     break;
                 }
             case "uv":
@@ -121,6 +127,15 @@ public sealed class SheetJob : IJobHandler
                 throw new JobException($"sheet: kind is {string.Join(", ", Kinds)}, not \"{kind}\".");
         }
         context.Output.WritePng(name, sheet);
+    }
+
+    /// <summary>A heatmap scale: finite and above 0, or the heatmap would be all one colour.</summary>
+    private static float Positive(JobParameters p, string name, float fallback)
+    {
+        var value = p.GetDouble(name, fallback);
+        return double.IsFinite(value) && value > 0
+            ? (float)value
+            : throw new JobException($"sheet: {name} is a number above 0, not {value}.");
     }
 
     private static PlanarImage Slopes(JobInput input, NormalConvention convention)
