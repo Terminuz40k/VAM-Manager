@@ -107,6 +107,86 @@ public class SeamFixupTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Normals_are_compared_through_the_frame_map_across_a_rotated_seam()
+    {
+        // B's frame is A's turned 90°: the frame map is a rotation, so using it transposed (or
+        // inverted) turns B's slopes the wrong way, which a mirrored seam can't show.
+        var set = SeamPair.Create(oneTile: true, rotatedB: true);
+        var source = set.Measure(set.Source);
+        var filled = set.Edit(set.Source, aOffset: 1f, bOffset: 0f);
+        var before = set.Measure(filled.Images);
+        var fix = SeamFixup.Fix(set.Table, [set.Tile(0, filled.Images, set.Source)], Options);
+        var after = set.Measure(fix.Images[0]);
+        var noFrame = set.Measure(SeamFixup.Fix(set.Table, [set.Tile(0, filled.Images, set.Source, frame: false)], Options).Images[0]);
+        Report("rotated, fixed", after, source);
+        var centre = SeamPair.Samples / 2;
+        output.WriteLine($"normal step at the centre: source {source.Normal[centre]:0.00}, filled {before.Normal[centre]:0.00}, " +
+            $"with frame {after.Normal[centre]:0.00}, without {noFrame.Normal[centre]:0.00} degrees");
+        Assert.True(source.Normal.Max() < 2f, $"the turned source should have no normal step beyond the gradient across the band: {source.Normal.Max():0.00} degrees");
+        Assert.True(before.Normal[centre] > 8, $"the edit should tilt the normals: {before.Normal[centre]:0.0} degrees");
+        for (var k = 0; k < SeamPair.Samples; k++)
+            Assert.True(after.Normal[k] <= source.Normal[k] + 1f, $"sample {k}: normal step {after.Normal[k]:0.00} degrees (source {source.Normal[k]:0.00})");
+        Assert.True(noFrame.Normal[centre] > 5f, "the control run without the frame map should miss the turned frame");
+
+        // The map itself: B (+U = +Y, +V = +X) to A (+U = +X, +V = −Y) carries (p, q) to (q, −p).
+        var m = SeamFixup.FrameMap(set.Frame, 64 * SeamPair.Size + SeamPair.BX0, set.Frame, 64 * SeamPair.Size + SeamPair.AX1 - 1)!;
+        Assert.Equal([0f, 1f, -1f, 0f], m);
+    }
+
+    [Fact]
+    public void A_step_the_source_already_had_is_never_leveled()
+    {
+        // The clean source has a step of 10 levels on diffuse (B brighter). An edit that moves A by
+        // one level towards B shrinks it to 9: that is the edit's doing, so it stays; an edit that
+        // moves A one level away grows it to 11: the fix-up takes it back to the source's 10.
+        var set = SeamPair.Create(oneTile: true, sourceStepB: 10f);
+        var source = set.Measure(set.Source);
+        var centre = SeamPair.Samples / 2;
+        var (aSource, _) = set.SideMeans(set.Source[0], centre);
+        Assert.InRange(source.Diffuse[centre], 8f, 12f);
+        const float oneLevel = 1f / (0.12f * 255f); // Edit adds 0.12 × offset to diffuse
+
+        var toward = set.Edit(set.Source, aOffset: oneLevel, bOffset: 0f);
+        var towardFix = SeamFixup.Fix(set.Table, [set.Tile(0, toward.Images, set.Source)], Options);
+        var towardBefore = set.Measure(toward.Images);
+        var towardAfter = set.Measure(towardFix.Images[0]);
+        var (aToward, _) = set.SideMeans(towardFix.Images[0][0], centre);
+        output.WriteLine($"towards B: step source {source.Diffuse[centre]:0.00}, edited {towardBefore.Diffuse[centre]:0.00}, fixed {towardAfter.Diffuse[centre]:0.00}; " +
+            $"A moved {(aToward - aSource) * 255:0.00} levels");
+        Assert.InRange(towardBefore.Diffuse[centre] - source.Diffuse[centre], -1.2f, -0.8f);
+        // The diffuse islands are as the edit left them: the source's step isn't leveled any further.
+        for (var i = 0; i < set.Islands.Length; i++)
+        {
+            if (set.Islands[i] < 0)
+                continue;
+            for (var c = 0; c < 3; c++)
+                Assert.Equal(toward.Images[0][c][i], towardFix.Images[0][0][c][i]);
+        }
+
+        var away = set.Edit(set.Source, aOffset: -oneLevel, bOffset: 0f);
+        var awayFix = SeamFixup.Fix(set.Table, [set.Tile(0, away.Images, set.Source)], Options);
+        var awayBefore = set.Measure(away.Images);
+        var awayAfter = set.Measure(awayFix.Images[0]);
+        var (aAway, _) = set.SideMeans(awayFix.Images[0][0], centre);
+        output.WriteLine($"away from B: step source {source.Diffuse[centre]:0.00}, edited {awayBefore.Diffuse[centre]:0.00}, fixed {awayAfter.Diffuse[centre]:0.00}; " +
+            $"A moved {(aAway - aSource) * 255:0.00} levels");
+        Assert.InRange(awayBefore.Diffuse[centre] - source.Diffuse[centre], 0.8f, 1.2f);
+        // The source's step is kept (not leveled towards 0), and A is back at its source value.
+        Assert.InRange(awayAfter.Diffuse[centre] - source.Diffuse[centre], -0.35f, 0.35f);
+        Assert.InRange((aAway - aSource) * 255, -0.35f, 0.35f);
+    }
+
+    [Fact]
+    public void Excess_is_the_part_of_the_step_the_edit_added()
+    {
+        Assert.Equal(0f, SeamFixup.Excess(9f, 10f));   // shrunk: left
+        Assert.Equal(1f, SeamFixup.Excess(11f, 10f));  // grown: back to the source's
+        Assert.Equal(-2f, SeamFixup.Excess(-2f, 10f)); // flipped: back to 0, not past it
+        Assert.Equal(-1f, SeamFixup.Excess(-11f, -10f));
+        Assert.Equal(3f, SeamFixup.Excess(3f, 0f));    // no source step: all of it
+    }
+
+    [Fact]
     public void A_seam_between_two_tiles_is_leveled_when_both_tiles_are_given()
     {
         var set = SeamPair.Create(oneTile: false);
@@ -174,7 +254,10 @@ public class SeamFixupTests(ITestOutputHelper output)
 /// rows 16..111. On the surface (mm, one texel = 1 mm) A is X = −44..0, B is X = 0..44, and the
 /// seam is X = 0. B is laid out upside down (its +V points the other way in 3D), as mirrored UV
 /// layouts are. Every map is a smooth function of the 3D point, so the clean source has no step.
-/// With <c>oneTile</c> false, A is on tile 0 and B on tile 1 (same texel positions).
+/// With <c>oneTile</c> false, A is on tile 0 and B on tile 1 (same texel positions). With
+/// <c>rotatedB</c>, B's tangent frame is turned 90° instead (+U = +Y, +V = +X: the same handedness
+/// as A's, so the frame map is a rotation, not a mirror). <c>sourceStepB</c> (8-bit levels) is
+/// added to B's diffuse, so the clean source has that step at the seam.
 /// </summary>
 internal sealed class SeamPair
 {
@@ -186,6 +269,7 @@ internal sealed class SeamPair
     public required int[] Islands { get; init; }
     public required int[] IslandsB { get; init; }
     public required bool OneTile { get; init; }
+    public bool RotatedB { get; init; }
     public required PlanarImage Frame { get; init; }
     public required IReadOnlyList<PlanarImage> Source { get; init; }
 
@@ -203,7 +287,7 @@ internal sealed class SeamPair
 
     public static float Height(float x, float y) => 2f * MathF.Cos(x / 14f) * MathF.Sin(y / 17f);
 
-    public static SeamPair Create(bool oneTile)
+    public static SeamPair Create(bool oneTile, bool rotatedB = false, float sourceStepB = 0f)
     {
         const int n = Size * Size;
         var islands = new int[n];
@@ -236,6 +320,11 @@ internal sealed class SeamPair
                 diffuse[0][i] = 0.55f + 0.08f * MathF.Sin(sy / 25f) + 0.04f * MathF.Cos(sx / 40f) + noise;
                 diffuse[1][i] = 0.42f + 0.05f * MathF.Sin(sy / 31f + 1f) + noise;
                 diffuse[2][i] = 0.36f + 0.04f * MathF.Cos(sy / 20f + sx / 60f) + noise;
+                if (island == 1)
+                {
+                    for (var c = 0; c < 3; c++)
+                        diffuse[c][i] += sourceStepB / 255f;
+                }
                 specular[0][i] = 0.3f + 0.1f * MathF.Sin(sy / 22f) + noise;
                 // Height gradient in 3D; slopes along each side's own +U and +V.
                 const float e = 0.01f;
@@ -248,6 +337,16 @@ internal sealed class SeamPair
                 frame[0][i] = 1f;
                 frame[4][i] = vSign;
                 frame[6][i] = 1f;
+                if (rotatedB && island == 1)
+                {
+                    // B turned: +U = +Y, +V = +X, so p is the Y slope and q the X slope.
+                    slopes[0][i] = gy;
+                    slopes[1][i] = gx;
+                    frame[0][i] = 0f;
+                    frame[1][i] = 1f;
+                    frame[3][i] = 1f;
+                    frame[4][i] = 0f;
+                }
             }
         }
         var normal = NormalSlopes.Encode(slopes);
@@ -271,7 +370,7 @@ internal sealed class SeamPair
             table.PositionCm[3 * k + 1] = t / 10f;
         }
         table.Validate();
-        return new SeamPair { Table = table, Islands = islands, IslandsB = islandsB, OneTile = oneTile, Frame = frame, Source = [diffuse, normal, specular] };
+        return new SeamPair { Table = table, Islands = islands, IslandsB = islandsB, OneTile = oneTile, RotatedB = rotatedB, Frame = frame, Source = [diffuse, normal, specular] };
     }
 
     public SeamFixTile Tile(int tile, IReadOnlyList<PlanarImage> images, IReadOnlyList<PlanarImage>? sources, bool frame = true) =>
@@ -355,7 +454,11 @@ internal sealed class SeamPair
             specular[k] = MathF.Abs(sa - sb) * 255f;
             var (pa, pb) = Means(slopesA[0], slopesB[0], k);
             var (qa, qb) = Means(slopesA[1], slopesB[1], k);
-            normal[k] = (float)NormalSlopes.AngleDegrees(pa, qa, pb, -qb);
+            // B's tilt in 3D, written in A's frame (+U = +X, +V = −Y): mirrored B is (pb, −qb);
+            // turned B (+U = +Y, +V = +X) tilts by pb·Y + qb·X, which is (qb, −pb) in A's frame.
+            normal[k] = RotatedB
+                ? (float)NormalSlopes.AngleDegrees(pa, qa, qb, -pb)
+                : (float)NormalSlopes.AngleDegrees(pa, qa, pb, -qb);
         }
         return new Steps(diffuse, specular, normal);
     }

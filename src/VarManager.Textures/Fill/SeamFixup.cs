@@ -239,10 +239,12 @@ public sealed class SeamFixResult
 /// side A's frame through 3D with the frame maps (a 2×2 map, so rotated and mirrored UV layouts
 /// work). Step and δ are smoothed along the seam (Gaussian over 3D distance between leveled samples
 /// of the same seam).</item>
-/// <item>The correction is the smoothed step, capped per channel at |δA| + |δB| (smoothed with only
-/// a third of the σ): an edit can't have made a step bigger than it moved the two sides, so a step
-/// the edit didn't make (one the source already had) is left, and the correction stops close to
-/// where the edit stops along the seam. It is shared by the smoothed |δ|: a side the edit didn't move doesn't
+/// <item>The correction is the part of the smoothed step the edit added, per channel: how far it
+/// lies outside the range from 0 to the source's (smoothed) step. So a step the source already had
+/// (a painted outline, a texture mismatch) is never leveled, a step the edit shrank (a blemish at
+/// the seam cleaned away) is left as the edit made it, and a step the edit grew or flipped goes
+/// back to the source's. It is capped at |δA| + |δB| (smoothed with only a third of the σ), so the
+/// correction stops close to where the edit stops along the seam. It is shared by the smoothed |δ|: a side the edit didn't move doesn't
 /// change; two sides moved alike meet half way.</item>
 /// <item>Each side's correction fades into its island with 1 − smoothstep(d / falloff) from the
 /// seam, then the gutter round the corrected texels is re-padded (texture rule 4). Every other
@@ -392,6 +394,7 @@ public static class SeamFixup
                 }
             }
             var sStep = Smooth(table, samples, step, channels, sigmaMm);
+            var sSourceStep = Smooth(table, samples, sourceStep, channels, sigmaMm);
             var sMoveA = Smooth(table, samples, moveA, channels, sigmaMm);
             var sMoveB = Smooth(table, samples, moveB, channels, sigmaMm);
             // The cap: how far the edit moved the two sides, |δA| + |δB| per channel, smoothed only a
@@ -424,7 +427,7 @@ public static class SeamFixup
                 for (var c = 0; c < channels; c++)
                 {
                     var limit = cap[j * channels + c];
-                    total[c] = Math.Clamp(sStep[j * channels + c], -limit, limit);
+                    total[c] = Math.Clamp(Excess(sStep[j * channels + c], sSourceStep[j * channels + c]), -limit, limit);
                     cA[c] = shareA * total[c];
                 }
                 if (isNormal)
@@ -496,6 +499,14 @@ public static class SeamFixup
         return new SeamFixResult(outImages.Select(l => (IReadOnlyList<PlanarImage>)l).ToList(), footprints, samples, skipped, fixedTexels, padded,
             stats, band, falloff, smoothing, padRadius);
     }
+
+    /// <summary>
+    /// The part of a step the edit added: how far <paramref name="step"/> lies outside the range from
+    /// 0 to <paramref name="sourceStep"/>. A step the edit shrank (towards 0, not past it) gives 0, so
+    /// a step the source already had is never leveled; a grown or flipped step goes back to the source's.
+    /// </summary>
+    internal static float Excess(float step, float sourceStep) =>
+        step - Math.Clamp(step, Math.Min(0f, sourceStep), Math.Max(0f, sourceStep));
 
     private static float[] ToA(float[] b, float[]? toA, int j)
     {
