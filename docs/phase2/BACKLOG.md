@@ -103,8 +103,8 @@ Acceptance criteria:
 Paired sample points along every island boundary with a partner, named seams (SPEC 4.2). vmtex uv-wire export.
 
 Acceptance criteria:
-- Each seam pair maps to the same 3D position within 0.1 mm
-- Seam overlay sheet shows face|torso exactly along the neck
+- [x] Each seam pair maps to the same 3D position within 0.1 mm
+- [x] Seam overlay sheet shows face|torso exactly along the neck
 
 ### T2-6 Region masks: generated, manual and mirrored
 
