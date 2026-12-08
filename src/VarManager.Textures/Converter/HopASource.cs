@@ -40,7 +40,7 @@ public sealed class GraftFiles
 /// </summary>
 public sealed class HopASource
 {
-    /// <summary>Routes whose source layout lives on the G2F mesh itself; the others need hop B (T11-3) first.</summary>
+    /// <summary>Routes whose source layout lives on the G2F mesh itself; the others also need hop B (<see cref="HopBSource"/>).</summary>
     public static readonly IReadOnlyList<string> HopARoutes = ["g2f", "v4", "g3"];
 
     private DsfUvSet? _sourceUvSet;
@@ -103,7 +103,7 @@ public sealed class HopASource
     public static HopASource FromScan(DazLibraryScan scan, string routeId, string? characterUvSetPath = null)
     {
         if (!HopARoutes.Contains(routeId, StringComparer.OrdinalIgnoreCase))
-            throw new NotSupportedException($"Route {routeId} starts on the G8 mesh and needs hop B (T11-3) before hop A.");
+            throw new NotSupportedException($"Route {routeId} starts on the G8 mesh and needs hop B as well; use HopBSource.FromScan.");
         var status = scan.Route(routeId) ?? throw new ArgumentException($"Unknown route {routeId}.", nameof(routeId));
         if (!status.Available)
             throw new InvalidOperationException(status.Describe());

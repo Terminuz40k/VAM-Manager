@@ -8,7 +8,7 @@ using VarManager.Textures.Uv;
 namespace VarManager.Textures.Converter;
 
 /// <summary>
-/// Caches hop A correspondences in a folder the caller owns (app data in the app, a temp or out/
+/// Caches hop A and composed hop B correspondences in a folder the caller owns (app data in the app, a temp or out/
 /// folder in tests); docs/phase2/SPEC.md 15.4: a route's correspondence depends only on the route
 /// and the resolution, so it is built once and every skin on that route only samples. One file per
 /// route + tile table + source files + tile + resolution. Nothing is ever written next to the .dsf files.
@@ -62,22 +62,67 @@ public sealed class CorrespondenceCache
     public bool Contains(HopASource source, VamTile tile, int resolution) =>
         TryLoad(PathFor(source, tile, resolution, out var key), key) is not null;
 
+    /// <summary>
+    /// The cached composed correspondence of a hop B route (G8.1, G9), built and saved on a miss.
+    /// Hop A's result (the <c>g3</c> route) is cached too and shared with G8 skins; a hit on the
+    /// composed file reads neither hop A's cache nor any .dsf.
+    /// </summary>
+    public TileCorrespondence GetOrBuild(HopBSource source, VamTile tile, int resolution, UvMapCache? uvMaps = null)
+    {
+        var path = PathFor(source, tile, resolution, out var key);
+        var watch = Stopwatch.StartNew();
+        if (TryLoad(path, key) is { } cached)
+        {
+            _log?.Invoke($"correspondence cache hit: route {source.RouteId}, tile {tile.Name}, {resolution} ({Path.GetFileName(path)}, {watch.ElapsedMilliseconds} ms)");
+            return cached;
+        }
+        var hopA = GetOrBuild(source.HopA, tile, resolution, uvMaps);
+        var built = HopB.Compose(hopA, source.Lookup(_log), _log);
+        Save(path, key, built);
+        _log?.Invoke($"correspondence cache miss: route {source.RouteId}, tile {tile.Name}, {resolution} built and saved in {watch.ElapsedMilliseconds} ms ({Path.GetFileName(path)})");
+        return built;
+    }
+
+    /// <summary>True when the composed correspondence is in the cache.</summary>
+    public bool Contains(HopBSource source, VamTile tile, int resolution) =>
+        TryLoad(PathFor(source, tile, resolution, out var key), key) is not null;
+
     internal string PathFor(HopASource source, VamTile tile, int resolution, out string key)
     {
-        foreach (var dsf in source.AllPaths)
+        CheckFolder(source.AllPaths);
+        key = $"v{FormatVersion}|{TableSignature(source.Tiles)}|{source.Identity}|{tile.Signature}|{resolution}";
+        return FileFor(source.RouteId, tile, resolution, key);
+    }
+
+    /// <summary>Hop B's key holds hop A's whole key, so anything that changes hop A misses here too.</summary>
+    internal string PathFor(HopBSource source, VamTile tile, int resolution, out string key)
+    {
+        PathFor(source.HopA, tile, resolution, out var hopAKey);
+        CheckFolder(source.AllPaths);
+        key = $"v{FormatVersion}|hopB gap {HopBLookup.GapUv:R}|{TableSignature(source.Tiles)}|{source.Identity}|{hopAKey}";
+        return FileFor(source.RouteId, tile, resolution, key);
+    }
+
+    private void CheckFolder(IEnumerable<string> dsfPaths)
+    {
+        foreach (var dsf in dsfPaths)
         {
             if (string.Equals(Path.GetDirectoryName(dsf), Folder, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"The correspondence cache folder must not be the folder of {dsf}: derived data never goes next to DAZ files.");
         }
-        key = $"v{FormatVersion}|{TableSignature(source.Tiles)}|{source.Identity}|{tile.Signature}|{resolution}";
+    }
+
+    private string FileFor(string routeId, VamTile tile, int resolution, string key)
+    {
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
-        var safe = string.Concat((source.RouteId + "-" + tile.Name).Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '_'));
+        var safe = string.Concat((routeId + "-" + tile.Name).Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '_'));
         return Path.Combine(Folder, $"corr-{safe}-{resolution}-{hash}.bin");
     }
 
     /// <summary>A changed tile table must never hit an old cache.</summary>
     private static string TableSignature(TileTable table) =>
         table.RouteId + ":" + string.Join(";", table.Maps.Select(m => $"{m.Map}={string.Join(",", m.FigureGroups)}/{string.Join(",", m.GraftGroups)}"))
+        + ":udim=" + string.Join(",", table.Udim.Select(u => $"{u.Tile}={u.Map}")) + ":ignoredUdim=" + string.Join(",", table.IgnoredUdim)
         + ":ignored=" + string.Join(",", table.IgnoredGraftGroups);
 
     private static TileCorrespondence? TryLoad(string path, string key)
