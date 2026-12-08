@@ -261,6 +261,98 @@ public class ToneMatchTests : IDisposable
     }
 
     [Fact]
+    public void A_flat_skin_coloured_gutter_is_not_a_background()
+    {
+        const int size = 64;
+        var skin = Skin(size, 13, new Lab(68, 10, 15), lSpread: 1.5, abSpread: 1);
+        var image = skin.Clone();
+        var flat = ColorSpace.LabToSrgb(new Lab(68, 10, 15));
+        for (var i = 0; i < size * size; i++)
+        {
+            int x = i % size, y = i / size;
+            if ((x - 32) * (x - 32) + (y - 32) * (y - 32) >= 30 * 30) // about 30% gutter
+            {
+                image[0][i] = Quantize((float)flat.R);
+                image[1][i] = Quantize((float)flat.G);
+                image[2][i] = Quantize((float)flat.B);
+            }
+        }
+        Assert.Null(ToneMasks.FlatBackground(image));
+
+        // The job then edits every texel and says so.
+        var folder = _temp.File("in");
+        Directory.CreateDirectory(folder);
+        string o = Path.Combine(folder, "O.png"), n = Path.Combine(folder, "N.png");
+        ImageIO.SavePng(Skin(size, 14, new Lab(72, 9, 13)), o);
+        ImageIO.SavePng(image, n);
+        var result = JobRunner.Run(Job(_temp.File("out"), [o, n], ("withoutUvSet", true), ("tiles", "torso")), _temp.Path);
+        var report = JsonNode.Parse(File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-report_")).Path))!;
+        Assert.Contains(report["notes"]!.AsArray(), x => x!.GetValue<string>().Contains("no flat background"));
+    }
+
+    [Fact]
+    public void Job_refuses_statistics_that_are_not_skin_and_writes_nothing()
+    {
+        // 60% of each tile is a black/white checkerboard: no flat background, and it gets counted.
+        var (inputs, _) = WriteSets(_temp.File("in"), 32);
+        for (var k = 0; k < 6; k++)
+        {
+            var image = ImageIO.Load(inputs[k]).Image;
+            for (var i = 0; i < image.PixelCount; i++)
+            {
+                int x = i % 32, y = i / 32;
+                if (y < 19)
+                {
+                    var v = (x + y) % 2 == 0 ? 0f : 1f;
+                    image[0][i] = image[1][i] = image[2][i] = v;
+                }
+            }
+            ImageIO.SavePng(image, inputs[k]);
+        }
+        var output = _temp.File("out");
+        var e = Assert.Throws<JobException>(() => JobRunner.Run(Job(output, inputs, ("withoutUvSet", true)), _temp.Path));
+        Assert.Contains("don't look like skin", e.Message);
+        Assert.False(Directory.Exists(output) && Directory.EnumerateFiles(output).Any());
+    }
+
+    [Fact]
+    public void A_failing_tile_writes_nothing()
+    {
+        var (inputs, _) = WriteSets(_temp.File("in"), 32);
+        var grey = ImageIO.Load(inputs[5]).Image;
+        ImageIO.SavePng(PlanarImage.FromPlanes(32, 32, grey[0]), inputs[5]); // the new set's genitals tile, greyscale
+        var output = _temp.File("out");
+        Assert.Throws<JobException>(() => JobRunner.Run(Job(output, inputs, ("withoutUvSet", true)), _temp.Path));
+        Assert.False(Directory.Exists(output) && Directory.EnumerateFiles(output).Any());
+    }
+
+    [Fact]
+    public void Joint_transfer_falls_back_to_separate_scales_on_a_degenerate_covariance()
+    {
+        var o = new ToneStats([65, 10, 15], [65, 10, 15], [4, 2, 3], 0.3, 1000, 1000);
+        var flatA = new ToneStats([60, 12, 18], [60, 12, 18], [4, 0, 3], 0.0, 1000, 1000);
+        var transform = ToneTransform.Fit(o, flatA, new ToneTransformOptions { JointAb = true });
+        Assert.True(transform.JointFellBack);
+        Assert.False(ToneTransform.Fit(o, o, new ToneTransformOptions { JointAb = true }).JointFellBack);
+        Assert.False(ToneTransform.Fit(o, flatA).JointFellBack); // not asked for
+    }
+
+    [Fact]
+    public void Implausible_statistics_are_named()
+    {
+        Assert.Empty(new ToneStats([65, 10, 15], [65, 10, 15], [4, 2, 3], 0.3, 1000, 1000).Implausibilities());
+        Assert.Equal(3, new ToneStats([5, 10, 15], [5, 10, 15], [30, 2, 3], 0.3, 1000, 400).Implausibilities().Count);
+        Assert.Single(new ToneStats([53, 0, 0], [100, 0, 0], [0.0, 0, 0], -1, 1000, 900).Implausibilities()); // flat colours only
+    }
+
+    [Fact]
+    public void Dither_stream_comes_from_the_tile_name()
+    {
+        Assert.Equal(ToneMatchJob.DitherStream("torso"), ToneMatchJob.DitherStream("Torso"));
+        Assert.Equal(3, ToneMatchJob.BodyTiles.Select(ToneMatchJob.DitherStream).Distinct().Count());
+    }
+
+    [Fact]
     public void Dither_is_triangular_and_seeded()
     {
         var values = Enumerable.Range(0, 100000).Select(i => ToneApply.Triangular(5, 0, (uint)i, 0)).ToArray();

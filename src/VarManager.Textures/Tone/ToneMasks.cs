@@ -141,12 +141,49 @@ public static class ToneMasks
     /// <summary>The share of border texels that must have the background colour for a tile to count as having one.</summary>
     public const double BackgroundBorderShare = 0.25;
 
+    /// <summary>A background colour must be at least this far (CIE76 ΔE) from the median colour of the rest of the tile.</summary>
+    public const double MinBackgroundDeltaE = 10;
+
+    /// <summary>Whether <paramref name="colour"/> is at least <see cref="MinBackgroundDeltaE"/> from the per-channel Lab median of the texels outside <paramref name="background"/>.</summary>
+    private static bool FarFromRest(PlanarImage srgb, float[] background, Color.Lab colour)
+    {
+        int w = srgb.Width, h = srgb.Height;
+        var step = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(w * (double)h / 1_000_000)));
+        var l = new List<float>();
+        var a = new List<float>();
+        var b = new List<float>();
+        for (var y = 0; y < h; y += step)
+        {
+            for (var x = 0; x < w; x += step)
+            {
+                var i = y * w + x;
+                if (background[i] > 0)
+                    continue;
+                var lab = Color.ColorSpace.SrgbToLab(srgb[0][i], srgb[1][i], srgb[2][i]);
+                l.Add((float)lab.L);
+                a.Add((float)lab.A);
+                b.Add((float)lab.B);
+            }
+        }
+        if (l.Count == 0)
+            return false;
+        static double Median(List<float> values)
+        {
+            values.Sort();
+            return values[values.Count / 2];
+        }
+        var rest = new Color.Lab(Median(l), Median(a), Median(b));
+        return Color.ColorSpace.DeltaE76(colour, rest) >= MinBackgroundDeltaE;
+    }
+
     /// <summary>
     /// For a tile without UV data: its flat background, 1 where it is, or null when there is none. The
     /// background colour is the most common colour on the image border (8-bit, binned by 4 levels per
     /// channel), when at least a quarter of the border has it; the background is every texel within
     /// <see cref="BackgroundTolerance"/> of it that is 4-connected to the border through such texels.
-    /// A gutter padded with skin colour has no such colour, so nothing is found and every texel is edited.
+    /// The background colour must also be at least <see cref="MinBackgroundDeltaE"/> from the median
+    /// colour of the rest of the tile: a gutter filled with one flat skin colour is not a background
+    /// (the fill would spread into the skin), so then nothing is found and every texel is edited.
     /// </summary>
     public static float[]? FlatBackground(PlanarImage srgb, float tolerance = BackgroundTolerance)
     {
@@ -203,6 +240,11 @@ public static class ToneMasks
             if (y > 0) Visit(i - w);
             if (y < h - 1) Visit(i + w);
         }
+
+        // A gutter filled with one flat skin colour is not a background: the fill would spread into
+        // the skin. Keep the background only when its colour is far from the rest of the tile.
+        if (!FarFromRest(srgb, mask, Color.ColorSpace.SrgbToLab(mr, mg, mb)))
+            return null;
         return mask;
 
         void Visit(int j)

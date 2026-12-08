@@ -50,6 +50,40 @@ public sealed record ToneStats(double[] Mean, double[] Median, double[] Spread, 
 {
     /// <summary>The trimmed mean as a Lab colour.</summary>
     public Lab MeanLab => new(Mean[0], Mean[1], Mean[2]);
+
+    /// <summary>Skin's mean lightness lies inside this range; a mean outside it is a gutter or background.</summary>
+    public const double MinMeanL = 10, MaxMeanL = 97;
+
+    /// <summary>The largest robust spread (per channel) one skin tone has; more means unrelated colours were mixed in.</summary>
+    public const double MaxSpread = 20;
+
+    /// <summary>The smallest share of samples the outlier cut may keep.</summary>
+    public const double MinInlierShare = 0.7;
+
+    /// <summary>Skin always varies in lightness; a robust L spread below this means the samples are mostly one flat colour.</summary>
+    public const double MinSpreadL = 0.25;
+
+    /// <summary>
+    /// Why these statistics can't be one skin's (mean too dark or too light, spread too wide, too many
+    /// outliers, no lightness variation), or an empty list. A sanity check for tiles measured without an island map.
+    /// </summary>
+    public IReadOnlyList<string> Implausibilities()
+    {
+        var problems = new List<string>();
+        if (Mean[0] < MinMeanL || Mean[0] > MaxMeanL)
+            problems.Add($"mean L {Mean[0]:0.0} is outside {MinMeanL}..{MaxMeanL}");
+        string[] names = ["L", "a", "b"];
+        for (var c = 0; c < 3; c++)
+        {
+            if (Spread[c] > MaxSpread)
+                problems.Add($"the spread of {names[c]} is {Spread[c]:0.0}, above {MaxSpread}");
+        }
+        if (Spread[0] < MinSpreadL)
+            problems.Add($"the spread of L is {Spread[0]:0.00}, below {MinSpreadL}: mostly one flat colour");
+        if (Inliers < MinInlierShare * Samples)
+            problems.Add($"only {Inliers} of {Samples} samples survived the outlier cut");
+        return problems;
+    }
 }
 
 /// <summary>

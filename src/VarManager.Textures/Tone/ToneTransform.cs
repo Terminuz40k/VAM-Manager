@@ -38,8 +38,9 @@ public sealed class ToneTransformOptions
 /// </summary>
 public sealed class ToneTransform
 {
-    private ToneTransform(double[] matrix, double[] offset, bool[] clamped, double[] rawScales)
+    private ToneTransform(double[] matrix, double[] offset, bool[] clamped, double[] rawScales, bool jointFellBack = false)
     {
+        JointFellBack = jointFellBack;
         Matrix = matrix;
         Offset = offset;
         Clamped = clamped;
@@ -60,6 +61,9 @@ public sealed class ToneTransform
     /// <summary>The scales before clamping: σO/σN per channel, or L and the two eigenvalues of the joint map.</summary>
     public double[] RawScales { get; }
 
+    /// <summary>True when the joint a/b transfer was asked for but a covariance was degenerate, so separate scales were used.</summary>
+    public bool JointFellBack { get; }
+
     /// <summary>The identity: changes nothing.</summary>
     public static ToneTransform Identity { get; } = new([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0], [false, false, false], [1, 1, 1]);
 
@@ -75,16 +79,19 @@ public sealed class ToneTransform
         var raw = new double[3];
 
         (m[0], raw[0], clamped[0]) = Scale(o.Spread[0], n.Spread[0], options);
-        if (options.JointAb && JointAb(o, n, options) is { } joint)
+        var joint = options.JointAb ? JointAb(o, n, options) : null;
+        var fellBack = options.JointAb && joint is null;
+        if (joint is not null)
         {
-            m[4] = joint.M[0];
-            m[5] = joint.M[1];
-            m[7] = joint.M[2];
-            m[8] = joint.M[3];
-            raw[1] = joint.Raw[0];
-            raw[2] = joint.Raw[1];
-            clamped[1] = joint.Clamped[0];
-            clamped[2] = joint.Clamped[1];
+            var (jm, jraw, jclamped) = joint.Value;
+            m[4] = jm[0];
+            m[5] = jm[1];
+            m[7] = jm[2];
+            m[8] = jm[3];
+            raw[1] = jraw[0];
+            raw[2] = jraw[1];
+            clamped[1] = jclamped[0];
+            clamped[2] = jclamped[1];
         }
         else
         {
@@ -101,7 +108,7 @@ public sealed class ToneTransform
                 sum += m[3 * r + c] * n.Mean[c];
             offset[r] = o.Mean[r] - sum;
         }
-        var full = new ToneTransform(m, offset, clamped, raw);
+        var full = new ToneTransform(m, offset, clamped, raw, fellBack);
         return full.WithStrength(options.Strength);
     }
 
@@ -115,11 +122,11 @@ public sealed class ToneTransform
         if (strength == 1)
             return this;
         if (strength == 0)
-            return new ToneTransform((double[])Identity.Matrix.Clone(), [0, 0, 0], Clamped, RawScales);
+            return new ToneTransform((double[])Identity.Matrix.Clone(), [0, 0, 0], Clamped, RawScales, JointFellBack);
         var m = new double[9];
         for (var i = 0; i < 9; i++)
             m[i] = (i % 4 == 0 ? 1 - strength : 0) + strength * Matrix[i];
-        return new ToneTransform(m, Offset.Select(v => strength * v).ToArray(), Clamped, RawScales);
+        return new ToneTransform(m, Offset.Select(v => strength * v).ToArray(), Clamped, RawScales, JointFellBack);
     }
 
     public Lab Apply(Lab x)

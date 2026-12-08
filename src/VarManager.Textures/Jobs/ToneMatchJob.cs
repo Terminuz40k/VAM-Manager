@@ -52,6 +52,18 @@ public sealed class ToneMatchJob : IJobHandler
 
     public void Run(JobContext context)
     {
+        try
+        {
+            RunCore(context);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+    }
+
+    private void RunCore(JobContext context)
+    {
         var p = context.Parameters;
         var tiles = ParseTiles(p.GetString("tiles", string.Join(",", BodyTiles))!);
         var abMode = (p.GetString("abTransfer", "separate") ?? "separate").ToLowerInvariant();
@@ -142,9 +154,16 @@ public sealed class ToneMatchJob : IJobHandler
         {
             throw new JobException($"{TypeName}: {e.Message}", e);
         }
+        RefuseImplausible(statsO, "original");
+        RefuseImplausible(statsN, "new set");
         var transform = ToneTransform.Fit(statsO, statsN, transformOptions);
+        if (transform.JointFellBack)
+            notes.Add("abTransfer joint: a covariance was degenerate (no spread in a or b, or a and b fully correlated), so separate per-channel scales were used.");
 
-        // One transform for every texel of every tile; nails kept; islands re-padded.
+        // One transform for every texel of every tile; nails kept; islands re-padded. Outputs are
+        // encoded here and written only once every tile and the result statistics succeeded, so a
+        // failure leaves nothing behind.
+        var pending = new List<(string Name, byte[] Bytes)>();
         var result = new ToneSampler(statsOptions);
         for (var k = 0; k < tiles.Count; k++)
         {
@@ -153,17 +172,18 @@ public sealed class ToneMatchJob : IJobHandler
             var tileMasks = masks.For(tiles[k], loaded.Image, notes);
             var depth = bitDepth ?? loaded.BitDepth;
             var output = ToneApply.Apply(loaded.Image, transform, tileMasks.Keep,
-                new ToneApplyOptions { Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = k });
+                new ToneApplyOptions { Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tiles[k]) });
             if (tileMasks.Island is { } island && !transform.IsIdentity)
                 EdgePadding.Apply(output, island);
             result.Add(output, tileMasks.Stats);
-            var written = context.Output.WritePng(input.Name + "_tone", output, depth);
+            var bytes = ImageIO.EncodePng(output, depth);
+            pending.Add((input.Name + "_tone", bytes));
             tileRecords.Add(new JsonObject
             {
                 ["tile"] = tiles[k],
                 ["original"] = inputs[k].Source,
                 ["new"] = input.Source,
-                ["output"] = Path.GetFileName(written.Path),
+                ["output"] = OutputRules.HashedName(input.Name + "_tone", ".png", bytes),
                 ["width"] = loaded.Image.Width,
                 ["height"] = loaded.Image.Height,
                 ["bitDepth"] = depth,
@@ -173,7 +193,15 @@ public sealed class ToneMatchJob : IJobHandler
                 ["statsTexels"] = tileMasks.Stats.Count(v => v > 0.5f),
             });
         }
-        var statsOut = result.Compute();
+        ToneStats statsOut;
+        try
+        {
+            statsOut = result.Compute();
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new JobException($"{TypeName}: the result's statistics: {e.Message}", e);
+        }
 
         var report = new JsonObject
         {
@@ -199,7 +227,33 @@ public sealed class ToneMatchJob : IJobHandler
             },
             ["notes"] = new JsonArray(notes.Distinct().Select(n => (JsonNode)n).ToArray()),
         };
+        foreach (var (name, bytes) in pending)
+            context.Output.Write(name, ".png", bytes);
         context.Output.Write("tone-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+    }
+
+    /// <summary>
+    /// The dither stream of a tile, from its name (FNV-1a), so a tile's dither doesn't change with
+    /// which other tiles the job lists.
+    /// </summary>
+    public static int DitherStream(string tile)
+    {
+        var hash = 2166136261u;
+        foreach (var ch in tile.ToLowerInvariant())
+        {
+            hash ^= ch;
+            hash *= 16777619u;
+        }
+        return unchecked((int)hash);
+    }
+
+    /// <summary>Refuses statistics that can't describe skin (a gutter or background counted as skin).</summary>
+    private static void RefuseImplausible(ToneStats stats, string set)
+    {
+        var problems = stats.Implausibilities();
+        if (problems.Count > 0)
+            throw new JobException($"{TypeName}: the {set}'s skin statistics don't look like skin ({string.Join("; ", problems)}). " +
+                "The gutter or a background was probably counted: give the UV set (.dsf inputs), or use tiles whose gutter is one flat colour far from the skin.");
     }
 
     private static List<string> ParseTiles(string text)
@@ -264,7 +318,11 @@ public sealed class ToneMatchJob : IJobHandler
                     ? "No UV set: nails were not protected and islands were not re-padded; a flat background (a gutter of one colour round the border) was left unchanged and kept out of the statistics."
                     : $"The {tile} tile has no UV data yet (open check O7): its flat background was left unchanged and kept out of the statistics, it was not re-padded, and genital_mucosa is left to the outlier cut.");
                 var background = ToneMasks.FlatBackground(image);
-                return new TileMasks(null, background, ToneMasks.StatsMask(w, h, null, background, null, 0), 0, background?.Count(v => v > 0) ?? 0);
+                var count = background?.Count(v => v > 0) ?? 0;
+                notes.Add(background is null
+                    ? $"The {tile} tile ({w}×{h}) has no flat background far from the skin colour: every texel was edited and counted (minus outliers)."
+                    : $"The {tile} tile ({w}×{h}): {count} flat-background texels left unchanged.");
+                return new TileMasks(null, background, ToneMasks.StatsMask(w, h, null, background, null, 0), 0, count);
             }
             if (_built.TryGetValue((tile, w, h), out var found))
                 return found;
