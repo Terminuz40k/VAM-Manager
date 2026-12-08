@@ -82,6 +82,12 @@ public sealed class UiState
 
     public bool DetailPaneCollapsed { get; set; }
 
+    /// <summary>
+    /// Keys of the sidebar groups the user collapsed (U1-1). Null or empty (the default, and what
+    /// settings from before U1-1 load as) means every group is expanded.
+    /// </summary>
+    public List<string>? CollapsedSidebarGroups { get; set; }
+
     /// <summary>Column widths and sort order per list, keyed by list (for example "library").</summary>
     public Dictionary<string, ListViewState> Lists { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

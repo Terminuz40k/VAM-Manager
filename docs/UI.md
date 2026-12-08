@@ -57,6 +57,8 @@ A sidebar on the left, the content in the middle, a detail pane on the right, an
 
 The counts in brackets are badges; they are hidden when zero. Sections whose bucket isn't built yet don't appear.
 
+The sidebar groups the sections into areas (U1-1): **Var Management** (Looks, Library, Assets, Inbox, Cleanup, Report, Missing dependencies, later Package Builder), **Texture Studio**, **Morph Studio** and **Tools**, with Pending, Log and Settings pinned to the bottom. Each group header collapses or expands its group; the collapsed groups are remembered in `settings.json`. A collapsed group that holds the open section shows a small accent dot on its header. A group with no built section is hidden. Where each section goes is decided in one place (`SidebarLayout`); a section it doesn't list joins the first group.
+
 ### Detail pane
 
 Shows the selected package: thumbnail, full name, version, size, location(s), favorite and rating, archive status, dependencies (each marked installed or missing, clickable), used-by (clickable), tags, collections, a contents summary, and action buttons. For an installed look it also lists its presets (D14-3) and its bundled content (D14-7), in folders by what it is (R1-5): Hair, Clothing, Morphs (by morph folder, such as female_genitalia), Skin (Diffuse, Specular, Gloss, Normal, Detail, Decal, Other: the slot the look's scenes and presets use, else a guess from the file name) and Presets (by type), each folder with a count and closed until clicked. For each bundled item, whether an identical original is installed (or, when it isn't, archived, R1-4: Open original goes to the archived package so it can be restored), and who made it (from a hair or clothing item's .vam, else a guess from its folder, D15-4). A morph or texture with no original installed has **Extract to VaM** (R1-6), which stages copying its files to the same path in the VaM folder; the item says what was staged. Right-clicking a folder (Skin, Gloss, Morphs, female_genitalia, ...) offers **Extract to VaM** for every morph and texture in it at once (R1-9); they are staged as one group on the Pending screen, files already in the VaM folder are skipped, and the folder opens to say how many were staged and skipped. With several packages selected, it shows the count, the total size and the actions that apply to all of them. The pane can be collapsed; its width is remembered.
@@ -122,4 +124,4 @@ Rules:
 
 ## Remembered UI state
 
-Stored in `settings.json`: window size, position and maximized state; the last section; view mode per section; tile size; list column widths and sort order; detail pane width and whether it's collapsed.
+Stored in `settings.json`: window size, position and maximized state; the last section; the collapsed sidebar groups; view mode per section; tile size; list column widths and sort order; detail pane width and whether it's collapsed.

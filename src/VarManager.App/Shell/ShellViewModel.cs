@@ -31,8 +31,30 @@ public sealed class ShellViewModel : ObservableObject
         if (all.Count == 0)
             throw new ArgumentException("The shell needs at least one section.", nameof(sections));
 
-        TopSections = new ReadOnlyObservableCollection<SectionViewModel>(new(all.Where(s => !s.IsPinnedToBottom).ToList()));
-        BottomSections = new ReadOnlyObservableCollection<SectionViewModel>(new(all.Where(s => s.IsPinnedToBottom).ToList()));
+        // U1-1: the layout decides where each section sits. Shared screens (and anything a
+        // section pins itself) go to the bottom; a section the layout doesn't know joins the
+        // first group, so every screen stays reachable.
+        var bottomKeys = SidebarLayout.Bottom;
+        var bottom = all.Where(s => s.IsPinnedToBottom || Contains(bottomKeys, s.Key))
+            .OrderBy(s => IndexOf(bottomKeys, s.Key)).ToList();
+        var placed = new HashSet<SectionViewModel>(bottom);
+        var groups = new List<(SidebarGroupDefinition Definition, List<SectionViewModel> Sections)>();
+        foreach (var definition in SidebarLayout.Groups)
+        {
+            var members = definition.SectionKeys
+                .Select(key => all.FirstOrDefault(s => !placed.Contains(s) && string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase)))
+                .OfType<SectionViewModel>().ToList();
+            placed.UnionWith(members);
+            groups.Add((definition, members));
+        }
+        groups[0].Sections.AddRange(all.Where(s => !placed.Contains(s)));
+
+        Groups = new ReadOnlyObservableCollection<SidebarGroupViewModel>(new(groups
+            .Where(g => g.Sections.Count > 0)
+            .Select(g => new SidebarGroupViewModel(g.Definition, g.Sections, ui))
+            .ToList()));
+        TopSections = new ReadOnlyObservableCollection<SectionViewModel>(new(Groups.SelectMany(g => g.Sections).ToList()));
+        BottomSections = new ReadOnlyObservableCollection<SectionViewModel>(new(bottom));
 
         _selectedSection = all.FirstOrDefault(s => s.Key == ui.LastSection)
             ?? TopSections.FirstOrDefault()
@@ -57,6 +79,10 @@ public sealed class ShellViewModel : ObservableObject
         _selectedSection.OnActivated();
     }
 
+    /// <summary>The sidebar's areas (U1-1), in menu order; areas with no built section are left out.</summary>
+    public ReadOnlyObservableCollection<SidebarGroupViewModel> Groups { get; }
+
+    /// <summary>Every section in the groups, in menu order.</summary>
     public ReadOnlyObservableCollection<SectionViewModel> TopSections { get; }
 
     public ReadOnlyObservableCollection<SectionViewModel> BottomSections { get; }
@@ -153,6 +179,17 @@ public sealed class ShellViewModel : ObservableObject
             Library.SetSelection(source.SelectedCount, source.SelectedSize);
         else
             Library.SetSelection(0, 0);
+    }
+
+    private static bool Contains(IReadOnlyList<string> keys, string key) => IndexOf(keys, key) < keys.Count;
+
+    /// <summary>Position of a key in a list, or the list's length when it isn't there (sorts last).</summary>
+    private static int IndexOf(IReadOnlyList<string> keys, string key)
+    {
+        for (var i = 0; i < keys.Count; i++)
+            if (string.Equals(keys[i], key, StringComparison.OrdinalIgnoreCase))
+                return i;
+        return keys.Count;
     }
 
     private static double ClampWidth(double width) =>

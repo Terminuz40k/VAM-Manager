@@ -214,14 +214,16 @@
             <ColumnDefinition x:Name="DetailColumn" Width="{Binding DetailPaneColumnWidth, Mode=TwoWay}" />
         </Grid.ColumnDefinitions>
 
-        <!-- Sidebar: sections, with Settings pinned to the bottom -->
+        <!-- Sidebar (U1-1): collapsible groups, with the shared screens pinned to the bottom -->
         <Grid Grid.Row="0" Grid.Column="0" Margin="0,6,0,8">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <ItemsControl ItemsSource="{Binding TopSections}"
-                          ItemTemplate="{StaticResource NavItemTemplate}" Focusable="False" />
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <ItemsControl ItemsSource="{Binding Groups}"
+                              ItemTemplate="{StaticResource NavGroupTemplate}" Focusable="False" />
+            </ScrollViewer>
             <ItemsControl Grid.Row="1" ItemsSource="{Binding BottomSections}"
                           ItemTemplate="{StaticResource NavItemTemplate}" Focusable="False" />
         </Grid>
