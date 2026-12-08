@@ -86,8 +86,8 @@ Acceptance criteria:
 Setting for the DAZ library path. Scan for the figure files and UV sets Phase 2 needs; list available G2F UV sets.
 
 Acceptance criteria:
-- Settings page or config entry for the library path
-- Scan reports found and missing files with their product names
+- [x] Settings page or config entry for the library path
+- [x] Scan reports found and missing files with their product names
 
 ### T2-3 Rasterized UV maps
 

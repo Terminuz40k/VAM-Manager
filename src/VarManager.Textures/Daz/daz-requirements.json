@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "comment": "Which DAZ files each converter route needs (docs/phase2/SPEC.md 15.2). Paths are matched as case-insensitive suffixes of the files found in the library, so they work wherever the product is installed. '*' matches any characters within one path segment. Only file names live here, never values read from the files.",
+  "routes": [
+    {
+      "id": "g2f",
+      "name": "G2F character UVs",
+      "requires": [],
+      "files": [
+        { "path": "Genesis 2/Female/Genesis2Female.dsf", "product": "Genesis 2 Female Starter Essentials (free)" },
+        { "path": "Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf", "product": "Genesis 2 Female Starter Essentials (free)" }
+      ]
+    },
+    {
+      "id": "v4",
+      "name": "Victoria 4",
+      "requires": [ "g2f" ],
+      "files": [
+        { "path": "Genesis 2/Female/UV Sets/DAZ 3D/Victoria 4/Victoria 4.dsf", "product": "Victoria 4 for Genesis 2 Female (DAZ 16559)" }
+      ]
+    },
+    {
+      "id": "g3",
+      "name": "Genesis 3 and Genesis 8",
+      "requires": [ "g2f" ],
+      "files": [
+        { "path": "Genesis 2/Female/UV Sets/Cayman/Genesis 3 UVs/Genesis 3 Female.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Head/gg_*.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Head/UV Sets/Cayman/Base/Genesis 3 Female.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Shldr_L/gg_*.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Shldr_L/UV Sets/Cayman/Base/Genesis 3 Female.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Shldr_R/gg_*.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Shldr_R/UV Sets/Cayman/Base/Genesis 3 Female.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Leg_L/gg_*.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Leg_L/UV Sets/Cayman/Base/Genesis 3 Female.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Leg_R/gg_*.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" },
+        { "path": "Cayman/Genesis 3 UVs/Geograft_Leg_R/UV Sets/Cayman/Base/Genesis 3 Female.dsf", "product": "Genesis 3 UVs for Genesis 2 Female(s) (Cayman, DAZ 34371)" }
+      ]
+    },
+    {
+      "id": "g81",
+      "name": "Genesis 8.1",
+      "requires": [ "g3" ],
+      "files": [
+        { "path": "Genesis 8/Female/Genesis8Female.dsf", "product": "Genesis 8 Female Starter Essentials (free)" },
+        { "path": "Genesis 8/Female/UV Sets/DAZ 3D/Base/Base Female.dsf", "product": "Genesis 8 Female Starter Essentials (free)" },
+        { "path": "Female 8_1/UV Sets/DAZ 3D/Base/Base 8.1 Female.dsf", "product": "Genesis 8.1 Female Starter Essentials (free)" }
+      ]
+    },
+    {
+      "id": "g9",
+      "name": "Genesis 9",
+      "requires": [ "g3" ],
+      "files": [
+        { "path": "Genesis 8/Female/Genesis8Female.dsf", "product": "Genesis 8 Female Starter Essentials (free)" },
+        { "path": "Genesis 8/Female/UV Sets/DAZ 3D/Base/Base Female.dsf", "product": "Genesis 8 Female Starter Essentials (free)" },
+        { "path": "Genesis 8/Female/UV Sets/Cayman/Genesis 9 UVs for Genesis 8/Genesis 9.dsf", "product": "Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834)" },
+        { "path": "Cayman/Genesis 9 UVs for Genesis 8/Genesis 9 UVs - Geografts/Geograft_G8F_BASE_*.dsf", "product": "Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834)" },
+        { "path": "Cayman/Genesis 9 UVs for Genesis 8/Genesis 9 UVs - Geografts/UV Sets/Cayman/Base/default.dsf", "product": "Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834)" },
+        { "path": "Cayman/Genesis 9 UVs for Genesis 8/Genesis 9 UVs - Geografts/UV Sets/Cayman/Base/Genesis 9.dsf", "product": "Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834)" }
+      ]
+    }
+  ]
+}
