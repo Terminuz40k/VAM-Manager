@@ -172,6 +172,15 @@ Runs after tone match. Inputs: the kept face tile maps (from the character) and 
 4. Nearest-seam lookup uses a distance transform that stores the nearest seam sample per texel.
 5. Upgrade path, only if 3–4 shows artifacts: solve for the correction as a Poisson membrane (T10-3).
 
+As built (T6-1, job `neck-seam`, `src/VarManager.Textures/NeckSeam/`):
+
+- Every `face|torso` sample is leveled (neck, ear and hairline parts), so the whole face border moves together; the check measures the `neck` part.
+- Base layer: a masked Gaussian (σ = band) over the seam's own islands. A sample's band is the island texels within the band whose nearest seam sample it is; samples sharing a texel with an earlier one have no band of their own and take Δ from the smoothing.
+- Smoothing along the seam uses 3D distance between samples on the mesh, with σ = 20 px × s at the seam's texel size, so seam parts and branches join without an arc-length order.
+- The correction also reaches gutter texels whose nearest island texel is one of the seam's islands: many maps paint skin into the gutter, and a gutter left at the old tone shows at lower mip levels. Then the edit is re-padded. Everything else stays bit-identical.
+- Specular and gloss maps given with the diffuse take the same geometry, per channel in their stored values; alpha is never touched.
+- Step measure (check and seam strip plot): per sample, ΔE76 between the face and torso band means of the base layer, averaged over the samples where both bands are non-empty.
+
 ### 7.2 Detail and normal leveling
 
 - **Detail strength:** compare the standard deviation of the detail layer in each band. Scale the face detail with a gain that goes from `(σ_torso/σ_face)^β` at the seam to 1 at D (β default 0.5, meaning meet halfway), and the torso side the opposite way.
@@ -189,7 +198,7 @@ The VaM storable IDs and parameter names for skin materials are found in T0-2 fr
 
 ### 7.4 Check: seam strip
 
-The `seam-strip` sheet straightens the neck seam. For each seam sample t, it draws the band from the face tile above and the band from the torso tile below, next to each other. Any color or detail mismatch shows as a horizontal line. Before and after are shown stacked, with a ΔE plot along t.
+The seam strip sheet (`SeamStrip`; the `neck-seam` job writes it with `strip: true`) straightens the neck seam. For each seam sample t, it draws the band from the face tile above and the band from the torso tile below, next to each other. Any color or detail mismatch shows as a horizontal line. Before and after are shown stacked, with a ΔE plot along t.
 
 ## 8. Cleanup: diffuse and normal (goals 2, 3a, 3b)
 

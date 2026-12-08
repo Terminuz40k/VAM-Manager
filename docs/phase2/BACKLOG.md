@@ -331,8 +331,8 @@ Acceptance criteria:
 Band sampling, smoothed delta, distance-based falloff with face share (SPEC 7.1); seam strip sheet (SPEC 7.4).
 
 Acceptance criteria:
-- Mean dE along the neck seam under 1.5 after leveling on the samples
-- Seam strip before/after generated
+- [x] Mean dE along the neck seam under 1.5 after leveling on the samples
+- [x] Seam strip before/after generated
 
 ### T6-2 Detail and normal leveling
 
