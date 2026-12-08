@@ -11,16 +11,17 @@ public class ShellViewModelTests
         new([new LogSectionViewModel(() => new([], 0)), new SettingsSectionViewModel(new AppSettings(), _ => { }, _ => null, "data")], ui, "status");
 
     [Fact]
-    public void Settings_is_pinned_to_the_bottom_and_Log_is_on_top()
+    public void Log_and_Settings_are_pinned_to_the_bottom()
     {
         var shell = Create(new UiState());
 
-        Assert.Equal(["log"], shell.TopSections.Select(s => s.Key));
-        Assert.Equal(["settings"], shell.BottomSections.Select(s => s.Key));
+        Assert.Empty(shell.TopSections);
+        Assert.Empty(shell.Groups);
+        Assert.Equal(["log", "settings"], shell.BottomSections.Select(s => s.Key));
     }
 
     [Fact]
-    public void Starts_on_the_first_top_section_by_default()
+    public void Starts_on_the_first_section_by_default()
     {
         var shell = Create(new UiState());
 
@@ -49,12 +50,12 @@ public class ShellViewModelTests
     {
         var ui = new UiState();
         var shell = Create(ui);
-        var settings = shell.BottomSections.Single();
+        var settings = shell.BottomSections.Single(s => s.Key == "settings");
 
         settings.IsSelected = true;
 
         Assert.Same(settings, shell.SelectedSection);
-        Assert.False(shell.TopSections.Single().IsSelected);
+        Assert.False(shell.BottomSections.Single(s => s.Key == "log").IsSelected);
         Assert.Equal("settings", ui.LastSection);
     }
 

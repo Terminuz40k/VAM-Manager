@@ -118,6 +118,63 @@
                      AutomationProperties.Name="{Binding Title}" />
     </DataTemplate>
 
+    <!--
+        A sidebar group header (U1-1): the area's name and a chevron; clicking collapses or expands
+        it. A small accent dot marks a collapsed group that holds the open section.
+    -->
+    <Style x:Key="NavGroupHeader" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid Margin="6,8,6,1" Background="Transparent">
+                        <Border x:Name="Bg" CornerRadius="4" Background="Transparent" />
+                        <Border x:Name="FocusRing" CornerRadius="4" BorderThickness="2" Visibility="Collapsed"
+                                BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Grid Margin="14,5,10,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
+                                       Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            <Ellipse Grid.Column="1" Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
+                                     Fill="{DynamicResource AccentFillColorDefaultBrush}"
+                                     Visibility="{Binding ShowsHiddenSelection, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock x:Name="Chevron" Grid.Column="2" Style="{StaticResource IconText}" FontSize="10"
+                                       Text="&#xE70D;" />
+                        </Grid>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="False">
+                            <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- One sidebar group: its header and, while expanded, its sections. -->
+    <DataTemplate x:Key="NavGroupTemplate">
+        <StackPanel>
+            <ToggleButton Style="{StaticResource NavGroupHeader}" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding Title}" />
+            <ItemsControl ItemsSource="{Binding Sections}" ItemTemplate="{StaticResource NavItemTemplate}" Focusable="False"
+                          Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+    </DataTemplate>
+
     <!-- A dependency or used-by entry: a link when it can be opened, its status on the right. -->
     <DataTemplate x:Key="LinkTemplate" DataType="{x:Type sections:PackageLinkViewModel}">
         <DockPanel Margin="0,2">

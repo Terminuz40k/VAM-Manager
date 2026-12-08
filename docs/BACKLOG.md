@@ -1095,9 +1095,9 @@ The app now covers more than .var handling. Group the sidebar into four top-leve
 Note: T9-1 plans Texture Studio as one screen with tabs; listing its parts in the menu changes that slightly. Each menu entry may open the matching tab.
 
 Acceptance criteria:
-- [ ] Every existing screen is reachable from the new menu
-- [ ] Groups can be collapsed, and the collapsed state is remembered
-- [ ] The last open section is still remembered across restarts
+- [x] Every existing screen is reachable from the new menu
+- [x] Groups can be collapsed, and the collapsed state is remembered
+- [x] The last open section is still remembered across restarts
 
 #### U1-2 Quick filters under Looks in the menu
 
