@@ -317,8 +317,10 @@ Job `tone-match` (`ToneMatchJob`, code in `src/VarManager.Textures/Tone/`).
 Masked frequency separation with base from O and detail from N, mix slider (SPEC 6.2).
 
 Acceptance criteria:
-- Mix 0 equals global output; mix 1 carries the original's tone map
-- No island-gutter bleed (padding check)
+- [x] Mix 0 equals global output; mix 1 carries the original's tone map (mix 0 byte-identical to the global mode, synthetic and on the samples; mix 1 on a synthetic tan with a tan line of the samples' reference skin at 2048, over the skin mask: low-pass ΔE to the original 0.07, global 1.55, torso 0.10 against 2.83; high-pass ΔE to the new set 0.44; nails bit-identical)
+- [x] No island-gutter bleed (padding check) (per-island masked blur: a green gutter in the new set changes no island texel of the real torso and limbs tiles; synthetic: a loud gutter and a red neighbouring island in reach of the kernel change no texel of the island next to them; the pad is rebuilt from the islands)
+
+Job `tone-match` with `mode: spatial` / `mix` (`ToneSpatial` in `src/VarManager.Textures/Tone/`).
 
 ### T5-3 Inter-tile seam check
 

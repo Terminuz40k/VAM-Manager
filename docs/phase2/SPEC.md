@@ -171,6 +171,15 @@ Inputs: the original character's body diffuse tiles O (torso, limbs, genitals) a
 - `out = base(O) + detail(N)`, with masked frequency separation (5.1) per tile at σ_tone = 60 px × s.
 - This carries the original's tone distribution across (blush, tan lines or none) and drops the new set's tan lines. Large blotches in O carry across too, which is why it isn't the default.
 - **Mix** slider between global and spatial (default 0 = global only).
+- As built (T5-2, job `tone-match`, parameters `mode`, `mix`, `spatialSigma`):
+  - `mode: spatial` sets mix 1 by default; `mix` 0..1 blends the global and spatial results in Lab per texel. Mix 0 is the T5-1 path, byte-identical; mix 1 takes the spatial result alone. `mode: global` with a mix above 0, `mode: spatial` with mix 0 and `spatialSigma` in the global mode are refused.
+  - The base is a masked low-pass in Lab **per UV island**, not per tile: each island is blurred on its own by normalized convolution, in its bounding box grown by the kernel radius (the same result as a full-tile masked blur with only that island's weight). So neither the gutter nor a neighbouring island bleeds into a texel's base, however strongly coloured. Nail surfaces take no part (their texels stay bit-identical through the keep weight, as in 6.1); the nail feather does. A tile without UV data (genitals, O7, or `withoutUvSet`) is one region minus its flat background.
+  - Computed as `N + strength · (base(O) − base(N))`, which is `base(O) + detail(N)` at strength 1. The shift is 0 where O or N has no region.
+  - σ_tone is `spatialSigma` (default 60, 4..512) × s.
+  - Only island texels are edited, then re-padded, as in 6.1. The dither, the nail keep weight, the plausibility checks and the buffered outputs are those of 6.1.
+  - O and N tiles must be the same size in the spatial mode (refused otherwise); resizing one to the other is not built.
+  - The report gets `mix` and `spatialSigma`, and `mode` is `global`, `spatial` or `mix`. A global run's report is unchanged.
+  - Measured on a synthetic tan with a tan line (a paler band on the torso) of the samples' reference skin at 2048: low-pass ΔE to the original over the skin mask 1.55 global → 0.07 spatial (torso 2.83 → 0.10), high-pass ΔE to the new set 0.44, mean ΔE to the original 1.75 → 0.52.
 
 ### 6.3 Check
 
