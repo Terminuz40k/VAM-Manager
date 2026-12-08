@@ -1,0 +1,35 @@
+// U1-3: features planned for the sidebar but not built yet. They show greyed out in their group,
+// can't be opened, and their tooltip says "Planned · <phase>".
+//
+// When a feature ships: register its section in App.xaml.cs with the same key as "id", then set
+// "enabled" to true here. That one line puts the real screen in the menu in place of the greyed
+// entry. While "enabled" is false, a section with that key stays out of the menu.
+//
+// id:      the section key the screen will have (SidebarLayout lists it, which sets the order)
+// group:   the sidebar group key (SidebarLayout: var-management, texture-studio, morph-studio, tools)
+// phase:   shown in the tooltip: "Phase 2", "Phase 3" or "Additions"
+// backlog: the backlog items that build it (docs/BACKLOG.md, docs/phase2/BACKLOG.md, docs/phase3/README.md)
+// glyph:   Segoe Fluent Icons code point, in hex
+// note:    optional second tooltip line, for features that already work elsewhere in the app
+{
+  "schemaVersion": 1,
+  "items": [
+    { "id": "package-builder", "title": "Package Builder", "group": "var-management", "phase": "Additions", "backlog": "D17", "glyph": "E7B8", "enabled": false },
+
+    { "id": "texture-body-swap", "title": "Body swap", "group": "texture-studio", "phase": "Phase 2", "backlog": "T6, T9", "glyph": "E8AB", "enabled": false },
+    { "id": "texture-cleanup", "title": "Skin cleanup", "group": "texture-studio", "phase": "Phase 2", "backlog": "T7, T9", "glyph": "E75C", "enabled": false },
+    { "id": "texture-brows", "title": "Brows", "group": "texture-studio", "phase": "Phase 2", "backlog": "T4, T9", "glyph": "E70F", "enabled": false },
+    { "id": "texture-convert", "title": "Convert", "group": "texture-studio", "phase": "Phase 2", "backlog": "T11, T9", "glyph": "E895", "enabled": false },
+    { "id": "texture-convert-to-daz", "title": "Convert to DAZ", "group": "texture-studio", "phase": "Phase 3", "backlog": "T12", "glyph": "E72A", "enabled": false },
+
+    { "id": "morph-import", "title": "Import to VaM", "group": "morph-studio", "phase": "Phase 3", "backlog": "M1", "glyph": "E896", "enabled": false },
+    { "id": "morph-export", "title": "Export to DAZ", "group": "morph-studio", "phase": "Phase 3", "backlog": "M2", "glyph": "E898", "enabled": false },
+
+    { "id": "security-scan", "title": "Security scan", "group": "tools", "phase": "Additions", "backlog": "U1-4", "glyph": "EA18", "enabled": false },
+    { "id": "strip-dependencies", "title": "Strip dependencies", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E8C6", "enabled": false, "note": "Works today from a package's detail pane." },
+    { "id": "bulk-strip", "title": "Bulk strip", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E762", "enabled": false, "note": "Works today from Missing dependencies." },
+    { "id": "debloat", "title": "De-bloat", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "EA86", "enabled": false, "note": "Works today from a look's detail pane or right-click menu." },
+    { "id": "extract", "title": "Extract", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E8B7", "enabled": false, "note": "Works today from a look's bundled content in the detail pane." },
+    { "id": "health-check", "title": "Health check", "group": "tools", "phase": "Additions", "backlog": "D18-5", "glyph": "E95E", "enabled": false }
+  ]
+}

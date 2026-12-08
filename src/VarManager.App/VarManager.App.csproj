@@ -16,6 +16,11 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
+  <!-- U1-3: the planned menu items, one data file read at start. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Shell\PlannedMenu.json" LogicalName="VarManager.App.Shell.PlannedMenu.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\VarManager.Core\VarManager.Core.csproj" />
     <ProjectReference Include="..\VarManager.Textures\VarManager.Textures.csproj" />
