@@ -159,6 +159,8 @@ Acceptance criteria:
 - G8.1 self-test: mean dE under 0.2 against the direct G8 route
 - Review sheets for V4, G3, G8, G9 samples generated and checked
 - `vmtex convert` prints the source map assignment and takes the confirmation flags (from T11-5)
+- `vmtex convert` builds or loads the Hop A correspondence (T11-2) from the job file (route, tile, resolution; cache in app data)
+- The G3 kit's crown reads the body map at about 7x magnification (seen in T11-2's sheets): the G3 and G8 review sheets show the crown, checked for a bald look
 
 ### T11-5 Source map assignment
 
