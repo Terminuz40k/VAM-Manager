@@ -124,7 +124,8 @@ public sealed class JobRegistry
     private readonly Dictionary<string, IJobHandler> _handlers = new(StringComparer.OrdinalIgnoreCase);
 
     public static JobRegistry CreateDefault() => new JobRegistry()
-        .Register(new ResaveJob());
+        .Register(new ResaveJob())
+        .Register(new SheetJob());
 
     public IEnumerable<string> Types => _handlers.Keys.Order(StringComparer.Ordinal);
 

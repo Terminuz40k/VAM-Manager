@@ -67,8 +67,8 @@ Acceptance criteria:
 Relit preview (4 azimuths), before/after comparison sheet with difference heatmap, UV wireframe overlay. Seam strip is added in T6-1.
 
 Acceptance criteria:
-- vmtex sheet produces the PNGs in out/review/
-- Relit preview of a synthetic bump looks correct from all 4 lights
+- [x] vmtex sheet produces the PNGs in out/review/
+- [x] Relit preview of a synthetic bump looks correct from all 4 lights
 
 ## T2 UV data
 
