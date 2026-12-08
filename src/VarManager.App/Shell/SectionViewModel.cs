@@ -32,8 +32,19 @@ public abstract class SectionViewModel : ObservableObject
     public bool IsSelected
     {
         get => _isSelected;
-        set => SetProperty(ref _isSelected, value);
+        set
+        {
+            if (!SetProperty(ref _isSelected, value))
+                return;
+            foreach (var entry in SubEntries)
+                entry.Refresh();
+        }
     }
+
+    /// <summary>Entries listed under this section in the sidebar (U1-2); empty for most sections.</summary>
+    public IReadOnlyList<SidebarSubEntryViewModel> SubEntries { get; protected init; } = [];
+
+    public bool HasSubEntries => SubEntries.Count > 0;
 
     /// <summary>Count shown next to the title; hidden when zero.</summary>
     public int Badge

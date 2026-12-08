@@ -114,6 +114,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         _setLook = setLook;
         LooksOnly = looksOnly && looks is not null;
         _noun = LooksOnly ? "looks" : "packages";
+        if (LooksOnly)
+            SubEntries = LocationEntries();
         _user = user;
         if (user is not null)
         {
@@ -389,6 +391,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 return;
             _state.ShowHidden = value;
             OnPropertyChanged();
+            RecountLocations();
             ApplyFilter();
         }
     }
@@ -461,6 +464,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         RefreshCollections();
         UpdateSelectionTags();
         UpdateSelectionCollections();
+        RecountLocations();
         if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn))
             Apply();
         else if (LooksOnly || _favoritesOnly || _disabledOnly || _bloatOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
@@ -936,10 +940,52 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public bool HasKept
     {
         get => _hasKept;
-        private set => SetProperty(ref _hasKept, value);
+        private set
+        {
+            if (SetProperty(ref _hasKept, value))
+                RefreshSubEntries();
+        }
     }
 
     private bool _hasKept;
+
+    /// <summary>
+    /// U1-2: the quick location filters as sub-entries under Looks in the sidebar, in the backlog's
+    /// order. Each sets the same preset as the toolbar button; Kept shows only while something is kept,
+    /// like its button.
+    /// </summary>
+    private SidebarSubEntryViewModel[] LocationEntries() =>
+    [
+        new(this, "Installed", "Looks in AddonPackages", () => ShowInstalledOnly, () => ShowInstalledOnly = true),
+        new(this, "Kept", "Looks in the Keep folder", () => ShowKeptOnly, () => ShowKeptOnly = true, () => HasKept),
+        new(this, "Archived", "Looks in the archive", () => ShowArchivedOnly, () => ShowArchivedOnly = true),
+        new(this, "All", "Looks in AddonPackages, the archive and the inbox", () => ShowAllLocations, () => ShowAllLocations = true),
+    ];
+
+    /// <summary>
+    /// Counts for the sidebar sub-entries: the packages each location filter lists with no search or
+    /// other filter, hidden looks left out while the list leaves them out. Not run per keystroke:
+    /// only when the rows, the hidden marks or "Show hidden looks" change.
+    /// </summary>
+    private void RecountLocations()
+    {
+        if (SubEntries.Count != 4)
+            return;
+        var hides = HidesLooks;
+        var listed = hides ? _all.Where(r => !r.IsHidden).ToList() : _all;
+        int Count(Func<PackageRowViewModel, bool> shows) => listed.Where(shows).Select(PackageKey).Distinct(Text).Count();
+        static bool KeptOnly(PackageRowViewModel r) => r.IsKept && !r.IsInstalled;
+        SubEntries[0].Count = Count(r => !KeptOnly(r) && r.Locations.Contains(PackageLocation.AddonPackages));
+        SubEntries[1].Count = Count(KeptOnly);
+        SubEntries[2].Count = Count(r => !KeptOnly(r) && r.Locations.Contains(PackageLocation.Archive));
+        SubEntries[3].Count = Count(r => !KeptOnly(r));
+    }
+
+    private void RefreshSubEntries()
+    {
+        foreach (var entry in SubEntries)
+            entry.Refresh();
+    }
 
     /// <summary>The locations the Location filter ticks; the Keep folder has its own switch (<see cref="ShowKept"/>).</summary>
     private static readonly PackageLocation[] ListedLocations = [PackageLocation.AddonPackages, PackageLocation.Archive, PackageLocation.Inbox];
@@ -1349,6 +1395,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 row.OtherVersions = files.Where(r => r != row).ToList();
         }
         HasKept = _all.Any(r => r.IsKept);
+        RecountLocations();
         BuildFolderTree();
         Apply();
         UpdateRedoOffers(index);
@@ -1710,6 +1757,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         OnPropertyChanged(nameof(ShowAllLocations));
         OnPropertyChanged(nameof(ShowKept));
         OnPropertyChanged(nameof(ShowKeptOnly));
+        RefreshSubEntries();
     }
 
     private void UpdateGridColumns()
