@@ -9,13 +9,17 @@ namespace VarManager.Textures.Jobs;
 /// </summary>
 /// <remarks>
 /// Inputs: the image, the mask, and optionally the valid plane (island mask). A mask or valid plane
-/// is a grey PNG, or colour (the mean of R, G and B, times alpha when present); above 0.5 counts.
+/// is a grey PNG (times alpha when present), or colour (the mean of R, G and B, times alpha when present); above 0.5 counts.
 /// Parameters:
 /// <list type="bullet">
 /// <item><c>method</c>: <c>harmonic</c> (default), the membrane fill (<see cref="HarmonicFill"/>).</item>
 /// <item><c>tolerance</c>: the solver's relative residual (default 1e-7).</item>
 /// <item><c>bitDepth</c>: 8 or 16; default the image's own, so unmasked texels survive the round trip.</item>
 /// </list>
+/// <para>
+/// A developer primitive for one map: it doesn't re-pad UV islands (texture rule 4) or edit the
+/// other maps of the tile with it (rule 6). The cleanup job of T3-3 owns both.
+/// </para>
 /// </remarks>
 public sealed class FillJob : IJobHandler
 {
@@ -24,6 +28,8 @@ public sealed class FillJob : IJobHandler
     public static readonly IReadOnlyList<string> Methods = ["harmonic"];
 
     public string Type => TypeName;
+
+    public IReadOnlyCollection<string>? ParameterNames { get; } = ["method", "tolerance", "bitDepth"];
 
     public void Run(JobContext context)
     {
@@ -47,12 +53,22 @@ public sealed class FillJob : IJobHandler
         var valid = inputs.Count == 3 ? MaskPlane(inputs[2], image) : null;
 
         var fill = HarmonicFill.Create(mask, image.Width, image.Height, valid, new HarmonicFillOptions { Tolerance = tolerance });
-        context.Output.WritePng(inputs[0].Name + "_fill", fill.Fill(image), bitDepth);
+        var filled = fill.Fill(image, out var worst);
+        if (!fill.Converged(worst))
+            throw new JobException($"fill: the solve stopped at residual {worst.RelativeResidual:g3} after {worst.Iterations} iterations, above the tolerance {tolerance:g3}; nothing written.");
+        context.Output.WritePng(inputs[0].Name + "_fill", filled, bitDepth);
     }
 
     /// <summary>One plane from a mask image: grey as is, colour as the mean of R, G, B (times alpha).</summary>
     public static float[] MaskPlane(PlanarImage mask)
     {
+        if (mask.Channels == 2)
+        {
+            var grey = new float[mask.PixelCount];
+            for (var i = 0; i < grey.Length; i++)
+                grey[i] = mask[0][i] * mask[1][i];
+            return grey;
+        }
         if (mask.Channels < 3)
             return mask[0];
         var result = new float[mask.PixelCount];

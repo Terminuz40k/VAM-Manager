@@ -278,6 +278,39 @@ public class HarmonicFillTests(ITestOutputHelper output)
         Assert.Contains("method", Run([imagePath, maskPath], "patchmatch").Message);
         Assert.Contains("mask", Run([imagePath]).Message);
         Assert.Contains("8×8", Run([imagePath, smallMask]).Message);
+
+        var misspelt = new JobFile { Type = FillJob.TypeName, Output = temp.File("out"), Inputs = [imagePath, maskPath] };
+        misspelt.Parameters["tolerence"] = 1e-3;
+        Assert.Contains("tolerence", Assert.ThrowsAny<JobException>(() => JobRunner.Run(misspelt, temp.Path)).Message);
+    }
+
+    [Fact]
+    public void A_non_finite_edge_value_is_refused_not_filled_with_zero()
+    {
+        const int size = 40;
+        var mask = Disk(size, size, 20, 20, 10);
+        var fill = HarmonicFill.Create(mask, size, size);
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity })
+        {
+            var plane = Plane(size, size, (x, y) => 0.5f);
+            plane[20 * size + 9] = bad; // just outside the disk, on its edge
+            Assert.Throws<ArgumentException>(() => fill.Fill(plane));
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => HarmonicFill.Create(mask, size, size, options: new HarmonicFillOptions { Tolerance = double.PositiveInfinity }));
+    }
+
+    [Fact]
+    public void A_solve_that_does_not_converge_is_reported()
+    {
+        const int size = 64;
+        var mask = Disk(size, size, 32, 32, 20);
+        var fill = HarmonicFill.Create(mask, size, size, options: new HarmonicFillOptions { Tolerance = 1e-15, MaxIterations = 1 });
+        var image = new PlanarImage(size, size, 1);
+        image[0].AsSpan().Fill(0.5f);
+        for (var i = 0; i < image.PixelCount; i++)
+            image[0][i] += (i % 7) * 0.01f;
+        fill.Fill(image, out var worst);
+        Assert.False(fill.Converged(worst));
     }
 
     [Fact]

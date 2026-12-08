@@ -108,8 +108,8 @@ public sealed class HarmonicFill
         if (valid is not null)
             CheckPlane(valid, width, height, nameof(valid));
         options ??= new HarmonicFillOptions();
-        if (!(options.Tolerance > 0))
-            throw new ArgumentOutOfRangeException(nameof(options), "The tolerance must be above 0.");
+        if (!(options.Tolerance > 0) || !double.IsFinite(options.Tolerance))
+            throw new ArgumentOutOfRangeException(nameof(options), "The tolerance must be a finite number above 0.");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxIterations);
 
         bool IsUnknown(int i) => mask[i] > 0.5f && (valid is null || valid[i] > 0.5f);
@@ -157,15 +157,29 @@ public sealed class HarmonicFill
         Create(mask, image.Width, image.Height, valid, options).Fill(image);
 
     /// <summary>A copy of <paramref name="image"/> with every channel filled.</summary>
-    public PlanarImage Fill(PlanarImage image)
+    public PlanarImage Fill(PlanarImage image) => Fill(image, out _);
+
+    /// <summary>
+    /// A copy of <paramref name="image"/> with every channel filled; <paramref name="worst"/> is the
+    /// channel solve with the highest residual, so a caller can tell when a solve didn't converge.
+    /// </summary>
+    public PlanarImage Fill(PlanarImage image, out HarmonicSolveStats worst)
     {
         if (image.Width != Width || image.Height != Height)
             throw new ArgumentException($"The image is {image.Width}×{image.Height}; the mask is {Width}×{Height}.", nameof(image));
         var result = image.Clone();
+        worst = new HarmonicSolveStats(0, 0);
         for (var c = 0; c < image.Channels; c++)
-            FillPlane(image[c], result[c]);
+        {
+            var stats = FillPlane(image[c], result[c]);
+            if (stats.RelativeResidual > worst.RelativeResidual || stats.Iterations > worst.Iterations && stats.RelativeResidual == worst.RelativeResidual)
+                worst = stats;
+        }
         return result;
     }
+
+    /// <summary>True when the solve reached the tolerance.</summary>
+    public bool Converged(HarmonicSolveStats stats) => stats.RelativeResidual <= _options.Tolerance;
 
     /// <summary>A copy of <paramref name="plane"/>, filled.</summary>
     public float[] Fill(float[] plane)
@@ -206,6 +220,9 @@ public sealed class HarmonicFill
                 b[k] = sum;
             }
         });
+        // A NaN or infinite boundary value would make the whole hole 0 without a word: refuse it.
+        if (!Array.TrueForAll(b, double.IsFinite))
+            throw new ArgumentException("A texel on the edge of the fill is not a finite number (NaN or infinity).", nameof(source));
 
         var x = new double[n];
         var stats = Solve(b, x);

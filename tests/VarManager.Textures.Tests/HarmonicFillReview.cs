@@ -10,15 +10,13 @@ namespace VarManager.Textures.Tests;
 /// Review sheets for T3-1 (CLAUDE.md "Visual review"): a 300 px hole in a smooth synthetic gradient
 /// and, when samples/ is present, painted blemishes, a 300 px hole and a hole on an island edge in a
 /// real torso diffuse, filled through a fill job. Writes to out/review/T3-1/ only when VM_REVIEW is
-/// set, so normal test runs never write files.
+/// set (skipped otherwise), so normal test runs never write files.
 /// </summary>
 public class HarmonicFillReview
 {
-    [Fact]
+    [ReviewFact]
     public void Write_review_sheets()
     {
-        if (Environment.GetEnvironmentVariable("VM_REVIEW") is not { Length: > 0 })
-            return;
         var root = RepoRoot();
         var outDir = Path.Combine(root, "out", "review", "T3-1");
         var inputs = Path.Combine(root, "out", "review", "T3-1-inputs");
