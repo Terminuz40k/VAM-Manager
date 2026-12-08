@@ -14,9 +14,14 @@
 //               "lineLength" a line of at least minLength characters
 //               "unreadable" a code file that couldn't be read
 //               "tooLarge"   a code file over maxBytes; only the first maxBytes are checked
+//               "tooComplex" a code file whose checks take over maxMilliseconds (or hit a pattern's
+//                            timeout); the remaining rules are skipped for it
 //   appliesTo:  extensions the rule reads (pattern and lineLength rules)
 //   scope:      what a pattern sees in .cs files: "text" (comments removed, strings kept) or
-//               "code" (comments and strings removed). Other files are seen as they are.
+//               "code" (comments, strings and preprocessor lines removed; the holes of $"..{x}.."
+//               strings are code; the @ of @Name is dropped). Other files are seen as they are.
+//               Patterns run over the whole file, so \s can span lines; ^ and $ are line ends,
+//               and a match is reported on the line where it starts.
 //   reason:     shown to the user with the file and the line
 //
 // Product choices (conservative: more flags, clearly worded):
@@ -27,7 +32,7 @@
 //     possible malware. These count as code, so a package with only an .exe is not "no plugins".
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
   "codeExtensions": [ ".cs", ".cslist", ".dll", ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr" ],
   "rules": [
     { "id": "net-www", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
@@ -58,8 +63,11 @@
       "pattern": "\\bApplication\\s*\\.\\s*OpenURL\\b",
       "reason": "Opens a web address in your browser. Many plugins do this from a button (a creator's page), but it can also happen without you asking." },
     { "id": "process-start", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
-      "pattern": "\\b(Process\\s*\\.\\s*Start|ProcessStartInfo|System\\s*\\.\\s*Diagnostics\\s*\\.\\s*Process)\\b",
+      "pattern": "(\\bProcess\\s*\\.\\s*Start\\b|\\bProcessStartInfo\\b|\\bStartInfo\\b|\\bnew\\s+Process\\s*\\(|\\bSystem\\s*\\.\\s*Diagnostics\\s*\\.\\s*Process\\b)",
       "reason": "Starts another program on your computer. A VaM plugin has no need to do this." },
+    { "id": "diagnostics-namespace", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+      "pattern": "\\busing\\s+System\\s*\\.\\s*Diagnostics\\s*;",
+      "reason": "Uses .NET's System.Diagnostics, which has the tools to start other programs. Many plugins use it only to time things." },
     { "id": "shell-command", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "text",
       "pattern": "(?i)\\b(cmd\\.exe|powershell(\\.exe)?|rundll32|regsvr32|mshta|wscript|cscript)\\b",
       "reason": "Names a Windows command tool (such as cmd or PowerShell) that can run commands on your computer." },
@@ -104,9 +112,9 @@
       "reason": "Uses unreadable names (like lIlIlIl or unusual characters), a sign of code made hard to read on purpose." },
     { "id": "long-line", "level": "suspicious", "kind": "lineLength", "appliesTo": [ ".cs" ], "minLength": 1000,
       "reason": "Has a line over 1,000 characters long. Code packed like this is hard to read and can hide what it does." },
-    { "id": "cslist-dll", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cslist" ], "scope": "text",
-      "pattern": "(?i)\\.dll\\s*$",
-      "reason": "Lists a compiled .dll as part of the plugin. Its code can't be read, so it can't be checked." },
+    { "id": "cslist-not-cs", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cslist" ], "scope": "text",
+      "pattern": "(?i)^[ \\t]*(?![ \\t]*$)(?!.*\\.cs[ \\t]*$).+$",
+      "reason": "Lists a file that isn't C# source (.cs), such as a compiled .dll, as part of the plugin. What that file does can't be checked here." },
     { "id": "dll-file", "level": "suspicious", "kind": "file", "appliesTo": [ ".dll" ],
       "reason": "A compiled program file (.dll). Its code can't be read, so it can't be checked. VaM doesn't load .dll files from packages on its own, but a plugin can." },
     { "id": "program-file", "level": "possibleMalware", "kind": "file", "appliesTo": [ ".exe", ".scr" ],
@@ -116,6 +124,8 @@
     { "id": "unreadable", "level": "suspicious", "kind": "unreadable",
       "reason": "This code file couldn't be read, so it couldn't be checked." },
     { "id": "too-large", "level": "suspicious", "kind": "tooLarge", "maxBytes": 8388608,
-      "reason": "This code file is over 8 MB, far bigger than plugin code usually is. Only its first 8 MB were checked." }
+      "reason": "This code file is over 8 MB, far bigger than plugin code usually is. Only its first 8 MB were checked." },
+    { "id": "too-complex", "level": "suspicious", "kind": "tooComplex", "maxMilliseconds": 5000,
+      "reason": "This code file took too long to check (it may be packed or made hard to read on purpose), so it wasn't checked fully." }
   ]
 }

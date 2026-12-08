@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -28,9 +29,15 @@ public static class SecurityScanner
             using var zip = ZipFile.OpenRead(path);
             return Scan(zip, rules);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException)
         {
+            // A damaged zip stays damaged: not checked again until the file changes.
             return new SecurityReport { RulesVersion = rules.Version, Verdict = SecurityVerdict.Unchecked, Error = ex.Message };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Locked, or no access right now: no rules version, so the next Refresh tries again.
+            return new SecurityReport { RulesVersion = 0, Verdict = SecurityVerdict.Unchecked, Error = ex.Message };
         }
     }
 
@@ -66,8 +73,8 @@ public static class SecurityScanner
     {
         rules ??= SecurityRules.Current;
         var extension = Path.GetExtension(path).ToLowerInvariant();
-        var lineRules = rules.PatternRules.Where(r => r.Applies(extension)).ToList();
-        if (lineRules.Count == 0)
+        var fileRules = rules.PatternRules.Where(r => r.Applies(extension)).ToList();
+        if (fileRules.Count == 0)
             return [];
 
         IReadOnlyList<string> text, code;
@@ -82,33 +89,79 @@ public static class SecurityScanner
             text = code = source.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
         }
 
+        // Patterns run over the whole file, not line by line, so a call split over several lines
+        // ("Process" on one, ".Start(" on the next) still matches; a match counts on the line it starts.
+        var joinedText = string.Join('\n', text);
+        var joinedCode = ReferenceEquals(text, code) ? joinedText : string.Join('\n', code);
+        var lineStarts = LineStarts(joinedText);
+        var budget = Stopwatch.StartNew();
         var found = new List<SecurityFlag>();
-        foreach (var rule in lineRules)
+        foreach (var rule in fileRules)
         {
-            var lines = rule.CodeOnly ? code : text;
-            var first = 0;
-            string? excerpt = null;
-            var others = new List<int>();
-            var count = 0;
-            for (var i = 0; i < lines.Count; i++)
+            var lines = new SortedSet<int>();
+            if (rule.Kind == SecurityRule.LineLengthKind)
             {
-                if (!Matches(rule, lines[i]))
-                    continue;
-                count++;
-                if (first == 0)
+                for (var i = 0; i < text.Count; i++)
                 {
-                    first = i + 1;
-                    excerpt = Excerpt(text[i]);
-                }
-                else if (others.Count < MaxListedLines)
-                {
-                    others.Add(i + 1);
+                    if (text[i].TrimEnd().Length >= rule.MinLength)
+                        lines.Add(i);
                 }
             }
-            if (count > 0)
-                found.Add(new SecurityFlag(path, first, rule.Id, rule.Reason, rule.Level, excerpt, others.Count == 0 ? null : others, count));
+            else if (rule.Pattern is not null)
+            {
+                try
+                {
+                    var match = rule.Pattern.Match(rule.CodeOnly ? joinedCode : joinedText);
+                    while (match.Success)
+                    {
+                        lines.Add(LineOf(lineStarts, match.Index));
+                        if (budget.Elapsed > rules.TimeBudget)
+                            break;
+                        match = match.NextMatch();
+                    }
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    found.Add(TooComplex(path, rules));
+                    break;
+                }
+            }
+            if (lines.Count > 0)
+            {
+                var first = lines.Min;
+                var others = lines.Skip(1).Take(MaxListedLines).Select(l => l + 1).ToList();
+                found.Add(new SecurityFlag(path, first + 1, rule.Id, rule.Reason, rule.Level, Excerpt(text[first]),
+                    others.Count == 0 ? null : others, lines.Count));
+            }
+            if (budget.Elapsed > rules.TimeBudget)
+            {
+                // Code that takes this long to check is odd in itself; the rest of the rules are skipped.
+                found.Add(TooComplex(path, rules));
+                break;
+            }
         }
         return found;
+    }
+
+    private static SecurityFlag TooComplex(string path, SecurityRules rules) =>
+        new(path, 0, rules.TooComplex.Id, rules.TooComplex.Reason, rules.TooComplex.Level);
+
+    private static int[] LineStarts(string all)
+    {
+        var starts = new List<int> { 0 };
+        for (var i = 0; i < all.Length; i++)
+        {
+            if (all[i] == '\n')
+                starts.Add(i + 1);
+        }
+        return starts.ToArray();
+    }
+
+    /// <summary>The 0-based line an offset falls on.</summary>
+    private static int LineOf(int[] starts, int offset)
+    {
+        var at = Array.BinarySearch(starts, offset);
+        return at >= 0 ? at : ~at - 1;
     }
 
     private static IEnumerable<SecurityFlag> ScanEntry(ZipArchiveEntry entry, SecurityRules rules)
@@ -137,23 +190,6 @@ public static class SecurityScanner
 
         flags.AddRange(ScanText(path, source, rules));
         return flags;
-    }
-
-    private static bool Matches(SecurityRule rule, string line)
-    {
-        if (rule.Kind == SecurityRule.LineLengthKind)
-            return line.TrimEnd().Length >= rule.MinLength;
-        if (line.Length == 0 || rule.Pattern is null)
-            return false;
-        try
-        {
-            return rule.Pattern.IsMatch(line);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // A line that takes this long to check is odd in itself: count it as a match.
-            return true;
-        }
     }
 
     /// <summary>Reads up to <paramref name="maxBytes"/> as UTF-8 (a BOM picks the encoding).</summary>

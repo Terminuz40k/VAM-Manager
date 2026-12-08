@@ -139,7 +139,7 @@ public class SecurityScannerTests : IDisposable
         var parent = Assert.Single(report.Flags, f => f.Rule == "parent-path");
         Assert.Equal("Custom/Scripts/Synth/A.cslist", parent.File);
         Assert.Equal(2, parent.Line);
-        Assert.Equal(3, Assert.Single(report.Flags, f => f.Rule == "cslist-dll").Line);
+        Assert.Equal(3, Assert.Single(report.Flags, f => f.Rule == "cslist-not-cs").Line);
     }
 
     [Fact]

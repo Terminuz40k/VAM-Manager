@@ -118,7 +118,8 @@ public sealed record IndexRecord
     public SecurityReport? Security { get; init; }
 
     /// <summary>
-    /// Not checked yet, or checked with an older version of the rules. A refresh checks such an
+    /// Not checked yet, checked with an older version of the rules, or not checked because the file
+    /// was locked (stored with rules version 0, so it is tried again). A refresh checks such an
     /// unchanged file once: it opens the zip's file list and reads only the plugin code in it, and keeps
     /// everything else in the record. Unlike <see cref="NeedsReread"/>, nothing else is read again.
     /// </summary>

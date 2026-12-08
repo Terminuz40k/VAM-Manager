@@ -12,6 +12,7 @@ public sealed class SecurityRule
     public const string LineLengthKind = "lineLength";
     public const string UnreadableKind = "unreadable";
     public const string TooLargeKind = "tooLarge";
+    public const string TooComplexKind = "tooComplex";
 
     public required string Id { get; init; }
 
@@ -32,6 +33,8 @@ public sealed class SecurityRule
     public int MinLength { get; init; }
 
     public long MaxBytes { get; init; }
+
+    public int MaxMilliseconds { get; init; }
 
     public bool Applies(string extension) => AppliesTo.Contains(extension, StringComparer.OrdinalIgnoreCase);
 }
@@ -65,6 +68,8 @@ public sealed class SecurityRules
             ?? throw new InvalidDataException("The security rules need an \"unreadable\" rule.");
         TooLarge = rules.FirstOrDefault(r => r.Kind == SecurityRule.TooLargeKind)
             ?? throw new InvalidDataException("The security rules need a \"tooLarge\" rule.");
+        TooComplex = rules.FirstOrDefault(r => r.Kind == SecurityRule.TooComplexKind)
+            ?? throw new InvalidDataException("The security rules need a \"tooComplex\" rule.");
     }
 
     /// <summary>The rules built into the app.</summary>
@@ -84,6 +89,12 @@ public sealed class SecurityRules
     public SecurityRule Unreadable { get; }
 
     public SecurityRule TooLarge { get; }
+
+    /// <summary>Flags a code file that takes longer than its budget to check (or one pattern runs into its timeout).</summary>
+    public SecurityRule TooComplex { get; }
+
+    /// <summary>How long all the rules together may take on one file.</summary>
+    public TimeSpan TimeBudget => TimeSpan.FromMilliseconds(TooComplex.MaxMilliseconds);
 
     public bool IsCode(string entryPath) => CodeExtensions.Contains(Path.GetExtension(entryPath), StringComparer.OrdinalIgnoreCase);
 
@@ -112,13 +123,16 @@ public sealed class SecurityRules
                 case SecurityRule.PatternKind:
                     if (string.IsNullOrEmpty(r.Pattern))
                         throw new InvalidDataException($"Security rule {r.Id} has no pattern.");
-                    pattern = new Regex(r.Pattern, RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
+                    // Run over the whole file (U1-4 review): ^ and $ mean the start and end of a line.
+                    pattern = new Regex(r.Pattern, RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline, MatchTimeout);
                     break;
                 case SecurityRule.LineLengthKind when r.MinLength <= 0:
                     throw new InvalidDataException($"Security rule {r.Id} needs minLength.");
                 case SecurityRule.TooLargeKind when r.MaxBytes <= 0:
                     throw new InvalidDataException($"Security rule {r.Id} needs maxBytes.");
-                case SecurityRule.LineLengthKind or SecurityRule.TooLargeKind or SecurityRule.FileKind or SecurityRule.UnreadableKind:
+                case SecurityRule.TooComplexKind when r.MaxMilliseconds <= 0:
+                    throw new InvalidDataException($"Security rule {r.Id} needs maxMilliseconds.");
+                case SecurityRule.LineLengthKind or SecurityRule.TooLargeKind or SecurityRule.TooComplexKind or SecurityRule.FileKind or SecurityRule.UnreadableKind:
                     break;
                 default:
                     throw new InvalidDataException($"Security rule {r.Id} has an unknown kind \"{r.Kind}\".");
@@ -134,6 +148,7 @@ public sealed class SecurityRules
                 Pattern = pattern,
                 MinLength = r.MinLength,
                 MaxBytes = r.MaxBytes,
+                MaxMilliseconds = r.MaxMilliseconds,
             });
         }
         if (file.Version <= 0)
@@ -169,6 +184,8 @@ public sealed class SecurityRules
         public int MinLength { get; set; }
 
         public long MaxBytes { get; set; }
+
+        public int MaxMilliseconds { get; set; }
 
         public string Reason { get; set; } = "";
     }
