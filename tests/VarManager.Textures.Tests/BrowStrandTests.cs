@@ -630,61 +630,79 @@ public class BrowStrandTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The maps of a small synthetic generate job (seed 7, debug), SHA-256 of each PNG, as the T4-4
-    /// build (commit 16643cf) wrote them. Later items that add options must leave these bytes alone
-    /// while their options are off. The report (JSON) is left out: it may gain fields.
+    /// The maps of a small synthetic generate job (seed 7, debug) as the T4-4 build (commit 16643cf)
+    /// wrote them, pinned by their decoded pixels: per map and channel, the sum of the integer texel
+    /// values and the sum of their squares (8 or 16 bit). Not the file bytes: the PNG encoder is the
+    /// system's (WIC), and another Windows build compresses the same pixels into other bytes (seen on
+    /// CI: every file differed, every decoded map matched). Later items that add options must leave
+    /// these pixels alone while their options are off. The report (JSON) is left out: it may gain fields.
     /// </summary>
-    private static readonly Dictionary<string, string> T44Golden = new()
+    private static readonly Dictionary<string, (long Sum, long Squares)[]> T44Golden = new()
     {
-        ["face_N_brows"] = "8FF6BA1ECFF02A43FEF6B6ECC388678576F0949FDF7999E9762578B4E2CDA85B",
-        ["face_N_nobrow"] = "B4383B1733C0AD38E169DBC57B4018F6E3F459F53751E0D5A0D4F9ACD0989FF7",
-        ["face_brow_L"] = "B533C0C91B75B5BE1BA276B4C4D882004079AA2675D0CC03DDA71E67E3149D08",
-        ["face_brow_R"] = "79403CD6578E7D3013F156057013787F065A4E1DD60AA6AC0529027F568343F1",
-        ["face_brow_alpha"] = "EA023117E342CD09681CA679093EAF339CED2270776D23F0D580A957ABF00A83",
-        ["face_brow_donor-exclusion"] = "341FD9E947EC4BD6BAC8F45E0CE61387151546CE77DD091650DC8871ED9729EE",
-        ["face_brow_edit"] = "EA023117E342CD09681CA679093EAF339CED2270776D23F0D580A957ABF00A83",
-        ["face_brow_strands"] = "A2BF9B65E021C5E4D0EAB4DF91FFB7221C82F89CA7675C6C4835A396D2AA7567",
+        ["face_N_brows"] = [(33424080, 4281778082), (33424350, 4282195884), (66703330, 16972995042)],
+        ["face_N_nobrow"] = [(33424098, 4281694666), (33424386, 4281847560), (66705167, 16973921637)],
+        ["face_brow_L"] = [(137190, 34983450)],
+        ["face_brow_R"] = [(137190, 34983450)],
+        ["face_brow_alpha"] = [(412080, 105080400)],
+        ["face_brow_donor-exclusion"] = [(1610070, 410567850)],
+        ["face_brow_edit"] = [(412080, 105080400)],
+        ["face_brow_strands"] = [(18525333, 751586437423)],
     };
+
+    /// <summary>
+    /// The tolerance: as if up to <see cref="GoldenTexels"/> texels per channel were 1 LSB off (a
+    /// different float rounding somewhere). The strength × 1.1 mutant moves the blue channel of
+    /// face_N_brows by 358 in the sum and 179 000 in the squares, far outside.
+    /// </summary>
+    private const int GoldenTexels = 16;
+
+    private static (long Sum, long Squares)[] PixelSums(string path, out int max)
+    {
+        var loaded = ImageIO.Load(path);
+        var top = loaded.BitDepth == 16 ? 65535 : 255;
+        max = top;
+        var result = new (long, long)[loaded.Image.Channels];
+        for (var c = 0; c < result.Length; c++)
+        {
+            long sum = 0, squares = 0;
+            foreach (var v in loaded.Image[c])
+            {
+                var q = (long)MathF.Round(v * top);
+                sum += q;
+                squares += q * q;
+            }
+            result[c] = (sum, squares);
+        }
+        return result;
+    }
 
     [Fact]
     public void Job_generate_maps_are_pinned_to_the_T4_4_build()
     {
         using var temp = new TempDir();
         var result = JobRunner.Run(GenerateJob(temp, "out", 7), temp.Path);
-        var hashes = result.Files.Select(f => f.Path).Where(p => p.EndsWith(".png", StringComparison.Ordinal))
-            .ToDictionary(p => Path.GetFileName(p)[..Path.GetFileName(p).LastIndexOf('_')],
-                p => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))));
-        foreach (var (name, hash) in hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal))
-            output.WriteLine($"        [\"{name}\"] = \"{hash}\",");
-        // DIAGNOSTIC (temporary): decoded pixels and the job's input, to tell encoder bytes from pixel differences.
-        foreach (var path in result.Files.Select(f => f.Path).Where(p => p.EndsWith(".png", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
-            output.WriteLine($"DIAG {Diag(path)}");
-        output.WriteLine($"DIAG input diffuse {Diag(temp.File(Path.Combine("textures", "face.png")))}");
-        output.WriteLine($"DIAG input normal {Diag(temp.File(Path.Combine("textures", "face_N.png")))}");
-        Assert.Equal(T44Golden.OrderBy(kv => kv.Key, StringComparer.Ordinal), hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal));
-    }
-
-    private static string Diag(string path)
-    {
-        var loaded = ImageIO.Load(path);
-        var max = loaded.BitDepth == 16 ? 65535 : 255;
-        var bytes = new List<byte>();
-        var stats = new List<string>();
-        for (var c = 0; c < loaded.Image.Channels; c++)
+        var maps = result.Files.Select(f => f.Path).Where(p => p.EndsWith(".png", StringComparison.Ordinal))
+            .ToDictionary(p => Path.GetFileName(p)[..Path.GetFileName(p).LastIndexOf('_')], p => p);
+        Assert.Equal(T44Golden.Keys.Order(StringComparer.Ordinal), maps.Keys.Order(StringComparer.Ordinal));
+        var failures = new List<string>();
+        foreach (var (name, path) in maps.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            long sum = 0, sq = 0;
-            foreach (var v in loaded.Image[c])
+            var actual = PixelSums(path, out var max);
+            output.WriteLine($"        [\"{name}\"] = [{string.Join(", ", actual.Select(a => $"({a.Sum}, {a.Squares})"))}],");
+            var expected = T44Golden[name];
+            if (actual.Length != expected.Length)
             {
-                var q = (int)MathF.Round(v * max);
-                sum += q;
-                sq += (long)q * q;
-                bytes.AddRange(BitConverter.GetBytes(q));
+                failures.Add($"{name}: {actual.Length} channels, expected {expected.Length}");
+                continue;
             }
-            stats.Add($"c{c} sum {sum} sq {sq}");
+            for (var c = 0; c < actual.Length; c++)
+            {
+                long dSum = Math.Abs(actual[c].Sum - expected[c].Sum), dSquares = Math.Abs(actual[c].Squares - expected[c].Squares);
+                if (dSum > GoldenTexels || dSquares > GoldenTexels * (2L * max + 1))
+                    failures.Add($"{name} channel {c}: sum off by {dSum}, squares by {dSquares}");
+            }
         }
-        var decoded = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.ToArray()))[..16];
-        var file = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))[..16];
-        return $"{Path.GetFileName(path)} depth {loaded.BitDepth} file {file} decoded {decoded} {string.Join("; ", stats)}";
+        Assert.True(failures.Count == 0, string.Join("; ", failures));
     }
 
     [Fact]
