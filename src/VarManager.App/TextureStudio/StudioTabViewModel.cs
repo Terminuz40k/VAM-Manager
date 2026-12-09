@@ -101,6 +101,8 @@ public abstract class StudioTabViewModel : ObservableObject
     private string? _reviewSheetPath;
     private ImageSource? _reviewSheet;
     private bool _suspended;
+    private string? _outputFolder;
+    private int _generation;
 
     protected StudioTabViewModel(TextureStudioSectionViewModel studio, string key, string title)
     {
@@ -174,13 +176,24 @@ public abstract class StudioTabViewModel : ObservableObject
         private set => SetProperty(ref _jobJson, value);
     }
 
-    /// <summary>Where the tab's job writes: <c>TextureStaging\studio\&lt;tab&gt;</c>, under the output roots.</summary>
-    public string OutputFolder => Path.Combine(Studio.Paths.StudioFolder, Key);
+    /// <summary>
+    /// Where the tab's job writes: <c>TextureStaging\studio\&lt;tab&gt;\&lt;job hash&gt;</c>, under the output
+    /// roots. The hash is of the job itself (inputs and parameters), so one folder holds the runs of one
+    /// job and nothing else; null while no job can be built.
+    /// </summary>
+    public string? OutputFolder
+    {
+        get => _outputFolder;
+        private set => SetProperty(ref _outputFolder, value);
+    }
 
     /// <summary>Which review sheet a run of this job writes, for the empty review area.</summary>
     public abstract string ReviewSheetText { get; }
 
-    /// <summary>The newest review sheet in <see cref="OutputFolder"/>, or null before the first run.</summary>
+    /// <summary>
+    /// The newest review sheet in <see cref="OutputFolder"/>: a sheet a run of exactly this job wrote
+    /// (same inputs, same parameters), never one from another look or set. Null before the first run.
+    /// </summary>
     public string? ReviewSheetPath
     {
         get => _reviewSheetPath;
@@ -209,24 +222,71 @@ public abstract class StudioTabViewModel : ObservableObject
 
     public ICommand SaveJobCommand { get; }
 
+    /// <summary>The refresh in progress (or the last one, done); tests await it.</summary>
+    public Task Pending { get; private set; } = Task.CompletedTask;
+
     /// <summary>
     /// Builds the job again from the pickers, the DAZ scan and the tab's options: route, sources,
-    /// problems, job file and review sheet.
+    /// problems, job file and review sheet. The tab's state is taken on the calling (UI) thread; the
+    /// work that touches the disk (a folder's images, the job runner's checks, the review sheet) runs
+    /// through <see cref="TextureStudioSectionViewModel.Work"/>, off the UI thread. A refresh started
+    /// later wins over one still running.
     /// </summary>
     public void Refresh()
     {
         if (_suspended)
             return;
+        Pending = RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        var generation = ++_generation;
         var (available, routeText) = Route();
         IsRouteAvailable = available;
         RouteText = routeText;
 
+        var plan = Plan();
+        var tabFolder = Path.Combine(Studio.Paths.StudioFolder, Key);
+        var roots = Studio.Paths.Roots;
+        var patterns = ReviewSheetPatterns;
+        var draft = await Studio.Work.Run(() => Draft(plan, available, routeText, tabFolder, roots, patterns));
+        if (generation != _generation)
+            return;
+
+        Sources.Clear();
+        foreach (var row in draft.Sources)
+            Sources.Add(row);
+        Problems = draft.Problems;
+        Job = draft.Job;
+        JobJson = draft.Job?.ToJson() ?? "";
+        OutputFolder = draft.Job?.Output;
+        ReviewSheetPath = draft.ReviewSheet;
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    private sealed record StudioDraft(IReadOnlyList<StudioSourceRow> Sources, IReadOnlyList<string> Problems, JobFile? Job, string? ReviewSheet);
+
+    /// <summary>
+    /// Off the UI thread: builds the job from the plan, then puts it through the checks
+    /// <see cref="JobRunner.Run"/> makes before a handler starts (<see cref="JobRunner.Check"/>: type,
+    /// parameter names, inputs there, output not in an input's folder) and the output roots
+    /// (texture rule 2). A job that fails any of them is shown as a problem, never as a job.
+    /// </summary>
+    private static StudioDraft Draft(
+        Func<List<StudioSourceRow>, List<string>, JobFile?> plan,
+        bool available,
+        string routeText,
+        string tabFolder,
+        TextureOutputRoots roots,
+        IReadOnlyList<string> patterns)
+    {
         var sources = new List<StudioSourceRow>();
         var problems = new List<string>();
         JobFile? job = null;
         try
         {
-            job = Build(sources, problems);
+            job = plan(sources, problems);
         }
         catch (JobException e)
         {
@@ -238,19 +298,26 @@ public abstract class StudioTabViewModel : ObservableObject
             job = null;
         if (job is not null)
         {
-            job.Output = OutputFolder;
             job.Seed = 0;
+            job.Output = "";
+            job.Output = Path.Combine(tabFolder, JobHash(job));
+            try
+            {
+                roots.Check(job.Output);
+                JobRunner.Check(job, roots.Staging);
+            }
+            catch (Exception e) when (e is JobException or IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                problems.Add(e.Message);
+                job = null;
+            }
         }
-
-        Sources.Clear();
-        foreach (var row in sources)
-            Sources.Add(row);
-        Problems = problems;
-        Job = job;
-        JobJson = job?.ToJson() ?? "";
-        ReviewSheetPath = FindReviewSheet();
-        RelayCommand.RaiseCanExecuteChanged();
+        return new StudioDraft(sources, problems, job, job is null ? null : FindReviewSheet(job.Output, patterns));
     }
+
+    /// <summary>The first 8 hex digits of the SHA-256 of the job's text (without its output folder).</summary>
+    private static string JobHash(JobFile job) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(job.ToJson())))[..8];
 
     /// <summary>Runs <paramref name="change"/> without refreshing in between, then refreshes once.</summary>
     protected void Batch(Action change)
@@ -271,10 +338,13 @@ public abstract class StudioTabViewModel : ObservableObject
     protected abstract (bool Available, string Text) Route();
 
     /// <summary>
-    /// The job, without output or seed (the base fills them in), adding a row per input to
-    /// <paramref name="sources"/>; null with a reason in <paramref name="problems"/> when something is missing.
+    /// Takes what the job needs from the tab, the pickers and the DAZ scan (on the UI thread) and returns
+    /// the function that builds it (run off the UI thread, so it may read the disk but must not touch
+    /// the view model). That function returns the job without output or seed (the base fills them in),
+    /// adding a row per input to its sources list; null with a reason in its problems list when
+    /// something is missing.
     /// </summary>
-    protected abstract JobFile? Build(List<StudioSourceRow> sources, List<string> problems);
+    protected abstract Func<List<StudioSourceRow>, List<string>, JobFile?> Plan();
 
     /// <summary>File name patterns of the review sheets the job writes, best first (for example <c>*_review_*.png</c>).</summary>
     protected abstract IReadOnlyList<string> ReviewSheetPatterns { get; }
@@ -286,10 +356,12 @@ public abstract class StudioTabViewModel : ObservableObject
         return (files.Available, files.Text);
     }
 
+    /// <summary>The G2F figure and UV set from the DAZ scan now, for a <see cref="Plan"/> to capture.</summary>
+    protected G2fFiles G2f() => StudioDaz.G2f(Studio.DazScan);
+
     /// <summary>Adds the figure and UV set rows; returns their paths, or nulls when they're missing.</summary>
-    protected (string? Figure, string? UvSet) AddG2fSources(List<StudioSourceRow> sources)
+    protected static (string? Figure, string? UvSet) AddG2fSources(List<StudioSourceRow> sources, G2fFiles files)
     {
-        var files = StudioDaz.G2f(Studio.DazScan);
         sources.Add(files.Figure is { } f
             ? new StudioSourceRow("Figure (.dsf)", Path.GetFileName(f), f)
             : new StudioSourceRow("Figure (.dsf)", "Genesis2Female.dsf not found", null, IsMissing: true));
@@ -303,15 +375,15 @@ public abstract class StudioTabViewModel : ObservableObject
     protected static TextureSetMap? MapOf(TextureSetEntry? set, string zone, string map) =>
         set?.Maps.FirstOrDefault(m => m.Input is not null && m.Zone == zone && m.Map == map);
 
-    private string? FindReviewSheet()
+    private static string? FindReviewSheet(string outputFolder, IReadOnlyList<string> patterns)
     {
         try
         {
-            if (!Directory.Exists(OutputFolder))
+            if (!Directory.Exists(outputFolder))
                 return null;
-            foreach (var pattern in ReviewSheetPatterns)
+            foreach (var pattern in patterns)
             {
-                var newest = new DirectoryInfo(OutputFolder).EnumerateFiles(pattern, SearchOption.AllDirectories)
+                var newest = new DirectoryInfo(outputFolder).EnumerateFiles(pattern, SearchOption.AllDirectories)
                     .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
                 if (newest is not null)
                     return newest.FullName;

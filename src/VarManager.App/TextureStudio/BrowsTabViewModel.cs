@@ -37,8 +37,6 @@ public sealed class BrowsTabViewModel : StudioTabViewModel
     /// <summary>Selects an operation by id ("detect", "flow", "remove", "generate").</summary>
     public void SelectOperation(string id) => Operations.First(o => o.Id == id).IsSelected = true;
 
-    private bool NeedsNormal => Operation is Remove or Generate;
-
     public override string ReviewSheetText => Operation switch
     {
         Detect => "A run writes the brow overlay (face_brow_overlay): the brows found, with their spines.",
@@ -62,14 +60,23 @@ public sealed class BrowsTabViewModel : StudioTabViewModel
         Refresh();
     }
 
-    protected override JobFile? Build(List<StudioSourceRow> sources, List<string> problems)
+    protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
         var look = Studio.Look;
-        var (figure, uvSet) = AddG2fSources(sources);
+        var operation = Operation;
+        var g2f = G2f();
+        var cache = Studio.Paths.CacheFolder;
+        return (sources, problems) => Build(look, operation, g2f, cache, sources, problems);
+    }
+
+    private static JobFile? Build(TextureSetEntry? look, string operation, G2fFiles g2f, string cache, List<StudioSourceRow> sources, List<string> problems)
+    {
+        var needsNormal = operation is Remove or Generate;
+        var (figure, uvSet) = AddG2fSources(sources, g2f);
         var diffuse = MapOf(look, TextureSlots.Face, TextureSlots.Diffuse);
         sources.Add(StudioSourceRow.For("Face diffuse", diffuse, look?.Label));
         TextureSetMap? normal = null;
-        if (NeedsNormal)
+        if (needsNormal)
         {
             normal = MapOf(look, TextureSlots.Face, TextureSlots.Normal);
             sources.Add(StudioSourceRow.For("Face normal", normal, look?.Label));
@@ -82,7 +89,7 @@ public sealed class BrowsTabViewModel : StudioTabViewModel
         {
             if (diffuse is null)
                 problems.Add("The look has no face diffuse map; brows are found on it.");
-            if (NeedsNormal && normal is null)
+            if (needsNormal && normal is null)
                 problems.Add("The look has no face normal map to remove the brows from.");
             if (diffuse?.Width is { } d && normal?.Width is { } n && d != n)
                 problems.Add($"The face diffuse ({d} px) and normal map ({n} px) must be one size.");
@@ -90,19 +97,19 @@ public sealed class BrowsTabViewModel : StudioTabViewModel
         if (problems.Count > 0 || figure is null || uvSet is null)
             return null;
 
-        var parameters = new JsonObject { ["cache"] = Studio.Paths.CacheFolder };
-        var type = Operation switch
+        var parameters = new JsonObject { ["cache"] = cache };
+        var type = operation switch
         {
             Detect => BrowDetectJob.TypeName,
             Flow => BrowFlowJob.TypeName,
             _ => BrowRemoveJob.TypeName,
         };
         List<string> inputs = [figure, uvSet, diffuse!.Input!];
-        if (NeedsNormal)
+        if (needsNormal)
         {
             inputs.Add(normal!.Input!);
             parameters["roles"] = "diffuse,normal";
-            parameters["mode"] = Operation == Generate ? BrowRemoveJob.Generate : BrowRemoveJob.RemoveOnly;
+            parameters["mode"] = operation == Generate ? BrowRemoveJob.Generate : BrowRemoveJob.RemoveOnly;
         }
         return new JobFile { Type = type, Inputs = inputs, Parameters = parameters };
     }

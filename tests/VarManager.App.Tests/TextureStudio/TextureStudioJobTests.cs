@@ -1,4 +1,5 @@
 using VarManager.App.TextureStudio;
+using VarManager.Textures.Brows;
 using VarManager.Textures.Jobs;
 
 namespace VarManager.App.Tests.TextureStudio;
@@ -123,6 +124,30 @@ public class TextureStudioJobTests : IDisposable
         Assert.EndsWith("faceD.png", job.Inputs[2]);
         Assert.EndsWith("torsoD.png", job.Inputs[3]);
         Assert.Contains("Moss.Tan.1.var:/", job.Inputs[3]);
+    }
+
+    [Theory]
+    [InlineData(BrowsTabViewModel.Remove, BrowRemoveJob.RemoveOnly)]
+    [InlineData(BrowsTabViewModel.Generate, BrowRemoveJob.Generate)]
+    public void Remove_and_remove_and_regrow_set_the_brow_remove_mode(string operation, string mode)
+    {
+        var job = JobFile.Parse(Arrange(_fixture, "brows", operation).JobJson);
+
+        Assert.Equal(mode, job.Parameters["mode"]!.GetValue<string>());
+        Assert.Equal("diffuse,normal", job.Parameters["roles"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void The_neck_seam_takes_the_face_share_from_the_slider()
+    {
+        var view = (BodySwapTabViewModel)Arrange(_fixture, "body-swap", "seam");
+        Assert.Equal(0.7, JobFile.Parse(view.JobJson).Parameters["faceShare"]!.GetValue<double>());
+
+        view.FaceShare = 0.45;
+
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal(0.45, job.Parameters["faceShare"]!.GetValue<double>());
+        JobRunner.Check(job, _fixture.Data);
     }
 
     [Fact]

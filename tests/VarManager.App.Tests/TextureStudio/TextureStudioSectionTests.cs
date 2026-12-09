@@ -24,13 +24,13 @@ public class TextureStudioSectionTests : IDisposable
     }
 
     [Fact]
-    public void Body_sets_list_favorites_first_and_keep_them_after_a_reload()
+    public async Task Body_sets_list_favorites_first_and_keep_them_after_a_reload()
     {
         var tan = Studio.BodySets.Items.Single(i => i.Label == "Tan");
         tan.ToggleFavoriteCommand.Execute(null);
 
         Assert.Equal("Tan", Studio.BodySets.Items[0].Label);
-        Studio.Reload();
+        await Studio.ReloadAsync();
         Assert.Equal("Tan", Studio.BodySets.Items[0].Label);
         Assert.True(Studio.BodySets.Items[0].IsFavorite);
         Assert.True(_fixture.User.IsTextureSetFavorite(tan.Key));
@@ -69,12 +69,70 @@ public class TextureStudioSectionTests : IDisposable
     [Fact]
     public void Each_tab_shows_its_route_from_the_DAZ_scan()
     {
-        Assert.All(Studio.Tabs, t => Assert.True(t.IsRouteAvailable, t.RouteText));
+        Assert.All(Studio.Tabs, t => Assert.True(Show(t).IsRouteAvailable, t.RouteText));
 
         Studio.SetDazScan(null);
 
-        Assert.All(Studio.Tabs, t => Assert.False(t.IsRouteAvailable));
-        Assert.Contains("Looking for the DAZ files", Studio.BodySwap.RouteText);
+        Assert.All(Studio.Tabs, t => Assert.False(Show(t).IsRouteAvailable));
+        Assert.Contains("Looking for the DAZ files", Show(Studio.BodySwap).RouteText);
+    }
+
+    /// <summary>Selects a tab (which builds it again) and returns it.</summary>
+    private StudioTabViewModel Show(StudioTabViewModel tab)
+    {
+        Studio.SelectedTab = tab;
+        return tab;
+    }
+
+    [Fact]
+    public void A_pick_rebuilds_only_the_tab_on_screen_and_another_tab_when_it_is_selected()
+    {
+        Studio.SelectedTab = Studio.Cleanup;
+        _fixture.PickBoth();
+        Assert.True(Studio.Cleanup.CanBuild, Studio.Cleanup.ProblemsText);
+        Assert.False(Studio.Brows.CanBuild);
+
+        Studio.SelectedTab = Studio.Brows;
+
+        Assert.True(Studio.Brows.CanBuild, Studio.Brows.ProblemsText);
+    }
+
+    [Fact]
+    public void A_job_the_runner_would_refuse_is_a_problem_not_a_job()
+    {
+        // The skin folder is the studio folder itself: the convert output (studio\convert\...) would be
+        // inside an input's folder, which the job runner refuses (texture rule 1).
+        Studio.SelectedTab = Studio.Convert;
+        Studio.Convert.SourceFolder = SyntheticDaz.WriteSkin(_fixture.Paths.StudioFolder);
+        Studio.Convert.SelectRoute("v4");
+
+        Assert.False(Studio.Convert.CanBuild);
+        Assert.Equal("", Studio.Convert.JobJson);
+        Assert.Null(Studio.Convert.OutputFolder);
+        Assert.Contains("input's folder", Studio.Convert.ProblemsText);
+        Assert.False(Studio.Convert.SaveJobCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task The_catalog_and_the_tabs_are_built_off_the_calling_thread()
+    {
+        using var other = new StudioFixture();
+        using var gate = new ManualResetEventSlim();
+        var studio = new TextureStudioSectionViewModel(() => { gate.Wait(TimeSpan.FromSeconds(30)); return other.Sets; }, other.User,
+            (_, _) => Task.FromResult<ImageSource?>(null), other.Paths, work: StudioWork.Background);
+        studio.SetDazScan(other.Daz);
+
+        var reload = studio.ReloadAsync();
+        Assert.False(reload.IsCompleted);
+        Assert.True(studio.IsLoading);
+        gate.Set();
+        await reload;
+
+        Assert.False(studio.IsLoading);
+        studio.Looks.Selected = studio.Looks.Items.Single(i => i.Label == "Hana");
+        studio.SelectedTab = studio.Cleanup;
+        await studio.Cleanup.Pending;
+        Assert.True(studio.Cleanup.CanBuild, studio.Cleanup.ProblemsText);
     }
 
     [Fact]
@@ -88,6 +146,7 @@ public class TextureStudioSectionTests : IDisposable
 
         foreach (var tab in Studio.Tabs)
         {
+            Studio.SelectedTab = tab;
             Assert.False(tab.IsRouteAvailable);
             Assert.False(tab.CanBuild);
         }
@@ -203,8 +262,8 @@ public class TextureStudioSectionTests : IDisposable
         Assert.False(Studio.Cleanup.HasReviewSheet);
         Assert.Contains("face_blemish_overlay", Studio.Cleanup.ReviewSheetText.Replace("<tile>", "face", StringComparison.Ordinal));
 
-        Directory.CreateDirectory(Studio.Cleanup.OutputFolder);
-        var sheet = Path.Combine(Studio.Cleanup.OutputFolder, "face_blemish_overlay_0123ab.png");
+        Directory.CreateDirectory(Studio.Cleanup.OutputFolder!);
+        var sheet = Path.Combine(Studio.Cleanup.OutputFolder!, "face_blemish_overlay_0123ab.png");
         File.WriteAllBytes(sheet, StudioFixture.Grey(32, 0.5f));
         Studio.Cleanup.Refresh();
 
@@ -213,12 +272,35 @@ public class TextureStudioSectionTests : IDisposable
     }
 
     [Fact]
+    public void A_sheet_from_another_look_or_option_is_never_shown()
+    {
+        _fixture.PickBoth();
+        Studio.SelectedTab = Studio.Cleanup;
+        Studio.Cleanup.SelectTile("torso");
+        var hanaFolder = Studio.Cleanup.OutputFolder!;
+        Directory.CreateDirectory(hanaFolder);
+        File.WriteAllBytes(Path.Combine(hanaFolder, "torso_blemish_overlay_0123ab.png"), StudioFixture.Grey(32, 0.5f));
+        Studio.Cleanup.Refresh();
+        Assert.True(Studio.Cleanup.HasReviewSheet);
+
+        // Another look: another job, another folder; Hana's sheet stays out of it.
+        Studio.Looks.Selected = Studio.Looks.Items.Single(i => i.Label == "Tan");
+        Assert.NotEqual(hanaFolder, Studio.Cleanup.OutputFolder);
+        Assert.False(Studio.Cleanup.HasReviewSheet);
+
+        // Back to Hana: her sheet again.
+        Studio.Looks.Selected = Studio.Looks.Items.Single(i => i.Label == "Hana");
+        Assert.Equal(hanaFolder, Studio.Cleanup.OutputFolder);
+        Assert.True(Studio.Cleanup.HasReviewSheet);
+    }
+
+    [Fact]
     public void The_library_changing_rebuilds_the_sets_when_the_screen_shows()
     {
         var builds = 0;
         using var other = new StudioFixture();
         var studio = new TextureStudioSectionViewModel(() => { builds++; return other.Sets; }, other.User,
-            (_, _) => Task.FromResult<ImageSource?>(null), other.Paths);
+            (_, _) => Task.FromResult<ImageSource?>(null), other.Paths, work: StudioWork.Inline);
         Assert.Equal(0, builds);
 
         studio.OnActivated();

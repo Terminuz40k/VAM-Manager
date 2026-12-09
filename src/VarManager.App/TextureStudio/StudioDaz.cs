@@ -24,10 +24,14 @@ public static class StudioDaz
         var route = scan.Route(G2fRouteId);
         if (route is null)
             return new G2fFiles(false, "The DAZ requirements list has no G2F route.", null, null);
-        var figure = route.Files.FirstOrDefault(f => f.File.Path.EndsWith(FigureFile, StringComparison.OrdinalIgnoreCase))?.FoundAt;
-        var uvSet = route.Files.FirstOrDefault(f => f.File.Path.EndsWith(BaseUvSetFile, StringComparison.OrdinalIgnoreCase))?.FoundAt;
+        var figure = route.Files.FirstOrDefault(f => IsFile(f.File.Path, FigureFile))?.FoundAt;
+        var uvSet = route.Files.FirstOrDefault(f => IsFile(f.File.Path, BaseUvSetFile))?.FoundAt;
         return route.Available && figure is not null && uvSet is not null
             ? new G2fFiles(true, "Available: the G2F figure and its Base Female UV set were found.", figure, uvSet)
             : new G2fFiles(false, $"Not available: {route.Describe()}. Drop the files into the DAZ files folder or set the DAZ library in Settings.", figure, uvSet);
     }
+
+    /// <summary>True when the path's file name is exactly <paramref name="fileName"/> (case ignored), so "Old Base Female.dsf" doesn't count.</summary>
+    internal static bool IsFile(string path, string fileName) =>
+        string.Equals(StudioSourceRow.FileName(path), fileName, StringComparison.OrdinalIgnoreCase);
 }

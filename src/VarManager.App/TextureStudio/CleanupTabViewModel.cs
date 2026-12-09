@@ -37,12 +37,19 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     protected override (bool Available, string Text) Route() => G2fRoute();
 
-    protected override JobFile? Build(List<StudioSourceRow> sources, List<string> problems)
+    protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
         var look = Studio.Look;
         var tile = Tile;
+        var g2f = G2f();
+        var cache = Studio.Paths.CacheFolder;
+        return (sources, problems) => Build(look, tile, g2f, cache, sources, problems);
+    }
+
+    private static JobFile? Build(TextureSetEntry? look, string tile, G2fFiles g2f, string cache, List<StudioSourceRow> sources, List<string> problems)
+    {
         var diffuse = MapOf(look, tile, TextureSlots.Diffuse);
-        var (figure, uvSet) = AddG2fSources(sources);
+        var (figure, uvSet) = AddG2fSources(sources, g2f);
         sources.Add(StudioSourceRow.For($"{char.ToUpperInvariant(tile[0])}{tile[1..]} diffuse", diffuse, look?.Label));
         if (look is null)
             problems.Add("Pick a look to clean.");
@@ -58,7 +65,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             Parameters = new JsonObject
             {
                 ["tile"] = tile,
-                ["cache"] = Studio.Paths.CacheFolder,
+                ["cache"] = cache,
             },
         };
     }

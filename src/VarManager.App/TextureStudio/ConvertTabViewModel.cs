@@ -50,7 +50,10 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
         set
         {
             if (SetProperty(ref _sourceFolder, value?.Trim().Trim('"') ?? ""))
+            {
+                OnPropertyChanged(nameof(OutputName));
                 Refresh();
+            }
         }
     }
 
@@ -161,31 +164,44 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
     protected override (bool Available, string Text) Route() =>
         _selectedRoute is null ? (false, "Pick a route.") : (_selectedRoute.Available, _selectedRoute.Text);
 
-    protected override JobFile? Build(List<StudioSourceRow> sources, List<string> problems)
+    protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
-        OnPropertyChanged(nameof(OutputName));
         var route = _selectedRoute;
+        var folder = _sourceFolder;
+        var needsUvSet = NeedsUvSet;
+        var uvSet = _selectedUvSet;
+        var scan = Studio.DazScan;
+        var resolution = _resolution;
+        var name = OutputName;
+        var cache = Studio.Paths.CacheFolder;
+        // The folder is read (its images assigned to maps) off the UI thread, with the rest of the build.
+        return (sources, problems) => Build(route, folder, needsUvSet, uvSet, scan, resolution, name, cache, sources, problems);
+    }
+
+    private static JobFile? Build(ConvertRouteItem? route, string sourceFolder, bool needsUvSet, DazUvSet? uvSet, DazLibraryScan? scan,
+        int resolution, string name, string cache, List<StudioSourceRow> sources, List<string> problems)
+    {
         var table = route is null ? null : RouteRegistry.TilesFor(route.Id);
         if (route is null || table is null)
         {
             problems.Add("Pick the route the skin was made for.");
             return null;
         }
-        if (_sourceFolder.Length == 0)
+        if (sourceFolder.Length == 0)
         {
             problems.Add("Choose the folder with the skin's images.");
             return null;
         }
-        if (!Directory.Exists(_sourceFolder))
+        if (!Directory.Exists(sourceFolder))
         {
-            problems.Add($"The folder \"{_sourceFolder}\" doesn't exist.");
+            problems.Add($"The folder \"{sourceFolder}\" doesn't exist.");
             return null;
         }
 
         SourceMapAssignment assignment;
         try
         {
-            assignment = SourceMapAssigner.AssignFolder(table, _sourceFolder);
+            assignment = SourceMapAssigner.AssignFolder(table, sourceFolder);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -211,8 +227,7 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
             else
                 sources.Add(new StudioSourceRow("Note", issue.Message));
         }
-        var scan = Studio.DazScan;
-        if (NeedsUvSet && _selectedUvSet is null)
+        if (needsUvSet && uvSet is null)
             problems.Add("Pick the character's UV set the skin was painted on.");
         if (!route.Available || scan is null || problems.Count > 0)
             return null;
@@ -223,12 +238,12 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
             ["maps"] = string.Join(",", assigned.Select(a => a.Map)),
             ["types"] = string.Join(",", assigned.Select(a => SkinMaps.Name(a.Type))),
             ["daz"] = new JsonArray([.. scan.Roots.Select(r => (JsonNode)JsonValue.Create(r)!)]),
-            ["resolution"] = _resolution,
-            ["name"] = OutputName,
-            ["cache"] = Studio.Paths.CacheFolder,
+            ["resolution"] = resolution,
+            ["name"] = name,
+            ["cache"] = cache,
         };
-        if (NeedsUvSet)
-            parameters["uvSet"] = _selectedUvSet!.Path;
+        if (needsUvSet)
+            parameters["uvSet"] = uvSet!.Path;
         return new JobFile
         {
             Type = ConvertJob.TypeName,

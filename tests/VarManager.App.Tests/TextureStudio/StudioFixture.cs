@@ -61,9 +61,10 @@ internal sealed class StudioFixture : IDisposable
         DazRoot = dazRoot ?? SyntheticDaz.Write(_temp.Combine("DAZ"));
         Daz = DazLibraryScanner.Scan(DazRoot);
         Paths = TextureStudioPaths.ForDataFolder(Data);
-        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths);
+        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, work: StudioWork.Inline);
         Studio.SetDazScan(Daz);
-        Studio.Reload();
+        // Inline work: the reload and every tab refresh finish before the call returns.
+        Studio.ReloadAsync().GetAwaiter().GetResult();
     }
 
     public string Data { get; }

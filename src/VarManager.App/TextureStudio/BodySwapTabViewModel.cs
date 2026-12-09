@@ -90,13 +90,25 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         Refresh();
     }
 
-    protected override JobFile? Build(List<StudioSourceRow> sources, List<string> problems) =>
-        IsToneStep ? BuildTone(sources, problems) : BuildSeam(sources, problems);
-
-    private JobFile? BuildTone(List<StudioSourceRow> sources, List<string> problems)
+    protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
         var look = Studio.Look;
         var body = Studio.BodySet;
+        var g2f = G2f();
+        var cache = Studio.Paths.CacheFolder;
+        if (IsSeamStep)
+        {
+            var faceShare = _faceShare;
+            return (sources, problems) => BuildSeam(look, body, g2f, faceShare, cache, sources, problems);
+        }
+        var spatial = Modes.First(m => m.IsSelected).Id == "spatial";
+        var strength = _strength;
+        return (sources, problems) => BuildTone(look, body, g2f, spatial, strength, cache, sources, problems);
+    }
+
+    private static JobFile? BuildTone(TextureSetEntry? look, TextureSetEntry? body, G2fFiles g2f, bool spatial, double strength, string cache,
+        List<StudioSourceRow> sources, List<string> problems)
+    {
         if (look is null)
             problems.Add("Pick a look: its skin tone is kept.");
         if (body is null)
@@ -125,9 +137,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             sources.Add(StudioSourceRow.For($"New {tile} diffuse", incoming, body?.Label));
         if (look is not null && body is not null && tiles.Count == 0)
             problems.Add("The look and the body set have no body tile (torso, limbs, genitals) with a diffuse map in common.");
-        var (figure, uvSet) = AddG2fSources(sources);
+        var (figure, uvSet) = AddG2fSources(sources, g2f);
 
-        var spatial = Modes.First(m => m.IsSelected).Id == "spatial";
         if (spatial)
         {
             foreach (var (tile, original, incoming) in tiles)
@@ -142,8 +153,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         var parameters = new JsonObject
         {
             ["tiles"] = string.Join(",", tiles.Select(t => t.Tile)),
-            ["strength"] = _strength,
-            ["cache"] = Studio.Paths.CacheFolder,
+            ["strength"] = strength,
+            ["cache"] = cache,
         };
         if (spatial)
             parameters["mode"] = "spatial";
@@ -155,15 +166,14 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         };
     }
 
-    private JobFile? BuildSeam(List<StudioSourceRow> sources, List<string> problems)
+    private static JobFile? BuildSeam(TextureSetEntry? look, TextureSetEntry? body, G2fFiles g2f, double faceShare, string cache,
+        List<StudioSourceRow> sources, List<string> problems)
     {
-        var look = Studio.Look;
-        var body = Studio.BodySet;
         if (look is null)
             problems.Add("Pick a look: its face is kept.");
         if (body is null)
             problems.Add("Pick a body set: its torso meets the look's face.");
-        var (figure, uvSet) = AddG2fSources(sources);
+        var (figure, uvSet) = AddG2fSources(sources, g2f);
 
         // Diffuse is required; specular and gloss go along when both sets have them (texture rule 6).
         var pairs = new List<(string Map, TextureSetMap Face, TextureSetMap Torso)>();
@@ -207,9 +217,9 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             Parameters = new JsonObject
             {
                 ["maps"] = string.Join(",", pairs.Select(p => p.Map)),
-                ["faceShare"] = _faceShare,
+                ["faceShare"] = faceShare,
                 ["strip"] = true,
-                ["cache"] = Studio.Paths.CacheFolder,
+                ["cache"] = cache,
             },
         };
     }
