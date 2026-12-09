@@ -256,6 +256,19 @@ public class PubicHairDetectionTests(Xunit.Abstractions.ITestOutputHelper output
     }
 
     [Fact]
+    public void Seam_FaintHairAlone_GetsNothingFromTheSeam()
+    {
+        // Faint hair on B at the seam and no hair on A: the seam adds nothing on B (it needs hair on the far side within reach).
+        var (a, b, links) = TwoTiles(0f, 0.17f);
+        var alone = PubicHairDetector.Detect([a, b]);
+        var joined = PubicHairDetector.Detect([a, b], links);
+        output.WriteLine($"B without links {alone.Tiles[1].MaskTexels}, with {joined.Tiles[1].MaskTexels}, seam texels {joined.Tiles[1].SeamTexels}");
+        Assert.Equal(0, joined.Tiles[0].MaskTexels);
+        Assert.Equal(0, joined.Tiles[1].SeamTexels);
+        Assert.Equal(alone.Tiles[1].Mask, joined.Tiles[1].Mask);
+    }
+
+    [Fact]
     public void Seam_PartsTooSmallAlone_PassTheAreaCutTogether()
     {
         // Small strong patches on both sides of the seam, each under the area cut, together over it.
@@ -273,6 +286,30 @@ public class PubicHairDetectionTests(Xunit.Abstractions.ITestOutputHelper output
         Assert.Contains(joined.Regions, r => r.TileCount == 2);
         Assert.Empty(alone.Regions);
         Assert.True(alone.Tiles.Sum(t => t.MaskTexels) < joined.Tiles.Sum(t => t.MaskTexels));
+    }
+
+    [Fact]
+    public void NormalMap_NeverLowersTheScore_OfStrongDiffuseHair()
+    {
+        // Dense dark hair in the diffuse, a flat normal map (no relief): the normal score is about 0, so
+        // a blend alone would pull the score down; the score must stay the diffuse's, texel for texel.
+        var (island, search) = Masks();
+        var painted = BlemishDetectionTests.Skin(Size);
+        HairPainter.Paint(painted, Hair(), seed: 5);
+        var flat = new PlanarImage(Size, Size, 2);
+        var diffuseOnly = PubicHairDetector.Detect([Tile(painted, island, search)]).Tiles[0];
+        var withNormal = PubicHairDetector.Detect([Tile(painted, island, search, slopes: flat)]).Tiles[0];
+        var high = 0;
+        for (var i = 0; i < diffuseOnly.Score.Length; i++)
+        {
+            if (diffuseOnly.Score[i] < 0.6f)
+                continue;
+            high++;
+            Assert.Equal(diffuseOnly.Score[i], withNormal.Score[i]);
+        }
+        output.WriteLine($"{high} texels with a diffuse score of 0.6 or more");
+        Assert.True(high > 5000);
+        Assert.Equal(diffuseOnly.Mask, withNormal.Mask);
     }
 
     [Fact]

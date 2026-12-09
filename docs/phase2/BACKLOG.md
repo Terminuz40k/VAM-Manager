@@ -423,6 +423,7 @@ Acceptance criteria:
 - [x] Mask spans both tiles where the hair crosses the seam
 
 As built: job `pubic-detect` (SPEC 8.4 "As built"); `threshold` is the slider. The samples have stubble and faint hair, not full pubic hair, so painted strands on the real skins are the coverage check. The genitals tile waits for open check O7 (no UV data or masks yet): the job does the torso, and the seam crossing is checked on the torso's own hip seam with the multi-tile seam handling the genitals tile will use. Blonde hair on tanned skin is not found (darkness-based).
+Re-check the torso|genitals seam crossing on real skins when the genitals tile arrives (T11-8, open check O7).
 
 ### T7-4 Clean command
 
