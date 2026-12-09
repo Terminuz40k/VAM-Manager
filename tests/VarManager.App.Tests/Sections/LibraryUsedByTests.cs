@@ -135,6 +135,28 @@ public class LibraryUsedByTests
     }
 
     [Fact]
+    public void Sorted_by_used_by_the_list_re_sorts_when_the_switch_or_a_recount_changes_counts()
+    {
+        _state.AllVersions = true;
+        var vm = Create(Library(
+            Rec(Addon, "Weaver.Hat.1"),
+            Rec(Archive, "Kestrel.OldA.1", deps: ["Weaver.Hat.1"], location: PackageLocation.Archive),
+            Rec(Archive, "Kestrel.OldB.1", deps: ["Weaver.Hat.1"], location: PackageLocation.Archive)));
+        vm.SortBy(LibrarySectionViewModel.UsedByColumn);
+        Assert.Equal(["Weaver.Dress.3", "Weaver.Dress.2"], vm.Rows.Take(2).Select(r => r.Record.FullName));
+
+        // With archived and kept users the hat (2) passes the older dress (1).
+        vm.UsedByIncludesStored = true;
+        Assert.Equal(["Weaver.Dress.3", "Weaver.Hat.1", "Weaver.Dress.2"], vm.Rows.Take(3).Select(r => r.Record.FullName));
+
+        // Your own scenes read later put the hat on top.
+        _own = new OwnContentIndex(Enumerable.Range(0, 6)
+            .Select(i => new OwnContentFile { Path = $@"C:\VaM\Saves\scene\Hat{i}.json", References = ["Weaver.Hat.1"] }));
+        vm.RecountUsedBy();
+        Assert.Equal("Weaver.Hat.1", vm.Rows[0].Record.FullName);
+    }
+
+    [Fact]
     public void Counts_update_after_a_refresh()
     {
         var vm = Create();

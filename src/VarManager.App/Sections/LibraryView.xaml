@@ -779,7 +779,7 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <!-- D18-6: how many packages and own files use it; the most used first on the first click. -->
-                <DataGridTextColumn Header="Used by" Binding="{Binding UsedByText}" SortMemberPath="usedby" Width="90" MinWidth="70"
+                <DataGridTextColumn Header="Used by" Binding="{Binding UsedByText}" SortMemberPath="usedby" Width="104" MinWidth="84"
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>

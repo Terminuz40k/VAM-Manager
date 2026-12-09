@@ -75,10 +75,12 @@ public sealed class DependentsIndex
                      .Where(r => r.Location != PackageLocation.Inbox && !r.IsReupload)
                      .GroupBy(Key, StringComparer.OrdinalIgnoreCase))
         {
-            var installed = group.Where(r => r.Location == PackageLocation.AddonPackages).ToList();
-            var chosen = installed.Count > 0
-                ? installed
-                : [group.OrderBy(r => r.Location == PackageLocation.Keep ? 0 : 1).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).First()];
+            // An unreadable file satisfies nothing: a readable stored copy stands in for an unreadable installed one.
+            var readable = group.Where(r => !r.Unreadable).ToList();
+            var installed = readable.Where(r => r.Location == PackageLocation.AddonPackages).ToList();
+            var chosen = installed.Count > 0 ? installed
+                : readable.Count > 0 ? [readable.OrderBy(r => r.Location == PackageLocation.Keep ? 0 : 1).ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).First()]
+                : [];
             foreach (var record in chosen)
             {
                 originals[record.Path] = record;

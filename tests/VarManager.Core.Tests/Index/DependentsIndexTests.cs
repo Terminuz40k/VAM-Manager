@@ -12,6 +12,7 @@ public class DependentsIndexTests : IDisposable
     private const string Addon = @"C:\VaM\AddonPackages\";
     private const string Archive = @"D:\Archive\";
     private const string Keep = @"D:\Keep\";
+    private const string Inbox = @"D:\Inbox\";
 
     private readonly TempDirectory _temp = new();
     private readonly ITestOutputHelper _output;
@@ -190,6 +191,59 @@ public class DependentsIndexTests : IDisposable
     }
 
     [Fact]
+    public void The_switch_leaves_out_the_inbox_and_archived_re_uploads()
+    {
+        var index = new PackageIndex(
+        [
+            Rec(Addon, "Hair.H.1"),
+            Rec(Archive, "Look.Archived.1", deps: ["Hair.H.1"]),
+            Rec(Inbox, "Look.Arriving.1", deps: ["Hair.H.latest"]),
+            Rec(Archive + @"Look\_reuploads\2026-01-02\", "Look.Reupload.1", deps: ["Hair.H.1"]),
+        ]);
+        Assert.True(index.ByFullName("Look.Reupload.1").Single().IsReupload);
+
+        var dependents = new DependentsIndex(index);
+
+        Assert.Equal(["Look.Archived.1"], dependents.For(index.ByFullName("Hair.H.1").Single(), true).Select(d => d.Name));
+    }
+
+    [Fact]
+    public void A_package_installed_and_archived_counts_once_as_the_installed_copy()
+    {
+        var index = new PackageIndex(
+        [
+            Rec(Addon, "Hair.H.1"),
+            // The archive copy sorts first by path; the installed copy is still the one listed.
+            Rec(Archive, "Look.Both.1", deps: ["Hair.H.1"]),
+            Rec(Addon, "Look.Both.1", deps: ["Hair.H.1"]),
+            Rec(Keep, "Look.Both.1", deps: ["Hair.H.1"]),
+        ]);
+
+        var dependents = new DependentsIndex(index);
+
+        var user = Assert.Single(dependents.For(index.ByFullName("Hair.H.1").Single(), true));
+        Assert.Equal(PackageLocation.AddonPackages, user.Package!.Location);
+        Assert.Equal(1, dependents.Count(index.ByFullName("Hair.H.1").Single(), true));
+    }
+
+    [Fact]
+    public void A_readable_stored_copy_stands_in_for_an_unreadable_installed_one()
+    {
+        var index = new PackageIndex(
+        [
+            Rec(Addon, "Hair.H.1"),
+            Rec(Addon, "Look.Broken.1") with { Unreadable = true },
+            Rec(Archive, "Look.Broken.1", deps: ["Hair.H.1"]),
+        ]);
+
+        var dependents = new DependentsIndex(index);
+
+        Assert.Equal(0, dependents.Count(index.ByFullName("Hair.H.1").Single(), false));
+        var user = Assert.Single(dependents.For(index.ByFullName("Hair.H.1").Single(), true));
+        Assert.Equal(PackageLocation.Archive, user.Package!.Location);
+    }
+
+    [Fact]
     public void Ten_thousand_packages_count_in_one_pass()
     {
         var records = new List<IndexRecord>();
@@ -218,7 +272,10 @@ public class DependentsIndexTests : IDisposable
         return new IndexRecord
         {
             Path = $"{folder}{fullName}.var",
-            Location = folder == Addon ? PackageLocation.AddonPackages : folder == Keep ? PackageLocation.Keep : PackageLocation.Archive,
+            Location = folder == Addon ? PackageLocation.AddonPackages
+                : folder == Keep ? PackageLocation.Keep
+                : folder == Inbox ? PackageLocation.Inbox
+                : PackageLocation.Archive,
             FullName = fullName,
             Creator = parts[0],
             Package = parts[1],
