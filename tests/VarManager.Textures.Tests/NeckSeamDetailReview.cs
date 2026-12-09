@@ -24,7 +24,8 @@ namespace VarManager.Textures.Tests;
 /// The [SamplesFact] checks the criteria; with VM_REVIEW set it also writes the seam strips
 /// (relit for the normal maps) to out/review/T6-2/ (or VM_REVIEW_OUT/T6-2).
 /// </summary>
-public class NeckSeamDetailReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class NeckSeamDetailReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NeckSeamDetailReview>>
 {
     private const int Resolution = 4096;
     private const double MaxRatioOff = 0.15;
