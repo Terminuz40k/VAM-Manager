@@ -1319,9 +1319,9 @@ Acceptance criteria:
 Extend used-by (D3-3): a sortable "Used by" count column in list mode and a tile badge; the list split into looks, scenes, other packages and your own content (D9-1); a switch to include archived and kept packages; "Select all" stages them for an action.
 
 Acceptance criteria:
-- [ ] A clothing package used by 14 looks and scenes shows 14, with each one listed
-- [ ] Counts follow `.latest`, `minN` and exact references the same way as the dependency graph
-- [ ] Counts update after a refresh
+- [x] A clothing package used by 14 looks and scenes shows 14, with each one listed
+- [x] Counts follow `.latest`, `minN` and exact references the same way as the dependency graph
+- [x] Counts update after a refresh
 
 ### U2: UI refresh from the Figma concept
 

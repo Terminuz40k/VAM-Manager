@@ -385,9 +385,31 @@
                 </Border>
             </StackPanel>
 
-            <TextBlock Text="{Binding UsedByHeader}" Style="{StaticResource PaneHeader}" />
-            <ItemsControl ItemsSource="{Binding UsedBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-            <TextBlock Margin="0,4,0,0" Text="{Binding UsedByMore}" Style="{StaticResource PaneText}" FontSize="12" />
+            <!-- D18-6: who uses it, split by kind; the switch adds archived and kept packages. -->
+            <DockPanel Margin="0,18,0,6">
+                <Button DockPanel.Dock="Right" Padding="10,2" VerticalAlignment="Center" Content="{Binding SelectUsersText}"
+                        Command="{Binding SelectUsersCommand}"
+                        Visibility="{Binding CanSelectUsers, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="Select the packages that use this one, so you can act on them. Nothing changes until you stage an action and apply it on the Pending screen." />
+                <TextBlock Text="{Binding UsedByHeader}" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+            <CheckBox Margin="0,0,0,4" Content="Include archived and kept packages"
+                      IsChecked="{Binding Actions.UsedByIncludesStored, Mode=TwoWay}"
+                      Visibility="{Binding HasUsedBySwitch, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Count packages in the archive and the Keep folder as users too, as if they were installed. Also changes the Used by column and tile badges." />
+            <ItemsControl ItemsSource="{Binding UsedByGroups}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type sections:UsedByGroupViewModel}">
+                        <StackPanel Margin="0,6,0,0">
+                            <TextBlock Text="{Binding Header}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <ItemsControl Margin="0,2,0,0" ItemsSource="{Binding Items}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                            <TextBlock Margin="0,2,0,0" Text="{Binding More}" Style="{StaticResource PaneText}" FontSize="12" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -330,6 +330,33 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>Sort key: OK first, then by missing count, unreadable last.</summary>
     public int DependencyRank { get; }
 
+    private int _usedByCount;
+
+    /// <summary>
+    /// How many packages and own files use this one directly (D18-6), counted once per index load
+    /// by the Library; with the detail pane's switch on, archived and kept packages count too.
+    /// </summary>
+    public int UsedByCount
+    {
+        get => _usedByCount;
+        set
+        {
+            if (!SetProperty(ref _usedByCount, value))
+                return;
+            OnPropertyChanged(nameof(UsedByText));
+            OnPropertyChanged(nameof(IsUsed));
+            OnPropertyChanged(nameof(UsedByBadgeText));
+        }
+    }
+
+    public bool IsUsed => _usedByCount > 0;
+
+    /// <summary>"14" for the list column; empty when nothing uses it.</summary>
+    public string UsedByText => _usedByCount == 0 ? "" : _usedByCount.ToString("N0");
+
+    /// <summary>"Used by 14", for the tile badge.</summary>
+    public string UsedByBadgeText => $"Used by {_usedByCount:N0}";
+
     /// <summary>The unreadable reason or the full name, then the note (D16-2), for the tooltip.</summary>
     public string ToolTip
     {

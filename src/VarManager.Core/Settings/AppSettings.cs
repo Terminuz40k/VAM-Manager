@@ -139,6 +139,12 @@ public sealed class ListViewState
 
     /// <summary>One row per file (every version) instead of one per package (D14-1); false by default.</summary>
     public bool AllVersions { get; set; }
+
+    /// <summary>
+    /// Used-by counts and lists include packages in the archive and Keep folder, not only
+    /// installed ones (D18-6); false by default, which is what used-by meant before.
+    /// </summary>
+    public bool UsedByIncludesStored { get; set; }
 }
 
 /// <summary>Restore bounds of the main window, in device-independent pixels.</summary>

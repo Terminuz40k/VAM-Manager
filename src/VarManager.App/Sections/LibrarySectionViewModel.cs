@@ -6,6 +6,7 @@ using VarManager.App.Selection;
 using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
 using VarManager.Core.Index;
+using VarManager.Core.OwnContent;
 using VarManager.Core.Security;
 using VarManager.Core.Settings;
 using VarManager.Core.Shared;
@@ -41,6 +42,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string RatingColumn = "rating";
     public const string NoteColumn = "note";
     public const string SecurityColumn = "security";
+    public const string UsedByColumn = "usedby";
 
     public const string GridMode = "grid";
     public const string ListMode = "list";
@@ -87,6 +89,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private List<PackageRowViewModel> _all = [];
     private List<PackageRowViewModel> _sorted = [];
     private DependencyGraph _graph = new(new PackageIndex());
+    private PackageIndex _index = new();
+    private DependentsIndex _dependents = DependentsIndex.Empty;
     private IReadOnlyList<FolderNodeViewModel> _folderTree = [];
     private Dictionary<string, FolderNodeViewModel> _folderNodes = new(StringComparer.OrdinalIgnoreCase);
     private string _searchText = "";
@@ -960,6 +964,101 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// <summary>The presets the plugin made for a package (P4-4), as full paths; read when the rows are built. Set by the app.</summary>
     public Func<IndexRecord, IReadOnlyList<string>>? GeneratedPresets { get; set; }
 
+    /// <summary>Your own scenes and presets (D9-1), whose references count as uses (D18-6); null counts none. Set by the app.</summary>
+    public Func<OwnContentIndex?>? OwnContent { get; set; }
+
+    /// <summary>For the Looks section: selects packages it doesn't list in the Library instead (D18-6).</summary>
+    public Action<IReadOnlyList<IndexRecord>>? SelectInLibrary { get; set; }
+
+    /// <summary>Who uses each package (D18-6), built once per <see cref="Load"/> and on <see cref="RecountUsedBy"/>.</summary>
+    public DependentsIndex Dependents => _dependents;
+
+    /// <summary>
+    /// Used-by counts and lists include archived and kept packages (D18-6); the switch in the
+    /// detail pane, remembered. Changing it recounts every row and redraws the pane.
+    /// </summary>
+    public bool UsedByIncludesStored
+    {
+        get => _state.UsedByIncludesStored;
+        set
+        {
+            if (value == _state.UsedByIncludesStored)
+                return;
+            _state.UsedByIncludesStored = value;
+            OnPropertyChanged();
+            UpdateUsedByCounts();
+            UpdateDetail(force: true);
+        }
+    }
+
+    /// <summary>
+    /// Builds the used-by counts again from the current index and own content, for when your own
+    /// content was read again after the packages (the same Refresh).
+    /// </summary>
+    public void RecountUsedBy()
+    {
+        BuildDependents();
+        UpdateUsedByCounts();
+        UpdateDetail(force: true);
+    }
+
+    private void BuildDependents() =>
+        _dependents = new DependentsIndex(_index, _graph, OwnContent?.Invoke(), _looks is { } looks ? r => looks(r).IsLook : null);
+
+    /// <summary>Puts each row's count in place; re-sorts when the list is sorted by it.</summary>
+    private void UpdateUsedByCounts()
+    {
+        var stored = UsedByIncludesStored;
+        foreach (var row in _all)
+            row.UsedByCount = _dependents.Count(row.Record, stored);
+        if (Text.Equals(SortColumn, UsedByColumn))
+            Apply();
+    }
+
+    /// <summary>
+    /// Selects these packages (the used-by list's "Select all", D18-6) so the usual actions apply
+    /// to them; nothing is staged. Search, filters and the chosen folder are cleared first when
+    /// they hide any, and every version is listed when one isn't its package's newest.
+    /// </summary>
+    public void SelectPackages(IReadOnlyList<IndexRecord> records)
+    {
+        var byPath = new Dictionary<string, PackageRowViewModel>(Text);
+        foreach (var row in _all)
+            byPath.TryAdd(row.Path, row);
+        var wanted = new List<PackageRowViewModel>();
+        var unlisted = new List<IndexRecord>();
+        foreach (var record in records)
+        {
+            if (byPath.TryGetValue(record.Path, out var row)
+                || (row = _all.FirstOrDefault(r => record.FullName is not null && Text.Equals(r.Record.FullName, record.FullName))) is not null)
+                wanted.Add(row);
+            else
+                unlisted.Add(record);
+        }
+        if (unlisted.Count > 0 && SelectInLibrary is { } library)
+        {
+            Navigate(SectionKey);
+            library(records);
+            return;
+        }
+        if (wanted.Count == 0)
+            return;
+        if (!wanted.All(Rows.ToHashSet().Contains))
+        {
+            ClearAll();
+            if (wanted.Any(r => r.IsKept && !r.IsInstalled))
+                ShowKept = true;
+            if (!wanted.All(Rows.ToHashSet().Contains))
+                AllVersions = true;
+        }
+        var shown = Rows.ToHashSet();
+        var selected = wanted.Where(shown.Contains).Distinct().ToList();
+        if (selected.Count == 0)
+            return;
+        Selection.SelectOnly(selected);
+        RevealRequested?.Invoke(this, selected[0]);
+    }
+
     public ICommand DebloatCommand { get; }
 
     public ICommand RestoreOriginalCommand { get; }
@@ -1650,6 +1749,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     {
         var selectedPaths = new HashSet<string>(Selection.SelectedItems.Select(r => r.Path), Text);
         var graph = _graph = new DependencyGraph(index);
+        _index = index;
+        BuildDependents();
         var root = _addonPackagesRoot();
         var collections = _user?.CollectionsByPackage();
         _all = [];
@@ -1695,6 +1796,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             foreach (var row in files)
                 row.OtherVersions = files.Where(r => r != row).ToList();
         }
+        var includeStored = UsedByIncludesStored;
+        foreach (var row in _all)
+            row.UsedByCount = _dependents.Count(row.Record, includeStored);
         HasKept = _all.Any(r => r.IsKept);
         RecountLocations();
         BuildFolderTree();
@@ -1755,10 +1859,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         ClearFilters();
     }
 
-    private void UpdateDetail()
+    private void UpdateDetail(bool force = false)
     {
         // The selection model reports a change on every filter; keep the pane when it shows the same package.
-        if (Selection.Count == 1 && Detail is PackageDetailViewModel shown && shown.Row == Selection.SelectedItems[0])
+        if (!force && Selection.Count == 1 && Detail is PackageDetailViewModel shown && shown.Row == Selection.SelectedItems[0])
             return;
         var leaving = (Detail as PackageDetailViewModel)?.NoteEditor;
         if (Selection.Count == 1)
@@ -2117,6 +2221,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         // Favorites and the highest ratings first when ascending: that's what a click on the header is for.
         FavoriteColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.IsFavorite.CompareTo(a.IsFavorite)),
         RatingColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.Rating.CompareTo(a.Rating)),
+        // The most used first when ascending (D18-6).
+        UsedByColumn => Comparer<PackageRowViewModel>.Create((a, b) => b.UsedByCount.CompareTo(a.UsedByCount)),
         // Packages with a note first, then by the note (D16-2).
         NoteColumn => Comparer<PackageRowViewModel>.Create((a, b) =>
             b.HasNote.CompareTo(a.HasNote) is var c && c != 0 ? c : Text.Compare(a.Note, b.Note)),
