@@ -1,5 +1,6 @@
 using System.Globalization;
 using VarManager.Textures.Imaging;
+using VarManager.Textures.Normals;
 using VarManager.Textures.Review;
 
 namespace VarManager.Textures.NeckSeam;
@@ -16,6 +17,9 @@ namespace VarManager.Textures.NeckSeam;
 /// </remarks>
 public static class SeamStrip
 {
+    /// <summary>The lights the sheet relights normal strips with: from the face side, and along the seam.</summary>
+    public static readonly double[] RelitAzimuths = [90, 0];
+
     /// <summary>Samples per sheet row: longer seams wrap into more rows.</summary>
     public const int SegmentLength = 1024;
 
@@ -84,6 +88,77 @@ public static class SeamStrip
     }
 
     /// <summary>
+    /// The relit seam strip of a normal map pair (SPEC 7.4, T6-2): the face band above the torso band
+    /// as in <see cref="Pair"/>, each texel's slopes taken into 3D through its tile's frame at the
+    /// sample and then into the strip's own frame (x along the seam, y up towards the face), lit with
+    /// <see cref="Relight"/> from <paramref name="azimuthDegrees"/> (90 = from the face side) over a grey albedo.
+    /// A base slope step across the seam shows as a light or dark line through the middle.
+    /// </summary>
+    public static PlanarImage RelitPair(PlanarImage face, PlanarImage torso, NeckSeamResult result, IReadOnlyList<int> samples, int depth,
+        double azimuthDegrees, NormalConvention convention = NormalDefaults.VaM)
+    {
+        var slopes = new PlanarImage(samples.Count, 2 * depth, 2);
+        var (alongX, alongY, alongZ, upX, upY, upZ) = StripFrame(result, samples);
+        foreach (var (image, side, top) in new[] { (face, result.Face.Placement, true), (torso, result.Torso.Placement, false) })
+        {
+            var strip = NormalSlopes.Decode(Extract(image, side, samples, depth, seamAtBottom: top), convention);
+            var triangles = SeamDetail.SampleTriangles(side);
+            for (var row = 0; row < depth; row++)
+            {
+                for (var j = 0; j < samples.Count; j++)
+                {
+                    var t = triangles[samples[j]];
+                    var i = row * samples.Count + j;
+                    var o = (top ? row : depth + row) * samples.Count + j;
+                    if (t < 0)
+                        continue;
+                    var (gx, gy, gz) = SeamDetail.ToTilt(side.Maps, t, strip[0][i], strip[1][i]);
+                    slopes[0][o] = gx * alongX[j] + gy * alongY[j] + gz * alongZ[j];
+                    slopes[1][o] = gx * upX[j] + gy * upY[j] + gz * upZ[j];
+                }
+            }
+        }
+        return Relight.Render(slopes, azimuthDegrees);
+    }
+
+    /// <summary>
+    /// Per strip column: the unit 3D direction along the seam (from the neighbouring samples' positions)
+    /// and the unit direction across it towards the face (the face side's inward direction in 3D, made
+    /// perpendicular to the first).
+    /// </summary>
+    private static (float[] AX, float[] AY, float[] AZ, float[] UX, float[] UY, float[] UZ) StripFrame(NeckSeamResult result, IReadOnlyList<int> samples)
+    {
+        var n = samples.Count;
+        float[] ax = new float[n], ay = new float[n], az = new float[n], ux = new float[n], uy = new float[n], uz = new float[n];
+        var pos = result.PositionsCm;
+        var face = result.Face.Placement;
+        var triangles = SeamDetail.SampleTriangles(face);
+        for (var j = 0; j < n; j++)
+        {
+            int a = samples[Math.Max(0, j - 2)], b = samples[Math.Min(n - 1, j + 2)];
+            float tx = pos[3 * b] - pos[3 * a], ty = pos[3 * b + 1] - pos[3 * a + 1], tz = pos[3 * b + 2] - pos[3 * a + 2];
+            var tl = MathF.Sqrt(tx * tx + ty * ty + tz * tz);
+            if (tl > 0)
+                (tx, ty, tz) = (tx / tl, ty / tl, tz / tl);
+            var k = samples[j];
+            var t = triangles[k];
+            float wx = 0, wy = 0, wz = 0;
+            if (t >= 0)
+            {
+                // Inward in image coordinates (y down) is +u along x and −v along y.
+                (wx, wy, wz) = SeamDetail.ToTilt(face.Maps, t, face.InwardX[k], -face.InwardY[k]);
+                var along = wx * tx + wy * ty + wz * tz;
+                (wx, wy, wz) = (wx - along * tx, wy - along * ty, wz - along * tz);
+                var wl = MathF.Sqrt(wx * wx + wy * wy + wz * wz);
+                if (wl > 0)
+                    (wx, wy, wz) = (wx / wl, wy / wl, wz / wl);
+            }
+            (ax[j], ay[j], az[j], ux[j], uy[j], uz[j]) = (tx, ty, tz, wx, wy, wz);
+        }
+        return (ax, ay, az, ux, uy, uz);
+    }
+
+    /// <summary>
     /// The seam strip sheet: per segment of up to <see cref="SegmentLength"/> samples of the measured
     /// part, for each leveled map a before strip and an after strip, then a plot of the step along t
     /// (<see cref="SeamCheck"/> ΔE from the texels; before in red, after in green, the 1.5 mark in grey).
@@ -107,7 +182,8 @@ public static class SeamStrip
         for (var start = 0; start < measured.Length; start += SegmentLength)
             segments.Add(measured[start..Math.Min(measured.Length, start + SegmentLength)]);
         var width = Padding * 2 + Math.Max(960, Math.Min(measured.Length, SegmentLength));
-        var blockHeight = mapsShown.Count * 2 * (LabelHeight + 2 * depth + Padding) + LabelHeight + PlotHeight + 2 * Padding;
+        var strips = mapsShown.Sum(m => m.Leveled.Kind == SeamMapKind.Normal ? 2 * RelitAzimuths.Length : 2);
+        var blockHeight = strips * (LabelHeight + 2 * depth + Padding) + LabelHeight + PlotHeight + 2 * Padding;
         var height = 34 + segments.Count * blockHeight;
         var sheet = new PlanarImage(width, height, 3);
         foreach (var plane in sheet.Planes)
@@ -120,6 +196,20 @@ public static class SeamStrip
             var first = Array.IndexOf(measured, segment[0]);
             foreach (var (leveled, source) in mapsShown)
             {
+                if (leveled.Kind == SeamMapKind.Normal)
+                {
+                    foreach (var azimuth in RelitAzimuths)
+                    {
+                        foreach (var (when, f, t) in new[] { ("before", source.Face, source.Torso), ("after", leveled.Face, leveled.Torso) })
+                        {
+                            DrawText(sheet, $"normal {when}, relit, {Relight.Describe(azimuth)} (up = towards the face), samples {first}-{first + segment.Length - 1}", Padding, y + 3, LabelSize);
+                            y += LabelHeight;
+                            Paste(sheet, RelitPair(f, t, result, segment, depth, azimuth, result.NormalConvention), Padding, y);
+                            y += 2 * depth + Padding;
+                        }
+                    }
+                    continue;
+                }
                 DrawText(sheet, $"{leveled.Kind} before, samples {first}-{first + segment.Length - 1} (face above, torso below)", Padding, y + 3, LabelSize);
                 y += LabelHeight;
                 Paste(sheet, Pair(source.Face, source.Torso, result, segment, depth), Padding, y);
