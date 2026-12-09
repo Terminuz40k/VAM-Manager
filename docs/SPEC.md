@@ -144,6 +144,18 @@ Hair and clothing as items of their own (added after the MVP; docs/BACKLOG.md, D
 - An Assets section shows every installed hair and clothing item as a tile with its thumbnail, and which looks use it. Filters: hair or clothing, female or male. Each tile is labelled Hair or Clothing, with "(bundled)" for an item bundled in a look.
 - Morphs and textures are not listed one by one: a library has tens of thousands, with no name or creator in them.
 
+### 11. Duplicate morphs and startup load
+
+Added after the MVP (docs/BACKLOG.md, D18-2). A report under Tools for morphs that several installed packages bundle instead of depending on one package, so VaM lists them more than once, and for packages that load their morphs at every startup.
+
+- **What is read:** only installed, readable packages whose index record counts morphs. For each, meta.json's `customOptions` › `preloadMorphs` (`"true"` on, `"false"` off, absent: not set, treated as off) and each `.vmi`'s `displayName` (else the file name). A morph is a `.vmi` with the `.vmb` of the same name, or a `.dsf` on its own, grouped as de-bloat groups them. Results are kept in memory by path + size + mtime, so a second check reads only what changed. Nothing new is stored: the index and `user.json` are untouched.
+- **Same name:** morphs are grouped by display name, case-insensitively, per figure (the folder after `Custom/Atom/Person/Morphs`: female, male, …), because VaM lists morphs per figure. Each copy is compared by SHA-256 of all its files: byte-identical copies share one content; otherwise the group has several contents.
+- **Same shape, other name:** copies whose shape file (the `.vmb`, or the `.dsf`) is byte-identical but whose display names differ.
+- **Hashing:** a file is hashed only when another copy has the same name or a shape file of the same size. Hashes go to the de-bloat cache (`assethashes.json`), keyed by package path + size + mtime. Reading and hashing run off the UI thread, with progress and Cancel.
+- **Original pack** (the copy to keep), per content: the package other installed packages depend on most (direct dependencies, by package id); then the one whose creator matches the creator folder in the morph's path (`Morphs/female/<Creator>/…`); then a package that isn't a look; then the oldest file; then by name. The rule is shown on the screen.
+- **Startup load:** every installed package with morphs, those with preload morphs on first, ranked by how many morphs they load at startup, then by their size.
+- **Send to de-bloat** stages, through the existing de-bloat flow (D12) and the Pending screen, the packages that hold a byte-identical copy of an original in another package. Originals are never sent, and a sent package is never made to point at another package sent at the same time or already queued for de-bloat, so two copies can't both be removed in favour of each other. De-bloat removes every bundled item of a package that has an identical original installed, not only the morph.
+
 ## VaM plugin (later phase)
 
 The character workspace inside VaM. It reads the desktop app's index and never modifies a `.var`.

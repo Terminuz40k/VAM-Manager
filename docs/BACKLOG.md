@@ -1281,9 +1281,11 @@ Built (D18-1): **Undo this Apply** under the results on Pending, and on the Log 
 User report: the same morph is bundled in several packages instead of being a dependency, so VaM shows it several times (for example two "Thin Neck" morphs). It gets worse when the bundling package has preload morphs on in its meta.json, which loads its morphs at every startup. A report under Tools that groups morphs by display name across installed packages (package, path, byte-identical or not), marks packages with preload morphs on with their morph count, ranks packages by what they add at startup, and sends identical copies to de-bloat (D12).
 
 Acceptance criteria:
-- [ ] Byte-identical, same-name-different-content and same-content-different-name cases are each detected (fixture tests)
-- [ ] A duplicate shows every package that has it and which is the original pack
-- [ ] Counts match a rescan
+- [x] Byte-identical, same-name-different-content and same-content-different-name cases are each detected (fixture tests)
+- [x] A duplicate shows every package that has it and which is the original pack
+- [x] Counts match a rescan
+
+Built (D18-2): **Tools › Duplicate morphs**, with a Show choice: same name in several packages, same shape under other names, and preload at startup. Morphs are grouped by display name (the `.vmi`'s `displayName`, else the file name) per figure (female, male, …), since VaM lists morphs per figure. Byte-identical means every file of the morph matches by SHA-256; same shape means the `.vmb` (or `.dsf`) matches. Only installed packages the index says have morphs are opened (meta.json and the `.vmi` files), kept in memory by path + size + mtime; a file is hashed only when another copy shares its name or its shape file's size, into the de-bloat cache (`assethashes.json`). Off the UI thread with progress and Cancel; 2,500 synthetic packages with 12,750 morphs check in under a second here. Preload morphs is meta.json `customOptions` › `preloadMorphs` (`"true"`/`"false"`); absent counts as not set, shown as such and treated as off (D18-3 checks VaM's behaviour). The original pack, per content: the package other installed packages depend on most, then the one whose creator matches the creator folder in the morph's path, then a non-look, then the oldest file, then by name; the rule is on the screen and in docs/SPEC.md (Desktop app, 11). **Send identical copies to de-bloat** (per group, or for all) stages the D12 de-bloat for the packages holding a byte-identical copy of an original elsewhere; originals are never sent, and a sent package never points at another one sent with it or already queued for de-bloat. Nothing new is stored: no index or `user.json` change.
 
 #### D18-3 Turn off preload morphs — **verify in VaM**
 

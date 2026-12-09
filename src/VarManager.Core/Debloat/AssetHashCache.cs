@@ -98,6 +98,50 @@ public sealed class AssetHashCache
     }
 
     /// <summary>
+    /// The SHA-256 of several entries of one package (D18-2), opening the zip once for those not
+    /// cached. Entries the package doesn't hold are left out of the result.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> HashMany(IndexRecord package, IEnumerable<string> entryPaths, CancellationToken cancellationToken = default)
+    {
+        var record = Record(package);
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var missing = new List<AssetEntry>();
+        lock (_gate)
+        {
+            var byPath = record.Entries.GroupBy(e => e.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            foreach (var path in entryPaths.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!byPath.TryGetValue(path, out var entry))
+                    continue;
+                if (entry.Sha256 is { } known)
+                    result[entry.Path] = known;
+                else
+                    missing.Add(entry);
+            }
+        }
+        if (missing.Count == 0)
+            return result;
+        using var zip = ZipFile.OpenRead(package.Path);
+        foreach (var entry in missing)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var zipEntry = zip.GetEntry(entry.Path);
+            if (zipEntry is null)
+                continue;
+            string hash;
+            using (var stream = zipEntry.Open())
+                hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            lock (_gate)
+            {
+                entry.Sha256 = hash;
+                _dirty = true;
+            }
+            result[entry.Path] = hash;
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Writes assethashes.json if anything new was learned. A failed save only costs rehashing later.
     /// Safe to call from several checks at once (D14-8): one save runs at a time.
     /// </summary>

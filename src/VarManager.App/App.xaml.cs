@@ -17,6 +17,7 @@ using VarManager.Core.Files;
 using VarManager.Core.Inbox;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
+using VarManager.Core.Morphs;
 using VarManager.Core.OwnContent;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
@@ -259,7 +260,9 @@ public partial class App : Application
         var assetHashes = new AssetHashCache(dataDirectory);
         var assetGate = new SemaphoreSlim(1, 1);
         var debloater = new DebloatPlanner(assetHashes, path => KnownHash(library.Current, path));
-        async Task<string> StageDebloatAsync(IReadOnlyList<IndexRecord> records)
+        Task<string> StageDebloatAsync(IReadOnlyList<IndexRecord> records) =>
+            StageDebloatToAsync(records, target => !LookDetection.For(target, user).IsLook);
+        async Task<string> StageDebloatToAsync(IReadOnlyList<IndexRecord> records, Func<IndexRecord, bool> canBeTarget)
         {
             var index = library.Current;
             var root = settingsSection.Validation.ArchiveRoot;
@@ -269,7 +272,7 @@ public partial class App : Application
             {
                 plans = await Task.Run(() => records
                     .Where(r => r.Location == PackageLocation.AddonPackages)
-                    .Select(r => debloater.Plan(r, index, root, target => !LookDetection.For(target, user).IsLook, stripped: user.ActiveStrip(r.FullName)))
+                    .Select(r => debloater.Plan(r, index, root, canBeTarget, stripped: user.ActiveStrip(r.FullName)))
                     .ToList());
             }
             finally
@@ -531,6 +534,26 @@ public partial class App : Application
         var securitySection = new SecuritySectionViewModel(librarySection.Open, StageCodeStripAsync);
         securitySection.Load(library.Current);
 
+        // Duplicate morphs (D18-2): read on demand, hashes in the de-bloat cache. Send to de-bloat uses
+        // the D12 flow, but never points one sent package at another, or at one already queued for
+        // de-bloat, so two copies can't both be removed in favour of each other.
+        var morphFinder = new DuplicateMorphFinder(new MorphScanner(), assetHashes);
+        Task<string> StageMorphDebloatAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var held = records.Select(r => Path.GetFullPath(r.Path))
+                .Concat(queue.Entries.Where(e => e.Action == DebloatPlanner.Action).SelectMany(e => e.Steps).Select(s => s.Source))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return StageDebloatToAsync(records, target => !held.Contains(target.Path) && !LookDetection.For(target, user).IsLook);
+        }
+        var morphsSection = new DuplicateMorphsSectionViewModel(
+            (progress, cancel) =>
+            {
+                var index = library.Current;
+                return Task.Run(() => morphFinder.Find(index, record => LookDetection.For(record, user).IsLook, progress, cancel), cancel);
+            },
+            librarySection.Open,
+            StageMorphDebloatAsync);
+
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
         var assetsSection = new AssetsSectionViewModel(
             index => AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook, ownContent.Current.WearableUses.ToList()),
@@ -631,6 +654,7 @@ public partial class App : Application
                 looksSection.Load(library.Current);
                 missingSection.Load(library.Current);
                 securitySection.Load(library.Current);
+                morphsSection.Invalidate();
                 _ = assetsSection.LoadAsync(library.Current);
                 cleanupSection.Invalidate();
                 reportSection.Invalidate();
@@ -784,11 +808,11 @@ public partial class App : Application
 
         // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes.
         var quickApply = new QuickApplyViewModel(queue, pendingSection);
-        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection })
+        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, morphsSection })
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,

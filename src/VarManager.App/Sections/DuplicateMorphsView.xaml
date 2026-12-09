@@ -1,0 +1,160 @@
+<UserControl x:Class="VarManager.App.Sections.DuplicateMorphsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:DuplicateMorphsSectionViewModel}">
+    <DockPanel>
+        <!-- D18-2: what the screen finds and how the original pack is chosen. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="16" Text="&#xE946;" Margin="0,1,10,0"
+                           VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <StackPanel>
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               Text="Morphs that several installed packages bundle show up more than once in VaM. A package with preload morphs on loads all its morphs at every startup. This screen only reads your packages; nothing changes until you apply something on the Pending screen." />
+                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding OriginalRule}"
+                               AutomationProperties.Name="How the original pack is chosen" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid Width="240" VerticalAlignment="Center">
+                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" Padding="30,5,8,5"
+                         AutomationProperties.Name="Search morph or package">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                           HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="Search morph or package" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <ComboBox Grid.Column="1" Margin="12,0,0,0" MinWidth="240" VerticalAlignment="Center"
+                      ItemsSource="{x:Static sections:DuplicateMorphsSectionViewModel.ShowOptions}" SelectedIndex="{Binding Show}"
+                      AutomationProperties.Name="Show" />
+            <Button Grid.Column="3" Padding="10,4" VerticalAlignment="Center" Content="Check again" Command="{Binding CheckCommand}"
+                    ToolTip="Read the installed packages that changed since the last check and compare their morphs again." />
+        </Grid>
+
+        <!-- Progress while reading and comparing; Cancel stops it. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="10,4" VerticalAlignment="Center" Content="Cancel" Command="{Binding CancelCommand}" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ProgressText}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                    <ProgressBar Margin="0,6,0,0" Height="4" Minimum="0" Maximum="1" Value="{Binding ProgressValue, Mode=OneWay}"
+                                 AutomationProperties.Name="Progress" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="10,4" VerticalAlignment="Center" Content="{Binding SendAllText}"
+                    Command="{Binding SendAllCommand}"
+                    Visibility="{Binding HasDebloat, Converter={StaticResource BoolToVisibility}}"
+                    ToolTip="Stage de-bloat for every installed package that holds a byte-identical copy of a morph whose original pack is installed. Originals are never sent. Nothing changes until you apply it on the Pending screen." />
+            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource SecondaryText}" />
+        </DockPanel>
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Dismiss" Command="{Binding DismissNoticeCommand}" />
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Style="{DynamicResource AccentButtonStyle}"
+                        Content="{Binding QuickApply.ButtonText}" Command="{Binding ApplyNowCommand}" ToolTip="{Binding QuickApply.ToolTip}"
+                        Visibility="{Binding QuickApply.HasPending, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Border>
+
+        <Grid>
+            <!-- Same name in several packages. -->
+            <DataGrid ItemsSource="{Binding NameRows}" SelectedItem="{Binding SelectedItem}" AutoGenerateColumns="False" IsReadOnly="True"
+                      HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single"
+                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"
+                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      AutomationProperties.Name="Morph names listed more than once"
+                      Visibility="{Binding IsSameName, Converter={StaticResource BoolToVisibility}}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Morph" Binding="{Binding Name}" Width="220" MinWidth="140" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Figure" Binding="{Binding Figure}" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Copies" Binding="{Binding Copies, StringFormat=N0}" SortMemberPath="Copies" Width="70" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Content" Binding="{Binding Content}" Width="160" MinWidth="110" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Preloaded" Binding="{Binding Preloaded, StringFormat=N0}" SortMemberPath="Preloaded" Width="85" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Original pack" Binding="{Binding Original}" Width="*" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <!-- Same shape under other names. -->
+            <DataGrid ItemsSource="{Binding ContentRows}" SelectedItem="{Binding SelectedItem}" AutoGenerateColumns="False" IsReadOnly="True"
+                      HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single"
+                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"
+                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      AutomationProperties.Name="Shapes under more than one name"
+                      Visibility="{Binding IsSameContent, Converter={StaticResource BoolToVisibility}}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Names" Binding="{Binding Names}" Width="300" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Copies" Binding="{Binding Copies, StringFormat=N0}" SortMemberPath="Copies" Width="70" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Packages" Binding="{Binding Packages, StringFormat=N0}" SortMemberPath="Packages" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Original pack" Binding="{Binding Original}" Width="*" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <!-- Packages ranked by what they load at startup. -->
+            <DataGrid ItemsSource="{Binding PackageRows}" SelectedItem="{Binding SelectedItem}" AutoGenerateColumns="False" IsReadOnly="True"
+                      HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single"
+                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"
+                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      AutomationProperties.Name="Packages by morphs loaded at startup"
+                      Visibility="{Binding IsStartup, Converter={StaticResource BoolToVisibility}}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="50" MinWidth="40" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="260" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Preload morphs" Binding="{Binding PreloadText}" Width="110" MinWidth="90" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="At startup" Binding="{Binding StartupMorphs, StringFormat=N0}" SortMemberPath="StartupMorphs" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Morphs" Binding="{Binding Morphs, StringFormat=N0}" SortMemberPath="Morphs" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Listed twice" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="90" ElementStyle="{StaticResource GridCellText}" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="400"
+                        Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="{Binding EmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
+                           Text="{Binding EmptyText}" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>
