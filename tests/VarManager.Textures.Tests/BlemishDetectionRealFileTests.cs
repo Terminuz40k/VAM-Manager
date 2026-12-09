@@ -375,14 +375,16 @@ public class BlemishDetectionRealFileTests(ITestOutputHelper output)
                     errors.Add(match.d);
                     hitKeys.Add(Key(b));
                 }
-                // Control: unpainted, nothing at the places (they were picked that way), and the
-                // painted run adds no candidates away from them.
+                // Control: the places were picked at least 48 px from every control candidate, so
+                // "near" only reports the control candidates within 40 px of one (a sanity count,
+                // not a check). The check is that painting adds or removes no candidate away from
+                // the places: everything new in the painted run is a painted blemish.
                 var near = control.Candidates.Count(c => painted.Any(b => MathF.Abs(c.X - b.X) < 40 && MathF.Abs(c.Y - b.Y) < 40));
                 var extra = detection.Candidates.Count(c => !painted.Any(b => MathF.Abs(c.X - b.X) < 40 && MathF.Abs(c.Y - b.Y) < 40)) - (control.Candidates.Count - near);
                 lines.Add($"{label} {tile}: {hits}/{painted.Count} found; control {control.Candidates.Count} candidates, {near} near the places; painted run {detection.Candidates.Count} ({extra:+0;-0;0} away from the places)");
                 found += hits;
                 total += painted.Count;
-                Assert.Equal(0, near);
+                Assert.Equal(0, extra);
             }
         }
         foreach (var line in lines)
@@ -405,10 +407,10 @@ public class BlemishDetectionRealFileTests(ITestOutputHelper output)
         var random = new Random(seed);
         var n = Resolution;
         var list = new List<Painted>();
-        var kinds = new (float L, float A)[] { (10f, 1f), (7f, 2f), (1f, 9f), (1.5f, 7f), (8f, 7f), (14f, 4f), (5.5f, 1f), (1f, 5.5f) };
+        var kinds = new (float L, float A)[] { (10f, 1f), (7f, 2f), (1f, 9f), (1.5f, 7f), (8f, 7f), (14f, 4f), (5.5f, 1f), (1f, 5.5f), (4.5f, 1f), (1f, 4.5f) };
         var edge = DistanceTransform.Compute(setup.Island.Select(v => v <= 0.5f).ToArray(), n, n).Distance;
         var excludeDistance = DistanceTransform.Compute(setup.Exclude.Select(v => v >= 0.5f).ToArray(), n, n).Distance;
-        for (var attempt = 0; attempt < 200000 && list.Count < 56; attempt++)
+        for (var attempt = 0; attempt < 200000 && list.Count < 70; attempt++)
         {
             int x = random.Next(n), y = random.Next(n), i = y * n + x;
             if (edge[i] < 48 || excludeDistance[i] < 48)

@@ -34,6 +34,13 @@ public sealed class BlemishDetectJob : IJobHandler
 
     public const string Source = "diffuse";
 
+    /// <summary>
+    /// The largest tile this job takes. Detection holds about 25 float planes of the tile at its
+    /// peak (Lab, weights, the incremental blurs, responses and the output planes): about 1.7 GB at
+    /// 4096 and four times that per doubling, so 8192 (about 7 GB) is the ceiling.
+    /// </summary>
+    public const int MaxResolution = 8192;
+
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
@@ -78,6 +85,12 @@ public sealed class BlemishDetectJob : IJobHandler
             throw new JobException($"{TypeName}: the diffuse is {diffuse.Width}x{diffuse.Height}; a tile is square.");
         if (diffuse.Width is < MaskJobInputs.MinResolution or > MaskJobInputs.MaxResolution)
             throw new JobException($"{TypeName}: the diffuse is {diffuse.Width} px; a tile is {MaskJobInputs.MinResolution} to {MaskJobInputs.MaxResolution}.");
+
+        if (diffuse.Width > MaxResolution)
+        {
+            throw new JobException($"{TypeName}: the diffuse is {diffuse.Width} px; this job takes tiles up to {MaxResolution} px. " +
+                "Detection holds about 25 float planes of the tile (about 1.7 GB at 4096, 7 GB at 8192); scale the tile down first.");
+        }
 
         var maps = MaskJobInputs.Maps(source, tile, diffuse.Width, cacheFolder, TypeName);
         var exclude = new float[maps.TexelCount];
