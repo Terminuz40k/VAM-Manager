@@ -1179,13 +1179,15 @@ User decision: sorting only runs when the user starts it. The AddonPackages root
 Type comes from what the app already detects: Looks, Hair, Clothing, Morphs, Textures, Scenes, Plugins, Other. A package holding several types gets one by a documented priority rule. The user can reclassify any package from the detail pane or context menu, singly or for a selection; the choice is stored in `user.json` keyed by `Creator.Package` (like the look override). Creator folders match existing ones case-insensitively. VaM scans AddonPackages recursively and references don't include folders, so moving doesn't break references.
 
 Acceptance criteria:
-- [ ] Started only by the user: for a selection, a folder, or the whole library
-- [ ] Staged through Pending, with a dry run listing every move as from → to; blocked while VaM runs
-- [ ] Never overwrites: a same-named file at the destination is reported as a conflict
-- [ ] Reclassify changes the type shown in the app at once; the files move only on the next sort
-- [ ] The detail pane shows the detected type, any override, and where a sort would put the package
-- [ ] The type list and priority rule are a data file, unit-tested on fixtures
-- [ ] Tags, favorites, ratings and notes stay attached after the move
+- [x] Started only by the user: for a selection, a folder, or the whole library
+- [x] Staged through Pending, with a dry run listing every move as from → to; blocked while VaM runs
+- [x] Never overwrites: a same-named file at the destination is reported as a conflict
+- [x] Reclassify changes the type shown in the app at once; the files move only on the next sort
+- [x] The detail pane shows the detected type, any override, and where a sort would put the package
+- [x] The type list and priority rule are a data file, unit-tested on fixtures
+- [x] Tags, favorites, ratings and notes stay attached after the move
+
+Built (D16-1): the types and their priority are in `src/VarManager.Core/Sorting/PackageTypes.json`: a package gets the first type whose facts hold, in the order Looks, Scenes, Plugins, Hair, Clothing, Morphs, Textures, Other (a look bundles everything else; a scene often bundles plugins and assets; hair and clothing often bring their own morphs and textures). Looks uses the Looks verdict with the user's look choice; Plugins uses the security scan's code files. Started from the Library's right-click menu (**Sort into folders** for the selection, **Sort folder … into folders** for the folder chosen in the folder view), the detail pane, and Cleanup (**Sort whole library into folders**). Each move is one `Sort` entry with a `move` step, grouped on the Pending screen by what was sorted. Type and creator folders that exist are used whatever their case. A selection sorts the file each row shows (the installed one, else the archive copy); the whole library sorts every installed and archived file. Left where they are: re-uploads in `_reuploads`, archive copies a strip log points at (a stripped package is deleted against that path, D11-3), files in the inbox or the Keep folder, and files whose name isn't `Creator.Package.Version.var`. **Set type** stores the choice as `sortType` (a type id) per package in `user.json`, left out when there is none, so no schema change; an id this version doesn't know is kept but not used. The file safety layer now lets a `.var` be renamed into another folder of the same archive (same drive, same file name, never into or out of `_reuploads`); every other move in the archive stays blocked. Undo (D18-1) moves a sort back the same way: inside AddonPackages, or inside the archive under the same rules, so the archive keeps one copy. Going back to 0.9.7 ignores `sortType` and keeps it when it saves; 0.9.6 and older drop it when they save `user.json`.
 
 #### D16-2 Notes on packages
 

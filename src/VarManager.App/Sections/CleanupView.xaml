@@ -25,6 +25,20 @@
             </DockPanel>
         </Border>
 
+        <!-- D16-1: sort the whole library into type and creator folders, through Pending. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding CanSortLibrary, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,5" Content="Sort whole library into folders"
+                        Command="{Binding SortLibraryCommand}" AutomationProperties.AutomationId="SortLibraryButton"
+                        ToolTip="Stage the moves. Check them with a dry run on the Pending screen; nothing moves until you apply them." />
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                           Text="Sort into folders: installed packages go to AddonPackages\Type\Creator, archived ones to Archive\Creator. Re-uploads stay where they are, and a same-named file is never overwritten." />
+            </DockPanel>
+        </Border>
+
         <!-- The three lists, like tabs. -->
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
             <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,0" Padding="12,5" GroupName="CleanupList"

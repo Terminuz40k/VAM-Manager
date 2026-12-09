@@ -20,6 +20,7 @@ using VarManager.Core.Logging;
 using VarManager.Core.OwnContent;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
+using VarManager.Core.Sorting;
 using VarManager.Core.Strip;
 using VarManager.Core.TextureSets;
 using VarManager.Core.Thumbnails;
@@ -475,6 +476,34 @@ public partial class App : Application
             librarySection.Load(library.Current);
             looksSection.Load(library.Current);
         }
+        // Sort into folders (D16-1): only when the user starts it, as moves through the queue. The type
+        // is the rule's (with the look choice) unless the user reclassified the package.
+        PackageTypeInfo TypeOf(IndexRecord record) =>
+            PackageTypeInfo.Of(record, LookDetection.For(record, user).IsLook, user.SortType(record.PackageId));
+        SortPlanner Sorter()
+        {
+            // Archive copies a strip log points at stay put: a stripped package is deleted against that path (D11-3).
+            var pinned = user.StripArchiveCopies();
+            return new SortPlanner(TypeOf, pinned.Contains);
+        }
+        async Task<string> StageSortAsync(IReadOnlyList<IndexRecord> records, string group)
+        {
+            var addon = settingsSection.Validation.Vam?.AddonPackages;
+            var archive = settingsSection.Validation.ArchiveRoot;
+            if (string.IsNullOrEmpty(addon) && string.IsNullOrEmpty(archive))
+                return "Choose your VaM and archive folders in Settings first.";
+            var sorter = Sorter();
+            var plan = await Task.Run(() => sorter.Plan(records, addon, archive));
+            return SortPlanner.Notice(plan, SortPlanner.Stage(queue, plan, group));
+        }
+        SortPreview PreviewSort(IndexRecord record) =>
+            Sorter().Preview(record, settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot);
+        Task<string> StageSortLibraryAsync()
+        {
+            var records = library.Current.Records.Where(r => r.Location is PackageLocation.AddonPackages or PackageLocation.Archive).ToList();
+            return StageSortAsync(records, "Sort into folders · whole library");
+        }
+
         // Presets the plugin generated (P4-4), from the own-content scan of the same Refresh.
         var generatedPresets = new GeneratedPresets(ownContent.Current, settingsSection.Validation.Vam?.Root);
         foreach (var section in new[] { librarySection, looksSection })
@@ -489,6 +518,8 @@ public partial class App : Application
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;
             section.CodeStripStager = StageCodeStripAsync;
+            section.SortStager = StageSortAsync;
+            section.SortPreviewer = PreviewSort;
         }
         looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);
@@ -528,6 +559,7 @@ public partial class App : Application
                 var notice = DuplicateRemoval.Notice(groups.Sum(g => g.Extras.Count) - waiting, staged);
                 return Task.FromResult(waiting > 0 ? $"{notice} · {waiting:N0} with no archive copy need a To be deleted folder (Settings)" : notice);
             });
+        cleanupSection.SortLibraryStager = StageSortLibraryAsync;
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             cleanupSection.Invalidate();

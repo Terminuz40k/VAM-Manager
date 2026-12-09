@@ -9,6 +9,8 @@
   <ItemGroup>
     <!-- U1-4: the security scan's rules are data, with a plain-words reason for each. -->
     <EmbeddedResource Include="Security\SecurityRules.json" LogicalName="VarManager.Core.Security.SecurityRules.json" />
+    <!-- D16-1: the package types for Sort into folders, and their priority rule. -->
+    <EmbeddedResource Include="Sorting\PackageTypes.json" LogicalName="VarManager.Core.Sorting.PackageTypes.json" />
   </ItemGroup>
 
   <ItemGroup>

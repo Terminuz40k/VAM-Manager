@@ -216,7 +216,7 @@ public class UserNoteTests : IDisposable
         File.WriteAllText(Path.Combine(DataFolder, UserStore.FileName), """
             { "schemaVersion": 1,
               "packages": {
-                "Kestrel.Hana": { "favorite": true, "sortType": { "type": "Hair", "since": 3 } },
+                "Kestrel.Hana": { "favorite": true, "futureGroup": { "type": "Hair", "since": 3 } },
                 "Gale.Bob": { "futureFlag": true } },
               "futureRoot": [ 1, "two", { "three": 3 } ] }
             """);
@@ -226,7 +226,7 @@ public class UserNoteTests : IDisposable
         store.SetFavorite(["Velvet.Noor"], true);
 
         var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(DataFolder, UserStore.FileName)))!;
-        Assert.Equal("""{"type":"Hair","since":3}""", saved["packages"]!["Kestrel.Hana"]!["sortType"]!.ToJsonString());
+        Assert.Equal("""{"type":"Hair","since":3}""", saved["packages"]!["Kestrel.Hana"]!["futureGroup"]!.ToJsonString());
         Assert.True(saved["packages"]!["Gale.Bob"]!["futureFlag"]!.GetValue<bool>());
         Assert.Equal("""[1,"two",{"three":3}]""", saved["futureRoot"]!.ToJsonString());
         // An entry holding only newer fields isn't "empty", so clearing a mark there keeps it.

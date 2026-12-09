@@ -28,7 +28,7 @@ public sealed record UndoPlan(AppliedRun Run, IReadOnlyList<UndoEntry> Entries, 
 /// disk changes here: <see cref="Stage"/> adds the undo to the pending queue as one group, so it gets
 /// a dry run and the same checks as any other change. The rules:
 /// <list type="bullet">
-/// <item>A move is moved back; out of the archive it is copied back instead (the archive is never changed).</item>
+/// <item>A move is moved back; out of the archive it is copied back instead (the archive is never changed), except a sort inside the archive (D16-1), which is moved back under the same rules.</item>
 /// <item>A delete backed by the archive is reversed by copying the archive copy back.</item>
 /// <item>A copy out of the archive (restore, keep) is reversed by deleting it against that archive copy.</item>
 /// <item>A repack is reversed by putting its archive original back.</item>
@@ -229,13 +229,26 @@ public sealed class UndoPlanner
     private Outcome ReverseMove(ActionLogEntry line, QueueLocations locations, Disk disk)
     {
         var moved = line.Destination!;
-        // Hard rule 2: a package leaves AddonPackages only for the archive, To be deleted or Keep.
-        if (InAddonPackages(moved, locations) && !InFolder(line.Source, locations.ToBeDeleted) && !InFolder(line.Source, locations.Keep))
+        // Hard rule 2: a package leaves AddonPackages only for the archive, To be deleted or Keep. A move
+        // inside AddonPackages (Sort into folders, D16-1) moves back inside it.
+        if (InAddonPackages(moved, locations) && !InAddonPackages(line.Source, locations)
+            && !InFolder(line.Source, locations.ToBeDeleted) && !InFolder(line.Source, locations.Keep))
             return Cannot($"Moving {Name(moved)} back would take a package out of AddonPackages. Archive it or move it to To be deleted instead.", holdsEntry: true);
         if (Unchanged(line, moved, disk) is { } changed)
             return changed;
         if (disk.Exists(line.Source))
             return Changed($"A file is at {line.Source} again, so {Name(moved)} isn't moved back over it. Files are never overwritten.");
+
+        if (PathRules.IsArchiveSortMove(moved, line.Source, locations.ArchiveRoot))
+        {
+            // Sort into folders inside the archive (D16-1) is undone the same way: the file is renamed
+            // back, so the archive keeps exactly one copy.
+            disk.Create(line.Source);
+            disk.Remove(moved);
+            return new(Expect(PendingStep.Move(moved, line.Source), line), $"Move {Name(moved)} back to {Folder(line.Source)} in the archive");
+        }
+        if (InArchive(moved, locations) && InArchive(line.Source, locations))
+            return Cannot($"{Name(moved)} was moved inside the archive in a way that can't be moved back. Archive copies stay: the archive is append-only.", holdsEntry: true);
 
         disk.Create(line.Source);
         if (InArchive(moved, locations))

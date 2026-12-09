@@ -97,7 +97,7 @@ public sealed class FileOps : IFileOps
             return r with { Message = "The source file doesn't exist." };
         if (File.Exists(dst))
             return r with { Message = "The destination already exists. Files are never overwritten." };
-        if (IsInArchive(src))
+        if (IsInArchive(src) && !IsArchiveSort(src, dst))
             return r with { Outcome = FileOpOutcome.Blocked, Message = "Files in the archive are never moved or removed." };
         if (BlockedByVam(options, src, dst) is { } vamBlock)
             return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
@@ -309,6 +309,9 @@ public sealed class FileOps : IFileOps
         var archive = _locations().ArchiveRoot;
         return !string.IsNullOrEmpty(archive) && PathRules.IsSameOrInside(path, archive);
     }
+
+    /// <summary>Sort into folders (D16-1) inside the archive, or its undo: see <see cref="PathRules.IsArchiveSortMove"/>.</summary>
+    private bool IsArchiveSort(string src, string dst) => PathRules.IsArchiveSortMove(src, dst, _locations().ArchiveRoot);
 
     private string? BlockedByVam(FileOpOptions options, params string[] paths)
     {
