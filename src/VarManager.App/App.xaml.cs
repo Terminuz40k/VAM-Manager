@@ -23,6 +23,7 @@ using VarManager.Core.Settings;
 using VarManager.Core.Strip;
 using VarManager.Core.TextureSets;
 using VarManager.Core.Thumbnails;
+using VarManager.Core.Undo;
 using VarManager.Core.User;
 
 namespace VarManager.App;
@@ -677,6 +678,30 @@ public partial class App : Application
 
         var pluginRequests = new PluginRequestsViewModel(PluginQueue, AcceptPluginActionAsync);
 
+        // Undo an earlier Apply (D18-1): planned from the action log off the UI thread, staged as one Pending group.
+        var undoPlanner = new UndoPlanner(
+            QueueLocations,
+            path => KnownHash(library.Current, path),
+            ArchiveOriginalFor);
+        string? ArchiveOriginalFor(string packagePath)
+        {
+            // An older repack line names no archive original: the strip log's, else the one archive copy of the
+            // same version. With several (re-uploads) and no strip log to decide, none: undo doesn't guess.
+            var fullName = Path.GetFileNameWithoutExtension(packagePath);
+            if (user.ActiveStrip(fullName)?.ArchiveCopy is { } stripped)
+                return stripped;
+            var archived = library.Current.ByFullName(fullName).Where(r => r.Location == PackageLocation.Archive).ToList();
+            return archived.Count == 1 ? archived[0].Path : null;
+        }
+        Task<UndoPlan> PlanUndoAsync(AppliedRun run) => Task.Run(() => undoPlanner.Plan(run));
+        string StageUndo(UndoPlan plan) => UndoPlanner.Notice(plan, UndoPlanner.Stage(queue, plan));
+        async Task<string> UndoApplyAsync(Guid applyId)
+        {
+            var history = await Task.Run(() => ApplyHistory.From(actionLog.ReadAll().Entries));
+            var run = history.FirstOrDefault(r => r.ApplyId == applyId);
+            return run is null ? "This Apply isn't in the action log, so it can't be undone." : StageUndo(await PlanUndoAsync(run));
+        }
+
         // Applied changes moved files: rescan so the Library matches the disk.
         var pendingSection = new PendingSectionViewModel(queue, async report =>
         {
@@ -705,6 +730,7 @@ public partial class App : Application
         }, QueueLocations)
         {
             PluginRequests = pluginRequests,
+            UndoApply = UndoApplyAsync,
         };
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() => _ = pluginRequests.ReloadAsync());
 
@@ -730,7 +756,7 @@ public partial class App : Application
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
