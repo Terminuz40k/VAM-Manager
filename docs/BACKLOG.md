@@ -1076,6 +1076,17 @@ Acceptance criteria:
 - [x] The data files as 0.9.7 writes them are saved in `tests/Fixtures/Data/0.9.7` and loaded by `Compatibility097Tests` (the 0.9.6 checks plus package notes); the 0.9 to 0.9.6 tests still pass
 - [x] The single-file exe is built
 
+#### R1-21 Test suite memory
+
+The full test suite used up to 31 GB of RAM in one Textures test process, and parallel agents' runs together more than that (user request, 2026-12-09). Make a full run fit in a few GB, without weakening any test.
+
+Acceptance criteria:
+- [x] Test classes that load the real samples or build large (2048 and up) images are in one `Large images` collection that runs one class at a time, after the parallel classes; small procedural classes stay parallel
+- [x] Static test caches (UV maps, masks, detections, scenes) are released when their class finishes (`ClassCache`, `CacheDictionary`, `ReleaseAfterClass`), followed by a compacting collection
+- [x] The Textures test project runs with non-concurrent GC and GC conserve-memory, so garbage from the large images doesn't pile up
+- [x] A default `dotnet test` of the Textures project, with the samples, peaks under 8 GB (measured 4.7 GB), with the same tests passing and the same review-only tests skipped; Core and App stay under 0.5 GB
+- [x] CLAUDE.md says parallel agents run only filtered tests, one full run at a time, and close their test processes
+
 ## Additions (user requests, 2026-12-08)
 
 Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:

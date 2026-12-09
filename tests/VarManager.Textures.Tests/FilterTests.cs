@@ -109,7 +109,8 @@ public class GaussianTests
     }
 }
 
-public class MaskedGaussianTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class MaskedGaussianTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<MaskedGaussianTests>>
 {
     [Fact]
     public void Never_mixes_values_across_a_mask_boundary()

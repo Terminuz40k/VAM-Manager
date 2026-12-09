@@ -10,7 +10,8 @@ namespace VarManager.Textures.Tests;
 /// VaM's UV templates (samples/Genesis2female/UV Maps). Returns early when the files are absent.
 /// Writes review sheets to out/review/T2-3/ in the repo (git-ignored).
 /// </summary>
-public class UvMapRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class UvMapRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<UvMapRealFileTests>>
 {
     private const int Resolution = 4096;
 

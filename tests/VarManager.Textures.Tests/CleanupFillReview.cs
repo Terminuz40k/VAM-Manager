@@ -19,7 +19,8 @@ namespace VarManager.Textures.Tests;
 /// 1024 and checks the acceptance numbers; the [ReviewFact] writes sheets at 4096 to
 /// out/review/T3-3/ (or VM_REVIEW_OUT/T3-3).
 /// </summary>
-public class CleanupFillReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class CleanupFillReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<CleanupFillReview>>
 {
     private const int Cell = 320;
 
