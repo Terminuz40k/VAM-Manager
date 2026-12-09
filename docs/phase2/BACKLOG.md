@@ -338,7 +338,18 @@ Acceptance criteria:
 - [x] Output never worse than the new set by more than dE 0.5 on those seams (the job measures torso|limbs and torso|genitals in the new set and the output, gates the seam's mean and each part's mean at 0.5 and the 90th percentile of the per-sample increase at 0.75, and falls back when worse: spatial/mix to global, then global with the spread scales capped at 1, then writes nothing; `seamCheck: warn` is an explicit opt-out. On the two-skin pair at 2048, torso|limbs: global +0.09 and −0.12 (P90 +0.21, +0.03); spatial +0.66 and +0.50 (shoulder parts up to +1.05, P90 +1.41), so it fell back to global. Controls: the darker skin with its limbs tile 2 L lighter fails, 0.45 → 2.01; a synthetic 2 L step over a quarter of the seam fails on P90 (0.96) though its mean adds only 0.17. torso|genitals isn't measured while the genitals tile has no UV data (O7); measured on a synthetic graft)
 - [x] Check result printed in the job log (`tone-log_<hash>.txt`, which says what was asked and what was written and is written even when every attempt fails; plus `seamCheck` and `requestedMode` in the report)
 
-Job `tone-match` (`ToneSeamCheck` in `src/VarManager.Textures/Tone/`). Follow-up, not built: a seam-aware spatial base, so the spatial mode keeps through the check.
+Job `tone-match` (`ToneSeamCheck` in `src/VarManager.Textures/Tone/`). Follow-up: T5-4, a seam-aware spatial base, so the spatial mode keeps through the check.
+
+### T5-4 Seam-aware spatial tone base
+
+The spatial mode (T5-2) blurs each UV island on its own. Where the tone difference between the two skins changes gradually across the torso|limbs seam, that makes a step (+0.9 to +1.05 ΔE at the shoulders on the real two-skin pair), so the T5-3 seam check always falls back to global on real skins. Compute the low-pass base so it continues across seams, using the seam table: blur in a domain where the seams are stitched together, or carry the base across each seam before blurring (SPEC 6.2).
+
+Acceptance criteria:
+- [x] On the real two-skin pair, spatial mode passes the T5-3 seam check (mean, per-part and P90 gates) without falling back (torso|limbs at 2048: mean +0.044 and +0.025, P90 +0.21 and +0.22, written as spatial; per island it was +0.66 and +0.50, P90 +1.41 and +1.42, and fell back)
+- [x] Mix 0 still equals global, and nothing bleeds into the gutter; all existing T5-2 and T5-3 tests still pass (the stitch is built only when mix > 0; the apron lives in each island's blur buffer and the output writes only island texels: gutter shift 0 and a different gutter colour changes nothing, synthetic; on the real pair gutter texels farther than 8 px from an island are identical per island and stitched)
+- [x] No shoulder part adds more than 0.5 ΔE (shoulder left/right +0.09/+0.05 and +0.11/+0.04, against +1.05/+0.93 and +0.94/+0.84 per island)
+
+Job `tone-match` parameter `spatialSeams` (`stitch` default, `island` as T5-2) (`ToneSeamStitch` in `src/VarManager.Textures/Tone/`).
 
 ## T6 Neck seam
 
