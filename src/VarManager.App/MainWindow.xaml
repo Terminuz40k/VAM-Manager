@@ -45,6 +45,9 @@
         <DataTemplate DataType="{x:Type sections:SecuritySectionViewModel}">
             <sections:SecurityView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:DuplicateMorphsSectionViewModel}">
+            <sections:DuplicateMorphsView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type studio:TextureStudioSectionViewModel}">
             <studio:TextureStudioView />
         </DataTemplate>
@@ -107,6 +110,75 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <TextBlock Margin="0,18,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding NotProof}" />
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+        <!-- D18-2: every copy of a duplicate morph, the original pack marked. -->
+        <DataTemplate DataType="{x:Type sections:MorphGroupDetailViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <StackPanel Visibility="{Binding HasDebloat, Converter={StaticResource BoolToVisibility}}">
+                        <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="{Binding SendText}" Command="{Binding SendCommand}"
+                                ToolTip="Stage de-bloat for the packages holding a byte-identical copy of the original. Nothing changes until you apply it on the Pending screen." />
+                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding SendNote}" />
+                    </StackPanel>
+                    <TextBlock Margin="0,18,0,6" Text="Copies" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ItemsControl ItemsSource="{Binding Copies}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type sections:MorphCopyViewModel}">
+                                <Border Margin="0,0,0,8" Padding="10,8" CornerRadius="6"
+                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" VerticalAlignment="Top" Content="Show in Library"
+                                                    Command="{Binding OpenCommand}" />
+                                            <TextBlock Text="{Binding Package}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="Status" Margin="0,2,0,0" Text="{Binding Status}" FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}">
+                                            <Run Text="{Binding Name, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
+                                        </TextBlock>
+                                        <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding Path}" />
+                                        <TextBlock Margin="0,2,0,0" FontSize="12" Text="Preload morphs on: loaded at every startup" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                   Visibility="{Binding Preload, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsOriginal}" Value="True">
+                                        <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                        <Setter TargetName="Status" Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,12,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding OriginalRule}" />
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:MorphPackageDetailViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <TextBlock Margin="0,6,0,0" Text="{Binding DuplicatesText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Show in Library" Command="{Binding OpenCommand}" />
+                    <TextBlock Margin="0,18,0,6" Text="Morphs" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <ItemsControl ItemsSource="{Binding Morphs}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,2" Style="{StaticResource SecondaryText}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
