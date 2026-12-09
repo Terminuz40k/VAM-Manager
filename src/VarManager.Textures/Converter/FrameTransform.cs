@@ -25,8 +25,10 @@ namespace VarManager.Textures.Converter;
 /// </para>
 /// <para>
 /// Derivatives are one-texel differences to neighbours that read the same source map through the
-/// same graft. Where a source seam runs between two texels the source UV jumps, so of the two
-/// one-sided differences the shorter is taken (both, averaged, when they agree). A texel with no
+/// same graft. A neighbour more than a seam jump away in the source (<see cref="MapSampler.SeamJumpTexels"/>
+/// source texels) is across a source seam and never used; where a smaller seam runs between two
+/// texels, of the two one-sided differences the shorter is taken (both, averaged, when they
+/// agree). A texel with no
 /// usable neighbour on either axis takes the transform of an estimated neighbour, and failing that
 /// the identity. Every texel is computed on its own: the result doesn't depend on thread timing.
 /// </para>
@@ -35,6 +37,9 @@ public sealed class FrameTransform
 {
     /// <summary>Passes of neighbour copying for texels whose transform couldn't be estimated.</summary>
     public const int FillPasses = 8;
+
+    /// <summary>How far, in texels, a frame with one usable axis looks along it for a texel that tells its handedness.</summary>
+    public const int HandednessReach = 64;
 
     /// <summary>The turn counted as "turned" in <see cref="Stats"/>, in degrees.</summary>
     public const double TurnedDegrees = 10;
@@ -89,9 +94,12 @@ public sealed class FrameTransform
     /// the target's own per triangle, and the source's from it through the correspondence's
     /// derivative (dP/d(source uv) = dP/d(target uv) · J⁻¹), so stretched or sheared UVs on either
     /// side are handled. Without it the source UVs are taken as unsheared (the turn of the target's
-    /// +U axis in source UV).
+    /// +U axis in source UV). <paramref name="seamJumps"/>, per map of the correspondence, is the
+    /// largest source UV step between neighbouring texels that is still a derivative (see
+    /// <see cref="MapSampler.SeamJumps"/>); a larger one is a source seam and never used.
     /// </summary>
-    public static FrameTransform FromCorrespondence(TileCorrespondence c, sbyte[]? map = null, UvTileMaps? target = null)
+    public static FrameTransform FromCorrespondence(TileCorrespondence c, sbyte[]? map = null, UvTileMaps? target = null,
+        IReadOnlyList<(double U, double V)>? seamJumps = null)
     {
         if (target is not null && target.Resolution != c.Resolution)
             throw new ArgumentException($"The UV maps are at {target.Resolution}, the correspondence at {c.Resolution}.", nameof(target));
@@ -116,7 +124,8 @@ public sealed class FrameTransform
                 sign[i] = 1;
                 if (map[i] < 0 || !float.IsFinite(u[i]) || !float.IsFinite(v[i]))
                     continue;
-                if (!SourceSteps(c, map, x, y, out var ax, out var ay, out var bx, out var by, out var oneAxis))
+                var (jumpU, jumpV) = seamJumps is null ? (double.PositiveInfinity, double.PositiveInfinity) : seamJumps[map[i]];
+                if (!SourceSteps(c, map, x, y, out var ax, out var ay, out var bx, out var by, out var oneAxis, jumpU, jumpV))
                     continue;
                 if (oneAxis)
                     rowOneAxis[y]++;
@@ -199,78 +208,116 @@ public sealed class FrameTransform
     /// <summary>
     /// The source UV steps (a, b) per one target texel along the target's +u and +v at texel (x, y):
     /// the columns of the correspondence's derivative. Differences go only to neighbours that read
-    /// the same map through the same graft; where a source seam runs between two texels the shorter
-    /// one-sided difference is taken (both, averaged, when they agree). With one usable axis the
-    /// other is that one turned a quarter (an unmirrored, unstretched frame; <paramref name="oneAxis"/>).
+    /// the same map through the same graft, and never across a source seam: a neighbour whose source
+    /// UV is more than <paramref name="jumpU"/>, <paramref name="jumpV"/> away is not used (a step
+    /// that size is a jump to another island, never a derivative). Where a smaller seam runs between
+    /// two texels the shorter one-sided difference is taken (both, averaged, when they agree). With
+    /// one usable axis the other is that one turned a quarter, mirrored when the frame is
+    /// (<paramref name="oneAxis"/>; the handedness from the nearest texel along the usable axis that
+    /// has both, at most <see cref="HandednessReach"/> texels away; unmirrored when none has).
     /// </summary>
     internal static bool SourceSteps(TileCorrespondence c, sbyte[] map, int x, int y,
-        out double ax, out double ay, out double bx, out double by, out bool oneAxis)
+        out double ax, out double ay, out double bx, out double by, out bool oneAxis,
+        double jumpU = double.PositiveInfinity, double jumpV = double.PositiveInfinity)
     {
         var n = c.Resolution;
         var i = y * n + x;
         float[] u = c.U, v = c.V;
-        var graft = c.Graft;
         oneAxis = false;
         bx = by = 0;
         ax = ay = 0;
-        if (map[i] < 0 || !float.IsFinite(u[i]) || !float.IsFinite(v[i]))
+        if (!Valid(c, map, i))
             return false;
-        // Target +u is +x; target +v is −y (row 0 is the top).
-        var hasA = Derivative(x - 1 >= 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1, out ax, out ay);
-        var hasB = Derivative(y + 1 < n ? i + n : -1, y - 1 >= 0 ? i - n : -1, out bx, out by);
+        var hasA = AxisStep(c, map, x, y, alongU: true, jumpU, jumpV, out ax, out ay);
+        var hasB = AxisStep(c, map, x, y, alongU: false, jumpU, jumpV, out bx, out by);
         if (!hasA && !hasB)
             return false;
-        if (!hasA)
+        if (hasA && hasB)
+            return true;
+        oneAxis = true;
+        // The handedness from the nearest texel along the usable axis (joined to it step by step,
+        // at most HandednessReach away) that has both axes.
+        var sign = 1.0;
+        var best = int.MaxValue;
+        foreach (var direction in (ReadOnlySpan<int>)[1, -1])
         {
-            // The +V axis alone: +U is it turned a quarter clockwise (an unmirrored frame).
-            (ax, ay) = (by, -bx);
-            oneAxis = true;
-        }
-        else if (!hasB)
-        {
-            (bx, by) = (-ay, ax);
-            oneAxis = true;
-        }
-        return true;
-
-        // The derivative of the source UV along one target axis, from the neighbours before
-        // and after texel i on that axis (−1 where there is none).
-        bool Derivative(int before, int after, out double dx, out double dy)
-        {
-            var hasBefore = Usable(before);
-            var hasAfter = Usable(after);
-            dx = dy = 0;
-            if (!hasBefore && !hasAfter)
-                return false;
-            double fx = 0, fy = 0, bx2 = 0, by2 = 0;
-            if (hasAfter)
+            int cx = x, cy = y, at = i;
+            for (var step = 1; step <= HandednessReach && step < best; step++)
             {
-                fx = (double)u[after] - u[i];
-                fy = (double)v[after] - v[i];
-            }
-            if (hasBefore)
-            {
-                bx2 = (double)u[i] - u[before];
-                by2 = (double)v[i] - v[before];
-            }
-            if (hasBefore && hasAfter)
-            {
-                double lf = Math.Sqrt(fx * fx + fy * fy), lb = Math.Sqrt(bx2 * bx2 + by2 * by2);
-                double ex = fx - bx2, ey = fy - by2;
-                if (Math.Sqrt(ex * ex + ey * ey) <= 0.25 * (lf + lb))
+                int nx = cx + (hasA ? direction : 0), ny = cy + (hasA ? 0 : direction);
+                if (nx < 0 || ny < 0 || nx >= n || ny >= n || !Joined(c, map, at, ny * n + nx, jumpU, jumpV))
+                    break;
+                (cx, cy, at) = (nx, ny, ny * n + nx);
+                if (AxisStep(c, map, cx, cy, true, jumpU, jumpV, out var nax, out var nay)
+                    && AxisStep(c, map, cx, cy, false, jumpU, jumpV, out var nbx, out var nby)
+                    && nax * nby - nbx * nay is var det && det != 0)
                 {
-                    (dx, dy) = ((fx + bx2) / 2, (fy + by2) / 2);
-                    return true;
+                    sign = det < 0 ? -1 : 1;
+                    best = step;
+                    break;
                 }
-                // A source seam on one side: the shorter step stays on this texel's island.
-                (dx, dy) = lf <= lb ? (fx, fy) : (bx2, by2);
+            }
+        }
+        if (!hasA)
+            // +U is +V turned a quarter clockwise in an unmirrored frame, anticlockwise in a mirrored one.
+            (ax, ay) = (sign * by, -sign * bx);
+        else
+            (bx, by) = (-sign * ay, sign * ax);
+        return true;
+    }
+
+    private static bool Valid(TileCorrespondence c, sbyte[] map, int i) => map[i] >= 0 && float.IsFinite(c.U[i]) && float.IsFinite(c.V[i]);
+
+    /// <summary>Two texels read the same map through the same graft, within a seam jump of each other.</summary>
+    private static bool Joined(TileCorrespondence c, sbyte[] map, int i, int j, double jumpU, double jumpV) =>
+        j >= 0 && map[j] == map[i] && c.Graft[j] == c.Graft[i] && Valid(c, map, j)
+        && Math.Abs((double)c.U[j] - c.U[i]) <= jumpU && Math.Abs((double)c.V[j] - c.V[i]) <= jumpV;
+
+    /// <summary>
+    /// The derivative of the source UV along the target's +u (or +v) at texel (x, y), from the
+    /// joined neighbours before and after it on that axis. Target +u is +x; target +v is −y.
+    /// </summary>
+    private static bool AxisStep(TileCorrespondence c, sbyte[] map, int x, int y, bool alongU, double jumpU, double jumpV, out double dx, out double dy)
+    {
+        var n = c.Resolution;
+        var i = y * n + x;
+        int before, after;
+        if (alongU)
+            (before, after) = (x - 1 >= 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1);
+        else
+            (before, after) = (y + 1 < n ? i + n : -1, y - 1 >= 0 ? i - n : -1);
+        var hasBefore = Joined(c, map, i, before, jumpU, jumpV);
+        var hasAfter = Joined(c, map, i, after, jumpU, jumpV);
+        dx = dy = 0;
+        if (!hasBefore && !hasAfter)
+            return false;
+        float[] u = c.U, v = c.V;
+        double fx = 0, fy = 0, bx = 0, by = 0;
+        if (hasAfter)
+        {
+            fx = (double)u[after] - u[i];
+            fy = (double)v[after] - v[i];
+        }
+        if (hasBefore)
+        {
+            bx = (double)u[i] - u[before];
+            by = (double)v[i] - v[before];
+        }
+        if (hasBefore && hasAfter)
+        {
+            double lf = Math.Sqrt(fx * fx + fy * fy), lb = Math.Sqrt(bx * bx + by * by);
+            double ex = fx - bx, ey = fy - by;
+            if (Math.Sqrt(ex * ex + ey * ey) <= 0.25 * (lf + lb))
+            {
+                (dx, dy) = ((fx + bx) / 2, (fy + by) / 2);
                 return true;
             }
-            (dx, dy) = hasAfter ? (fx, fy) : (bx2, by2);
+            // A source seam on one side: the shorter step stays on this texel's island.
+            (dx, dy) = lf <= lb ? (fx, fy) : (bx, by);
             return true;
         }
-
-        bool Usable(int j) => j >= 0 && map[j] == map[i] && graft[j] == graft[i] && float.IsFinite(u[j]) && float.IsFinite(v[j]);
+        (dx, dy) = hasAfter ? (fx, fy) : (bx, by);
+        return true;
     }
 
     /// <summary>
@@ -380,7 +427,7 @@ public sealed class FrameTransform
 /// <summary>What <see cref="FrameTransform.FromCorrespondence"/> found on one tile.</summary>
 /// <param name="Texels">Texels that read a source map.</param>
 /// <param name="Estimated">Of those, texels whose frame came from their own neighbours.</param>
-/// <param name="OneAxis">Of the estimated, texels with a usable neighbour on one axis only (assumed unmirrored).</param>
+/// <param name="OneAxis">Of the estimated, texels with a usable neighbour on one axis only (the handedness from a neighbour).</param>
 /// <param name="Filled">Texels that took an estimated neighbour's frame; the rest of the texels keep the identity.</param>
 /// <param name="Turned">Texels whose frame turns by more than <see cref="FrameTransform.TurnedDegrees"/>.</param>
 /// <param name="Mirrored">Texels whose frame is mirrored.</param>

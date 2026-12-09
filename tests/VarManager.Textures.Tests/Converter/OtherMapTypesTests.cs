@@ -100,6 +100,68 @@ public class OtherMapTypesTests : IDisposable
         }
     }
 
+    /// <summary>The angle in degrees between two tangent-space normals given by their tangent parts (x, y).</summary>
+    private static double NormalAngle((float X, float Y) a, (float X, float Y) b)
+    {
+        static (double, double, double) Unit((float X, float Y) t) => (t.X, t.Y, Math.Sqrt(Math.Max(0, 1 - t.X * t.X - t.Y * t.Y)));
+        var (ax, ay, az) = Unit(a);
+        var (bx, by, bz) = Unit(b);
+        return Math.Acos(Math.Clamp(ax * bx + ay * by + az * bz, -1, 1)) * 180 / Math.PI;
+    }
+
+    [Fact]
+    public void A_one_texel_strip_between_two_source_seams_never_takes_a_seam_jump_as_its_frame()
+    {
+        const int n = 40;
+        // Column 20 alone reads a quarter-turned piece of the source; the columns on either side
+        // read two other places of the same map (source seams on both sides of it, many texels away).
+        var c = Correspondence(n, (u, v) => u < 0.5 ? (0.5 * u, 0.5 * v, 0) : u < 0.525 ? (0.6 - 0.5 * v, 0.4 + 0.5 * u, 0) : (0.7 + 0.5 * u, 0.5 * v, 0));
+        // A 256-texel source: 8 texels is 0.03125 UV; the true steps are 0.0125.
+        (double, double)[] jumps = [(8.0 / 256, 8.0 / 256)];
+        var guarded = FrameTransform.FromCorrespondence(c, seamJumps: jumps);
+        var unguarded = FrameTransform.FromCorrespondence(c);
+        // A strong relief: a normal tilted 30° along source +u. In the strip the target sees it
+        // turned by −90° (along target −v).
+        var tilt = (X: (float)Math.Sin(Math.PI / 6), Y: 0f);
+        var expected = (X: 0f, Y: -tilt.X);
+        var worst = 0.0;
+        var worstUnguarded = 0.0;
+        for (var y = 1; y < n - 1; y++)
+        {
+            var i = y * n + 20;
+            Assert.Equal(90, guarded.AngleDegrees(i), 3);
+            worst = Math.Max(worst, NormalAngle(guarded.Apply(i, tilt.X, tilt.Y), expected));
+            worstUnguarded = Math.Max(worstUnguarded, NormalAngle(unguarded.Apply(i, tilt.X, tilt.Y), expected));
+        }
+        Assert.True(worst < 0.1, $"guarded: {worst:0.00}°");
+        // Without the seam limit a jump is taken for the derivative: the relief points elsewhere.
+        Assert.True(worstUnguarded > 10, $"unguarded: {worstUnguarded:0.00}°");
+        // The sides keep their own frames.
+        Assert.Equal(0, guarded.AngleDegrees(10 * n + 5), 3);
+        Assert.Equal(0, guarded.AngleDegrees(10 * n + 30), 3);
+    }
+
+    [Fact]
+    public void A_texel_with_one_usable_axis_keeps_a_mirrored_frame_mirrored()
+    {
+        const int n = 40;
+        // A mirrored source. The top half reads map 0 everywhere; in the bottom half only column 20
+        // does (the rest reads map 1), so its texels have no neighbour on their map along +u.
+        var c = Correspondence(n, (u, v) => (1 - 0.5 * u, 0.5 * v, v < 0.5 && Math.Abs(u - 20.5 / n) > 0.01 ? 1 : 0), maps: 2);
+        var f = FrameTransform.FromCorrespondence(c);
+        Assert.True(f.Stats.OneAxis > 0);
+        var wide = 10 * n + 20;
+        Assert.Equal(-1, f.Sign[wide]);
+        var tilt = ((float)Math.Sin(Math.PI / 6), 0.1f);
+        for (var y = 21; y < n; y++)
+        {
+            var i = y * n + 20;
+            Assert.Equal(0, c.Map[i]);
+            Assert.Equal(-1, f.Sign[i]);
+            Assert.True(NormalAngle(f.Apply(i, tilt.Item1, tilt.Item2), f.Apply(wide, tilt.Item1, tilt.Item2)) < 0.1, $"row {y}");
+        }
+    }
+
     [Fact]
     public void A_texel_with_no_neighbour_on_its_map_takes_its_map_neighbours_frame_or_stays_unturned()
     {
@@ -387,6 +449,7 @@ public class OtherMapTypesTests : IDisposable
         Assert.Contains("limbs: normal frames: 0.00 % of texels turned more than 10°, 100.00 % mirrored", report);
         // No normalConvention in the job: read from the maps (written green = -V, VaM's).
         Assert.Contains("normal maps: convention detected as DirectX (green = -V)", report);
+        Assert.Contains("convention check:", report);
         var normal = ImageIO.Load(a.Files.Single(f => Path.GetFileName(f.Path).StartsWith("converted_torso_N_", StringComparison.Ordinal)).Path).Image;
         Assert.Equal(3, normal.Channels);
         var spec = ImageIO.Load(a.Files.Single(f => Path.GetFileName(f.Path).StartsWith("converted_torso_S_", StringComparison.Ordinal)).Path).Image;
@@ -425,7 +488,41 @@ public class OtherMapTypesTests : IDisposable
         }
         var vote = NormalConventionDetector.Detect([map, null]);
         Assert.Equal(convention, vote.Convention);
+        Assert.Equal(convention, vote.VoteConvention);
+        Assert.Equal(convention, vote.EnergyConvention);
         Assert.True(vote.Share > 0.9, vote.ToString());
+        // The gutter and the jumbled strip bring the ratio down to about 3 (over 10⁴ on a clean map).
+        Assert.True(vote.EnergyRatio > 2, vote.ToString());
+        Assert.Null(vote.Doubt);
+
+        // Per map and pooled: a flat second map adds nothing and changes nothing.
+        var flat = new PlanarImage(64, 64, 3);
+        Array.Fill(flat[0], 0.5f);
+        Array.Fill(flat[1], 0.5f);
+        Array.Fill(flat[2], 1f);
+        var each = NormalConventionDetector.DetectEach([("face", map), ("torso", flat), ("limbs", null)]);
+        Assert.Equal(["face", "torso"], each.Maps.Select(m => m.Name));
+        Assert.Null(each.Maps[1].Vote.Convention);
+        Assert.Equal(convention, each.Pooled.Convention);
+        Assert.Equal(vote.Votes, each.Pooled.Votes);
+    }
+
+    [Fact]
+    public void The_vote_and_the_curl_energy_ratio_must_agree()
+    {
+        // Votes clearly for OpenGL, energy clearly for DirectX: no answer, and the report says why.
+        var split = new NormalConventionVote(5000, 100, CurlOpenGL: 10, CurlDirectX: 1, DivergenceOpenGL: 10, DivergenceDirectX: 10);
+        Assert.Equal(NormalConvention.OpenGL, split.VoteConvention);
+        Assert.Equal(NormalConvention.DirectX, split.EnergyConvention);
+        Assert.Null(split.Convention);
+        Assert.Equal("the vote and the curl-energy ratio disagree", split.Doubt);
+        // A clear vote with an energy ratio near 1 (1.2x) is weak.
+        var weak = new NormalConventionVote(5000, 100, CurlOpenGL: 1, CurlDirectX: 1.2, DivergenceOpenGL: 10, DivergenceDirectX: 10);
+        Assert.Null(weak.Convention);
+        Assert.Equal("the curl-energy ratio is weak", weak.Doubt);
+        var agree = new NormalConventionVote(5000, 100, CurlOpenGL: 1, CurlDirectX: 2, DivergenceOpenGL: 10, DivergenceDirectX: 10);
+        Assert.Equal(NormalConvention.OpenGL, agree.Convention);
+        Assert.Equal("both measures are weak", new NormalConventionVote(10, 10).Doubt);
     }
 
     [Fact]
@@ -438,7 +535,9 @@ public class OtherMapTypesTests : IDisposable
         Assert.Null(NormalConventionDetector.Detect([flat]).Convention);
         // A sum of a function of u and one of v has no curl either way.
         var separable = NormalChecks.FromHeight(128, (u, v) => Math.Sin(9 * u) + Math.Cos(7 * v), 0.02);
-        Assert.Null(NormalConventionDetector.Detect([separable]).Convention);
+        var vote = NormalConventionDetector.Detect([separable]);
+        Assert.Null(vote.Convention);
+        Assert.NotNull(vote.Doubt);
     }
 
     [Fact]

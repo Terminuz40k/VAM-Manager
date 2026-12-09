@@ -232,7 +232,7 @@ public static class SkinConverter
                 ?? UvTileMapBuilder.Build(source.Target.Geometry, source.Target.UvSet, tile.Tile, n);
             if (normals is not null)
             {
-                var transform = options.RotateNormals ? FrameTransform.FromCorrespondence(c, tile.Map, target) : FrameTransform.Identity(n);
+                var transform = options.RotateNormals ? FrameTransform.FromCorrespondence(c, tile.Map, target, MapSampler.SeamJumps(c, islands, normals)) : FrameTransform.Identity(n);
                 frames = transform.Stats;
                 MapSampler.AddNormalSlopes(c, tile.Map, normals, islands, transform, options.SourceNormalConvention, slopes);
             }

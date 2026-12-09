@@ -220,11 +220,15 @@ public sealed class ConvertJob : IJobHandler
         var hasNormal = types.Contains(MapType.Normal) || types.Contains(MapType.Bump);
         if (types.Contains(MapType.Normal) && sourceConvention is null)
         {
-            var vote = NormalConventionDetector.Detect(skin.Of(MapType.Normal).Values);
+            var detection = NormalConventionDetector.DetectEach(skin.Of(MapType.Normal)
+                .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, (PlanarImage?)kv.Value)));
+            foreach (var (mapName, each) in detection.Maps)
+                report.AppendLine($"  normal map {mapName,-6} convention check: {each}");
+            var vote = detection.Pooled;
             sourceConvention = vote.Convention ?? NormalDefaults.VaM;
             report.AppendLine(vote.Convention is { } found
-                ? $"normal maps: convention detected as {Name(found)} ({vote})."
-                : $"normal maps: convention not clear from the maps ({vote}); read as VaM's {Name(NormalDefaults.VaM)}. Set normalConvention if that is wrong.");
+                ? $"normal maps: convention detected as {Name(found)}, all maps pooled ({vote})."
+                : $"normal maps: convention UNCERTAIN, {vote.Doubt} (all maps pooled: {vote}); read as VaM's {Name(NormalDefaults.VaM)}, a fallback, not a finding. Set normalConvention if that is wrong.");
         }
         if (types.Contains(MapType.Normal))
             report.AppendLine(Invariant($"normal maps: read as {Name(sourceConvention!.Value)}, turned into the target's tangent frames: {(rotateNormals ? "yes" : "NO (control)")}"));

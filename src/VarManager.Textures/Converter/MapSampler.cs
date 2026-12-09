@@ -42,6 +42,19 @@ public static class MapSampler
     /// <summary>How far, in target texels, the bump path looks for a texel with usable source axes.</summary>
     public const int AxisSearchRadius = 3;
 
+    /// <summary>
+    /// Per map of the correspondence, the largest source UV step (u, v) between neighbouring target
+    /// texels that is still a derivative: <see cref="SeamJumpTexels"/> texels of that map's image.
+    /// Larger is a source seam. Unlimited for a map without an image.
+    /// </summary>
+    public static (double U, double V)[] SeamJumps(TileCorrespondence c, SourceIslands islands, IReadOnlyList<PlanarImage?> images)
+    {
+        var imageOf = ImageIndices(c, islands);
+        return imageOf.Select(k => images[k] is { } image
+            ? (SeamJumpTexels / image.Width, SeamJumpTexels / image.Height)
+            : (double.PositiveInfinity, double.PositiveInfinity)).ToArray();
+    }
+
     /// <summary>For each map of the correspondence, the index of its image in the route's islands.</summary>
     public static int[] ImageIndices(TileCorrespondence c, SourceIslands islands)
     {
@@ -170,19 +183,21 @@ public static class MapSampler
     }
 
     /// <summary>
-    /// Adds a bump map's slopes in the target layout to <paramref name="slopes"/> (SPEC 15.7): the
-    /// height is resampled first (bicubic, the mean of its colour channels), so its features land
-    /// exactly where the diffuse's do, and only then differentiated, by central differences between
-    /// neighbouring texels that are neighbours in the source too: same target island, same source
-    /// map and graft, and no source seam between them (the source UV moves by at most
-    /// <see cref="SeamJumpTexels"/> source texels). Elsewhere the difference is one-sided, so a
-    /// small height mismatch at a source seam never becomes a ridge. A height step of 1 is
-    /// <paramref name="strengthMm"/> mm on the surface, so a bump is as steep
-    /// on every tile, graft and resolution: each texel step is measured as the 3D step between the
-    /// texel centres on the target mesh (position map, SPEC 4.2), taken in the texel's tangent
-    /// plane, so UV stretch, shear and thin triangles don't skew the slopes. The slopes are in the
-    /// renderer's tangent frame: along +U, and across it towards +V.
-    /// Texels of a map with no bump image add nothing (flat). Returns how many texels read a bump map.
+    /// Adds a bump map's slopes in the target layout to <paramref name="slopes"/> (SPEC 15.7). The
+    /// height's gradient is taken in each source map's own layout, differenced only between texels
+    /// of the same source UV island (<see cref="SourceGradient"/>), so a source seam or the padding
+    /// is never differenced across; it is read bicubically at the texel's source UV, so the relief
+    /// lands exactly where the diffuse's features do. The surface gradient then comes from solving
+    /// it against the source's u and v axes on the surface: the target triangle's 3D axes through
+    /// the inverse of the correspondence's derivative (never taken across a source seam of more
+    /// than <see cref="SeamJumpTexels"/> source texels).
+    /// Where those axes are ill-conditioned (<see cref="MinAxisSine"/>) the solve is damped; with
+    /// no usable axes at the texel, a nearby texel's (<see cref="AxisSearchRadius"/>); failing that,
+    /// the resampled height differenced between joined target neighbours, from 3D texel steps.
+    /// A height step of 1 is <paramref name="strengthMm"/> mm on the surface, so a bump is as steep
+    /// on every tile, graft and resolution. The slopes are in the renderer's tangent frame: along
+    /// +U, and across it towards +V. Texels of a map with no bump image add nothing (flat).
+    /// Returns how many texels read a bump map.
     /// </summary>
     public static int AddBumpSlopes(TileCorrespondence c, sbyte[] map, IReadOnlyList<PlanarImage?> bumps, SourceIslands islands,
         UvTileMaps target, float strengthMm, PlanarImage slopes)
@@ -275,16 +290,6 @@ public static class MapSampler
                 // same places, measured on the T11-6 relief test). With no usable
                 // source axes at the texel (a lone texel between seams, or a derivative that jumps
                 // one), a nearby texel's well-conditioned axes; failing that, the target way alone.
-                var hasU = Step(x > 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1, out var e1t, out var e1b, out var dh1);
-                var hasV = Step(y + 1 < n ? i + n : -1, y > 0 ? i - n : -1, out var e2t, out var e2b, out var dh2);
-                var det = e1t * e2b - e1b * e2t;
-                var targetOk = hasU && hasV && Math.Abs(det) > 1e-6 * (e1t * e1t + e1b * e1b + e2t * e2t + e2b * e2b);
-                double targetT = 0, targetB = 0;
-                if (targetOk)
-                {
-                    targetT = (dh1 * e2b - dh2 * e1b) / det;
-                    targetB = (e1t * dh2 - e2t * dh1) / det;
-                }
                 if (FromSource(x, y, i, truncate: true))
                     continue;
                 var found = false;
@@ -301,10 +306,14 @@ public static class MapSampler
                 }
                 if (found)
                     continue;
+                var hasU = Step(x > 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1, out var e1t, out var e1b, out var dh1);
+                var hasV = Step(y + 1 < n ? i + n : -1, y > 0 ? i - n : -1, out var e2t, out var e2b, out var dh2);
+                var det = e1t * e2b - e1b * e2t;
                 double gt, gb;
-                if (targetOk)
+                if (hasU && hasV && Math.Abs(det) > 1e-6 * (e1t * e1t + e1b * e1b + e2t * e2t + e2b * e2b))
                 {
-                    (gt, gb) = (targetT, targetB);
+                    gt = (dh1 * e2b - dh2 * e1b) / det;
+                    gb = (e1t * dh2 - e2t * dh1) / det;
                 }
                 else if (hasU || hasV)
                 {
@@ -333,8 +342,7 @@ public static class MapSampler
                     var j = yy * n + xx;
                     if (j != at && (map[j] != map[at] || graft[j] != graft[at] || island[j] != island[at] || triangle[j] < 0))
                         return false;
-                    if (!FrameTransform.SourceSteps(c, map, xx, yy, out var ax, out var ay, out var bx2, out var by2, out _)
-                        || Math.Abs(ax) > jumpU || Math.Abs(ay) > jumpV || Math.Abs(bx2) > jumpU || Math.Abs(by2) > jumpV
+                    if (!FrameTransform.SourceSteps(c, map, xx, yy, out var ax, out var ay, out var bx2, out var by2, out _, jumpU, jumpV)
                         || !FrameTransform.SourceAxes(axes, 9 * triangle[j], n, ax, ay, bx2, by2, axisU, axisV))
                         return false;
                     // Rows of M: the source u and v axes in (T, B), mm per source UV unit; M·g = h.
