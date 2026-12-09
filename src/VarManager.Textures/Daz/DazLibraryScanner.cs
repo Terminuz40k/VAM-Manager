@@ -5,7 +5,8 @@ using System.Text.Json.Serialization;
 namespace VarManager.Textures.Daz;
 
 /// <summary>One file a converter route needs, as a path suffix (SPEC 15.2), with the product that installs it.</summary>
-public sealed record DazRequiredFile(string Path, string Product);
+/// <param name="Library">Optional, display only: the folder the product installs it in (<c>data\DAZ 3D\...</c>), for a pattern that doesn't start at a top folder. Matching never uses it.</param>
+public sealed record DazRequiredFile(string Path, string Product, string? Library = null);
 
 /// <summary>A converter route and the files it needs (SPEC 15.2), read from <c>daz-requirements.json</c>.</summary>
 public sealed record DazRoute(string Id, string Name, IReadOnlyList<string> Requires, IReadOnlyList<DazRequiredFile> Files);
@@ -170,7 +171,8 @@ public static class DazLibraryScanner
             r.Requires ?? [],
             (r.Files ?? []).Select(f => new DazRequiredFile(
                 f.Path ?? throw new InvalidDataException($"A file of route {r.Id} has no path."),
-                f.Product ?? "")).ToList())).ToList();
+                f.Product ?? "",
+                string.IsNullOrWhiteSpace(f.Library) ? null : f.Library)).ToList())).ToList();
     }
 
     /// <summary>
@@ -281,5 +283,6 @@ public static class DazLibraryScanner
     {
         public string? Path { get; set; }
         public string? Product { get; set; }
+        public string? Library { get; set; }
     }
 }

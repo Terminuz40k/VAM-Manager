@@ -164,6 +164,27 @@ public class DazLibraryScannerTests : IDisposable
         var readme = File.ReadAllText(Path.Combine(root, "README.txt"));
         Assert.Contains(@"Genesis 2\Female\Genesis2Female.dsf", readme);
         Assert.Contains("Victoria 4 for Genesis 2 Female (DAZ 16559)", readme);
+        Assert.Contains(@"in your DAZ library: data\DAZ 3D\Genesis 8\Female 8_1\UV Sets\DAZ 3D\Base\", readme);
+    }
+
+    [Fact]
+    public void A_library_folder_is_read_for_display_and_never_used_to_match()
+    {
+        var routes = DazLibraryScanner.ParseRoutes("""
+            { "schemaVersion": 1, "routes": [ { "id": "r", "name": "R", "files": [
+              { "path": "Female 8_1/x.dsf", "product": "P", "library": "data\\Vendor\\Genesis 8\\Female 8_1\\" },
+              { "path": "Genesis 2/y.dsf", "product": "P" } ] } ] }
+            """);
+        Assert.Equal(@"data\Vendor\Genesis 8\Female 8_1\", routes[0].Files[0].Library);
+        Assert.Null(routes[0].Files[1].Library);
+
+        // Found by its path suffix in another layout than the library folder names.
+        Touch("data/Elsewhere/Female 8_1/x.dsf");
+        var scan = DazLibraryScanner.Scan(_temp.Path, routes);
+        Assert.NotNull(scan.Route("r")!.Files[0].FoundAt);
+
+        Assert.Equal(@"data\DAZ 3D\Genesis 8\Female 8_1\UV Sets\DAZ 3D\Base\",
+            DazLibraryScanner.Routes.Single(r => r.Id == "g81").Files.Single(f => f.Path.EndsWith("Base 8.1 Female.dsf", StringComparison.Ordinal)).Library);
     }
 
     [Fact]

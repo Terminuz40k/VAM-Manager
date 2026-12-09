@@ -100,6 +100,18 @@ public sealed class DazFilesPanelTests : IDisposable
         Assert.Equal(Path.Combine(DropRoot, "Cayman", "Genesis 3 UVs", "Geograft_Head"), head.DropFolder);
     }
 
+    [Fact]
+    public void A_library_folder_from_the_requirements_file_wins_over_the_derived_one()
+    {
+        Studio.SelectedTab = Studio.Convert;
+        Studio.Convert.SelectRoute("g81");
+
+        var uvSet = Studio.Convert.DazFiles.Rows.Single(r => r.Name == "Base 8.1 Female.dsf");
+        Assert.Equal(@"data\DAZ 3D\Genesis 8\Female 8_1\UV Sets\DAZ 3D\Base\", uvSet.LibraryFolder);
+        // The folder to put it in still follows the path pattern, which is what the scan matches.
+        Assert.Equal(Path.Combine(DropRoot, "Female 8_1", "UV Sets", "DAZ 3D", "Base"), uvSet.DropFolder);
+    }
+
     [Theory]
     [InlineData("Genesis 2/Female/Genesis2Female.dsf", @"data\DAZ 3D\Genesis 2\Female\")]
     [InlineData("Cayman/Genesis 9 UVs for Genesis 8/Genesis 9 UVs - Geografts/Geograft_G8F_BASE_*.dsf", @"data\Cayman\Genesis 9 UVs for Genesis 8\Genesis 9 UVs - Geografts\")]

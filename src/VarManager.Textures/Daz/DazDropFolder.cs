@@ -76,6 +76,8 @@ public static class DazDropFolder
                 var again = seen.Add(path) ? "" : " (same file as above)";
                 sb.AppendLine($"  {path}{again}");
                 sb.AppendLine($"      from: {file.Product}");
+                if (file.Library is not null)
+                    sb.AppendLine($"      in your DAZ library: {file.Library}");
             }
             if (route.Requires.Count > 0)
                 sb.AppendLine($"  also needs: {string.Join(", ", route.Requires.Select(id => routes.FirstOrDefault(r => r.Id == id)?.Name ?? id))}");

@@ -78,7 +78,7 @@ public static class StudioDaz
             name,
             hint,
             status.File.Product,
-            LibraryFolder(pattern),
+            status.File.Library ?? LibraryFolder(pattern),
             dropRoot is null ? null : Path.Combine(dropRoot, DazDropFolder.FolderOf(pattern)),
             status.FoundAt,
             foundIn,
