@@ -629,6 +629,36 @@ public class BrowStrandTests(ITestOutputHelper output)
             Assert.True((int)brow!["drawn"]! > 0);
     }
 
+    /// <summary>
+    /// The maps of a small synthetic generate job (seed 7, debug), SHA-256 of each PNG, as the T4-4
+    /// build (commit 16643cf) wrote them. Later items that add options must leave these bytes alone
+    /// while their options are off. The report (JSON) is left out: it may gain fields.
+    /// </summary>
+    private static readonly Dictionary<string, string> T44Golden = new()
+    {
+        ["face_N_brows"] = "8FF6BA1ECFF02A43FEF6B6ECC388678576F0949FDF7999E9762578B4E2CDA85B",
+        ["face_N_nobrow"] = "B4383B1733C0AD38E169DBC57B4018F6E3F459F53751E0D5A0D4F9ACD0989FF7",
+        ["face_brow_L"] = "B533C0C91B75B5BE1BA276B4C4D882004079AA2675D0CC03DDA71E67E3149D08",
+        ["face_brow_R"] = "79403CD6578E7D3013F156057013787F065A4E1DD60AA6AC0529027F568343F1",
+        ["face_brow_alpha"] = "EA023117E342CD09681CA679093EAF339CED2270776D23F0D580A957ABF00A83",
+        ["face_brow_donor-exclusion"] = "341FD9E947EC4BD6BAC8F45E0CE61387151546CE77DD091650DC8871ED9729EE",
+        ["face_brow_edit"] = "EA023117E342CD09681CA679093EAF339CED2270776D23F0D580A957ABF00A83",
+        ["face_brow_strands"] = "A2BF9B65E021C5E4D0EAB4DF91FFB7221C82F89CA7675C6C4835A396D2AA7567",
+    };
+
+    [Fact]
+    public void Job_generate_maps_are_pinned_to_the_T4_4_build()
+    {
+        using var temp = new TempDir();
+        var result = JobRunner.Run(GenerateJob(temp, "out", 7), temp.Path);
+        var hashes = result.Files.Select(f => f.Path).Where(p => p.EndsWith(".png", StringComparison.Ordinal))
+            .ToDictionary(p => Path.GetFileName(p)[..Path.GetFileName(p).LastIndexOf('_')],
+                p => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))));
+        foreach (var (name, hash) in hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            output.WriteLine($"        [\"{name}\"] = \"{hash}\",");
+        Assert.Equal(T44Golden.OrderBy(kv => kv.Key, StringComparer.Ordinal), hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal));
+    }
+
     [Fact]
     public void Job_generate_changes_normals_outside_the_written_edit_mask_under_half_a_degree()
     {

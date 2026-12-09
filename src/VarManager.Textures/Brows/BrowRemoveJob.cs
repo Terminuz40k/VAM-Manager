@@ -33,7 +33,7 @@ namespace VarManager.Textures.Brows;
 /// Two optional layers, both off (0) by default (SPEC 9.4 steps 6–7, <see cref="BrowStrandLayers"/>):
 /// <c>diffuseDetail</c> (0 .. 1, with <c>diffuseDetailSigmaPx</c> and <c>diffuseDetailRefL</c>) mixes
 /// height from the painted hairs into the strands, weighted by the flow's w; <c>diffuseDarken</c>
-/// (L*) darkens the diffuse under the strands' coverage and writes it as <c>&lt;diffuse&gt;_brows</c>
+/// (L*) darkens the diffuse under the relief's coverage (the strands', mixed like the height with the detail on) and writes it as <c>&lt;diffuse&gt;_brows</c>
 /// (from the cleaned diffuse with <c>removeDiffuse</c>, whose <c>_nobrow</c> is then written only with
 /// <c>debug</c>). The specular and gloss maps are not darkened.</item>
 /// <item><c>removeDiffuse</c>: false (default); true also removes the brow from the diffuse, and

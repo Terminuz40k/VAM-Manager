@@ -168,6 +168,32 @@ public class BrowStrandLayerTests(ITestOutputHelper output)
         return (skin, new BrowStrandSource { Side = 1, Mask = mask, AreaMm2 = mask.Count(v => v > 0) * 0.05f * 0.05f }, allowed);
     }
 
+    /// <summary>The median distance in CIE xy between the skin and the darkened map over the hair insides (own sRGB decode and XYZ matrix).</summary>
+    private static double ChromaticityShift(PlanarImage skin, PlanarImage darkened, PlanarImage normal)
+    {
+        var slope = BrowStrandTests.Angles(FlatNormal(Size), normal).Select(a => a > 1f ? 1f : 0f).ToArray();
+        var interior = Morphology.Erode(Morphology.Close(slope, Size, Size, 3f), Size, Size, 2f);
+        static double Lin(float c) => c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        static (double X, double Y) Xy(PlanarImage im, int i)
+        {
+            double r = Lin(im[0][i]), g = Lin(im[1][i]), b = Lin(im[2][i]);
+            double x = 0.4124 * r + 0.3576 * g + 0.1805 * b, y = 0.2126 * r + 0.7152 * g + 0.0722 * b, z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+            var sum = x + y + z;
+            return (x / sum, y / sum);
+        }
+        var shifts = new List<double>();
+        for (var i = 0; i < interior.Length; i++)
+        {
+            if (!(interior[i] > 0.5f))
+                continue;
+            var (ax, ay) = Xy(skin, i);
+            var (bx, by) = Xy(darkened, i);
+            shifts.Add(Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)));
+        }
+        shifts.Sort();
+        return shifts[shifts.Count / 2];
+    }
+
     private sealed record DarkenNumbers(double InteriorMedian, double MaxDrop, int ChangedOffHair, int ChangedOutside, int Interior);
 
     /// <summary>Measures a darkened diffuse against the skin; the hairs are segmented from the normal map they were drawn into.</summary>
@@ -218,7 +244,26 @@ public class BrowStrandLayerTests(ITestOutputHelper output)
             Assert.True(m.MaxDrop < k + 0.6, $"max drop {m.MaxDrop:0.00}");
             Assert.Equal(0, m.ChangedOffHair);
             Assert.Equal(0, m.ChangedOutside);
+
+            // The hue stays: the CIE xy chromaticity of the hair insides is the skin's.
+            var shift = ChromaticityShift(skin, darkened, normal);
+            output.WriteLine($"k {k}: chromaticity shift over the hair insides, median {shift:0.0000}");
+            Assert.True(shift < 0.003, $"chromaticity moved {shift:0.0000}");
         }
+
+        // Control: the same darkening made grey (equal RGB) fails the hue check.
+        var greyed = BrowStrandLayers.Darken(skin, strands, 20, allowed).Clone();
+        var changedGrey = BrowStrandLayerMeasures.Changed(skin, greyed);
+        for (var i = 0; i < changedGrey.Length; i++)
+        {
+            if (!changedGrey[i])
+                continue;
+            var v = 0.2126f * greyed[0][i] + 0.7152f * greyed[1][i] + 0.0722f * greyed[2][i];
+            (greyed[0][i], greyed[1][i], greyed[2][i]) = (v, v, v);
+        }
+        var greyShift = ChromaticityShift(skin, BrowRemovalMeasures.Quantize(greyed), normal);
+        output.WriteLine($"control, greyed: chromaticity shift {greyShift:0.0000}");
+        Assert.True(greyShift > 0.003, "control: a grey darkening kept the hue; the check couldn't fail");
 
         // Off: k = 0 copies the diffuse.
         Assert.Equal(ImageIO.EncodePng(skin), ImageIO.EncodePng(BrowRemovalMeasures.Quantize(BrowStrandLayers.Darken(skin, strands, 0, allowed))));
@@ -231,6 +276,101 @@ public class BrowStrandLayerTests(ITestOutputHelper output)
         var control = MeasureDarken(skin, loose, freeNormal, allowed);
         output.WriteLine($"control, unconfined: changed outside the edit {control.ChangedOutside}");
         Assert.True(control.ChangedOutside > 0, "control: unconfined hairs stayed inside the edit; the check couldn't fail");
+    }
+
+    /// <summary>
+    /// With both layers on, where the detail was mixed in fully (w ≥ 0.9), the share of darkened
+    /// texels (more than k/4 darker, own Lab) that aren't raised (mixed height under a quarter of its
+    /// top there), and of raised texels that aren't darkened.
+    /// </summary>
+    private static (int Darkened, int DarkNotRaised, int Raised, int RaisedNotDark) Alignment(DetailScene s, BrowStrandResult mixed, PlanarImage darkened, float k)
+    {
+        int n = s.Diffuse.Width;
+        var before = BrowStrandLayerMeasures.Lightness(s.Diffuse);
+        var after = BrowStrandLayerMeasures.Lightness(darkened);
+        var area = new List<int>();
+        for (var i = 0; i < before.Length; i++)
+        {
+            if (!s.Coherent[i])
+                continue;
+            var f = s.Field.IndexOf(i % n, i / n);
+            if (f >= 0 && s.Field.Weight[f] >= 0.9f)
+                area.Add(i);
+        }
+        var top = area.Max(i => mixed.HeightAt(i % n, i / n));
+        int dark = 0, darkNotRaised = 0, raised = 0, raisedNotDark = 0;
+        foreach (var i in area)
+        {
+            var isDark = before[i] - after[i] > k / 4;
+            var isRaised = mixed.HeightAt(i % n, i / n) >= top / 4;
+            dark += isDark ? 1 : 0;
+            raised += isRaised ? 1 : 0;
+            darkNotRaised += isDark && !isRaised ? 1 : 0;
+            raisedNotDark += isRaised && !isDark ? 1 : 0;
+        }
+        return (dark, darkNotRaised, raised, raisedNotDark);
+    }
+
+    [Fact]
+    public void With_both_layers_on_the_darkening_follows_the_mixed_relief()
+    {
+        var s = Detail();
+        var options = new BrowStrandOptions { DiffuseDetail = 1f, DiffuseDarken = 20f };
+        var mixed = BrowStrandLayers.MixDiffuseDetail(s.Strands, s.Diffuse, s.Field, s.Edit, options, BrowFlowTests.Build(false).Maps);
+        var darkened = BrowRemovalMeasures.Quantize(BrowStrandLayers.Darken(s.Diffuse, mixed, 20, s.Edit));
+        var a = Alignment(s, mixed, darkened, 20);
+        output.WriteLine($"mixed coverage: darkened {a.Darkened}, of them not raised {a.DarkNotRaised}; raised {a.Raised}, of them not darkened {a.RaisedNotDark}");
+        Assert.True(a.Darkened > 500 && a.Raised > 500);
+        Assert.True(a.DarkNotRaised < 0.1 * a.Darkened, $"{a.DarkNotRaised} of {a.Darkened} darkened texels aren't raised");
+        Assert.True(a.RaisedNotDark < 0.1 * a.Raised, $"{a.RaisedNotDark} of {a.Raised} raised texels aren't darkened");
+
+        // Control: darkening by the drawn strands' coverage alone (the first build) misses the mixed relief.
+        var unmixed = BrowRemovalMeasures.Quantize(BrowStrandLayers.Darken(s.Diffuse, s.Strands, 20, s.Edit));
+        var c = Alignment(s, mixed, unmixed, 20);
+        output.WriteLine($"control, strand coverage only: darkened {c.Darkened}, not raised {c.DarkNotRaised}; raised {c.Raised}, not darkened {c.RaisedNotDark}");
+        Assert.True(c.DarkNotRaised >= 0.1 * c.Darkened || c.RaisedNotDark >= 0.1 * c.Raised, "control: the strand coverage lined up too; the check couldn't fail");
+    }
+
+    /// <summary>
+    /// The mix keeps the hairs' 2.5-texel clearance from the allowed area's edge: the encode keeps every
+    /// texel outside the area, so relief reaching the edge would end in a cliff there (half a gradient).
+    /// With w = 1 and dark noise everywhere, the edge row of the area keeps its normal.
+    /// </summary>
+    [Fact]
+    public void Diffuse_detail_keeps_clear_of_the_edit_edge()
+    {
+        const int n = 256, lo = 40, hi = 215;
+        var random = new Random(8);
+        var noise = new float[n * n];
+        for (var i = 0; i < noise.Length; i++)
+            noise[i] = 0.35f + 0.4f * (float)random.NextDouble();
+        var diffuse = BrowRemovalMeasures.Quantize(PlanarImage.FromPlanes(n, n, noise, (float[])noise.Clone(), (float[])noise.Clone()));
+        var allowed = new float[n * n];
+        for (var y = lo; y <= hi; y++)
+        {
+            for (var x = lo; x <= hi; x++)
+                allowed[y * n + x] = 1f;
+        }
+        var empty = BrowStrands.Render(n, 0.05f, [], Flow, allowed, 1);
+        var mixed = BrowStrandLayers.MixDiffuseDetail(empty, diffuse, Fill(n * n, 1f), (0, 0, n, n), allowed, new BrowStrandOptions { DiffuseDetail = 1f });
+        var flat = BrowRemovalMeasures.Quantize(FlatNormal(n));
+        var map = BrowRemovalMeasures.Quantize(BrowStrands.Apply(flat, NormalConvention.DirectX, mixed, 2f, allowed));
+        var changed = BrowStrandLayerMeasures.Changed(flat, map);
+        int edge = 0, deep = 0;
+        for (var y = lo; y <= hi; y++)
+        {
+            for (var x = lo; x <= hi; x++)
+            {
+                var d = Math.Min(Math.Min(x - lo, hi - x), Math.Min(y - lo, hi - y));
+                if (d == 0 && changed[y * n + x])
+                    edge++;
+                if (d >= 4 && changed[y * n + x])
+                    deep++;
+            }
+        }
+        output.WriteLine($"changed texels on the area's edge row {edge}; 4+ texels in {deep}");
+        Assert.True(deep > 1000, "the mix made no relief");
+        Assert.Equal(0, edge);
     }
 
     // --- the job ------------------------------------------------------------------------------

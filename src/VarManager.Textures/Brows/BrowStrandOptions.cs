@@ -109,8 +109,9 @@ public sealed class BrowStrandOptions
 
     /// <summary>
     /// The diffuse strand layer (SPEC 9.4 step 7), k in CIELAB L*: 0 (default) is off. The diffuse L is
-    /// lowered by k × the strand coverage (a fully covered texel is k darker), chromaticity kept, only
-    /// inside the edit; the same coverage as the normal relief.
+    /// lowered by k × the coverage (a fully covered texel is k darker), chromaticity kept, only
+    /// inside the edit. The coverage follows the relief: the strands', mixed like the height when
+    /// <see cref="DiffuseDetail"/> is on.
     /// </summary>
     public float DiffuseDarken { get; init; }
 

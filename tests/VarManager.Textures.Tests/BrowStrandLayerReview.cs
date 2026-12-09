@@ -77,10 +77,11 @@ public class BrowStrandLayerReview(ITestOutputHelper output)
             incoherent[i] &= keep[i] > 0.5f;
         double C(BrowStrandReview.Run run, bool[] area) => BrowStrandLayerMeasures.ReliefCorrelation(run.Cleaned, run.Generated, darkness, area);
 
-        // The darkening: L* of the written diffuse against the input; hair texels from the strand height (debug output, off run: the strands alone).
+        // The darkening: L* of the written diffuse against the input; hair texels from the height the
+        // relief was made of (debug output of the on run: the strands, with the painted hairs mixed in).
         var before = BrowStrandLayerMeasures.Lightness(pair.Input);
         var after = BrowStrandLayerMeasures.Lightness(pair.Darkened);
-        var height = ImageIO.Load(off.Files.Single(f => Path.GetFileName(f).StartsWith("face_brow_strands_", StringComparison.Ordinal))).Image[0];
+        var height = ImageIO.Load(on.Files.Single(f => Path.GetFileName(f).StartsWith("face_brow_strands_", StringComparison.Ordinal))).Image[0];
         var changed = BrowStrandLayerMeasures.Changed(pair.Input, pair.Darkened);
         var normalChanged = BrowStrandLayerMeasures.Changed(on.Cleaned, on.Generated);
         var drops = new List<double>();

@@ -13,8 +13,9 @@ namespace VarManager.Textures.Brows;
 /// height from the high-passed diffuse L (dark = raised) mixed into the strand height by the mix
 /// times the flow's blend weight w, so the relief lines up with the painted hairs where the flow read
 /// them, and keeps the drawn strands where it didn't.</item>
-/// <item><b>Diffuse strand layer</b> (<see cref="Darken"/>): the diffuse L lowered by k × the strand
-/// coverage, so the colour matches the new relief.</item>
+/// <item><b>Diffuse strand layer</b> (<see cref="Darken"/>): the diffuse L lowered by k × the
+/// coverage, so the colour matches the new relief (with the detail mixed in, the coverage is mixed
+/// the same way as the height).</item>
 /// </list>
 /// Both write only inside the allowed area (the brow mask grown by 12 px × s, inside the fill's
 /// footprint); every other texel keeps its value. Pure and deterministic.
@@ -36,7 +37,10 @@ public static class BrowStrandLayers
     /// h_diffuse = clamp(−HP(L) / <see cref="BrowStrandOptions.DiffuseDetailRefL"/>, 0, 1) × r0 × mean h0
     /// (HP: L* minus its masked Gaussian of <see cref="BrowStrandOptions.DiffuseDetailSigmaPx"/> × s over
     /// the islands). The mix stays the hairs' clearance away from the allowed area's edge, so its
-    /// gradient never reaches past it. Returns <paramref name="strands"/> itself when the mix is 0.
+    /// gradient never reaches past it (no relief may end in a cliff at the edge: the encode keeps every
+    /// texel outside the area, so a gradient across the edge would be cut in half). The coverage is
+    /// mixed alike, (1 − m·w) · coverage + m·w · clamp(−HP(L) / refL, 0, 1), so
+    /// <see cref="Darken"/> follows the mixed relief. Returns <paramref name="strands"/> itself when the mix is 0.
     /// </summary>
     /// <param name="weight">w over <paramref name="weightRegion"/> (row-major); 0 outside it.</param>
     /// <param name="island">Skin texels (tile x, y); null means every texel.</param>
@@ -132,17 +136,20 @@ public static class BrowStrandLayers
             {
                 int tx = x0 + col, ty = y0 + row, k = row * w + col;
                 var strand = strands.HeightAt(tx, ty);
-                coverage[k] = CoverageAt(strands, tx, ty);
+                var cover = CoverageAt(strands, tx, ty);
                 var m = mix * W(tx, ty);
                 if (m <= 0)
                 {
                     height[k] = strand;
+                    coverage[k] = cover;
                     continue;
                 }
                 var p = (ty - py0) * pw + tx - px0;
-                var dark = low[p] - light[p];
-                var fromDiffuse = Math.Clamp(dark / ref_, 0f, 1f) * top;
-                height[k] = (1 - m) * strand + m * fromDiffuse;
+                var paint = Math.Clamp((low[p] - light[p]) / ref_, 0f, 1f);
+                height[k] = (1 - m) * strand + m * paint * top;
+                // The coverage is mixed the same way, so the diffuse strand layer (step 7) darkens
+                // where the relief now stands: the painted hairs where they were mixed in.
+                coverage[k] = (1 - m) * cover + m * paint;
             }
         }
         return new BrowStrandResult(n, strands.TexelMm, height, coverage, strands.Strands, (x0, y0, w, h), strands.Requested);
