@@ -267,21 +267,22 @@ public partial class App : Application
         {
             var index = library.Current;
             var root = settingsSection.Validation.ArchiveRoot;
-            var hold = DebloatHold.For(records, queue.Entries, target => !LookDetection.For(target, user).IsLook);
+            // The hold is read and the plans staged inside the gate, so a second de-bloat from another
+            // screen (or the plugin bridge) always plans against a queue that already holds the first one.
             await assetGate.WaitAsync();
-            List<DebloatPlan> plans;
             try
             {
-                plans = await Task.Run(() => hold.Send
+                var hold = DebloatHold.For(records, queue.Entries, target => !LookDetection.For(target, user).IsLook);
+                var plans = await Task.Run(() => hold.Send
                     .Where(r => r.Location == PackageLocation.AddonPackages)
                     .Select(r => debloater.Plan(r, index, root, hold.CanBeTarget, stripped: user.ActiveStrip(r.FullName)))
                     .ToList());
+                return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans)) + hold.Notice();
             }
             finally
             {
                 assetGate.Release();
             }
-            return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans)) + hold.Notice();
         }
         // Extract (R1-6): a bundled morph or texture out to the same path in the VaM folder.
         Task<string> StageExtractAsync(IndexRecord look, BundledItem item)
