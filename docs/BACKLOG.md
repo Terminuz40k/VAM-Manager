@@ -1146,10 +1146,12 @@ Acceptance criteria:
 Remove flagged plugin files from a package with the repack primitive (D11-1), staged through Pending, single or bulk. After U1-4.
 
 Acceptance criteria:
-- [ ] Dry-run lists every file that would be removed and the scenes or presets that reference it
-- [ ] The original is archived first and can be restored
-- [ ] A warning names scenes that may stop working without the removed plugin
-- [ ] A rescan shows the package as clean or without plugins
+- [x] Dry-run lists every file that would be removed and the scenes or presets that reference it
+- [x] The original is archived first and can be restored
+- [x] A warning names scenes that may stop working without the removed plugin
+- [x] A rescan shows the package as clean or without plugins
+
+Built (U1-5): Security screen (one package or every listed one) and the Library's right-click menu. Removed: the flagged files, every .cslist naming one, and the other parts of those lists that no kept list names. Uses are looked for in the package, in installed packages that depend on it, and in your own files. Logged in the strip log (`codeFiles` on the strip record), so the package shows as Stripped, Restore original works, and the D11-3 delete-against-original rule applies. Enable warns when it brings flagged code back, and the D11-3 redo offer includes the code strip. Uses in other packages are searched only in installed packages that declare this one as a dependency in meta.json.
 
 ### D16: Library sorting and notes
 

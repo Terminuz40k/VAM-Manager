@@ -172,7 +172,7 @@ public partial class App : Application
             if (string.IsNullOrEmpty(addon))
                 return Task.FromResult("Choose your VaM folder in Settings first.");
             var plan = EnablePlanner.Plan(records, addon, library.Current, user.Disabled);
-            return Task.FromResult(EnablePlanner.Notice(plan, EnablePlanner.Stage(queue, plan)));
+            return Task.FromResult(EnablePlanner.Notice(plan, EnablePlanner.Stage(queue, plan, warning: record => StripLog.EnableWarning(record, user))));
         }
 
         // Bulk (D8-2): Disable or Enable everything by a creator, with a tag or in a collection,
@@ -206,7 +206,7 @@ public partial class App : Application
             if (archived.Count == 0)
                 return $"Nothing to restore for {group.Kind} {group.Name}: everything is installed or not archived.";
             var enable = EnablePlanner.Plan(archived, addon, index, user.Disabled);
-            return EnablePlanner.Notice(enable, EnablePlanner.Stage(queue, enable, group.Label(disable: false)));
+            return EnablePlanner.Notice(enable, EnablePlanner.Stage(queue, enable, group.Label(disable: false), record => StripLog.EnableWarning(record, user)));
         }
         settingsSection.Tags!.SetBulk((name, disable) => StageBulkAsync(BulkGroup.Tag(name), disable));
         settingsSection.Collections!.SetBulk((name, disable) => StageBulkAsync(BulkGroup.Collection(name), disable));
@@ -342,6 +342,8 @@ public partial class App : Application
         }
         // Strip dependencies (D11-2): from the detail pane, the original archived first.
         var stripper = new StripPlanner(path => KnownHash(library.Current, path));
+        // Strip flagged code (U1-5); also used to redo a code strip on a new version.
+        var codeStripper = new CodeStripPlanner(path => KnownHash(library.Current, path));
         var strip = new StripActions(
             record => Task.Run(() =>
             {
@@ -384,32 +386,63 @@ public partial class App : Application
             });
             return BulkStrip.Notice(missing.Reference, items, BulkStrip.Stage(queue, missing.Reference, items));
         }
-        // Redo (D11-3): the same dependencies, checked against the settings like any strip.
+        // Redo (D11-3): the same dependencies, checked against the settings like any strip. When the
+        // earlier strip removed flagged code and this version's code is flagged too (U1-5), that is
+        // redone as well: in the same repack when there are dependencies, else as a code strip.
         async Task<string> StageRedoAsync(IReadOnlyList<RedoOffer> offers)
         {
             var index = library.Current;
             var root = settingsSection.Validation.ArchiveRoot;
+            var vam = settingsSection.Validation.Vam?.Root;
+            var own = ownContent.Current;
             var settings = _settings!.Strip;
             var plans = await Task.Run(() => offers.Select(offer =>
             {
+                // The same search for uses as Strip flagged code: other packages and your own files.
+                CodeStripPlan? code = offer.Code
+                    ? codeStripper.Plan(offer.Package, index, root, user.ActiveStrip(offer.Package.FullName),
+                        files => CodeStripAnalyzer.UsesElsewhere(offer.Package, index, own.WithReferences, vam, files))
+                    : null;
+                if (offer.Dependencies.Count == 0)
+                    return ((StripPlan?)null, code, (string?)null);
                 try
                 {
                     var graph = new DependencyGraph(index);
-                    using var zip = System.IO.Compression.ZipFile.OpenRead(offer.Package.Path);
-                    var candidates = StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null);
-                    return stripper.Plan(offer.Package, candidates, offer.Dependencies, index, root, settings);
+                    StripPlan plan;
+                    using (var zip = System.IO.Compression.ZipFile.OpenRead(offer.Package.Path))
+                        plan = stripper.Plan(offer.Package, StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null), offer.Dependencies, index, root, settings);
+                    if (code is null)
+                        return (plan, (CodeStripPlan?)null, (string?)null);
+                    // The code part that can't be staged is skipped, and the notice says why.
+                    var skipped = plan.CanStage && !code.CanStage ? CodeStripPlanner.SkippedCode(code) : null;
+                    return (CodeStripPlanner.Combine(plan, code), (CodeStripPlan?)null, skipped);
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
                 {
-                    return new StripPlan(offer.Package, offer.Dependencies, null, null, false, null, [], $"The package couldn't be read: {ex.Message}");
+                    return (new StripPlan(offer.Package, offer.Dependencies, null, null, false, null, [], $"The package couldn't be read: {ex.Message}"), (CodeStripPlan?)null, (string?)null);
                 }
             }).ToList());
-            var staged = plans.Count(plan => StripPlanner.Stage(queue, plan));
-            var refused = plans.Where(p => !p.CanStage).ToList();
-            var parts = new List<string> { staged == 1 ? "Staged 1 strip to redo" : $"Staged {staged:N0} strips to redo" };
-            if (refused.Count > 0)
-                parts.Add($"{refused.Count:N0} not staged: {refused[0].Package.FullName}: {refused[0].Problem}");
-            return string.Join(" · ", parts);
+            var staged = plans.Count(p => p.Item1 is { } plan ? StripPlanner.Stage(queue, plan) : p.Item2 is { } code && CodeStripPlanner.Stage(queue, code));
+            var refused = plans.Select(p => p.Item1 is { } plan ? (plan.Package, plan.CanStage, plan.Problem) : (p.Item2!.Package, p.Item2.CanStage, p.Item2.Problem))
+                .Where(p => !p.CanStage).ToList();
+            return CodeStripPlanner.RedoNotice(staged, refused.Select(r => $"{r.Package.FullName}: {r.Problem}").ToList(), plans.Select(p => p.Item3).OfType<string>().ToList());
+        }
+        // Strip flagged code (U1-5): the files the security scan flagged, out of installed packages, the
+        // originals archived first. Scenes and presets that load them are named: in the package, in other
+        // installed packages that depend on it, and in your own loose files.
+        async Task<string> StageCodeStripAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var index = library.Current;
+            var root = settingsSection.Validation.ArchiveRoot;
+            var vam = settingsSection.Validation.Vam?.Root;
+            var own = ownContent.Current;
+            var plans = await Task.Run(() => records.Select(r =>
+            {
+                var record = index.ByPath(r.Path) ?? r;
+                return codeStripper.Plan(record, index, root, user.ActiveStrip(record.FullName),
+                    files => CodeStripAnalyzer.UsesElsewhere(record, index, own.WithReferences, vam, files));
+            }).ToList());
+            return CodeStripPlanner.Notice(plans, CodeStripPlanner.StageAll(queue, plans));
         }
         // The "Can be de-bloated" badge (D14-8): every installed look, checked in the background after
         // start and each Refresh. It doesn't wait for the gate: the cache saves one at a time on its own.
@@ -452,6 +485,7 @@ public partial class App : Application
             section.BundledOriginals = record => bundledOriginals.TryGetValue(record.Path, out var count) ? count : 0;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;
+            section.CodeStripStager = StageCodeStripAsync;
         }
         looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);
@@ -460,7 +494,7 @@ public partial class App : Application
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync, StageBulkStripAsync);
         missingSection.Load(library.Current);
         // Security scan (U1-4): the results the scan stored in the index; flagged packages open in the Library.
-        var securitySection = new SecuritySectionViewModel(librarySection.Open);
+        var securitySection = new SecuritySectionViewModel(librarySection.Open, StageCodeStripAsync);
         securitySection.Load(library.Current);
 
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.

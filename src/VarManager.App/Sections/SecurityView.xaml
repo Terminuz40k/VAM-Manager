@@ -52,7 +52,25 @@
                       ItemsSource="{x:Static sections:SecuritySectionViewModel.ShowOptions}" SelectedItem="{Binding Show}"
                       AutomationProperties.Name="Show" />
         </Grid>
-        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,10" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <!-- U1-5: every listed installed package with a warning, as one Pending group. -->
+            <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="10,4" VerticalAlignment="Center" Content="{Binding StripAllText}"
+                    Command="{Binding StripAllCommand}"
+                    Visibility="{Binding HasStrip, Converter={StaticResource BoolToVisibility}}"
+                    ToolTip="Stage removing the flagged files from every listed installed package, each original archived first. Nothing changes until you apply it on the Pending screen." />
+            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource SecondaryText}" />
+        </DockPanel>
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Dismiss" Command="{Binding DismissNoticeCommand}" />
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Border>
 
         <Grid>
             <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" AutoGenerateColumns="False" IsReadOnly="True"
