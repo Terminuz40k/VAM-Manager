@@ -26,10 +26,15 @@ public sealed class ConversionSheet
 
     /// <summary>
     /// Adds a tile and its close-ups. <paramref name="maps"/> (the tile's UV maps) places the face,
-    /// crown and hand close-ups; without it only the graft borders are shown.
+    /// crown and hand close-ups; without it only the graft borders are shown. <paramref name="display"/>
+    /// shows another image of the tile in the same places (a relit normal map), the diffuse when null.
     /// </summary>
-    public void Add(ConvertedTile tile, UvTileMaps? maps)
+    public void Add(ConvertedTile tile, UvTileMaps? maps, PlanarImage? display = null)
     {
+        if (display is not null && !display.SameSize(tile.Image))
+            throw new ArgumentException("The display image must be the tile's size.", nameof(display));
+        if (display is not null)
+            tile = tile with { Image = display };
         var n = tile.Image.Width;
         _sheet.Add($"{tile.Tile.Name} tile (gutter darkened)", SkinConverter.ShadeGutter(tile.Image, tile.Map));
         var size = Math.Clamp(n * 3 / 16, 64, n);

@@ -129,12 +129,21 @@ public sealed class CorrespondenceCache
                 writer.Flush();
                 writer.BaseStream.Write(MemoryMarshal.AsBytes(triangles.AsSpan()));
             }
+            // Island ids per triangle (−1 count: none).
+            for (var m = 0; m < built.Maps.Count; m++)
+            {
+                var components = built.Components(m);
+                writer.Write(components?.Length ?? -1);
+                writer.Flush();
+                if (components is not null)
+                    writer.BaseStream.Write(MemoryMarshal.AsBytes(components.AsSpan()));
+            }
         });
         _log?.Invoke($"source islands cache miss: route {routeId} built and saved ({Path.GetFileName(path)})");
         return built;
     }
 
-    private static readonly byte[] IslandMagic = "VMISLE01"u8.ToArray();
+    private static readonly byte[] IslandMagic = "VMISLE02"u8.ToArray();
 
     private static SourceIslands? ReadIslands(BinaryReader reader)
     {
@@ -149,8 +158,22 @@ public sealed class CorrespondenceCache
             triangles[m] = new float[count];
             reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(triangles[m].AsSpan()));
         }
+        int[][]? components = new int[maps.Length][];
+        for (var m = 0; m < maps.Length; m++)
+        {
+            var count = reader.ReadInt32();
+            if (count == -1)
+            {
+                components = null;
+                continue;
+            }
+            if (count != triangles[m].Length / 6 || components is null)
+                return null;
+            components[m] = new int[count];
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(components[m].AsSpan()));
+        }
         // The constructor refuses non-finite values (InvalidDataException): a miss, never bad data.
-        return new SourceIslands(route, maps, triangles);
+        return new SourceIslands(route, maps, triangles, components);
     }
 
     internal string PathFor(HopASource source, VamTile tile, int resolution, out string key)
