@@ -1,0 +1,307 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.IO.Enumeration;
+using System.Text.Json;
+using System.Windows.Input;
+using VarManager.App.Mvvm;
+using VarManager.Core.TextureSets;
+using VarManager.Textures.Jobs;
+
+namespace VarManager.App.TextureStudio;
+
+/// <summary>
+/// Running a tab's job (T9-4): Run and Cancel, progress, the results of the last run, and the history
+/// of runs for the look (or Convert's source folder) with Re-run. Files reach VaM only through the
+/// pending changes queue; no tab stages yet (none builds a generated look), so there is no Stage here.
+/// </summary>
+public abstract partial class StudioTabViewModel
+{
+    private RelayCommand? _runCommand;
+    private RelayCommand? _cancelCommand;
+    private RelayCommand? _openFolderCommand;
+    private CancellationTokenSource? _cancel;
+    private bool _isRunning;
+    private bool _isCancelling;
+    private string? _runStatus;
+    private double? _runFraction;
+    private string? _runFolder;
+    private string? _historySubject;
+
+    /// <summary>Runs the job on screen.</summary>
+    public ICommand RunCommand => _runCommand ??= new RelayCommand(() => _ = RunAsync(), () => _job is not null && CanRunNow);
+
+    /// <summary>Stops the run; nothing it wrote is kept.</summary>
+    public ICommand CancelCommand => _cancelCommand ??= new RelayCommand(Cancel, () => _isRunning && !_isCancelling);
+
+    /// <summary>Opens the last run's output folder.</summary>
+    public ICommand OpenFolderCommand => _openFolderCommand ??= new RelayCommand(
+        () => { if (_runFolder is not null) Studio.Runs.OpenFolder(_runFolder); },
+        () => _runFolder is not null && Directory.Exists(_runFolder));
+
+    /// <summary>No job is running in any tab.</summary>
+    public bool CanRunNow => !Studio.Runs.IsBusy;
+
+    /// <summary>True while this tab's job runs.</summary>
+    public bool IsRunning
+    {
+        get => _isRunning;
+        private set => SetProperty(ref _isRunning, value);
+    }
+
+    /// <summary>"Running tone-match: Writing torso_D_3fa91c.png", "Done in 12 s, 4 files", "Cancelled…", "Failed: …"; null before the first run.</summary>
+    public string? RunStatus
+    {
+        get => _runStatus;
+        private set
+        {
+            if (SetProperty(ref _runStatus, value))
+                OnPropertyChanged(nameof(HasRunStatus));
+        }
+    }
+
+    public bool HasRunStatus => _runStatus is not null;
+
+    /// <summary>How far the run is, 0 to 1, when the job says; null shows a moving bar.</summary>
+    public double? RunFraction
+    {
+        get => _runFraction;
+        private set
+        {
+            if (SetProperty(ref _runFraction, value))
+            {
+                OnPropertyChanged(nameof(RunPercent));
+                OnPropertyChanged(nameof(IsProgressIndeterminate));
+            }
+        }
+    }
+
+    public double RunPercent => (_runFraction ?? 0) * 100;
+
+    public bool IsProgressIndeterminate => _runFraction is null;
+
+    /// <summary>True when the last run failed (the status shows as a warning).</summary>
+    public bool RunFailed { get; private set; }
+
+    /// <summary>The files the last finished run wrote (or found identical), job copy last.</summary>
+    public ObservableCollection<StudioOutputRow> RunOutputs { get; } = [];
+
+    public bool HasRunOutputs => RunOutputs.Count > 0;
+
+    /// <summary>The runs of this tab for the look (or source folder) on screen, newest first.</summary>
+    public ObservableCollection<StudioHistoryItem> History { get; } = [];
+
+    public bool HasHistory => History.Count > 0;
+
+    /// <summary>What a run of this tab belongs to: the look's key and name; Convert overrides it with the source folder.</summary>
+    protected virtual (string Key, string Label)? HistorySubject() =>
+        Studio.Look is { } look ? (look.Key, look.Label) : null;
+
+    /// <summary>Runs the job on screen; returns when it has finished, been cancelled or failed.</summary>
+    public Task RunAsync() =>
+        _job is null ? Task.CompletedTask : RunJobAsync(_job.Clone(), HistorySubject());
+
+    /// <summary>Runs a history entry's job again: the same job.json, or with its packages moved to the newest versions.</summary>
+    public Task RerunAsync(StudioHistoryItem item, bool newer = false)
+    {
+        JobFile job;
+        if (newer)
+        {
+            if (item.NewerJob is null)
+                return Task.CompletedTask;
+            job = item.NewerJob.Clone();
+            // A new job (other inputs): its own output folder, named by its hash like the tab's jobs.
+            job.Output = "";
+            job.Output = Path.Combine(Studio.Paths.StudioFolder, item.Run.Tab.Length > 0 ? item.Run.Tab : Key, JobHash(job));
+        }
+        else
+        {
+            try
+            {
+                job = JobFile.Parse(item.Run.Job);
+            }
+            catch (Exception e) when (e is JsonException or JobException or NotSupportedException or InvalidOperationException)
+            {
+                RunFailed = true;
+                OnPropertyChanged(nameof(RunFailed));
+                RunStatus = $"The job in the history can't be read: {e.Message}";
+                return Task.CompletedTask;
+            }
+        }
+        return RunJobAsync(job, (item.Run.Subject, item.Run.SubjectLabel));
+    }
+
+    internal void OpenOutputs(StudioHistoryItem item)
+    {
+        if (Directory.Exists(item.Run.OutputFolder))
+            Studio.Runs.OpenFolder(item.Run.OutputFolder);
+    }
+
+    private void Cancel()
+    {
+        if (!_isRunning || _cancel is null)
+            return;
+        _isCancelling = true;
+        RunStatus = "Cancelling: the job stops at its next step, and nothing it wrote is kept…";
+        _cancel.Cancel();
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task RunJobAsync(JobFile job, (string Key, string Label)? subject)
+    {
+        if (Studio.Runs.IsBusy)
+            return;
+        var text = job.ToJson();
+        using var cancel = new CancellationTokenSource();
+        _cancel = cancel;
+        _isCancelling = false;
+        Studio.Runs.IsBusy = true;
+        IsRunning = true;
+        RunFailed = false;
+        OnPropertyChanged(nameof(RunFailed));
+        RunOutputs.Clear();
+        OnPropertyChanged(nameof(HasRunOutputs));
+        _runFolder = job.Output;
+        RunFraction = null;
+        RunStatus = $"Running {job.Type}…";
+        RelayCommand.RaiseCanExecuteChanged();
+
+        var progress = new UiProgress<JobProgress>(p =>
+        {
+            if (!_isRunning || _isCancelling)
+                return;
+            RunStatus = $"Running {job.Type}: {p.Step}";
+            RunFraction = p.Fraction;
+        });
+        var run = new StudioRun
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Tab = Key,
+            Subject = subject?.Key ?? "",
+            SubjectLabel = subject?.Label ?? "",
+            Job = text,
+            JobType = job.Type,
+            OutputFolder = job.Output,
+            Started = DateTimeOffset.Now,
+        };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        JobResult? result = null;
+        try
+        {
+            result = await Studio.Runs.RunAsync(job, progress, cancel);
+            run.Result = StudioRunResults.Done;
+            run.Outputs = result.Files.Select(f => f.Path).ToList();
+            RunStatus = $"Done in {Seconds(clock.Elapsed)}, {Files(result.Files.Count)} in {result.OutputFolder}";
+        }
+        catch (OperationCanceledException)
+        {
+            run.Result = StudioRunResults.Cancelled;
+            RunStatus = "Cancelled. Nothing the run wrote was kept.";
+        }
+        catch (Exception e)
+        {
+            // A job that fails (a missing input, a refused output, a bug in a handler) never takes the app down.
+            run.Result = StudioRunResults.Failed;
+            run.Message = e is JobException or IOException or UnauthorizedAccessException ? e.Message : $"{e.GetType().Name}: {e.Message}";
+            RunFailed = true;
+            OnPropertyChanged(nameof(RunFailed));
+            RunStatus = $"Failed: {run.Message} Nothing the run wrote was kept.";
+        }
+        finally
+        {
+            run.Finished = DateTimeOffset.Now;
+            _cancel = null;
+            _isCancelling = false;
+            IsRunning = false;
+            Studio.Runs.Finished(cancel);
+            Studio.Runs.IsBusy = false;
+        }
+
+        // The pickers are locked while a job runs, but if the look (or Convert's folder) changed anyway,
+        // the run's files don't replace what the tab shows now; they are in the run's history.
+        var sameSubject = string.Equals(HistorySubject()?.Key ?? "", run.Subject, StringComparison.OrdinalIgnoreCase);
+        if (!sameSubject)
+        {
+            RunStatus += $" This run was for {(run.SubjectLabel.Length > 0 ? run.SubjectLabel : "another look")}; it is in that look's history.";
+        }
+        else if (result is not null)
+        {
+            foreach (var file in result.Files)
+                RunOutputs.Add(new StudioOutputRow(Path.GetFileName(file.Path), file.Path));
+            OnPropertyChanged(nameof(HasRunOutputs));
+            if (RunSheet(result) is { } sheet)
+                ReviewSheetPath = sheet;
+        }
+        try
+        {
+            Studio.Runs.History.Record(run);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            RunStatus += $" (The history couldn't be saved: {e.Message})";
+        }
+        LoadHistory(force: true);
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>The run's review sheet: the first of its files matching the tab's sheet patterns, best pattern first.</summary>
+    private string? RunSheet(JobResult result)
+    {
+        foreach (var pattern in ReviewSheetPatterns)
+        {
+            var match = result.Files.FirstOrDefault(f => FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(f.Path)));
+            if (match is not null)
+                return match.Path;
+        }
+        return null;
+    }
+
+    /// <summary>Fills <see cref="History"/> for the subject on screen; skipped when the subject hasn't changed unless forced.</summary>
+    internal void LoadHistory(bool force = false)
+    {
+        var subject = HistorySubject();
+        var key = subject?.Key;
+        if (!force && string.Equals(key, _historySubject, StringComparison.OrdinalIgnoreCase) && key is not null)
+            return;
+        if (!string.Equals(key, _historySubject, StringComparison.OrdinalIgnoreCase) && !_isRunning)
+        {
+            // Another look: the last run's results belong to the previous one.
+            RunOutputs.Clear();
+            OnPropertyChanged(nameof(HasRunOutputs));
+            RunStatus = null;
+            RunFailed = false;
+            OnPropertyChanged(nameof(RunFailed));
+            _runFolder = null;
+        }
+        _historySubject = key;
+        History.Clear();
+        if (key is not null)
+        {
+            var newer = NewestPackages();
+            foreach (var run in Studio.Runs.History.For(key).Where(r => string.Equals(r.Tab, Key, StringComparison.OrdinalIgnoreCase)))
+                History.Add(new StudioHistoryItem(run, this, newer));
+        }
+        OnPropertyChanged(nameof(HasHistory));
+    }
+
+    /// <summary>Package id → the newest version the library's texture sets know (its .var path and full name).</summary>
+    private Dictionary<string, (string Path, string FullName)> NewestPackages()
+    {
+        var newest = new Dictionary<string, (string Path, string FullName, int Version)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var set in Studio.Sets)
+        {
+            foreach (var record in set.Maps.Select(m => m.Package).Append(set.Package))
+            {
+                if (record?.PackageId is not { } id || record.Version is not { } version || record.FullName is null)
+                    continue;
+                if (!newest.TryGetValue(id, out var known) || version > known.Version)
+                    newest[id] = (record.Path, record.FullName, version);
+            }
+        }
+        return newest.ToDictionary(kv => kv.Key, kv => (kv.Value.Path, kv.Value.FullName), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string Seconds(TimeSpan time) =>
+        time.TotalSeconds < 60 ? $"{Math.Max(1, (int)Math.Round(time.TotalSeconds))} s" : $"{(int)time.TotalMinutes} min {time.Seconds} s";
+
+    private static string Files(int count) => count == 1 ? "1 file" : $"{count} files";
+}

@@ -60,6 +60,7 @@ public sealed class BrowDetectJob : IJobHandler
         var cacheFolder = MaskJobInputs.Folder(context, TypeName, "cache");
         var source = MaskJobInputs.Source(context, TypeName);
 
+        context.Report("Reading the face diffuse");
         var diffuse = context.Inputs[2].LoadImage().Image;
         if (diffuse.Width != diffuse.Height)
             throw new JobException($"{TypeName}: the face diffuse is {diffuse.Width}x{diffuse.Height}; a tile is square.");
@@ -67,6 +68,7 @@ public sealed class BrowDetectJob : IJobHandler
             throw new JobException($"{TypeName}: the face diffuse is {diffuse.Width} px; a tile is {MaskJobInputs.MinResolution} to {MaskJobInputs.MaxResolution}.");
 
         var tile = MaskSourceFiles.FigureTile(Tile);
+        context.Report("Building the UV maps and brow search masks");
         var maps = MaskJobInputs.Maps(source, tile, diffuse.Width, cacheFolder, TypeName);
         float[] left, right, exclude;
         try
@@ -98,6 +100,7 @@ public sealed class BrowDetectJob : IJobHandler
         }
 
         BrowDetection detection;
+        context.Report("Finding the brows");
         try
         {
             detection = BrowDetector.Detect(diffuse, maps, left, right, options, exclude);
@@ -107,6 +110,7 @@ public sealed class BrowDetectJob : IJobHandler
             throw new JobException($"{TypeName}: {e.Message}", e);
         }
 
+        context.Report("Drawing the overlay");
         var n = detection.Resolution;
         var files = new Dictionary<string, string>
         {

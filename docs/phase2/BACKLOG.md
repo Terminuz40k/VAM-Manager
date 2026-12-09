@@ -524,8 +524,10 @@ Acceptance criteria:
 Run jobs with progress and cancel; per-look job history; re-run after a package update.
 
 Acceptance criteria:
-- Cancel leaves no partial outputs
-- History lists jobs per look and re-runs them
+- [x] Cancel leaves no partial outputs
+- [x] History lists jobs per look and re-runs them
+
+As built: each Texture Studio tab has **Run**, **Cancel** and **Open folder** (SPEC 11, as built T9-4). A run goes through the same runner as `vmtex run` (`JobRunner.Run` with a new `IProgress<JobProgress>` + `CancellationToken` overload, behind `TextureOutputRoots.Run`), on the thread pool, one job at a time. Progress is the current step (reading inputs, the handler's own steps, each file written) with a moving bar; the handlers say no fraction yet. Every studio job type checks for cancel between its stages, and the fill engine between iterations; the pickers and options are locked while a job runs, closing the app cancels it (up to 5 s for cleanup), and stray `.tmp` files under the studio folder are swept at start. A run that doesn't finish, cancelled or failed, keeps nothing: the output writer deletes every file the run wrote and every folder it created (files an earlier finished run of the same job left stay), in vmtex too. The results list the files and show the run's review sheet. History is `VarManagerData\studiohistory.json` (schema 1, `DataFile` save and load; a corrupt file is set aside and the history starts again; not in `UpgradeBackup`, since outputs can be regenerated), newest 500 runs. Each tab lists its runs for the look on screen (Convert: the skin folder), newest first, with Re-run (the recorded job.json) and Open outputs. When the library has a newer version of a job's input package, the entry says so and offers Re-run with the newer package: the same job with those inputs moved to the newest version, in its own output folder. Tests: Run from the screen writes the same bytes as `vmtex run` on the saved job (the converter on the synthetic DAZ library). No tab builds a generated look yet, so there is no "Stage for VaM" action; staging stays with `vmtex look --stage` (T8-2) until a tab builds a look. Chaining tone into seam is not done.
 
 ## T10 Optional extras
 

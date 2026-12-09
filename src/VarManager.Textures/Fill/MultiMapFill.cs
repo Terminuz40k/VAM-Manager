@@ -347,6 +347,7 @@ public static class MultiMapFill
                 item.Base = item.Layers.Base;
                 continue;
             }
+            options.PatchMatch.Cancellation.ThrowIfCancellationRequested();
             membrane ??= HarmonicFill.Create(targetPlane, w, h, island, options.Harmonic);
             item.Base = membrane.Fill(item.Layers.Base, out var stats);
             if (!membrane.Converged(stats))
@@ -361,7 +362,9 @@ public static class MultiMapFill
             Guide(item, options, guide);
         if (guide.Count == 0)
             throw new ArgumentException("Every guide weight is 0; at least one map has to steer the match.", nameof(options));
+        options.PatchMatch.Cancellation.ThrowIfCancellationRequested();
         var match = PatchMatch.Fill(w, h, guide, region, constraints, options.PatchMatch);
+        options.PatchMatch.Cancellation.ThrowIfCancellationRequested();
         var donor = match.Correspondence.Donor;
 
         // 5. Normal rotation: the frame angle from target to donor, per filled texel.

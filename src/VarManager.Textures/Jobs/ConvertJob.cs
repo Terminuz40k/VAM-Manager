@@ -213,6 +213,7 @@ public sealed class ConvertJob : IJobHandler
             {
                 if (types[i] != type)
                     continue;
+                context.Report($"Reading {Path.GetFileName(context.Inputs[i].Source)}");
                 var image = context.Inputs[i].LoadImage().Image;
                 skin.Add(type, maps[i], image);
                 report.AppendLine(Invariant($"  {maps[i],-6} {Path.GetFileName(context.Inputs[i].Source)}  ({image.Width}x{image.Height})"));
@@ -260,8 +261,10 @@ public sealed class ConvertJob : IJobHandler
         // failing tile (a kit check, a damaged file) never leaves a partial set on disk.
         var encoded = new List<(string Name, byte[] Png)>();
         var frameLines = new List<string>();
+        context.Report("Converting the tiles");
         var summary = SkinConverter.Convert(source, skin, options, tile =>
         {
+            context.Report($"Converted {tile.Tile.Name}");
             encoded.Add(($"{name}_{tile.Tile.Name}_D", ImageIO.EncodePng(tile.Image, bitDepth)));
             foreach (var (type, layer) in tile.Layers.OrderBy(kv => kv.Key))
                 encoded.Add(($"{name}_{tile.Tile.Name}_{SkinMaps.Suffix(type)}", ImageIO.EncodePng(layer, bitDepth)));
