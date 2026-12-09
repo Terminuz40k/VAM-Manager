@@ -15,7 +15,7 @@ namespace VarManager.Textures.Cli;
 /// vmtex: the command-line harness for the Phase 2 texture algorithms (docs/phase2/SPEC.md).
 /// Every algorithm is a job type: vmtex builds job files and runs them (texture rule 5).
 /// </summary>
-public static class Program
+public static partial class Program
 {
     /// <summary>Exit code for a bad command, a bad job or a failed read.</summary>
     public const int ExitError = 1;
@@ -71,6 +71,13 @@ public static class Program
           vmtex sheet uv <image> <uv.json> [--out <folder>] ...
                      write a review sheet PNG (default folder out/review/sheet); params: convention,
                      cell, elevation, maxDeltaE, maxAngle; regions only in a job file
+          vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
+                     [--out <folder>] [--dev-out <folder>]
+                     run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
+                     --param slots=torsoDiffuse,..) into the staging folder (default <data>\TextureStaging\looks\
+                     <creator>\<look>; --out must be under it, or under --dev-out when given); --stage stages the
+                     copies into VaM in <data>\pending.json, refused while Var Manager runs (--force overrides).
+                     VaM folder and AddonPackages come from <data>\settings.json unless given
 
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
@@ -93,6 +100,7 @@ public static class Program
                 "uv-wire" when options.Positional.Count >= 2 => UvWire(options),
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
+                "look" when options.Positional.Count == 1 => Look(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -491,7 +499,7 @@ public static class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--stage", "--force" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

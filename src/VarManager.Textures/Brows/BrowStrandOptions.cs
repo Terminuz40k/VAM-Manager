@@ -84,6 +84,37 @@ public sealed class BrowStrandOptions
     /// <summary>How the buffer is downsampled: <see cref="Tent"/> (default) or <see cref="Box"/>.</summary>
     public string Downsample { get; init; } = Tent;
 
+    /// <summary>
+    /// Diffuse-driven detail (SPEC 9.4 step 6), the mix m: 0 (default) is off. Inside the edit the
+    /// height becomes (1 − m·w) · strands + m·w · h_diffuse, with w the flow's blend weight
+    /// (<see cref="BrowFlowField.Weight"/>: high where the painted hairs are coherent and clear, 0 on
+    /// the template), so the relief follows the painted hairs where they are readable and the drawn
+    /// strands everywhere else.
+    /// </summary>
+    public float DiffuseDetail { get; init; }
+
+    /// <summary>
+    /// The high-pass of the diffuse L for <see cref="DiffuseDetail"/>: L minus a masked Gaussian of this
+    /// σ, px at 4096. SPEC says 1 px × s; 2 (deviation, seen on the review sheets) keeps painted hairs
+    /// two to four texels wide whole instead of breaking them into dots under side light.
+    /// </summary>
+    public float DiffuseDetailSigmaPx { get; init; } = 2f;
+
+    /// <summary>
+    /// The darkness (CIELAB L* below the high-pass's local mean) that stands as high as a drawn hair:
+    /// h_diffuse = clamp(darkness / this, 0, 1) × the root half-width × the mean h0. Lighter-than-local
+    /// texels give no height (no pits).
+    /// </summary>
+    public float DiffuseDetailRefL { get; init; } = 4f;
+
+    /// <summary>
+    /// The diffuse strand layer (SPEC 9.4 step 7), k in CIELAB L*: 0 (default) is off. The diffuse L is
+    /// lowered by k × the coverage (a fully covered texel is k darker), chromaticity kept, only
+    /// inside the edit. The coverage follows the relief: the strands', mixed like the height when
+    /// <see cref="DiffuseDetail"/> is on.
+    /// </summary>
+    public float DiffuseDarken { get; init; }
+
     public static BrowStrandOptions Default { get; } = new();
 
     /// <summary>Throws <see cref="ArgumentException"/> naming the first bad value (NaN, infinite or out of range).</summary>
@@ -113,6 +144,10 @@ public sealed class BrowStrandOptions
             throw new ArgumentException($"supersample is {Supersample}; it must be a whole number from 1 up to 8.");
         if (Downsample is not (Tent or Box))
             throw new ArgumentException($"downsample is \"{Downsample}\"; it must be \"{Tent}\" or \"{Box}\".");
+        Check(DiffuseDetail, "diffuseDetail", 0, 1, lowOpen: false);
+        Check(DiffuseDetailSigmaPx, "diffuseDetailSigmaPx", 0.25f, 16, lowOpen: false);
+        Check(DiffuseDetailRefL, "diffuseDetailRefL", 0.1f, 100, lowOpen: false);
+        Check(DiffuseDarken, "diffuseDarken", 0, 100, lowOpen: false);
     }
 
     private static void Check(float value, string name, float low, float high, bool lowOpen)

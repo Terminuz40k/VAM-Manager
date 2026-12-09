@@ -35,6 +35,10 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>mix</c>: 0 (global output, byte-identical to the global mode) to 1 (spatial output),
 /// blended in Lab; default 0 in global mode and 1 in spatial mode.</item>
 /// <item><c>spatialSigma</c>: σ_tone of the low-pass in texels at 4096, scaled with the tile (default 60).</item>
+/// <item><c>spatialSeams</c>: <c>stitch</c> (default, T5-4) continues each island's low-pass across its
+/// seams in the UV set's seam table (<see cref="ToneSeamStitch"/>), so the base doesn't step at a seam;
+/// <c>island</c> blurs each island on its own (as T5-2 built it). Needs the UV set; without it, or for a
+/// tile without UV data, islands are blurred on their own.</item>
 /// <item><c>abTransfer</c>: <c>separate</c> (default, one scale per channel) or <c>joint</c>
 /// (Monge–Kantorovich linear map on a and b).</item>
 /// <item><c>minScale</c>, <c>maxScale</c>: the clamp on σO/σN, default 0.7 and 1.3.</item>
@@ -66,7 +70,7 @@ public sealed class ToneMatchJob : IJobHandler
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
-        ["tiles", "strength", "mode", "mix", "spatialSigma", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet", "seamCheck"];
+        ["tiles", "strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet", "seamCheck"];
 
     public void Run(JobContext context)
     {
@@ -126,6 +130,11 @@ public sealed class ToneMatchJob : IJobHandler
             throw new JobException($"{TypeName}: spatialSigma is 4 to 512 texels (at 4096), not {spatialSigma}.");
         if (mix == 0 && p.Has("spatialSigma"))
             throw new JobException($"{TypeName}: spatialSigma means nothing in the global mode (mix 0).");
+        var spatialSeams = (p.GetString("spatialSeams", "stitch") ?? "stitch").ToLowerInvariant();
+        if (spatialSeams is not ("stitch" or "island"))
+            throw new JobException($"{TypeName}: spatialSeams is stitch or island, not \"{spatialSeams}\".");
+        if (mix == 0 && p.Has("spatialSeams"))
+            throw new JobException($"{TypeName}: spatialSeams means nothing in the global mode (mix 0).");
         var seamCheckMode = (p.GetString("seamCheck", "fallback") ?? "fallback").ToLowerInvariant();
         if (seamCheckMode is not ("fallback" or "warn"))
             throw new JobException($"{TypeName}: seamCheck is fallback or warn, not \"{seamCheckMode}\".");
@@ -171,6 +180,7 @@ public sealed class ToneMatchJob : IJobHandler
         var original = new ToneSampler(statsOptions);
         var incoming = new ToneSampler(statsOptions);
         var newWidths = new Dictionary<string, int>();
+        var newMasks = new Dictionary<string, TileMasks>();
         for (var k = 0; k < tiles.Count; k++)
         {
             var o = Load(inputs[k], tiles[k], "original");
@@ -180,6 +190,7 @@ public sealed class ToneMatchJob : IJobHandler
             var nm = masks.For(tiles[k], n.Image, notes);
             incoming.Add(n.Image, nm.Stats);
             newWidths[tiles[k]] = n.Image.Width;
+            newMasks[tiles[k]] = nm;
         }
         ToneStats statsO, statsN;
         try
@@ -202,6 +213,42 @@ public sealed class ToneMatchJob : IJobHandler
         var (seamTable, noTable) = SeamTableFor(source, tiles, newWidths, cacheFolder);
         var seamDepth = SeamCheck.DefaultDepth(seamTable?.Resolution ?? 4096);
         var seamWindow = new ToneSeamCheck(seamTable, tiles, seamDepth, noTable).Window;
+
+        // T5-4: the spatial base continued across the seams (every seam of the table between two job
+        // tiles with UV data). Links come from the region maps; the colours are read here, one tile at
+        // a time, before any output is made.
+        ToneSeamStitch? stitch = null;
+        var stitchIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (mix > 0 && transformOptions.Strength == 0 && spatialSeams == "stitch")
+            notes.Add("spatialSeams stitch: not built at strength 0 (nothing is edited).");
+        if (mix > 0 && transformOptions.Strength > 0 && spatialSeams == "stitch")
+        {
+            var stitched = tiles.Where(t => newMasks[t].Maps is not null).ToList();
+            if (seamTable is null || stitched.Count == 0)
+            {
+                notes.Add($"spatialSeams stitch: {noTable ?? "no seam table"}; each island's base was blurred on its own.");
+            }
+            else
+            {
+                var stitchTiles = stitched.Select(t => new ToneStitchTile(t, newWidths[t], newWidths[t], newMasks[t].Regions,
+                    ToneMasks.Scaled((float)spatialSigma, newWidths[t]))).ToList();
+                stitch = ToneSeamStitch.FromSeamTable(seamTable, stitchTiles);
+                for (var j = 0; j < stitched.Count; j++)
+                {
+                    var t = stitched[j];
+                    stitchIndex[t] = j;
+                    var k = tiles.IndexOf(t);
+                    var o = Load(inputs[k], t, "original");
+                    var n = Load(inputs[tiles.Count + k], t, "new set");
+                    if (!o.Image.SameSize(n.Image))
+                        throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {t} tile at one size " +
+                            $"({o.Image.Width}×{o.Image.Height} and {n.Image.Width}×{n.Image.Height}); resize one first, or use mode global.");
+                    stitch.Gather(j, o.Image, n.Image);
+                }
+                var counts = string.Join(", ", stitched.Select((t, j) => $"{t} {stitch.LinkCount(j)}"));
+                notes.Add($"spatialSeams stitch (T5-4): each island's base continues across its seams ({stitch.Samples} seam samples on {string.Join(", ", stitched)}; apron texels {counts}).");
+            }
+        }
 
         // What to try, in order, until the seams pass: the job as asked; then, for a spatial or mixed
         // run, the global mode (one transform for every tile keeps the new set's seams); then the
@@ -291,6 +338,9 @@ public sealed class ToneMatchJob : IJobHandler
             // Added only for the spatial mode, so a global run's report stays as T5-1 wrote it.
             report["mix"] = finalMix;
             report["spatialSigma"] = spatialSigma;
+            // As asked; spatialSeamsBuilt says whether the stitch ran (not without a seam table, or at strength 0).
+            report["spatialSeams"] = spatialSeams;
+            report["spatialSeamsBuilt"] = stitch is not null;
         }
         report["seamCheck"] = new JsonObject
         {
@@ -366,7 +416,13 @@ public sealed class ToneMatchJob : IJobHandler
                         throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {tiles[k]} tile at one size " +
                             $"({o.Image.Width}×{o.Image.Height} and {loaded.Image.Width}×{loaded.Image.Height}); resize one first, or use mode global.");
                     var om = masks.For(tiles[k], o.Image, notes);
-                    shift = ToneSpatial.BaseShift(o.Image, om.Regions, loaded.Image, tileMasks.Regions, ToneMasks.Scaled((float)spatialSigma, loaded.Image.Width));
+                    ToneRegionApron? apronO = null, apronN = null;
+                    if (stitch is not null && stitchIndex.TryGetValue(tiles[k], out var at))
+                    {
+                        apronO = stitch.Apron(at, original: true);
+                        apronN = stitch.Apron(at, original: false);
+                    }
+                    shift = ToneSpatial.BaseShift(o.Image, om.Regions, loaded.Image, tileMasks.Regions, ToneMasks.Scaled((float)spatialSigma, loaded.Image.Width), apronO, apronN);
                 }
                 var applyOptions = new ToneApplyOptions
                 {

@@ -19,7 +19,7 @@ public class BrowStrandTests(ITestOutputHelper output)
     // --- measuring ---------------------------------------------------------------------------
 
     /// <summary>Slopes (∂h/∂x, ∂h/∂y) in image coordinates (y down) from an RGB normal map, DirectX (green = −v), decoded here from scratch.</summary>
-    private static (float[] Dx, float[] Dy) ImageSlopes(PlanarImage map)
+    internal static (float[] Dx, float[] Dy) ImageSlopes(PlanarImage map)
     {
         var n = map.PixelCount;
         var dx = new float[n];
@@ -627,6 +627,82 @@ public class BrowStrandTests(ITestOutputHelper output)
         Assert.Equal(7, (int)report["strands"]!["seed"]!);
         foreach (var brow in report["strands"]!["brows"]!.AsArray())
             Assert.True((int)brow!["drawn"]! > 0);
+    }
+
+    /// <summary>
+    /// The maps of a small synthetic generate job (seed 7, debug) as the T4-4 build (commit 16643cf)
+    /// wrote them, pinned by their decoded pixels: per map and channel, the sum of the integer texel
+    /// values and the sum of their squares (8 or 16 bit). Not the file bytes: the PNG encoder is the
+    /// system's (WIC), and another Windows build compresses the same pixels into other bytes (seen on
+    /// CI: every file differed, every decoded map matched). Later items that add options must leave
+    /// these pixels alone while their options are off. The report (JSON) is left out: it may gain fields.
+    /// </summary>
+    private static readonly Dictionary<string, (long Sum, long Squares)[]> T44Golden = new()
+    {
+        ["face_N_brows"] = [(33424080, 4281778082), (33424350, 4282195884), (66703330, 16972995042)],
+        ["face_N_nobrow"] = [(33424098, 4281694666), (33424386, 4281847560), (66705167, 16973921637)],
+        ["face_brow_L"] = [(137190, 34983450)],
+        ["face_brow_R"] = [(137190, 34983450)],
+        ["face_brow_alpha"] = [(412080, 105080400)],
+        ["face_brow_donor-exclusion"] = [(1610070, 410567850)],
+        ["face_brow_edit"] = [(412080, 105080400)],
+        ["face_brow_strands"] = [(18525333, 751586437423)],
+    };
+
+    /// <summary>
+    /// The tolerance: as if up to <see cref="GoldenTexels"/> texels per channel were 1 LSB off (a
+    /// different float rounding somewhere). The strength × 1.1 mutant moves the blue channel of
+    /// face_N_brows by 358 in the sum and 179 000 in the squares, far outside.
+    /// </summary>
+    private const int GoldenTexels = 16;
+
+    private static (long Sum, long Squares)[] PixelSums(string path, out int max)
+    {
+        var loaded = ImageIO.Load(path);
+        var top = loaded.BitDepth == 16 ? 65535 : 255;
+        max = top;
+        var result = new (long, long)[loaded.Image.Channels];
+        for (var c = 0; c < result.Length; c++)
+        {
+            long sum = 0, squares = 0;
+            foreach (var v in loaded.Image[c])
+            {
+                var q = (long)MathF.Round(v * top);
+                sum += q;
+                squares += q * q;
+            }
+            result[c] = (sum, squares);
+        }
+        return result;
+    }
+
+    [Fact]
+    public void Job_generate_maps_are_pinned_to_the_T4_4_build()
+    {
+        using var temp = new TempDir();
+        var result = JobRunner.Run(GenerateJob(temp, "out", 7), temp.Path);
+        var maps = result.Files.Select(f => f.Path).Where(p => p.EndsWith(".png", StringComparison.Ordinal))
+            .ToDictionary(p => Path.GetFileName(p)[..Path.GetFileName(p).LastIndexOf('_')], p => p);
+        Assert.Equal(T44Golden.Keys.Order(StringComparer.Ordinal), maps.Keys.Order(StringComparer.Ordinal));
+        var failures = new List<string>();
+        foreach (var (name, path) in maps.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            var actual = PixelSums(path, out var max);
+            output.WriteLine($"        [\"{name}\"] = [{string.Join(", ", actual.Select(a => $"({a.Sum}, {a.Squares})"))}],");
+            var expected = T44Golden[name];
+            if (actual.Length != expected.Length)
+            {
+                failures.Add($"{name}: {actual.Length} channels, expected {expected.Length}");
+                continue;
+            }
+            for (var c = 0; c < actual.Length; c++)
+            {
+                long dSum = Math.Abs(actual[c].Sum - expected[c].Sum), dSquares = Math.Abs(actual[c].Squares - expected[c].Squares);
+                if (dSum > GoldenTexels || dSquares > GoldenTexels * (2L * max + 1))
+                    failures.Add($"{name} channel {c}: sum off by {dSum}, squares by {dSquares}");
+            }
+        }
+        Assert.True(failures.Count == 0, string.Join("; ", failures));
     }
 
     [Fact]

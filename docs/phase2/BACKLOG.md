@@ -299,7 +299,9 @@ As built: library `BrowStrands` and `mode: generate` of job `brow-remove` (SPEC 
 Optional height-from-diffuse mix weighted by coherence; optional diffuse darkening layer (SPEC 9.4 steps 6-7).
 
 Acceptance criteria:
-- Both options off by default and fully covered by job.json
+- [x] Both options off by default and fully covered by job.json
+
+As built: library `BrowStrandLayers`, parameters `diffuseDetail` (mix, with `diffuseDetailSigmaPx` and `diffuseDetailRefL`) and `diffuseDarken` (L*) of job `brow-remove` with `mode: generate` (SPEC 9.4 "As built (T4-5)"). Off (0, the default) leaves T4-4's maps byte-identical (checked against the T4-4 build on the reference face at 4096; the report gains the four values) and is covered by `Job_layers_off_by_default_give_the_same_maps_as_explicit_zeros`. Each option was also measured on the written maps with the tests' own code (own CIELAB, own 5×5 box high-pass, own slope decode). Diffuse detail: the normalized inner product of the added slopes with the gradient of the painted darkness, on the five sample faces at 4096 with mix 1, over brow texels with w ≥ 0.5 is 0.79 to 0.87 on, −0.03 to 0.02 off; over texels with w ≤ 0.05 (and no w above it within 2 texels) on equals off to 0.001 on every face. Synthetic face (strands vs noise): coherent 0.07 → 0.85, noise 0.01 → 0.03; the control (the same mix with w = 1 everywhere) takes the noise to 0.86 and fails. Diffuse layer: on wide synthetic hairs the inside of each hair darkens by 8.01 L* for k = 8 and 19.95 for k = 20, never more than k + 0.1; no texel changes off the hairs or outside the edit; the control (hairs not confined) changes 1297 texels outside. On the sample faces (k = 20) no diffuse or normal texel changes outside the written edit mask, none darkens off the hairs, the darkest is 20.2 L*. The high-pass σ is 2 px × s, not SPEC's 1 (sheets: dotted relief at 1). With both layers on, the darkening follows the mixed relief: the coverage is mixed like the height (synthetic face, mix 1, k 20, w ≥ 0.9: 7 of 2577 darkened texels not raised and 0 of 2570 raised texels not darkened; the strand coverage alone, the first build, as the control: 1189 of 2368 and 1391 of 2570). Hue kept (CIE xy shift over hair insides 0.0009 at k = 20; a grey darkening, the control, 0.083). The mix stays 2.5 texels clear of the edit's edge (edge row unchanged; with clearance 0, the control, 143 texels change). Off is pinned by SHA-256 of the maps of a synthetic generate job as the T4-4 build (16643cf) wrote them. Specular and gloss are not darkened (a colour layer, not a fill; T4-6 may revisit). Review sheets in `out/review/T4-5/` (pseudo normal maps, as T4-2/T4-4).
 
 ### T4-6 Eyebrow user gate
 
@@ -338,7 +340,18 @@ Acceptance criteria:
 - [x] Output never worse than the new set by more than dE 0.5 on those seams (the job measures torso|limbs and torso|genitals in the new set and the output, gates the seam's mean and each part's mean at 0.5 and the 90th percentile of the per-sample increase at 0.75, and falls back when worse: spatial/mix to global, then global with the spread scales capped at 1, then writes nothing; `seamCheck: warn` is an explicit opt-out. On the two-skin pair at 2048, torso|limbs: global +0.09 and −0.12 (P90 +0.21, +0.03); spatial +0.66 and +0.50 (shoulder parts up to +1.05, P90 +1.41), so it fell back to global. Controls: the darker skin with its limbs tile 2 L lighter fails, 0.45 → 2.01; a synthetic 2 L step over a quarter of the seam fails on P90 (0.96) though its mean adds only 0.17. torso|genitals isn't measured while the genitals tile has no UV data (O7); measured on a synthetic graft)
 - [x] Check result printed in the job log (`tone-log_<hash>.txt`, which says what was asked and what was written and is written even when every attempt fails; plus `seamCheck` and `requestedMode` in the report)
 
-Job `tone-match` (`ToneSeamCheck` in `src/VarManager.Textures/Tone/`). Follow-up, not built: a seam-aware spatial base, so the spatial mode keeps through the check.
+Job `tone-match` (`ToneSeamCheck` in `src/VarManager.Textures/Tone/`). Follow-up: T5-4, a seam-aware spatial base, so the spatial mode keeps through the check.
+
+### T5-4 Seam-aware spatial tone base
+
+The spatial mode (T5-2) blurs each UV island on its own. Where the tone difference between the two skins changes gradually across the torso|limbs seam, that makes a step (+0.9 to +1.05 ΔE at the shoulders on the real two-skin pair), so the T5-3 seam check always falls back to global on real skins. Compute the low-pass base so it continues across seams, using the seam table: blur in a domain where the seams are stitched together, or carry the base across each seam before blurring (SPEC 6.2).
+
+Acceptance criteria:
+- [x] On the real two-skin pair, spatial mode passes the T5-3 seam check (mean, per-part and P90 gates) without falling back (torso|limbs at 2048: mean +0.044 and +0.025, P90 +0.21 and +0.22, written as spatial; per island it was +0.66 and +0.50, P90 +1.41 and +1.42, and fell back)
+- [x] Mix 0 still equals global, and nothing bleeds into the gutter; all existing T5-2 and T5-3 tests still pass (the stitch is built only when mix > 0; the apron lives in each island's blur buffer and the output writes only island texels: gutter shift 0 and a different gutter colour changes nothing, synthetic; on the real pair gutter texels farther than 8 px from an island are identical per island and stitched)
+- [x] No shoulder part adds more than 0.5 ΔE (shoulder left/right +0.09/+0.05 and +0.11/+0.04, against +1.05/+0.93 and +0.94/+0.84 per island)
+
+Job `tone-match` parameter `spatialSeams` (`stitch` default, `island` as T5-2) (`ToneSeamStitch` in `src/VarManager.Textures/Tone/`).
 
 ## T6 Neck seam
 
@@ -429,10 +442,10 @@ As built: sets live in `IndexContent.TextureSets` and `TextureImages` (index.jso
 Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with hash names, write the textured preset via the Phase 1 preset writer, store job.json alongside. Per the T0-1 decision, outputs are written to a staging folder and reach VaM through the pending changes queue; the preset text comes from PresetTransform (SPEC 10, 12).
 
 Acceptance criteria:
-- Preset loads in VaM with the new textures (user check)
-- Re-running the job.json reproduces the files
-- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
-- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
+- [ ] Preset loads in VaM with the new textures (user check)
+- [x] Re-running the job.json reproduces the files
+- [x] The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- [x] The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 
