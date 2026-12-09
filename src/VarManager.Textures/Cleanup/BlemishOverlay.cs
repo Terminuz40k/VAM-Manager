@@ -22,6 +22,53 @@ public static class BlemishOverlay
         _ => DarkColor,
     };
 
+    /// <summary>Normal-only candidates (SPEC 8.3): footprint and ring in orange; a diffuse candidate also seen on the normal map gets a second, orange ring.</summary>
+    public static readonly (float R, float G, float B) NormalColor = (1f, 0.45f, 0.05f);
+
+    /// <summary>
+    /// The overlay over the whole tile: 3 planes, sRGB. With <paramref name="cross"/>, the
+    /// normal-map candidates are drawn too (<see cref="NormalColor"/>). <paramref name="background"/>
+    /// is the diffuse, or any image of the tile's size (the job also draws over the relit normal map).
+    /// </summary>
+    public static PlanarImage Render(PlanarImage background, BlemishDetection detection, BlemishCrossReference? cross)
+    {
+        var image = Render(background, detection);
+        if (cross is null)
+            return image;
+        int w = detection.Width;
+        var scale = w / (float)BlemishOptions.ReferenceResolution;
+        var line = MathF.Max(0.6f, 1.5f * scale);
+        for (var k = 0; k < detection.Candidates.Count; k++)
+        {
+            if (cross.Matches[k].Count == 0)
+                continue;
+            var candidate = detection.Candidates[k];
+            var radius = MathF.Max(candidate.RadiusPx * 2f + 3f * scale, 6f * scale + 2f) + line + MathF.Max(1f, 2f * scale);
+            Ring(image, candidate.X, candidate.Y, radius, line, NormalColor);
+        }
+        foreach (var candidate in cross.NormalOnly)
+        {
+            Outline(image, candidate.Texels, NormalColor);
+            var radius = MathF.Max(candidate.RadiusPx * 2f + 3f * scale, 6f * scale + 2f);
+            Ring(image, candidate.X, candidate.Y, radius, line, NormalColor);
+        }
+        return image;
+    }
+
+    private static void Outline(PlanarImage image, int[] texels, (float R, float G, float B) color)
+    {
+        int w = image.Width, h = image.Height;
+        var inside = new HashSet<int>(texels);
+        foreach (var i in texels)
+        {
+            int x = i % w, y = i / w;
+            var edge = x == 0 || y == 0 || x == w - 1 || y == h - 1
+                || !inside.Contains(i - 1) || !inside.Contains(i + 1) || !inside.Contains(i - w) || !inside.Contains(i + w);
+            if (edge)
+                Blend(image, i, color, 0.8f);
+        }
+    }
+
     /// <summary>The overlay over the whole tile: 3 planes, sRGB.</summary>
     public static PlanarImage Render(PlanarImage diffuse, BlemishDetection detection)
     {
