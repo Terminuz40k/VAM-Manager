@@ -193,6 +193,82 @@ public sealed class VarBuilder
     public VarBuilder AddTexture(string name, int bytes = 1024) =>
         AddFile($"Custom/Atom/Person/Textures/{Creator}/{name}.jpg", Bytes(name, bytes));
 
+    /// <summary>
+    /// A skin texture image of the given size under Custom/Atom/Person/Textures/&lt;Creator&gt;/&lt;folder&gt;/
+    /// (T8-1): a real, decodable grey PNG for a ".png" name, otherwise a JPEG header that only states
+    /// the size. Returns the SELF:/ path.
+    /// </summary>
+    public VarBuilder AddTextureImage(string folder, string fileName, int width, int height, out string selfPath)
+    {
+        var path = $"Custom/Atom/Person/Textures/{Creator}/{folder}/{fileName}";
+        selfPath = "SELF:/" + path;
+        return AddFile(path, fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? Images.Png(width, height) : Images.JpegHeader(width, height));
+    }
+
+    public VarBuilder AddTextureImage(string folder, string fileName, int width, int height) => AddTextureImage(folder, fileName, width, height, out _);
+
+    /// <summary>
+    /// A preset whose <c>textures</c> storable fills the given slots ("faceDiffuseUrl" to a path), under
+    /// Custom/Atom/Person/&lt;kind&gt;/&lt;Creator&gt;/ (T8-1). Kind is "Appearance" or "Skin". With
+    /// <paramref name="character"/>, a geometry storable names it. Adds the preset's .jpg thumbnail too.
+    /// </summary>
+    public VarBuilder AddTexturedPreset(string name, IReadOnlyDictionary<string, string> slots, string kind = "Appearance", string? character = null, bool thumbnail = true)
+    {
+        var storables = new JsonArray();
+        if (character is not null)
+            storables.Add(new JsonObject { ["id"] = "geometry", ["character"] = character });
+        storables.Add(new JsonObject { ["id"] = "skin", ["Gloss"] = "6" });
+        storables.Add(TexturesStorable(slots));
+        var preset = new JsonObject { ["setUnlistedParamsToDefault"] = "true", ["storables"] = storables };
+        var folder = $"Custom/Atom/Person/{kind}/{Creator}";
+        AddFile($"{folder}/Preset_{name}.vap", preset.ToJsonString(Indented));
+        return thumbnail ? AddFile($"{folder}/Preset_{name}.jpg", TinyJpeg) : this;
+    }
+
+    /// <summary>
+    /// A scene with one Person atom per entry of <paramref name="persons"/> (atom id to its slots and
+    /// character), plus a camera atom whose storables also hold a <c>textures</c> id, which must be ignored (T8-1).
+    /// </summary>
+    public VarBuilder AddTexturedScene(string name, params (string Atom, string? Character, IReadOnlyDictionary<string, string> Slots)[] persons)
+    {
+        var atoms = new JsonArray();
+        foreach (var (atom, character, slots) in persons)
+        {
+            var storables = new JsonArray
+            {
+                TexturesStorable(slots),
+                new JsonObject { ["id"] = "geometry", ["character"] = character ?? "Female 1", ["morphs"] = new JsonArray() },
+            };
+            // "type" after "storables", as some writers order it.
+            atoms.Add(new JsonObject { ["id"] = atom, ["on"] = "true", ["storables"] = storables, ["type"] = "Person" });
+        }
+        atoms.Add(new JsonObject
+        {
+            ["id"] = "WindowCamera",
+            ["type"] = "WindowCamera",
+            ["storables"] = new JsonArray { TexturesStorable(new Dictionary<string, string> { ["faceDiffuseUrl"] = "SELF:/not/a/skin.jpg" }) },
+        });
+        var scene = new JsonObject { ["version"] = "1.22.0.3", ["atoms"] = atoms };
+        AddFile($"Saves/scene/{name}.json", scene.ToJsonString(Indented));
+        return AddFile($"Saves/scene/{name}.jpg", TinyJpeg);
+    }
+
+    /// <summary>VaM's textures storable: every slot key, empty unless given.</summary>
+    private static JsonObject TexturesStorable(IReadOnlyDictionary<string, string> slots)
+    {
+        var textures = new JsonObject { ["id"] = "textures" };
+        foreach (var zone in new[] { "face", "torso", "limbs", "genitals" })
+        {
+            foreach (var map in new[] { "Diffuse", "Specular", "Gloss", "Normal", "Decal", "Detail" })
+            {
+                var key = zone + map + "Url";
+                textures[key] = slots.TryGetValue(key, out var value) ? value : "";
+            }
+        }
+        textures["autoBlendGenitalTextures"] = "true";
+        return textures;
+    }
+
     /// <summary>Plugin source under Custom/Scripts/&lt;Creator&gt;/ (U1-4); made-up code, never a real plugin.</summary>
     public VarBuilder AddPlugin(string name, string source) =>
         AddFile($"Custom/Scripts/{Creator}/{name}.cs", source);
