@@ -32,12 +32,16 @@ internal static class SyntheticNeck
     /// UV of the point (x, y) on a polygon of cell row <paramref name="row"/>: the face (rows 10 up),
     /// the torso island next to the neck seam (rows 8 and 9) or the torso island below the cut.
     /// </summary>
-    public static (float U, float V) Uv(int row, int x, int y) =>
-        row >= 10 ? (0.1f + 0.04f * x, 0.1f + 0.08f * (y - 10))
+    /// <remarks>
+    /// With <paramref name="rotateFace"/> the face island is turned 90° in UV (u runs up the mesh, v
+    /// against x), so the two tiles' UV frames differ at the seam, as they do on the real figure.
+    /// </remarks>
+    public static (float U, float V) Uv(int row, int x, int y, bool rotateFace = false) =>
+        row >= 10 ? (rotateFace ? (0.1f + 0.08f * (y - 10), 0.9f - 0.04f * x) : (0.1f + 0.04f * x, 0.1f + 0.08f * (y - 10)))
         : row >= CutRow ? (0.1f + 0.04f * x, 0.75f + 0.08f * (y - CutRow))
         : (0.1f + 0.04f * x, 0.05f + 0.08f * y);
 
-    public static (string Figure, string UvSet) Json()
+    public static (string Figure, string UvSet) Json(bool rotateFace = false)
     {
         var vertices = new List<string>();
         var uvs = new List<(float U, float V)>();
@@ -46,7 +50,7 @@ internal static class SyntheticNeck
             for (var x = 0; x <= Cells; x++)
             {
                 vertices.Add(string.Create(CultureInfo.InvariantCulture, $"[{x}, {y}, {Z(x)}]"));
-                uvs.Add(Uv(Math.Min(y, Cells - 1), x, y));
+                uvs.Add(Uv(Math.Min(y, Cells - 1), x, y, rotateFace));
             }
         }
         int V(int x, int y) => y * (Cells + 1) + x;
@@ -62,7 +66,7 @@ internal static class SyntheticNeck
                 polygons.Add($"[0, {material}, {V(x, y)}, {V(x + 1, y)}, {V(x + 1, y + 1)}, {V(x, y + 1)}]");
                 foreach (var (cx, cy) in new[] { (x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1) })
                 {
-                    var uv = Uv(y, cx, cy);
+                    var uv = Uv(y, cx, cy, rotateFace);
                     if (uv == uvs[V(cx, cy)])
                         continue;
                     if (!extra.TryGetValue(uv, out var index))
@@ -91,17 +95,17 @@ internal static class SyntheticNeck
         return (figure, uvSet);
     }
 
-    public static (DsfGeometry Geometry, DsfUvSet UvSet) Load()
+    public static (DsfGeometry Geometry, DsfUvSet UvSet) Load(bool rotateFace = false)
     {
-        var (figure, uv) = Json();
+        var (figure, uv) = Json(rotateFace);
         return (DsfReader.LoadGeometry(new MemoryStream(Encoding.UTF8.GetBytes(figure)), "SyntheticNeck.dsf"),
             DsfReader.LoadUvSet(new MemoryStream(Encoding.UTF8.GetBytes(uv)), "SyntheticNeckUv.dsf"));
     }
 
-    public static (string Figure, string UvSet) Write(string folder)
+    public static (string Figure, string UvSet) Write(string folder, bool rotateFace = false)
     {
         Directory.CreateDirectory(folder);
-        var (figure, uv) = Json();
+        var (figure, uv) = Json(rotateFace);
         var figurePath = Path.Combine(folder, "SyntheticNeck.dsf");
         var uvPath = Path.Combine(folder, "SyntheticNeckUv.dsf");
         File.WriteAllText(figurePath, figure);
@@ -282,11 +286,12 @@ public class NeckSeamTests : IClassFixture<ReleaseAfterClass<NeckSeamTests>>
     {
         var (face, torso, table) = Built.Value;
         var pair = Pair();
-        var faceOnly = NeckSeamLeveler.Level(table, face, torso, [pair], new NeckSeamOptions { FaceShare = 1f });
+        // Colour leveling only: the detail leveling (T6-2) has its own share, tested in NeckSeamDetailTests.
+        var faceOnly = NeckSeamLeveler.Level(table, face, torso, [pair], new NeckSeamOptions { FaceShare = 1f, LevelDetail = false });
         Assert.Equal(pair.Torso[0], faceOnly.Maps[0].Torso[0]);
         Assert.NotEqual(pair.Face[0], faceOnly.Maps[0].Face[0]);
         Assert.True(faceOnly.MeanStep(SeamMapKind.Diffuse, after: true) < 1.0);
-        var torsoOnly = NeckSeamLeveler.Level(table, face, torso, [pair], new NeckSeamOptions { FaceShare = 0f });
+        var torsoOnly = NeckSeamLeveler.Level(table, face, torso, [pair], new NeckSeamOptions { FaceShare = 0f, LevelDetail = false });
         Assert.Equal(pair.Face[0], torsoOnly.Maps[0].Face[0]);
         Assert.True(torsoOnly.MeanStep(SeamMapKind.Diffuse, after: true) < 1.0);
     }
@@ -340,7 +345,7 @@ public class NeckSeamTests : IClassFixture<ReleaseAfterClass<NeckSeamTests>>
         Assert.Throws<ArgumentException>(() => NeckSeamLeveler.Level(table, torso, face, [pair]));
         Assert.Throws<ArgumentException>(() => NeckSeamLeveler.Level(table, face, torso, [pair with { Face = new PlanarImage(16, 16, 3) }]));
         Assert.Throws<ArgumentException>(() => NeckSeamLeveler.Level(table, face, torso, [pair, pair]));
-        Assert.Throws<ArgumentException>(() => NeckSeamLeveler.Level(table, face, torso, [pair with { Kind = "normal" }]));
+        Assert.Throws<ArgumentException>(() => NeckSeamLeveler.Level(table, face, torso, [pair with { Kind = "bump" }]));
     }
 
     [Fact]
@@ -444,7 +449,8 @@ public class NeckSeamTests : IClassFixture<ReleaseAfterClass<NeckSeamTests>>
         Assert.Contains("falloff", Error(j => j.Parameters["falloff"] = 4));
         Assert.Contains("bitDepth", Error(j => j.Parameters["bitDepth"] = 12));
         Assert.Contains("maps", Error(j => j.Parameters["maps"] = "diffuse,gloss"));
-        Assert.Contains("normal", Error(j => j.Parameters["maps"] = "normal"));
+        Assert.Contains("bump", Error(j => j.Parameters["maps"] = "bump"));
+        Assert.Contains("diffuse", Error(j => j.Parameters["maps"] = "normal"));
         Assert.Contains("diffuse", Error(j => j.Parameters["maps"] = "gloss"));
         Assert.Contains("face map and a torso map", Error(j => j.Inputs = [j.Inputs[0], j.Inputs[1], facePath]));
         Assert.Contains(".dsf", Error(j => j.Inputs = [facePath, torsoPath]));

@@ -213,6 +213,28 @@ public static class JobRunner
     /// <summary>Runs a job. <paramref name="baseFolder"/> anchors relative paths in it.</summary>
     public static JobResult Run(JobFile job, string baseFolder, JobRegistry? registry = null)
     {
+        var (handler, resolved, inputs) = Prepare(job, baseFolder, registry);
+        resolved.ResolvedInputs = inputs.Select(ResolvedInput.Of).ToList();
+
+        var writer = new JobOutputWriter(resolved.Output);
+        handler.Run(new JobContext(resolved, inputs, writer, Path.GetFullPath(baseFolder)));
+        writer.Write("job", ".json", Encoding.UTF8.GetBytes(resolved.ToJson()));
+        return new JobResult(resolved, writer.Folder, writer.Files);
+    }
+
+    /// <summary>
+    /// The checks <see cref="Run"/> makes before the handler starts, without reading an image or
+    /// writing anything (T9-1: the Texture Studio checks the jobs it builds): a known type, an output
+    /// folder, only the handler's own parameter names, every input there, and an output folder that
+    /// keeps out of the inputs' folders. Throws <see cref="JobException"/> like <see cref="Run"/>.
+    /// Checks inside a handler (input counts, parameter ranges) still run only when the job runs.
+    /// </summary>
+    /// <returns>The handler that would run the job.</returns>
+    public static IJobHandler Check(JobFile job, string baseFolder, JobRegistry? registry = null) =>
+        Prepare(job, baseFolder, registry).Handler;
+
+    private static (IJobHandler Handler, JobFile Resolved, List<JobInput> Inputs) Prepare(JobFile job, string baseFolder, JobRegistry? registry)
+    {
         registry ??= JobRegistry.CreateDefault();
         var handler = registry.Get(job.Type);
         if (string.IsNullOrWhiteSpace(job.Output))
@@ -233,11 +255,6 @@ public static class JobRunner
         resolved.Inputs = inputs.Select(i => i.Package is { } p ? p.ToString() : i.FilePath!).ToList();
 
         OutputRules.CheckFolder(resolved.Output, inputs.SelectMany(i => i.ProtectedFolders));
-        resolved.ResolvedInputs = inputs.Select(ResolvedInput.Of).ToList();
-
-        var writer = new JobOutputWriter(resolved.Output);
-        handler.Run(new JobContext(resolved, inputs, writer, Path.GetFullPath(baseFolder)));
-        writer.Write("job", ".json", Encoding.UTF8.GetBytes(resolved.ToJson()));
-        return new JobResult(resolved, writer.Folder, writer.Files);
+        return (handler, resolved, inputs);
     }
 }

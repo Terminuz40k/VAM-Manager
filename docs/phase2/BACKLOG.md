@@ -368,8 +368,10 @@ Acceptance criteria:
 Detail strength gain and normal base leveling across the neck band (SPEC 7.2), also for specular and gloss.
 
 Acceptance criteria:
-- Detail strength ratio at the seam within 15% after leveling
-- Relit seam strip shows no line
+- [x] Detail strength ratio at the seam within 15% after leveling
+- [x] Relit seam strip shows no line
+
+As built: job `neck-seam` (SPEC 7.2 "As built"): multi-band detail gain with fixed-point passes, a boost cap (`maxDetailBoost`, 2×) that hands the rest of the ratio to the other side as attenuation, and normal base leveling as 3D tilts, for diffuse, specular, gloss and normal maps together. Both criteria are measured independently of the leveler on the written PNGs (own high-pass detail ratio; own relit line contrast), with controls that fail them: the unleveled input, detail off, and the wrong normal convention. On 6 sample pairings the face/torso detail ratio went from 0.12–1.61 to 0.88–1.10, and the relit line from about 1.6 to 0.10–0.13 L*; T6-1's neck bound still holds (at most 1.25 / 1.39 ΔE). The samples hold no normal, specular or gloss maps for these sets, so those runs use pseudo maps made from the diffuse. Not yet checked on real normal maps; recheck at T6-4 (user gate).
 
 ### T6-3 Material equalization
 
@@ -399,8 +401,8 @@ Acceptance criteria:
 Curvature blobs, cross-reference with diffuse candidates, source tags (SPEC 8.3).
 
 Acceptance criteria:
-- Moles present only in the normal map are found on the samples
-- Each candidate tagged diffuse/normal/both
+- [x] Moles present only in the normal map are found on the samples
+- [x] Each candidate tagged diffuse/normal/both
 
 ### T7-3 Pubic hair detection
 
@@ -462,7 +464,9 @@ Acceptance criteria:
 Texture Studio screen: look picker, body set picker (favorites first), tabs Body swap / Cleanup / Brows / Convert (route availability, source assignment, review sheet), in Phase 1's UI framework and theme.
 
 Acceptance criteria:
-- Builds a valid job.json from the UI for each tab
+- [x] Builds a valid job.json from the UI for each tab
+
+As built: one sidebar entry, Texture Studio, with the four tabs; the pickers are T8-1's `TextureSetPickerViewModel`. Each tab's job passes `JobRunner.Check` in the view model tests, and the non-convert jobs run end to end on the real G2F figure when `samples/` is present. Running jobs from the screen is T9-4 (SPEC 11, as built).
 
 ### T9-2 Mask view and brush
 

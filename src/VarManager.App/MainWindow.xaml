@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:VarManager.App.Shell"
         xmlns:sections="clr-namespace:VarManager.App.Sections"
+        xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
         Title="Var Manager"
         Width="1280" Height="800"
         MinWidth="900" MinHeight="560"
@@ -43,6 +44,9 @@
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:SecuritySectionViewModel}">
             <sections:SecurityView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type studio:TextureStudioSectionViewModel}">
+            <studio:TextureStudioView />
         </DataTemplate>
 
         <!-- Detail pane content, chosen by what the current section's selection is. -->

@@ -1,0 +1,182 @@
+using VarManager.App.TextureStudio;
+using VarManager.Textures.Brows;
+using VarManager.Textures.Jobs;
+
+namespace VarManager.App.Tests.TextureStudio;
+
+/// <summary>
+/// T9-1 acceptance: the Texture Studio builds a valid job.json from the UI for each tab. Each test sets
+/// the tab up as a user would, takes the job.json text the tab shows, parses it like vmtex does and
+/// hands it to the real job handlers: the runner's checks (type, parameter names, inputs, output
+/// folder) always, and a full run of the handler where the synthetic files make one meaningful.
+/// </summary>
+public class TextureStudioJobTests : IDisposable
+{
+    private readonly StudioFixture _fixture = new();
+
+    public void Dispose() => _fixture.Dispose();
+
+    /// <summary>Every tab, and each step or operation in it that builds a different job.</summary>
+    public static TheoryData<string, string> Variants => new()
+    {
+        { "body-swap", "tone" },
+        { "body-swap", "tone-spatial" },
+        { "body-swap", "seam" },
+        { "cleanup", "face" },
+        { "cleanup", "torso" },
+        { "cleanup", "limbs" },
+        { "brows", BrowsTabViewModel.Detect },
+        { "brows", BrowsTabViewModel.Flow },
+        { "brows", BrowsTabViewModel.Remove },
+        { "brows", BrowsTabViewModel.Generate },
+        { "convert", "v4" },
+    };
+
+    /// <summary>Sets a tab up for one variant and returns it, its job built.</summary>
+    internal static StudioTabViewModel Arrange(StudioFixture fixture, string tab, string variant)
+    {
+        var studio = fixture.Studio;
+        fixture.PickBoth();
+        switch (tab)
+        {
+            case "body-swap":
+                studio.SelectedTab = studio.BodySwap;
+                studio.BodySwap.SelectStep(variant == "seam" ? BodySwapTabViewModel.SeamStep : BodySwapTabViewModel.ToneStep);
+                studio.BodySwap.SelectMode(variant == "tone-spatial" ? "spatial" : "global");
+                return studio.BodySwap;
+            case "cleanup":
+                studio.SelectedTab = studio.Cleanup;
+                studio.Cleanup.SelectTile(variant);
+                return studio.Cleanup;
+            case "brows":
+                studio.SelectedTab = studio.Brows;
+                studio.Brows.SelectOperation(variant);
+                return studio.Brows;
+            default:
+                studio.SelectedTab = studio.Convert;
+                studio.Convert.SourceFolder = SyntheticDaz.WriteSkin(fixture.Combine("skins", "V4 Skin"));
+                studio.Convert.SelectRoute(variant);
+                studio.Convert.Resolution = 2048;
+                return studio.Convert;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Variants))]
+    public void Each_tab_builds_a_job_json_the_job_runner_accepts(string tab, string variant)
+    {
+        var view = Arrange(_fixture, tab, variant);
+
+        Assert.True(view.CanBuild, view.ProblemsText);
+        Assert.Empty(view.Problems);
+        Assert.DoesNotContain(view.Sources, s => s.IsMissing);
+        var job = JobFile.Parse(view.JobJson);
+        var handler = JobRunner.Check(job, _fixture.Data);
+
+        Assert.Equal(job.Type, handler.Type);
+        Assert.All(job.Parameters.Select(p => p.Key), key => Assert.Contains(key, handler.ParameterNames!, StringComparer.OrdinalIgnoreCase));
+        // Outputs only under the output roots (texture rule 2), in the tab's own folder.
+        _fixture.Paths.Roots.Check(job.Output);
+        Assert.Equal(view.OutputFolder, job.Output);
+        Assert.Equal(job.Inputs.Count, view.Sources.Count(s => s.Detail is not null && !s.Role.StartsWith("Note", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("body-swap", "tone", "tone-match")]
+    [InlineData("body-swap", "seam", "neck-seam")]
+    [InlineData("cleanup", "torso", "blemish-detect")]
+    [InlineData("brows", BrowsTabViewModel.Detect, "brow-detect")]
+    [InlineData("brows", BrowsTabViewModel.Flow, "brow-flow")]
+    [InlineData("brows", BrowsTabViewModel.Remove, "brow-remove")]
+    [InlineData("brows", BrowsTabViewModel.Generate, "brow-remove")]
+    [InlineData("convert", "v4", "convert")]
+    public void Each_variant_builds_its_job_type(string tab, string variant, string type)
+    {
+        var job = JobFile.Parse(Arrange(_fixture, tab, variant).JobJson);
+
+        Assert.Equal(type, job.Type);
+    }
+
+    [Fact]
+    public void Tone_match_reads_the_looks_body_tiles_then_the_body_sets_then_the_dsf_files()
+    {
+        var view = Arrange(_fixture, "body-swap", "tone");
+        var job = JobFile.Parse(view.JobJson);
+
+        Assert.Equal("torso,limbs,genitals", job.Parameters["tiles"]!.GetValue<string>());
+        Assert.Equal(8, job.Inputs.Count);
+        Assert.All(job.Inputs.Take(3), i => Assert.Contains("Kestrel.Hana.1.var:/", i));
+        Assert.All(job.Inputs.Skip(3).Take(3), i => Assert.Contains("Moss.Tan.1.var:/", i));
+        Assert.EndsWith("Genesis2Female.dsf", job.Inputs[6]);
+        Assert.EndsWith("Base Female.dsf", job.Inputs[7]);
+        Assert.False(job.Parameters.ContainsKey("mode"));
+    }
+
+    [Fact]
+    public void The_neck_seam_takes_specular_and_gloss_along_only_when_both_sets_have_them()
+    {
+        var view = Arrange(_fixture, "body-swap", "seam");
+        var job = JobFile.Parse(view.JobJson);
+
+        // The look has face specular and gloss and the body set torso specular and gloss: three pairs.
+        Assert.Equal("diffuse,specular,gloss", job.Parameters["maps"]!.GetValue<string>());
+        Assert.Equal(8, job.Inputs.Count);
+        Assert.EndsWith("faceD.png", job.Inputs[2]);
+        Assert.EndsWith("torsoD.png", job.Inputs[3]);
+        Assert.Contains("Moss.Tan.1.var:/", job.Inputs[3]);
+    }
+
+    [Theory]
+    [InlineData(BrowsTabViewModel.Remove, BrowRemoveJob.RemoveOnly)]
+    [InlineData(BrowsTabViewModel.Generate, BrowRemoveJob.Generate)]
+    public void Remove_and_remove_and_regrow_set_the_brow_remove_mode(string operation, string mode)
+    {
+        var job = JobFile.Parse(Arrange(_fixture, "brows", operation).JobJson);
+
+        Assert.Equal(mode, job.Parameters["mode"]!.GetValue<string>());
+        Assert.Equal("diffuse,normal", job.Parameters["roles"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void The_neck_seam_takes_the_face_share_from_the_slider()
+    {
+        var view = (BodySwapTabViewModel)Arrange(_fixture, "body-swap", "seam");
+        Assert.Equal(0.7, JobFile.Parse(view.JobJson).Parameters["faceShare"]!.GetValue<double>());
+
+        view.FaceShare = 0.45;
+
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal(0.45, job.Parameters["faceShare"]!.GetValue<double>());
+        JobRunner.Check(job, _fixture.Data);
+    }
+
+    [Fact]
+    public void A_job_runs_after_a_change_of_options_too()
+    {
+        var view = (BodySwapTabViewModel)Arrange(_fixture, "body-swap", "tone");
+        view.Strength = 0.5;
+
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal(0.5, job.Parameters["strength"]!.GetValue<double>());
+        JobRunner.Check(job, _fixture.Data);
+    }
+
+    /// <summary>
+    /// The converter runs end to end on the synthetic DAZ library: the job the Convert tab builds is one
+    /// the real handler accepts and completes (route, maps, types, DAZ folders, cache).
+    /// </summary>
+    [Fact]
+    public void The_convert_job_runs_with_the_real_handler()
+    {
+        var view = Arrange(_fixture, "convert", "v4");
+        var job = JobFile.Parse(view.JobJson);
+
+        var result = JobRunner.Run(job, _fixture.Data);
+
+        Assert.Contains(result.Files, f => Path.GetFileName(f.Path).StartsWith("V4 Skin_torso_D_", StringComparison.Ordinal));
+        Assert.All(result.Files, f => Assert.StartsWith(_fixture.Paths.Roots.Staging, f.Path, StringComparison.OrdinalIgnoreCase));
+        view.Refresh();
+        Assert.True(view.HasReviewSheet);
+        Assert.Contains("_review_", view.ReviewSheetPath);
+    }
+}
