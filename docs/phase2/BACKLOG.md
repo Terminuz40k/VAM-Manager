@@ -193,6 +193,16 @@ Acceptance criteria:
 - [x] Relit preview of a converted normal map shows no lighting flips across graft areas or tile borders
 - [x] Bump-converted normals match the diffuse features' positions
 
+### T11-6a Bump specks where the correspondence folds
+
+About 25 texels over 30° remained on bump-converted normals (G3 face 12, G3 torso 5, V4 torso 4, G3 limbs 4), in clusters of 2–6 texels where the correspondence's derivative changes abruptly between neighbouring texels (a fold). Fix it in the correspondence or the bump path, not by loosening the checks.
+
+Acceptance criteria:
+- [x] Bump-path texels over 30° are ≤ 5 per tile on the analytic relief test (the existing T11-6 test)
+- [x] The diffuse conversion parity tests are unchanged; no parity tolerance loosened
+
+Note, as built: the correspondence now carries its derivative solved per texel within its own triangles (hop A, composed through hop B; cache format 3), used by the normal-map turn on every route, so G8.1 and G9 normal maps turn slightly differently too. The bump path on hop A routes measures the relief on the source surface itself (each source texel's 3D point, a least-squares fit to its island neighbours) and needs no derivative of the correspondence; where the source layout overlaps itself it keeps the UV-gradient way; measured 0 texels over 30° on every G3 and V4 tile (before: 12, 5, 4 and 4). Hop B routes (G8.1, G9) keep the UV-gradient bump path: their source mesh is G8's shape, not the target's.
+
 ### T11-7 Fingernail fix for the G9 route
 
 Fill target nail islands with the fill engine, toned from the source fingertip nail area (SPEC 15.9). Depends on T3.

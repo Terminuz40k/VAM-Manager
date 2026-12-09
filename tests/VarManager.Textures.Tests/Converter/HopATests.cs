@@ -140,9 +140,31 @@ public class HopATests : IDisposable
             var (eu, ev) = SourceUv(x, y);
             Assert.Equal(eu, c.U[i], 5);
             Assert.Equal(ev, c.V[i], 5);
+            // T11-6a: the solved derivative, source UV per base UV: 0.25 / 0.4 along u, −0.2 / 0.4 along v.
+            AssertJacobian(c, i, 0.625, 0, 0, -0.5);
         }
         // [0.1, 0.9]² of a 64 tile: about 51 × 51 texels.
         Assert.InRange(mapped, 50 * 50, 52 * 52);
+    }
+
+    private static void AssertJacobian(TileCorrespondence c, int i, double uu, double vu, double uv, double vv)
+    {
+        Assert.True(c.TryGetSteps(i, out var ax, out var ay, out var bx, out var by), $"texel {i} has no solved derivative");
+        Assert.Equal(uu, ax * c.Resolution, 3);
+        Assert.Equal(vu, ay * c.Resolution, 3);
+        Assert.Equal(uv, bx * c.Resolution, 3);
+        Assert.Equal(vv, by * c.Resolution, 3);
+    }
+
+    [Fact]
+    public void A_cached_correspondence_keeps_its_solved_derivative()
+    {
+        var source = WriteSource();
+        var cache = new CorrespondenceCache(_temp.File("cache"));
+        var built = cache.GetOrBuild(source, Face, Resolution);
+        var loaded = new CorrespondenceCache(cache.Folder).GetOrBuild(source, Face, Resolution);
+        Assert.NotNull(built.Jacobian);
+        Assert.Equal(built.Jacobian, loaded.Jacobian);
     }
 
     [Fact]
@@ -169,6 +191,8 @@ public class HopATests : IDisposable
                 var (eu, ev) = GraftUv(x, y);
                 Assert.Equal(eu, c.U[i], 5);
                 Assert.Equal(ev, c.V[i], 5);
+                // The projection's derivative onto the graft: 0.2 / 0.4 along both axes.
+                AssertJacobian(c, i, 0.5, 0, 0, 0.5);
             }
             else if (outside)
             {

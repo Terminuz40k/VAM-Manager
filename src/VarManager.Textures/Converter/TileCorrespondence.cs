@@ -41,16 +41,26 @@ public sealed record GraftProjectionStats(int Texels, double MeanCm, double P50C
 /// are kept exactly as the source UV set stores them (a UDIM layout keeps its integer u offset);
 /// v = 1 is the top row of the source image. Texels with no source (gutter, or a surface the route
 /// doesn't paint) have <see cref="Map"/> −1 and NaN UVs.
+/// <para>
+/// The builders also keep the correspondence's exact derivative per texel (<see cref="Jacobian"/>,
+/// T11-6a): the source UV change along the target's +u and +v, solved within the texel's own
+/// target triangle, source triangle and graft triangle. A one-texel difference straddles a
+/// triangle edge wherever the source and target layouts are shaped differently, and mixes the two
+/// triangles' derivatives into one that belongs to neither (a fold of the correspondence); the
+/// solved derivative never does.
+/// </para>
 /// </remarks>
 public sealed class TileCorrespondence
 {
     public TileCorrespondence(string routeId, string tile, int resolution, IReadOnlyList<string> maps,
         sbyte[] map, float[] u, float[] v, IReadOnlyList<string> grafts, sbyte[] graft,
-        int unmappedTexels, GraftProjectionStats projection)
+        int unmappedTexels, GraftProjectionStats projection, Half[]? jacobian = null)
     {
         var n = checked(resolution * resolution);
         if (map.Length != n || u.Length != n || v.Length != n || graft.Length != n)
             throw new ArgumentException($"Every per-texel array must hold {n} values ({resolution}²).");
+        if (jacobian is not null && jacobian.Length != 4L * n)
+            throw new ArgumentException($"The derivative must hold 4 values per texel ({4L * n}).", nameof(jacobian));
         if (maps.Count > sbyte.MaxValue || grafts.Count > sbyte.MaxValue)
             throw new ArgumentException("At most 127 source maps and 127 grafts.");
         RouteId = routeId;
@@ -64,6 +74,7 @@ public sealed class TileCorrespondence
         Graft = graft;
         UnmappedTexels = unmappedTexels;
         Projection = projection;
+        Jacobian = jacobian;
     }
 
     public string RouteId { get; }
@@ -97,6 +108,33 @@ public sealed class TileCorrespondence
     public int UnmappedTexels { get; }
 
     public GraftProjectionStats Projection { get; }
+
+    /// <summary>
+    /// Per texel, 4 values: the correspondence's derivative in source UV units per target UV unit,
+    /// (∂u/∂u', ∂v/∂u', ∂u/∂v', ∂v/∂v') for the target's u', v' (the source UV steps along the
+    /// target's +u and +v, times the resolution). NaN where it is unknown (a degenerate triangle);
+    /// null when the correspondence was made without it. Half precision: the derivative only turns
+    /// frames, where a relative error of 10⁻³ is a few hundredths of a degree.
+    /// </summary>
+    public Half[]? Jacobian { get; }
+
+    /// <summary>
+    /// The source UV steps (a, b) per one target texel along the target's +u and +v at texel
+    /// <paramref name="i"/>, from <see cref="Jacobian"/>; false where it is absent or unknown.
+    /// </summary>
+    public bool TryGetSteps(int i, out double ax, out double ay, out double bx, out double by)
+    {
+        ax = ay = bx = by = 0;
+        if (Jacobian is not { } j)
+            return false;
+        var o = 4 * i;
+        double a0 = (double)j[o], a1 = (double)j[o + 1], b0 = (double)j[o + 2], b1 = (double)j[o + 3];
+        if (!double.IsFinite(a0) || !double.IsFinite(a1) || !double.IsFinite(b0) || !double.IsFinite(b1) || a0 * b1 - a1 * b0 == 0)
+            return false;
+        var scale = 1.0 / Resolution;
+        (ax, ay, bx, by) = (a0 * scale, a1 * scale, b0 * scale, b1 * scale);
+        return true;
+    }
 
     /// <summary>Texels that read a source map.</summary>
     public int MappedTexels => Map.Count(m => m >= 0);

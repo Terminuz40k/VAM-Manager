@@ -168,6 +168,29 @@ public sealed class HopBLookup
     public int SourceMapTile(string sourceMap) => _sourceMapTile.TryGetValue(sourceMap, out var tile) ? tile : -1;
 
     /// <summary>
+    /// Triangle <paramref name="t"/>'s derivative of target UVs by base UVs (target edges times the
+    /// inverse of the base edges), row-major; false for a triangle degenerate in the base layout.
+    /// </summary>
+    public bool Derivative(int t, out double j00, out double j01, out double j10, out double j11)
+    {
+        j00 = j01 = j10 = j11 = 0;
+        if ((uint)t >= (uint)_map.Length)
+            return false;
+        var o = 6 * t;
+        double du1 = _base[o + 2] - _base[o], dv1 = _base[o + 3] - _base[o + 1], du2 = _base[o + 4] - _base[o], dv2 = _base[o + 5] - _base[o + 1];
+        double su1 = (double)_target[o + 2] - _target[o], sv1 = (double)_target[o + 3] - _target[o + 1];
+        double su2 = (double)_target[o + 4] - _target[o], sv2 = (double)_target[o + 5] - _target[o + 1];
+        var det = du1 * dv2 - du2 * dv1;
+        if (Math.Abs(det) < 1e-14)
+            return false;
+        j00 = (su1 * dv2 - su2 * dv1) / det;
+        j10 = (sv1 * dv2 - sv2 * dv1) / det;
+        j01 = (su2 * du1 - su1 * du2) / det;
+        j11 = (sv2 * du1 - sv1 * du2) / det;
+        return true;
+    }
+
+    /// <summary>
     /// The target location of base-layout point (<paramref name="u"/>, <paramref name="v"/>) in UDIM
     /// tile index <paramref name="tile"/>, where u is relative to the tile (0..1). The tile is given
     /// explicitly, so u = 1 on a tile's right edge stays in that tile.

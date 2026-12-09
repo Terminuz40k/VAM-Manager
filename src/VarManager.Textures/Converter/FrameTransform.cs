@@ -24,7 +24,9 @@ namespace VarManager.Textures.Converter;
 /// assumed unsheared and θ is the turn of the target's +U axis in source UV.
 /// </para>
 /// <para>
-/// Derivatives are one-texel differences to neighbours that read the same source map through the
+/// The derivative is the correspondence's own where it carries one (<see cref="TileCorrespondence.Jacobian"/>,
+/// solved per texel within its triangles, T11-6a). Otherwise (a correspondence made without it, a
+/// degenerate triangle) derivatives are one-texel differences to neighbours that read the same source map through the
 /// same graft. A neighbour more than a seam jump away in the source (<see cref="MapSampler.SeamJumpTexels"/>
 /// source texels) is across a source seam and never used; where a smaller seam runs between two
 /// texels, of the two one-sided differences the shorter is taken (both, averaged, when they
@@ -218,7 +220,7 @@ public sealed class FrameTransform
     /// </summary>
     internal static bool SourceSteps(TileCorrespondence c, sbyte[] map, int x, int y,
         out double ax, out double ay, out double bx, out double by, out bool oneAxis,
-        double jumpU = double.PositiveInfinity, double jumpV = double.PositiveInfinity)
+        double jumpU = double.PositiveInfinity, double jumpV = double.PositiveInfinity, bool solved = true)
     {
         var n = c.Resolution;
         var i = y * n + x;
@@ -228,6 +230,9 @@ public sealed class FrameTransform
         ax = ay = 0;
         if (!Valid(c, map, i))
             return false;
+        // The builder's solved derivative (T11-6a): exact, and never mixed across a triangle edge.
+        if (solved && c.TryGetSteps(i, out ax, out ay, out bx, out by))
+            return true;
         var hasA = AxisStep(c, map, x, y, alongU: true, jumpU, jumpV, out ax, out ay);
         var hasB = AxisStep(c, map, x, y, alongU: false, jumpU, jumpV, out bx, out by);
         if (!hasA && !hasB)

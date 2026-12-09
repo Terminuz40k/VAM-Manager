@@ -13,19 +13,31 @@ namespace VarManager.Textures.Converter;
 /// </remarks>
 public sealed class SourceIslands
 {
-    /// <summary>Bump when the triangles chosen for a route change for the same files: part of the cache key.</summary>
-    public const int AlgorithmVersion = 2;
+    /// <summary>
+    /// Bump when the triangles chosen for a route change for the same files: part of the cache key.
+    /// 3 (T11-6a): hop A islands keep their triangles' 3D corners.
+    /// </summary>
+    public const int AlgorithmVersion = 3;
 
     private readonly float[][] _triangles;
     private readonly int[][]? _components;
+    private readonly float[][]? _positions;
 
     /// <param name="components">
     /// Optional, per map: one island id per triangle, triangles joined through shared UV indices
     /// (corners that are the same UV of the same mesh). Without it, islands are joined through
     /// shared UV coordinates, which also joins two islands that only touch in the layout.
     /// </param>
-    public SourceIslands(string routeId, IReadOnlyList<string> maps, float[][] triangles, int[][]? components = null)
+    /// <param name="positions">
+    /// Optional, per map: the 3D corners of each triangle (9 values per triangle, cm), so a bump
+    /// map's relief can be measured on the surface where it was painted (<see cref="SurfacePoints"/>).
+    /// </param>
+    public SourceIslands(string routeId, IReadOnlyList<string> maps, float[][] triangles, int[][]? components = null, float[][]? positions = null)
     {
+        if (positions is not null && (positions.Length != triangles.Length
+            || positions.Where((p, m) => p.Length != triangles[m].Length / 6 * 9 || p.Any(v => !float.IsFinite(v))).Any()))
+            throw new ArgumentException("9 finite position values per triangle.", nameof(positions));
+        _positions = positions;
         if (components is not null && (components.Length != triangles.Length
             || components.Where((c, m) => c.Length != triangles[m].Length / 6).Any()))
             throw new ArgumentException("One island id per triangle.", nameof(components));
@@ -57,6 +69,57 @@ public sealed class SourceIslands
 
     /// <summary>6 values per triangle (u, v per corner) of map <paramref name="map"/>, as stored.</summary>
     public float[] Triangles(int map) => _triangles[map];
+
+    /// <summary>9 values per triangle of map <paramref name="map"/> (its 3D corners, cm), or null when the islands weren't built with them.</summary>
+    public float[]? Positions(int map) => _positions?[map];
+
+    /// <summary>
+    /// Per texel of a <paramref name="width"/> × <paramref name="height"/> image of map
+    /// <paramref name="map"/>: the 3D point the texel centre shows and the triangle it lies in
+    /// (<see cref="SurfacePointMap"/>). Null when the islands have no <see cref="Positions"/>.
+    /// </summary>
+    public SurfacePointMap? SurfacePoints(int map, int width, int height)
+    {
+        if (_positions?[map] is not { } positions)
+            return null;
+        var (tu, tv) = Offsets[map];
+        var triangles = _triangles[map];
+        var n = checked(width * height);
+        float[] x = new float[n], y = new float[n], z = new float[n];
+        // During the raster: −1 nothing, t a texel inside triangle t, −3 − t a texel on its edge
+        // (where a neighbour shares it; the last one wins), −2 inside two triangles (an overlap).
+        var triangle = new int[n];
+        Array.Fill(triangle, -1);
+        for (var t = 0; t < triangles.Length / 6; t++)
+        {
+            int o = 6 * t, q = 9 * t;
+            var tri = t;
+            TriangleRaster.Rasterize(triangles[o] - tu, triangles[o + 1] - tv, triangles[o + 2] - tu, triangles[o + 3] - tv,
+                triangles[o + 4] - tu, triangles[o + 5] - tv, width, height, (xx, yy, w0, w1, w2) =>
+                {
+                    var i = yy * width + xx;
+                    ref var at = ref triangle[i];
+                    var inside = w0 > SurfacePointMap.EdgeWeight && w1 > SurfacePointMap.EdgeWeight && w2 > SurfacePointMap.EdgeWeight;
+                    if (at == -2 || (!inside && at >= 0))
+                        return;
+                    if (inside && at >= 0 && at != tri)
+                    {
+                        at = -2;
+                        return;
+                    }
+                    at = inside ? tri : -3 - tri;
+                    x[i] = (float)(w0 * positions[q] + w1 * positions[q + 3] + w2 * positions[q + 6]);
+                    y[i] = (float)(w0 * positions[q + 1] + w1 * positions[q + 4] + w2 * positions[q + 7]);
+                    z[i] = (float)(w0 * positions[q + 2] + w1 * positions[q + 5] + w2 * positions[q + 8]);
+                });
+        }
+        for (var i = 0; i < n; i++)
+        {
+            if (triangle[i] <= -3)
+                triangle[i] = -3 - triangle[i];
+        }
+        return new SurfacePointMap(width, height, x, y, z, triangle, positions);
+    }
 
     /// <summary>Per triangle of map <paramref name="map"/>: its island id, or null when the islands weren't built with them.</summary>
     public int[]? Components(int map) => _components?[map];
@@ -178,15 +241,17 @@ public sealed class SourceIslands
 
         var groupMap = figure.MaterialGroups.Select(g => Index(maps, tiles.MapForFigureGroup(g))).ToArray();
         var keys = maps.Select(_ => new List<long>()).ToArray();
-        Add(figure, source.SourceUvSet, p => hidden[p] ? -1 : groupMap[figure.MaterialGroup[p]], lists, keys, 0);
+        var positions = maps.Select(_ => new List<float>()).ToArray();
+        Add(figure, source.SourceUvSet, p => hidden[p] ? -1 : groupMap[figure.MaterialGroup[p]], lists, keys, positions, 0);
         var mesh = 0;
         foreach (var graft in source.Grafts)
         {
             var geometry = graft.Geometry;
             var graftMap = geometry.MaterialGroups.Select(g => Index(maps, tiles.MapForGraftGroup(g))).ToArray();
-            Add(geometry, graft.UvSet, p => graftMap[geometry.MaterialGroup[p]], lists, keys, ++mesh);
+            Add(geometry, graft.UvSet, p => graftMap[geometry.MaterialGroup[p]], lists, keys, positions, ++mesh);
         }
-        return new SourceIslands(source.RouteId, maps, lists.Select(l => l.ToArray()).ToArray(), keys.Select(Components).ToArray());
+        return new SourceIslands(source.RouteId, maps, lists.Select(l => l.ToArray()).ToArray(), keys.Select(Components).ToArray(),
+            positions.Select(l => l.ToArray()).ToArray());
     }
 
     /// <summary>The islands of a hop B route: hop B's lookup triangles in the target layout, by map.</summary>
@@ -248,7 +313,7 @@ public sealed class SourceIslands
         return ids;
     }
 
-    private static void Add(Daz.DsfGeometry geometry, Daz.DsfUvSet set, Func<int, int> mapOf, List<float>[] lists, List<long>[] keys, int mesh)
+    private static void Add(Daz.DsfGeometry geometry, Daz.DsfUvSet set, Func<int, int> mapOf, List<float>[] lists, List<long>[] keys, List<float>[] positions, int mesh)
     {
         var corners = set.CornerUvIndices(geometry);
         var triangles = geometry.Triangulate();
@@ -263,7 +328,71 @@ public sealed class SourceIslands
                 lists[m].Add(set.U(uv));
                 lists[m].Add(set.V(uv));
                 keys[m].Add(((long)mesh << 32) | (uint)uv);
+                var vertex = geometry.CornerVertices[triangles.Corners[3 * t + k]];
+                positions[m].Add((float)geometry.Positions[3 * vertex]);
+                positions[m].Add((float)geometry.Positions[3 * vertex + 1]);
+                positions[m].Add((float)geometry.Positions[3 * vertex + 2]);
             }
         }
     }
+}
+
+/// <summary>
+/// The surface points of one source map's layout (<see cref="SourceIslands.SurfacePoints"/>): per
+/// texel the 3D point (cm) its centre shows and the triangle it lies in, or −1 where no triangle
+/// covers it and −2 where two triangles do (the layout overlaps itself there, as a mirrored half
+/// can, so the texel shows two surfaces and its point is unknown). Three float planes and one int
+/// plane at the image's size.
+/// </summary>
+public sealed class SurfacePointMap
+{
+    /// <summary>A texel counts as inside a triangle when every barycentric weight is above this (an edge texel is shared, never an overlap).</summary>
+    public const double EdgeWeight = 1e-3;
+
+    private readonly float[] _corners;
+
+    internal SurfacePointMap(int width, int height, float[] x, float[] y, float[] z, int[] triangle, float[] corners)
+    {
+        Width = width;
+        Height = height;
+        X = x;
+        Y = y;
+        Z = z;
+        Triangle = triangle;
+        _corners = corners;
+    }
+
+    public int Width { get; }
+
+    public int Height { get; }
+
+    public float[] X { get; }
+
+    public float[] Y { get; }
+
+    public float[] Z { get; }
+
+    /// <summary>Per texel: the triangle, −1 none, −2 overlapped.</summary>
+    public int[] Triangle { get; }
+
+    /// <summary>The unit normal of triangle <paramref name="t"/>; false when it is degenerate.</summary>
+    public bool Normal(int t, out double nx, out double ny, out double nz)
+    {
+        var q = 9 * t;
+        var p = _corners;
+        double e1x = p[q + 3] - p[q], e1y = p[q + 4] - p[q + 1], e1z = p[q + 5] - p[q + 2];
+        double e2x = p[q + 6] - p[q], e2y = p[q + 7] - p[q + 1], e2z = p[q + 8] - p[q + 2];
+        nx = e1y * e2z - e1z * e2y;
+        ny = e1z * e2x - e1x * e2z;
+        nz = e1x * e2y - e1y * e2x;
+        var l = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+        if (!(l > 1e-12))
+            return false;
+        (nx, ny, nz) = (nx / l, ny / l, nz / l);
+        return true;
+    }
+
+    /// <summary>The overlapped texels (<see cref="Triangle"/> −2), grown by <paramref name="grow"/> texels.</summary>
+    public bool[] Overlapped(int grow) =>
+        TriangleRaster.Dilate(Triangle.Select(t => t == -2).ToArray(), Width, Height, grow);
 }
