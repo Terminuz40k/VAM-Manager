@@ -39,6 +39,14 @@ public sealed class PackageUserData
     public Dictionary<string, string>? VersionNotes { get; set; }
 
     /// <summary>
+    /// The package type the user chose for Sort into folders (D16-1), as a type id from
+    /// PackageTypes.json ("Hair"); null (and left out of the file) lets the type rule decide. An id
+    /// this version doesn't know (written by a newer one) is kept but not used.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SortType { get; set; }
+
+    /// <summary>
     /// Fields written by a newer version of the app, kept as they are so loading and saving here
     /// doesn't drop them (forward compatibility).
     /// </summary>
@@ -47,7 +55,7 @@ public sealed class PackageUserData
 
     [JsonIgnore]
     public bool IsEmpty => Look == LookOverride.None && !Favorite && Rating == 0 && Tags.Count == 0 && !BundleAccepted && !Hidden
-        && Note is null && VersionNotes is not { Count: > 0 } && Extra is not { Count: > 0 };
+        && Note is null && VersionNotes is not { Count: > 0 } && SortType is null && Extra is not { Count: > 0 };
 }
 
 /// <summary>A tag and how many packages carry it.</summary>
@@ -197,6 +205,7 @@ public sealed class UserStore
                 data.Tags = (data.Tags ?? []).Select(Normalize).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 data.Note = NormalizeNote(data.Note);
                 data.VersionNotes = TidyVersionNotes(id, data.VersionNotes, warnings);
+                data.SortType = string.IsNullOrWhiteSpace(data.SortType) ? null : data.SortType.Trim();
                 packages[id] = data;
             }
             result.Value.Packages = packages;
@@ -436,6 +445,26 @@ public sealed class UserStore
             return [];
         lock (_gate)
             return _file.Strips.TryGetValue(packageId, out var list) ? list.ToList() : [];
+    }
+
+    /// <summary>The archive copy every strip record points at, as full paths (D16-1 leaves these where they are).</summary>
+    public IReadOnlySet<string> StripArchiveCopies()
+    {
+        lock (_gate)
+            return _file.Strips.Values.SelectMany(list => list)
+                .Where(r => !string.IsNullOrWhiteSpace(r.ArchiveCopy))
+                .Select(r =>
+                {
+                    try
+                    {
+                        return Path.GetFullPath(r.ArchiveCopy);
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                    {
+                        return r.ArchiveCopy;
+                    }
+                })
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The strip in place on this exact version; null when it isn't stripped.</summary>
@@ -785,6 +814,16 @@ public sealed class UserStore
 
     /// <summary>Sets (or with None, clears) the manual look choice and saves user.json.</summary>
     public void SetLookOverride(string packageId, LookOverride value) => Update([packageId], d => d.Look = value);
+
+    /// <summary>The package type the user chose for a Creator.Package (D16-1), or null when the type rule decides.</summary>
+    public string? SortType(string? packageId) => Read(packageId, d => d.SortType);
+
+    /// <summary>Sets (or with null, clears) the chosen package type of each package and saves user.json. Moves nothing.</summary>
+    public void SetSortType(IEnumerable<string> packageIds, string? typeId)
+    {
+        var value = string.IsNullOrWhiteSpace(typeId) ? null : typeId.Trim();
+        Update(packageIds, d => d.SortType = value);
+    }
 
     /// <summary>Whether the user switched off the "Can be de-bloated" badge for a Creator.Package (D14-8).</summary>
     public bool BundleAccepted(string? packageId) => Read(packageId, d => d.BundleAccepted);

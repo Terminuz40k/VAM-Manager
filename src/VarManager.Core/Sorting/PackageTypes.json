@@ -1,0 +1,33 @@
+// D16-1: the package types for "Sort into folders", and the priority rule.
+//
+// A package gets the FIRST type in this list whose "when" holds: any one of its facts is enough.
+// A package holding several kinds of content therefore gets the one listed highest. Facts:
+//   look      the Looks heuristic says it is a look (with the user's look / not a look choice)
+//   scenes    it has a scene under Saves/scene
+//   plugins   it has plugin code (.cs, .cslist, .dll; from the security scan)
+//   hair      it has a hair item (.vam under Custom/Hair)
+//   clothing  it has a clothing item (.vam under Custom/Clothing)
+//   morphs    it has a morph under Custom/Atom/Person/Morphs
+//   textures  it has an image under Custom/Atom/Person/Textures
+//   presets   it has any preset (.vap) or a legacy Saves/Person preset
+//   always    every package (the last type, for everything else)
+//
+// Why this order: a look bundles hair, clothing, morphs and textures, so Looks comes first. A scene
+// package often bundles plugins and assets, so Scenes comes next. A plugin package rarely carries
+// assets. Hair and clothing often ship their own morphs and textures, so they come before those.
+//
+// "folder" is the folder under AddonPackages; it defaults to the id. A user's reclassification is
+// stored by id in user.json ("sortType"), so never rename an id; add new types instead.
+{
+  "version": 1,
+  "types": [
+    { "id": "Looks", "label": "Look", "when": ["look"] },
+    { "id": "Scenes", "label": "Scene", "when": ["scenes"] },
+    { "id": "Plugins", "label": "Plugin", "when": ["plugins"] },
+    { "id": "Hair", "label": "Hair", "when": ["hair"] },
+    { "id": "Clothing", "label": "Clothing", "when": ["clothing"] },
+    { "id": "Morphs", "label": "Morphs", "when": ["morphs"] },
+    { "id": "Textures", "label": "Textures", "when": ["textures"] },
+    { "id": "Other", "label": "Other", "when": ["always"] }
+  ]
+}

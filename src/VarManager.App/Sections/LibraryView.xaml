@@ -57,6 +57,24 @@
                       ToolTip="Stage removing the plugin files the security scan flagged. The original is archived first and can be restored. Nothing changes until you apply it on the Pending screen." />
             <MenuItem Header="Restore original from archive" Command="{Binding RestoreOriginalCommand}"
                       ToolTip="Stage putting the archived original back over a package that was changed (de-bloated or stripped)." />
+            <!-- D16-1: sort into type and creator folders (through Pending), and reclassify (at once). -->
+            <MenuItem Header="{Binding SortButtonText}" Command="{Binding SortCommand}"
+                      Visibility="{Binding CanSortIntoFolders, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Stage moving it into its folder: AddonPackages\Type\Creator, or Archive\Creator. Nothing moves until you apply it on the Pending screen." />
+            <MenuItem Header="{Binding SortFolderText}" Command="{Binding SortFolderCommand}"
+                      Visibility="{Binding CanSortIntoFolders, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Stage sorting every package in the folder chosen in the folder view." />
+            <MenuItem Header="Set type" ItemsSource="{Binding TypeChoices}"
+                      Visibility="{Binding CanSortIntoFolders, Converter={StaticResource BoolToVisibility}}"
+                      ToolTip="Reclassify the selected packages. The type shown changes at once; the files move on the next sort.">
+                <MenuItem.ItemContainerStyle>
+                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                        <Setter Property="Header" Value="{Binding Header}" />
+                        <Setter Property="Command" Value="{Binding Command}" />
+                        <Setter Property="CommandParameter" Value="{Binding Parameter}" />
+                    </Style>
+                </MenuItem.ItemContainerStyle>
+            </MenuItem>
             <MenuItem Header="{Binding DisableCreatorText}" Command="{Binding DisableCreatorCommand}"
                       Visibility="{Binding HasSelectedCreator, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="{Binding EnableCreatorText}" Command="{Binding EnableCreatorCommand}"
