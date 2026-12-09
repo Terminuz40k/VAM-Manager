@@ -556,9 +556,9 @@ public static class NormalBlemishDetector
         }
 
         // The core (half the peak curvature) is the middle of the bump: a dome's curvature halves at
-        // half its radius. The footprint is the core grown by its own radius (at least 2σ), which covers the dome
+        // half its radius. The footprint is the core grown by its own radius (at least min(2σ, 2 px)), which covers the dome
         // out to its foot, so a fill over the footprint takes the whole bump.
-        var grow = MathF.Min(MathF.Max(radius, 2f * sigma), ringWidth); // at least 2σ, so a one-texel core still covers its bump
+        var grow = MathF.Min(MathF.Max(radius, 2f * sigma), ringWidth); // = the core radius, but at least min(2σ, 2 px): a one-texel core still covers its bump, and the growth stays inside the ring measured above
         var footprint = new List<int>(texels);
         int gx0 = x0, gy0 = y0, gx1 = x1, gy1 = y1;
         for (var y = 0; y < rh; y++)

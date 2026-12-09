@@ -129,6 +129,10 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
         public required float[] Island { get; init; }
         public required float[] Exclude { get; init; }
         public required float[] NormalExclude { get; init; }
+        /// <summary>The normal_features mask alone.</summary>
+        public required float[] Features { get; init; }
+        /// <summary>Per texel, the distance (px) to the nearest texel of <see cref="Features"/>.</summary>
+        public required float[] FeatureDistance { get; init; }
         public required BlemishDetectionRealFileTests.FeatureTruth Truth { get; init; }
         public required PlanarImage Diffuse { get; init; }
         public required BlemishDetection DiffuseDetection { get; init; }
@@ -163,6 +167,8 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
                 Island = island,
                 Exclude = exclude,
                 NormalExclude = normalExclude,
+                Features = features,
+                FeatureDistance = DistanceTransform.Compute(features.Select(v => v >= 0.5f).ToArray(), Resolution, Resolution).Distance,
                 Truth = new BlemishDetectionRealFileTests.FeatureTruth(source, generator, tile),
                 Diffuse = diffuse,
                 DiffuseDetection = BlemishDetector.Detect(diffuse, island, exclude),
@@ -191,6 +197,8 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
     public void Census_OnUnpaintedRealNormalMaps()
     {
         var rows = new List<(string Set, string Tile, int Normal, int NormalOnly, int Both, int OnFeatures)>();
+        var bands = new List<(string Set, string Tile, int Band, int BandTexels, int All, int AllTexels)>();
+        var unmaskedRows = new List<(string Set, int All, int Inside)>();
         foreach (var (label, folder) in RealNormals.Sets())
         {
             foreach (var tile in Tiles)
@@ -222,6 +230,23 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
                     $"rejected {string.Join(", ", detection.Rejected.Select(p => $"{p.Key} {p.Value}"))}; {clock.Elapsed.TotalSeconds:F1} s");
                 if (Review)
                     WriteSheets($"{label}_{tile}", $"{label} {tile}", setup, slopes, detection, cross, features.Select(x => x.f).ToList(), null);
+
+                // Non-circular checks of the normal_features mask (the feature truth above uses the same groups):
+                // (1) without it, how many candidates fall inside it; (2) with it, the candidate density in a
+                // band just outside its edge against the density over the whole tile. A mask that is too
+                // tight leaves the feature's folds just past its edge, which shows as a density bump there.
+                var unmasked = NormalBlemishDetector.DetectSlopes(slopes, setup.Island, setup.Exclude);
+                var inside = unmasked.Candidates.Count(c => setup.Features[Texel(c)] >= 0.5f);
+                var band = detection.Candidates.Where(c => InBand(setup, Texel(c))).ToList();
+                var (bandTexels, allTexels) = ValidTexels(setup);
+                var ratio = detection.Candidates.Count == 0 || bandTexels == 0 ? 0
+                    : band.Count / (double)bandTexels / (detection.Candidates.Count / (double)allTexels);
+                bands.Add((label, tile, band.Count, bandTexels, detection.Candidates.Count, allTexels));
+                output.WriteLine($"  without normal_features: {unmasked.Candidates.Count} candidates, {inside} inside the mask ({Share(inside, unmasked.Candidates.Count):P1}); " +
+                    $"with it: {band.Count} of {detection.Candidates.Count} in the {BandNear}-{BandFar} px band past its edge ({Share(bandTexels, allTexels):P1} of the valid texels), density {ratio:F1}x the tile's");
+                unmaskedRows.Add((label, unmasked.Candidates.Count, inside));
+                if (Review && band.Count > 0)
+                    WriteBandSheet($"{label}_{tile}", $"{label} {tile}", setup, slopes, band);
             }
         }
         output.WriteLine("");
@@ -230,9 +255,73 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
             int total = set.Sum(r => r.Normal), only = set.Sum(r => r.NormalOnly), on = set.Sum(r => r.OnFeatures);
             output.WriteLine($"{set.Key}: {total} normal candidates, {only} normal-only, {set.Sum(r => r.Both)} diffuse tagged both, {on} on features ({Share(on, total):P1})");
         }
+        foreach (var set in bands.GroupBy(b => b.Set))
+        {
+            int band = set.Sum(b => b.Band), bandTexels = set.Sum(b => b.BandTexels), all = set.Sum(b => b.All), allTexels = set.Sum(b => b.AllTexels);
+            var ratio = all == 0 || bandTexels == 0 ? 0 : band / (double)bandTexels / (all / (double)allTexels);
+            var unmasked = unmaskedRows.Where(r => r.Set == set.Key).ToList();
+            output.WriteLine($"{set.Key}: without normal_features {unmasked.Sum(r => r.Inside)} of {unmasked.Sum(r => r.All)} candidates inside it ({Share(unmasked.Sum(r => r.Inside), unmasked.Sum(r => r.All)):P1}); " +
+                $"with it {band} of {all} in the {BandNear}-{BandFar} px band past its edge, density {ratio:F1}x the tile's (worst tile " +
+                $"{set.Max(b => b.All == 0 || b.BandTexels == 0 ? 0 : b.Band / (double)b.BandTexels / (b.All / (double)b.AllTexels)):F1}x)");
+            Assert.True(ratio <= MaxBandDensity, $"{set.Key}: candidate density just outside normal_features is {ratio:F1}x the tile's.");
+        }
         Assert.NotEmpty(rows);
         foreach (var set in rows.GroupBy(r => r.Set))
             Assert.True(Share(set.Sum(r => r.OnFeatures), set.Sum(r => r.Normal)) < 0.10, $"{set.Key}: too many normal candidates on features.");
+    }
+
+    /// <summary>The band past the edge of normal_features where its folds would show if the mask were too tight, px at 4096.</summary>
+    private const float BandNear = 48f, BandFar = 128f;
+
+    /// <summary>
+    /// The candidate density in that band may be at most this many times the tile's (per set). Folds
+    /// left outside the mask showed as 4x to 10x before the margins were widened.
+    /// </summary>
+    private const double MaxBandDensity = 3.0;
+
+    private static int Texel(NormalBlemishCandidate c) =>
+        Math.Clamp((int)MathF.Round(c.Y), 0, Resolution - 1) * Resolution + Math.Clamp((int)MathF.Round(c.X), 0, Resolution - 1);
+
+    private static bool InBand(TileSetup setup, int i) => setup.FeatureDistance[i] >= BandNear && setup.FeatureDistance[i] < BandFar;
+
+    /// <summary>Valid texels (island, not excluded for the normal pass) in the band and in all.</summary>
+    private static (int Band, int All) ValidTexels(TileSetup setup)
+    {
+        int band = 0, all = 0;
+        for (var i = 0; i < setup.Island.Length; i++)
+        {
+            if (setup.Island[i] <= 0.5f || setup.NormalExclude[i] >= 0.5f)
+                continue;
+            all++;
+            if (InBand(setup, i))
+                band++;
+        }
+        return (band, all);
+    }
+
+    /// <summary>Close-ups of the candidates in the band past the edge of normal_features, relit, the mask tinted blue.</summary>
+    private static void WriteBandSheet(string file, string label, TileSetup setup, PlanarImage slopes, IReadOnlyList<NormalBlemishCandidate> band)
+    {
+        var relit = Relight.Render(slopes, Relight.CompareAzimuth);
+        var sheet = new ReviewSheet($"T7-2 band check: {label}. Candidates {BandNear}-{BandFar} px past the edge of normal_features (blue), relit (256 px at 4096, 1x)", 6, 256);
+        foreach (var c in band.Take(24))
+        {
+            var crop = SheetImages.Crop(relit, (int)c.X - 128, (int)c.Y - 128, 256, 256);
+            for (var y = 0; y < 256; y++)
+            {
+                for (var x = 0; x < 256; x++)
+                {
+                    int sx = (int)c.X - 128 + x, sy = (int)c.Y - 128 + y;
+                    if (sx < 0 || sy < 0 || sx >= Resolution || sy >= Resolution)
+                        continue;
+                    if (setup.Features[sy * Resolution + sx] >= 0.5f)
+                        Tint(crop, y * 256 + x, BlemishOverlay.ExcludedColor, 0.3f);
+                }
+            }
+            Circle(crop, 128 + c.X - (int)c.X, 128 + c.Y - (int)c.Y, MathF.Max(6f, c.RadiusPx * 2f + 3f), 1.2f, BlemishOverlay.NormalColor);
+            sheet.Add($"n{c.Index} {c.Relief} {c.Response:F1}sd {setup.FeatureDistance[Texel(c)]:F0} px out", crop);
+        }
+        ImageIO.SavePng(sheet.Render(), Path.Combine(ReviewFolder(), $"{file}_band.png"));
     }
 
     private static double Share(int part, int total) => total == 0 ? 0 : part / (double)total;
@@ -402,16 +491,23 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
                 }
                 // Control: everything in the painted run away from the places was in the unpainted run too.
                 static bool Near(float x, float y, IEnumerable<Bump> list) => list.Any(b => MathF.Abs(x - b.X) < 100 && MathF.Abs(y - b.Y) < 100);
-                var awayControl = controlDetection.Candidates.Count(c => !Near(c.X, c.Y, bumps));
-                var awayPainted = detection.Candidates.Count(c => !Near(c.X, c.Y, bumps));
-                var nearControl = controlDetection.Candidates.Count - awayControl;
-                output.WriteLine($"{label} {tile}: {hits}/{bumps.Count(b => !b.InDiffuse)} normal-only bumps found; control {controlDetection.Candidates.Count} candidates, {nearControl} near the places; " +
-                    $"painted run {detection.Candidates.Count} ({awayPainted - awayControl:+0;-0;0} away from the places)");
+                // The same candidates, not just as many: each away from the places has a partner in the other
+                // run at the same place (within 1 px; the tile and local noise move a little with the paint)
+                // with the same relief. The places were picked 100 px from every control candidate, so none is near.
+                var awayControl = controlDetection.Candidates.Where(c => !Near(c.X, c.Y, bumps)).ToList();
+                var awayPainted = detection.Candidates.Where(c => !Near(c.X, c.Y, bumps)).ToList();
+                static bool Partner(NormalBlemishCandidate c, List<NormalBlemishCandidate> others) =>
+                    others.Any(o => o.Relief == c.Relief && MathF.Abs(o.X - c.X) <= 1f && MathF.Abs(o.Y - c.Y) <= 1f);
+                var lost = awayControl.Count(c => !Partner(c, awayPainted));
+                var gained = awayPainted.Count(c => !Partner(c, awayControl));
+                output.WriteLine($"{label} {tile}: {hits}/{bumps.Count(b => !b.InDiffuse)} normal-only bumps found; control {controlDetection.Candidates.Count} candidates; " +
+                    $"painted run {detection.Candidates.Count}; away from the places {lost} lost, {gained} gained");
                 foreach (var line in misses)
                     output.WriteLine(line);
                 found += hits;
-                Assert.Equal(awayControl, awayPainted);
-                Assert.Equal(0, nearControl);
+                Assert.Equal(0, lost);
+                Assert.Equal(0, gained);
+                Assert.Equal(awayControl.Count, awayPainted.Count);
                 if (Review)
                 {
                     var features = detection.Candidates.Select(c => OnFeature(setup, c)).ToList();

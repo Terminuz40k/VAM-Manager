@@ -25,6 +25,8 @@ namespace VarManager.Textures.Cleanup;
 /// UV map and mask caches; it doesn't change the result). With a normal map: <c>normalConvention</c>
 /// (directx or opengl), <c>normalExclude</c> (default the exclusions plus <c>normal_features</c>),
 /// <c>crossRadiusPx</c> and the <c>normal…</c> detection values (see <see cref="NormalBlemishOptions"/>).
+/// The <c>normal…</c> values and <c>normalConvention</c> are checked even when no normal map is given,
+/// so a job file with a bad value fails whatever its inputs.
 /// </para>
 /// <para>
 /// Writes <c>&lt;tile&gt;_blemish_candidates.json</c> (the candidate list: id, tile, centre, box,
@@ -68,6 +70,7 @@ public sealed class BlemishDetectJob : IJobHandler
             throw new JobException($"{TypeName}: inputs are the figure .dsf, the UV set .dsf, the diffuse and, optionally, the normal map.");
         var options = Options(context.Parameters);
         var convention = Convention(context.Parameters);
+        // Checked even without a normal map (see the class summary), then dropped.
         NormalBlemishOptions? normalOptions = NormalOptions(context.Parameters);
         if (context.Inputs.Count == 3)
             normalOptions = null;
@@ -146,26 +149,36 @@ public sealed class BlemishDetectJob : IJobHandler
     private static (PlanarImage Slopes, string Resampled) LoadSlopes(JobInput input, int n, NormalConvention convention) =>
         SlopesAt(input.LoadImage().Image, n, convention);
 
-    /// <summary>A normal map (values 0..1) as slopes at <paramref name="n"/> px; see <see cref="LoadSlopes"/>.</summary>
+    /// <summary>
+    /// A normal map (values 0..1) as slopes at <paramref name="n"/> px; see <see cref="LoadSlopes"/>.
+    /// The image is sanitized in place (NaN and infinity become a flat normal, values are clamped to
+    /// 0..1), so no second copy of a large map is held; pass a copy to keep the original.
+    /// </summary>
     public static (PlanarImage Slopes, string Resampled) SlopesAt(PlanarImage image, int n, NormalConvention convention)
     {
         if (image.Channels < 3)
             throw new JobException($"{TypeName}: the normal map has {image.Channels} channel(s); a normal map has 3 or 4.");
         if (image.Width != image.Height)
             throw new JobException($"{TypeName}: the normal map is {image.Width}x{image.Height}; a tile is square.");
-        if (image.Width is < MaskJobInputs.MinResolution or > MaskJobInputs.MaxResolution)
-            throw new JobException($"{TypeName}: the normal map is {image.Width} px; a tile is {MaskJobInputs.MinResolution} to {MaskJobInputs.MaxResolution}.");
-        var safe = new PlanarImage(image.Width, image.Height, 3);
+        if (image.Width < MaskJobInputs.MinResolution)
+            throw new JobException($"{TypeName}: the normal map is {image.Width} px; a tile is at least {MaskJobInputs.MinResolution}.");
+        if (image.Width > MaxResolution)
+        {
+            throw new JobException($"{TypeName}: the normal map is {image.Width} px; this job takes normal maps up to {MaxResolution} px " +
+                "(decoding a larger one holds several GB of float planes); scale it down first.");
+        }
         for (var c = 0; c < 3; c++)
         {
-            float[] source = image[c], target = safe[c];
+            var plane = image[c];
             var flat = c == 2 ? 1f : 0.5f;
-            for (var i = 0; i < source.Length; i++)
-                target[i] = float.IsFinite(source[i]) ? Math.Clamp(source[i], 0f, 1f) : flat;
+            Parallel.For(0, image.Height, y =>
+            {
+                for (int i = y * image.Width, end = i + image.Width; i < end; i++)
+                    plane[i] = float.IsFinite(plane[i]) ? Math.Clamp(plane[i], 0f, 1f) : flat;
+            });
         }
+        var slopes = NormalSlopes.Decode(image, convention);
         image = null!;
-        var slopes = NormalSlopes.Decode(safe, convention);
-        safe = null!;
         var m = slopes.Width;
         if (m == n)
             return (slopes, "none");
