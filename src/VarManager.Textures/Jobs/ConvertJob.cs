@@ -173,7 +173,8 @@ public sealed class ConvertJob : IJobHandler
             }
         }
 
-        var scan = DazLibraryScanner.Scan(dazRoots);
+        // A DAZ files folder is scanned whole, as the studio's scan did, so the job finds the same files.
+        var scan = DazLibraryScanner.Scan(dazRoots, wholeRoots: dazRoots.Where(DazDropFolder.IsDropFolder).ToList());
         string? uvSet = null;
         if (p.GetString("uvSet", null) is { Length: > 0 } uvSetText)
         {

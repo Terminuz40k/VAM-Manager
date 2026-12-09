@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.ComponentModel;
 using System.Windows.Media;
 using VarManager.App.Shell;
@@ -22,17 +22,25 @@ public sealed class TextureStudioPaths
     /// <summary>The cache folder's name inside VarManagerData (UV maps, masks, correspondences; safe to delete).</summary>
     public const string CacheFolderName = "TextureCache";
 
+    /// <param name="dataDirectory">The VarManagerData folder, for the DAZ files folder in it; null when there is none.</param>
     /// <param name="historyFile">The job history (T9-4); <c>studiohistory.json</c> next to the staging folder when null.</param>
-    public TextureStudioPaths(TextureOutputRoots roots, string cacheFolder, string? historyFile = null)
+    public TextureStudioPaths(TextureOutputRoots roots, string cacheFolder, string? dataDirectory = null, string? historyFile = null)
     {
         Roots = roots;
         CacheFolder = Path.GetFullPath(cacheFolder);
+        DataDirectory = dataDirectory is null ? null : Path.GetFullPath(dataDirectory);
         HistoryFile = Path.GetFullPath(historyFile ?? Path.Combine(Path.GetDirectoryName(roots.Staging)!, StudioHistory.FileName));
     }
 
     /// <summary>The paths for a VarManagerData folder.</summary>
     public static TextureStudioPaths ForDataFolder(string dataDirectory) =>
-        new(TextureOutputRoots.ForDataFolder(dataDirectory), Path.Combine(dataDirectory, CacheFolderName));
+        new(TextureOutputRoots.ForDataFolder(dataDirectory), Path.Combine(dataDirectory, CacheFolderName), dataDirectory);
+
+    /// <summary>The VarManagerData folder, or null when the paths weren't made for one.</summary>
+    public string? DataDirectory { get; }
+
+    /// <summary>The app's DAZ files folder (<c>VarManagerData\DAZ files</c>, T2-2), or null without a data folder.</summary>
+    public string? DazFilesFolder => DataDirectory is null ? null : DazDropFolder.PathIn(DataDirectory);
 
     public TextureOutputRoots Roots { get; }
 
@@ -89,6 +97,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     public const string SectionKey = "texture-studio";
 
     private readonly Func<IReadOnlyList<TextureSetEntry>> _buildCatalog;
+    private readonly Action? _checkDazAgain;
+    private readonly Action<string>? _openFolder;
     private IReadOnlyList<TextureSetEntry> _sets = [];
     private bool _stale = true;
     private DazLibraryScan? _dazScan;
@@ -99,6 +109,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <param name="buildCatalog">The texture sets now (<see cref="TextureSetCatalog.Build"/> over the index and your own content).</param>
     /// <param name="pickFolder">Opens a folder dialog (Convert's skin folder); null in tests.</param>
     /// <param name="work">Where disk work runs; <see cref="StudioWork.Background"/> when null.</param>
+    /// <param name="checkDazAgain">Runs the DAZ scan again (Settings' scan, which hands its result to <see cref="SetDazScan"/>); null in tests.</param>
+    /// <param name="openFolder">Opens a folder in Explorer; null in tests.</param>
     /// <param name="registry">The job types runs use (T9-4); vmtex's own (<see cref="JobRegistry.CreateDefault"/>) when null.</param>
     public TextureStudioSectionViewModel(
         Func<IReadOnlyList<TextureSetEntry>> buildCatalog,
@@ -107,13 +119,19 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         TextureStudioPaths paths,
         Func<string?, string?>? pickFolder = null,
         StudioWork? work = null,
+        Action? checkDazAgain = null,
+        Action<string>? openFolder = null,
         JobRegistry? registry = null)
         : base(SectionKey, "Texture Studio", "")
     {
         _buildCatalog = buildCatalog;
+        _checkDazAgain = checkDazAgain;
+        _openFolder = openFolder;
         Work = work ?? StudioWork.Background;
         Paths = paths;
         Runs = new StudioRunner(paths, registry);
+        if (openFolder is not null)
+            Runs.OpenFolder = openFolder;
         // A run killed while writing a file leaves a .tmp; only those, only under the studio folder.
         Runs.SweepTempFiles();
         Runs.BusyChanged += (_, _) => OnPropertyChanged(nameof(IsIdle));
@@ -204,6 +222,37 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Convert.OnDazScanChanged();
         RefreshTabs();
     }
+
+    /// <summary>True while Settings' DAZ scan runs; the DAZ files card says it is looking and Check again is off.</summary>
+    public bool IsDazScanning { get; private set; }
+
+    /// <summary>Why the last DAZ scan failed, or null.</summary>
+    public string? DazScanError { get; private set; }
+
+    /// <summary>Takes whether a DAZ scan runs now and why the last one failed (from Settings), and rebuilds the tab on screen.</summary>
+    public void SetDazScanState(bool scanning, string? error)
+    {
+        if (IsDazScanning == scanning && DazScanError == error)
+            return;
+        IsDazScanning = scanning;
+        DazScanError = error;
+        OnPropertyChanged(nameof(IsDazScanning));
+        OnPropertyChanged(nameof(DazScanError));
+        RefreshTabs();
+    }
+
+    public bool CanCheckDazAgain => _checkDazAgain is not null;
+
+    /// <summary>
+    /// Check again on a tab's DAZ files card: the scan Settings runs (off the UI thread), which clears
+    /// the scan while it looks and hands the new one to <see cref="SetDazScan"/>.
+    /// </summary>
+    public void CheckDazAgain() => _checkDazAgain?.Invoke();
+
+    public bool CanOpenFolder => _openFolder is not null;
+
+    /// <summary>Opens <paramref name="folder"/> in Explorer (opening a window, not a file action).</summary>
+    public void OpenFolder(string folder) => _openFolder?.Invoke(folder);
 
     /// <summary>The library changed (a refresh): the sets are built again the next time the screen shows.</summary>
     public void Invalidate()

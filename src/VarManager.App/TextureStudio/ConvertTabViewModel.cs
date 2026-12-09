@@ -168,7 +168,10 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
     }
 
     private static string Available(ConverterRoute route) =>
-        route.Available ? $"Available: {route.Name}." : $"Not available: {route.Describe()}. Drop the files into the DAZ files folder or set the DAZ library in Settings.";
+        route.Available ? $"Available: {route.Name}." : $"Not available: {route.Describe()}. {StudioDaz.SeeList}";
+
+    /// <summary>The chosen route's files, with the routes it builds on (the DAZ files card adds those).</summary>
+    protected override IReadOnlyList<string> DazRouteIds => _selectedRoute is null ? [] : [_selectedRoute.Id];
 
     private void Browse()
     {

@@ -201,6 +201,35 @@ public class SettingsSectionViewModelTests : IDisposable
         Assert.Contains("couldn't be set up", Row(vm, FolderField.DazLibrary).Note);
     }
 
+    [Fact]
+    public async Task A_data_folder_copied_into_DAZ_files_is_found_but_a_librarys_top_folders_are_not_scanned()
+    {
+        var vm = Create();
+        await vm.DazScanTask;
+        // The DAZ files folder: the figure in the app's own folder, the UV set in a data folder copied in.
+        var drop = vm.DazDropFolderPath;
+        File.WriteAllBytes(Path.Combine(drop, "Genesis 2", "Female", "Genesis2Female.dsf"), []);
+        var copied = Path.Combine(drop, "data", "DAZ 3D", "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Base");
+        Directory.CreateDirectory(copied);
+        File.WriteAllBytes(Path.Combine(copied, "Base Female.dsf"), []);
+        // A library with a data folder: a .dsf outside data (People, Props, ...) isn't looked at.
+        var daz = Directory.CreateDirectory(_temp.Combine("DAZ", "data")).Parent!.FullName;
+        var outside = Path.Combine(daz, "People", "Genesis 2", "Female", "UV Sets", "DAZ 3D", "Victoria 4");
+        Directory.CreateDirectory(outside);
+        File.WriteAllBytes(Path.Combine(outside, "Victoria 4.dsf"), []);
+
+        var scanning = new List<bool>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.IsDazScanning)) scanning.Add(vm.IsDazScanning); };
+        Row(vm, FolderField.DazLibrary).Path = daz;
+        await vm.DazScanTask;
+
+        Assert.Equal([true, false], scanning);
+        Assert.False(vm.IsDazScanning);
+        Assert.Null(vm.DazScanError);
+        Assert.True(vm.DazScan!.Route("g2f")!.Available);
+        Assert.Null(vm.DazScan.Route("v4")!.Files[0].FoundAt);
+    }
+
     private SettingsSectionViewModel Create() =>
         new(_settings, s => _saved.Add(s), _ => _nextPick, _temp.Path);
 

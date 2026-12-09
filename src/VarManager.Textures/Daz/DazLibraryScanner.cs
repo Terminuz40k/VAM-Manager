@@ -5,7 +5,8 @@ using System.Text.Json.Serialization;
 namespace VarManager.Textures.Daz;
 
 /// <summary>One file a converter route needs, as a path suffix (SPEC 15.2), with the product that installs it.</summary>
-public sealed record DazRequiredFile(string Path, string Product);
+/// <param name="Library">Optional, display only: the folder the product installs it in (<c>data\DAZ 3D\...</c>), for a pattern that doesn't start at a top folder. Matching never uses it.</param>
+public sealed record DazRequiredFile(string Path, string Product, string? Library = null);
 
 /// <summary>A converter route and the files it needs (SPEC 15.2), read from <c>daz-requirements.json</c>.</summary>
 public sealed record DazRoute(string Id, string Name, IReadOnlyList<string> Requires, IReadOnlyList<DazRequiredFile> Files);
@@ -30,7 +31,7 @@ public sealed record DazRouteStatus(DazRoute Route, IReadOnlyList<DazFileStatus>
     {
         if (Available)
             return $"{Route.Name}: available";
-        var needs = MissingProducts.Concat(MissingRoutes.Select(r => $"the {r} route"));
+        var needs = MissingProducts.Concat(MissingRoutes.Select(r => $"the {r} files"));
         return $"{Route.Name}: missing {string.Join("; ", needs)}";
     }
 }
@@ -104,8 +105,14 @@ public static class DazLibraryScanner
     /// <summary>
     /// Scans several folders, such as the app's drop-in folder (<see cref="DazDropFolder"/>) and the
     /// user's DAZ library. A file found in an earlier folder wins. Folders that don't exist are skipped.
+    /// A root with a <c>data</c> folder is scanned only inside it (a real library's People and Props
+    /// trees are huge), except the roots in <paramref name="wholeRoots"/>: the app's DAZ files folder
+    /// has its own folders at the top and may also get a whole data folder copied in, so both are
+    /// scanned there, data first and only once.
     /// </summary>
-    public static DazLibraryScan Scan(IReadOnlyList<string> roots, IReadOnlyList<DazRoute>? routes = null, CancellationToken ct = default)
+    /// <param name="wholeRoots">Roots (of <paramref name="roots"/>) to scan whole even with a data folder: the DAZ files folder.</param>
+    public static DazLibraryScan Scan(IReadOnlyList<string> roots, IReadOnlyList<DazRoute>? routes = null, CancellationToken ct = default,
+        IReadOnlyCollection<string>? wholeRoots = null)
     {
         routes ??= Routes;
         var files = new List<string>();
@@ -115,14 +122,17 @@ public static class DazLibraryScanner
             if (!Directory.Exists(root))
                 continue;
             var data = Path.Combine(root, "data");
-            var start = Directory.Exists(data) ? data : root;
-
-            var found = new List<string>();
-            Collect(start, found, ct);
-            found.Sort(StringComparer.OrdinalIgnoreCase);
-            files.AddRange(found);
-            // Paths with '/' separators, so patterns and markers work the same everywhere.
-            normalized.AddRange(found.Select(f => "/" + Path.GetRelativePath(start, f).Replace('\\', '/')));
+            var whole = wholeRoots?.Any(w => SamePath(w, root)) == true;
+            string[] starts = !Directory.Exists(data) ? [root] : whole ? [data, root] : [data];
+            foreach (var start in starts)
+            {
+                var found = new List<string>();
+                Collect(start, found, ct, skip: starts.Length > 1 && start == root ? data : null);
+                found.Sort(StringComparer.OrdinalIgnoreCase);
+                files.AddRange(found);
+                // Paths with '/' separators, so patterns and markers work the same everywhere.
+                normalized.AddRange(found.Select(f => "/" + Path.GetRelativePath(start, f).Replace('\\', '/')));
+            }
         }
 
         var statusById = new Dictionary<string, DazRouteStatus>(StringComparer.OrdinalIgnoreCase);
@@ -170,7 +180,8 @@ public static class DazLibraryScanner
             r.Requires ?? [],
             (r.Files ?? []).Select(f => new DazRequiredFile(
                 f.Path ?? throw new InvalidDataException($"A file of route {r.Id} has no path."),
-                f.Product ?? "")).ToList())).ToList();
+                f.Product ?? "",
+                string.IsNullOrWhiteSpace(f.Library) ? null : f.Library)).ToList())).ToList();
     }
 
     /// <summary>
@@ -191,6 +202,9 @@ public static class DazLibraryScanner
         }
         return true;
     }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
     private static int FindIndex(List<string> normalized, string pattern)
     {
@@ -222,7 +236,8 @@ public static class DazLibraryScanner
         return segment.Length - pos >= last.Length && segment.EndsWith(last, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void Collect(string folder, List<string> files, CancellationToken ct)
+    /// <param name="skip">A folder below <paramref name="folder"/> not to go into (one scanned already), or null.</param>
+    private static void Collect(string folder, List<string> files, CancellationToken ct, string? skip = null)
     {
         var pending = new Stack<string>();
         pending.Push(folder);
@@ -236,7 +251,7 @@ public static class DazLibraryScanner
                 files.AddRange(Directory.EnumerateFiles(current, "*.dsf", options));
                 foreach (var sub in Directory.EnumerateDirectories(current, "*", options))
                 {
-                    if (!SkippedFolders.Contains(Path.GetFileName(sub)))
+                    if (!SkippedFolders.Contains(Path.GetFileName(sub)) && (skip is null || !string.Equals(Path.GetFullPath(sub), Path.GetFullPath(skip), StringComparison.OrdinalIgnoreCase)))
                         pending.Push(sub);
                 }
             }
@@ -281,5 +296,6 @@ public static class DazLibraryScanner
     {
         public string? Path { get; set; }
         public string? Product { get; set; }
+        public string? Library { get; set; }
     }
 }
