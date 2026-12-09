@@ -19,7 +19,24 @@ public class DazLibraryScannerTests : IDisposable
         Assert.Contains("Victoria 4 for Genesis 2 Female (DAZ 16559)", scan.Route("v4")!.MissingProducts);
         Assert.Contains("G2F character UVs", scan.Route("v4")!.MissingRoutes);
         Assert.Empty(scan.G2fUvSets);
-        Assert.Contains("Genesis 9: missing Genesis 8 Female Starter Essentials (free); Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834); the Genesis 3 and Genesis 8 route", scan.Summary());
+        Assert.Contains("Genesis 9: missing Genesis 8 Female Starter Essentials (free); Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834); the Genesis 3 and Genesis 8 files", scan.Summary());
+    }
+
+    [Fact]
+    public void A_folder_with_a_data_folder_is_scanned_inside_and_outside_it_each_file_once()
+    {
+        // The app's DAZ files folder: its own folders at the top, plus a whole data folder copied in.
+        Touch("Genesis 2/Female/Genesis2Female.dsf");
+        Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf");
+        Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Victoria 4/Victoria 4.dsf");
+
+        var scan = DazLibraryScanner.Scan(_temp.Path);
+
+        Assert.Equal(3, scan.DsfCount);
+        Assert.True(scan.Route("g2f")!.Available);
+        Assert.True(scan.Route("v4")!.Available);
+        Assert.Equal(_temp.File("Genesis 2/Female/Genesis2Female.dsf").Replace('/', '\\'), scan.Route("g2f")!.Files[0].FoundAt);
+        Assert.Equal(2, scan.G2fUvSets.Count);
     }
 
     [Fact]

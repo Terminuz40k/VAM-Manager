@@ -46,7 +46,7 @@ public sealed record DazFileRow(
 public sealed class DazFilesViewModel : ObservableObject
 {
     public const string Why =
-        "The figure and its UV layouts tell Var Manager where each body part sits on the skin. They are your own licensed DAZ content, so Var Manager can't include them: copy each missing file from your DAZ library into the folder shown, then press Check again. Or set your DAZ library in Settings.";
+        "The figure and its UV layouts tell Var Manager where each body part sits on the skin. They are your own licensed DAZ content, so Var Manager can't include them: copy each missing file from your DAZ library into the folder shown. If you don't have a file, install the product named under Comes with first (in DAZ Studio or Daz Install Manager). Then press Check again. Or set your DAZ library in Settings.";
 
     private readonly TextureStudioSectionViewModel _studio;
     private IReadOnlyList<DazFileRow> _rows = [];
@@ -59,7 +59,7 @@ public sealed class DazFilesViewModel : ObservableObject
         _studio = studio;
         ToggleCommand = new RelayCommand(() => IsExpanded = !IsExpanded);
         OpenFolderCommand = new RelayCommand(p => _ = OpenFolderAsync(p as DazFileRow), _ => _studio.CanOpenFolder && DropRoot is not null);
-        CheckAgainCommand = new RelayCommand(_studio.CheckDazAgain, () => _studio.CanCheckDazAgain);
+        CheckAgainCommand = new RelayCommand(_studio.CheckDazAgain, () => _studio.CanCheckDazAgain && !_isChecking);
     }
 
     /// <summary>One row per file the tab needs, the routes it builds on first.</summary>
@@ -73,7 +73,11 @@ public sealed class DazFilesViewModel : ObservableObject
     public bool IsChecking
     {
         get => _isChecking;
-        private set => SetProperty(ref _isChecking, value);
+        private set
+        {
+            if (SetProperty(ref _isChecking, value))
+                RelayCommand.RaiseCanExecuteChanged();
+        }
     }
 
     public int MissingCount => _rows.Count(r => r.IsMissing);
@@ -163,10 +167,14 @@ public sealed class DazFilesViewModel : ObservableObject
     {
         try
         {
-            // The folders and README are made off the UI thread, the same way Settings makes them.
-            await _studio.Work.Run(() => DazDropFolder.Ensure(data));
+            // The folders and README are made, and the folder checked, off the UI thread.
+            var target = await _studio.Work.Run(() =>
+            {
+                var root = DazDropFolder.Ensure(data);
+                return Directory.Exists(folder) ? folder : root;
+            });
             Notice = null;
-            _studio.OpenFolder(Directory.Exists(folder) ? folder : DazDropFolder.PathIn(data));
+            _studio.OpenFolder(target);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

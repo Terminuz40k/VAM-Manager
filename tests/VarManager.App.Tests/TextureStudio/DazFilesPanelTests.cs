@@ -120,6 +120,22 @@ public sealed class DazFilesPanelTests : IDisposable
         Assert.Equal(expected, StudioDaz.LibraryFolder(pattern));
 
     [Fact]
+    public void Routes_sharing_files_list_each_file_once()
+    {
+        // Genesis 8.1 and Genesis 9 both need the G8 figure and its base UV set, and both build on Genesis 3 and G2F.
+        var rows = StudioDaz.Rows(_fixture.Daz, ["g81", "g9"], DropRoot);
+
+        var expected = new[] { "g2f", "g3", "g81", "g9" }
+            .SelectMany(id => DazLibraryScanner.Routes.Single(r => r.Id == id).Files)
+            .Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        Assert.Equal(expected, rows.Count);
+        Assert.Single(rows, r => r.Name == "Genesis8Female.dsf");
+        Assert.Single(rows, r => r.Name == "Genesis2Female.dsf");
+        Assert.Equal("Genesis2Female.dsf", rows[0].Name);
+        Assert.True(expected < 2 + 11 + 3 + 6);
+    }
+
+    [Fact]
     public void A_file_in_the_DAZ_files_folder_says_so_with_a_short_path()
     {
         var figure = Path.Combine(DropRoot, "Genesis 2", "Female", "Genesis2Female.dsf");
@@ -166,8 +182,10 @@ public sealed class DazFilesPanelTests : IDisposable
         // What Settings' scan does next: no scan while it looks, then the new one.
         studio.SetDazScan(null);
         Assert.True(panel.IsChecking);
+        Assert.False(panel.CheckAgainCommand.CanExecute(null));
         studio.SetDazScan(_fixture.Daz);
         Assert.True(panel.AllFound);
+        Assert.True(panel.CheckAgainCommand.CanExecute(null));
     }
 
     [Fact]

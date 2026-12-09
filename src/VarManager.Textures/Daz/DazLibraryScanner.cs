@@ -31,7 +31,7 @@ public sealed record DazRouteStatus(DazRoute Route, IReadOnlyList<DazFileStatus>
     {
         if (Available)
             return $"{Route.Name}: available";
-        var needs = MissingProducts.Concat(MissingRoutes.Select(r => $"the {r} route"));
+        var needs = MissingProducts.Concat(MissingRoutes.Select(r => $"the {r} files"));
         return $"{Route.Name}: missing {string.Join("; ", needs)}";
     }
 }
@@ -115,15 +115,20 @@ public static class DazLibraryScanner
         {
             if (!Directory.Exists(root))
                 continue;
+            // A library's files are under <root>\data, but the app's DAZ files folder has its own
+            // folders at the top and may also get a whole data folder copied in: both are scanned,
+            // data first, and the data folder only once.
             var data = Path.Combine(root, "data");
-            var start = Directory.Exists(data) ? data : root;
-
-            var found = new List<string>();
-            Collect(start, found, ct);
-            found.Sort(StringComparer.OrdinalIgnoreCase);
-            files.AddRange(found);
-            // Paths with '/' separators, so patterns and markers work the same everywhere.
-            normalized.AddRange(found.Select(f => "/" + Path.GetRelativePath(start, f).Replace('\\', '/')));
+            string[] starts = Directory.Exists(data) ? [data, root] : [root];
+            foreach (var start in starts)
+            {
+                var found = new List<string>();
+                Collect(start, found, ct, skip: starts.Length > 1 && start == root ? data : null);
+                found.Sort(StringComparer.OrdinalIgnoreCase);
+                files.AddRange(found);
+                // Paths with '/' separators, so patterns and markers work the same everywhere.
+                normalized.AddRange(found.Select(f => "/" + Path.GetRelativePath(start, f).Replace('\\', '/')));
+            }
         }
 
         var statusById = new Dictionary<string, DazRouteStatus>(StringComparer.OrdinalIgnoreCase);
@@ -224,7 +229,8 @@ public static class DazLibraryScanner
         return segment.Length - pos >= last.Length && segment.EndsWith(last, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void Collect(string folder, List<string> files, CancellationToken ct)
+    /// <param name="skip">A folder below <paramref name="folder"/> not to go into (one scanned already), or null.</param>
+    private static void Collect(string folder, List<string> files, CancellationToken ct, string? skip = null)
     {
         var pending = new Stack<string>();
         pending.Push(folder);
@@ -238,7 +244,7 @@ public static class DazLibraryScanner
                 files.AddRange(Directory.EnumerateFiles(current, "*.dsf", options));
                 foreach (var sub in Directory.EnumerateDirectories(current, "*", options))
                 {
-                    if (!SkippedFolders.Contains(Path.GetFileName(sub)))
+                    if (!SkippedFolders.Contains(Path.GetFileName(sub)) && (skip is null || !string.Equals(Path.GetFullPath(sub), Path.GetFullPath(skip), StringComparison.OrdinalIgnoreCase)))
                         pending.Push(sub);
                 }
             }

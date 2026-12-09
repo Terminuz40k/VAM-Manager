@@ -85,7 +85,7 @@
                                     </StackPanel>
                                 </Button>
                                 <Button Margin="8,0,0,0" Padding="12,5" Command="{Binding CheckAgainCommand}"
-                                        ToolTip="Look for the DAZ files again, after you have copied them in" AutomationProperties.Name="Check again">
+                                        ToolTip="Look for the DAZ files again, after you have copied them in (off while a check is running)" AutomationProperties.Name="Check again">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Style="{StaticResource IconText}" Text="&#xE72C;" Margin="0,0,8,0" VerticalAlignment="Center" />
                                         <TextBlock Text="Check again" VerticalAlignment="Center" />
@@ -126,7 +126,7 @@
                                                 </Grid.RowDefinitions>
                                                 <TextBlock Grid.Row="0" Margin="0,0,12,0" Text="Comes with" Style="{StaticResource SecondaryText}" />
                                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Product}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                <TextBlock Grid.Row="1" Margin="0,0,12,0" Text="In a DAZ library" Style="{StaticResource SecondaryText}" />
+                                                <TextBlock Grid.Row="1" Margin="0,0,12,0" Text="In your DAZ library" Style="{StaticResource SecondaryText}" />
                                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LibraryFolder}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                                 <TextBlock Grid.Row="2" Margin="0,0,12,0" Text="Put it in" Style="{StaticResource SecondaryText}" />
                                                 <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DropFolder}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
