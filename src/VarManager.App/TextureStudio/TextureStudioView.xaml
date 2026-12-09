@@ -228,8 +228,8 @@
         <DataTemplate DataType="{x:Type studio:BodySwapTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
-                <StackPanel Visibility="{Binding IsToneStep, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <StackPanel IsEnabled="{Binding CanRunNow}" Visibility="{Binding IsToneStep, Converter={StaticResource BoolToVisibility}}">
                     <ItemsControl ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
                     <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left">
                         <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Strength" />
@@ -239,7 +239,7 @@
                                 ToolTip="0 leaves the new body as it is; 1 matches the look's skin tone fully." />
                     </DockPanel>
                 </StackPanel>
-                <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left"
+                <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left" IsEnabled="{Binding CanRunNow}"
                            Visibility="{Binding IsSeamStep, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Face share" />
                     <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding FaceShare, StringFormat=0.00}" />
@@ -254,7 +254,7 @@
         <DataTemplate DataType="{x:Type studio:CleanupTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <ItemsControl ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>
@@ -262,7 +262,7 @@
         <DataTemplate DataType="{x:Type studio:BrowsTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <ItemsControl ItemsSource="{Binding Operations}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Operations}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>
@@ -270,7 +270,7 @@
         <DataTemplate DataType="{x:Type studio:ConvertTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <Grid Margin="0,0,0,8" MaxWidth="760" HorizontalAlignment="Left">
+                <Grid Margin="0,0,0,8" MaxWidth="760" HorizontalAlignment="Left" IsEnabled="{Binding CanRunNow}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="110" />
                         <ColumnDefinition Width="*" />
@@ -320,7 +320,8 @@
         </Grid.ColumnDefinitions>
 
         <!-- Pickers: the look, and the body set for Body swap. Hidden for Convert, which reads a folder. -->
-        <Grid Grid.Column="0" Width="300" Margin="0,0,16,0" Visibility="{Binding ShowsPickers, Converter={StaticResource BoolToVisibility}}">
+        <Grid Grid.Column="0" Width="300" Margin="0,0,16,0" Visibility="{Binding ShowsPickers, Converter={StaticResource BoolToVisibility}}"
+              IsEnabled="{Binding IsIdle}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />

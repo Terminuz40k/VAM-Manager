@@ -27,7 +27,8 @@ internal sealed class StudioFixture : IDisposable
     /// <param name="dazRoot">The DAZ folder to scan; null builds the synthetic one.</param>
     /// <param name="faceDiffuse">The look's face diffuse PNG for a tile size; a plain skin tile when null.</param>
     /// <param name="registry">The job types the studio runs (T9-4); the real ones when null.</param>
-    public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null, JobRegistry? registry = null)
+    /// <param name="lookVersion">The version of the look's package (Kestrel.Hana.N).</param>
+    public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null, JobRegistry? registry = null, int lookVersion = 1)
     {
         Data = Directory.CreateDirectory(_temp.Combine("VarManagerData")).FullName;
         var addon = Directory.CreateDirectory(_temp.Combine("VaM", "AddonPackages")).FullName;
@@ -35,7 +36,7 @@ internal sealed class StudioFixture : IDisposable
         _size = size;
         _faceDiffuse = faceDiffuse;
 
-        BuildLook(1);
+        BuildLook(lookVersion);
 
         var body = new VarBuilder("Moss", "Tan", 1);
         var bodySlots = new Dictionary<string, string>();

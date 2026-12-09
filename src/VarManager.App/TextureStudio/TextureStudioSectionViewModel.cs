@@ -114,6 +114,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Work = work ?? StudioWork.Background;
         Paths = paths;
         Runs = new StudioRunner(paths, registry);
+        // A run killed while writing a file leaves a .tmp; only those, only under the studio folder.
+        Runs.SweepTempFiles();
+        Runs.BusyChanged += (_, _) => OnPropertyChanged(nameof(IsIdle));
         // A look is the character whose face is kept: a preset or a scene's Person. A body set can be any set.
         Looks = new TextureSetPickerViewModel(() => _sets.Where(s => s.Kind != TextureSetKind.Folder).ToList(), user, loadThumbnail);
         BodySets = new TextureSetPickerViewModel(() => _sets, user, loadThumbnail);
@@ -133,6 +136,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
 
     /// <summary>Runs the tabs' jobs and keeps their history (T9-4).</summary>
     public StudioRunner Runs { get; }
+
+    /// <summary>No job is running: the pickers and the tabs' options can change.</summary>
+    public bool IsIdle => !Runs.IsBusy;
 
     /// <summary>The texture sets the pickers list now (for the history's newer-package check).</summary>
     internal IReadOnlyList<TextureSetEntry> Sets => _sets;

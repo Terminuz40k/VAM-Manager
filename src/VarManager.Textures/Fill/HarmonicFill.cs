@@ -17,6 +17,9 @@ public sealed class HarmonicFillOptions
 
     /// <summary>Iteration cap, so a pathological mask can't run forever.</summary>
     public int MaxIterations { get; init; } = 1000;
+
+    /// <summary>Stops the fill with <see cref="OperationCanceledException"/> between steps when cancelled (T9-4); never changes a result.</summary>
+    public CancellationToken Cancellation { get; init; }
 }
 
 /// <summary>How a solve ended: conjugate gradient iterations used and the relative residual reached.</summary>
@@ -254,6 +257,7 @@ public sealed class HarmonicFill
         var iterations = 0;
         while (iterations < _options.MaxIterations)
         {
+            _options.Cancellation.ThrowIfCancellationRequested();
             level.Apply(p, ap);
             var pAp = Dot(p, ap, parts);
             if (!(pAp > 0))

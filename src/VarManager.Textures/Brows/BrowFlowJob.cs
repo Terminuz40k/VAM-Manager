@@ -58,9 +58,11 @@ public sealed class BrowFlowJob : IJobHandler
             throw new JobException($"{TypeName}: {StripPrefix(e.Message)}", e);
         }
         var options = Options(context.Parameters);
+        context.Report("Finding the brows");
         var (diffuse, maps, detection) = Detect(context, detectionOptions);
 
         BrowFlowField field;
+        context.Report("Measuring the hair direction");
         try
         {
             field = BrowFlow.Compute(diffuse, maps, detection, options);
@@ -70,6 +72,7 @@ public sealed class BrowFlowJob : IJobHandler
             throw new JobException($"{TypeName}: {e.Message}", e);
         }
 
+        context.Report("Drawing the overlays");
         var files = new Dictionary<string, string>
         {
             ["overlay"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_flow_overlay", BrowFlowOverlay.Render(diffuse, detection, field))),

@@ -187,7 +187,7 @@ public abstract partial class StudioTabViewModel
         JobResult? result = null;
         try
         {
-            result = await Studio.Runs.RunAsync(job, progress, cancel.Token);
+            result = await Studio.Runs.RunAsync(job, progress, cancel);
             run.Result = StudioRunResults.Done;
             run.Outputs = result.Files.Select(f => f.Path).ToList();
             RunStatus = $"Done in {Seconds(clock.Elapsed)}, {Files(result.Files.Count)} in {result.OutputFolder}";
@@ -212,10 +212,18 @@ public abstract partial class StudioTabViewModel
             _cancel = null;
             _isCancelling = false;
             IsRunning = false;
+            Studio.Runs.Finished(cancel);
             Studio.Runs.IsBusy = false;
         }
 
-        if (result is not null)
+        // The pickers are locked while a job runs, but if the look (or Convert's folder) changed anyway,
+        // the run's files don't replace what the tab shows now; they are in the run's history.
+        var sameSubject = string.Equals(HistorySubject()?.Key ?? "", run.Subject, StringComparison.OrdinalIgnoreCase);
+        if (!sameSubject)
+        {
+            RunStatus += $" This run was for {(run.SubjectLabel.Length > 0 ? run.SubjectLabel : "another look")}; it is in that look's history.";
+        }
+        else if (result is not null)
         {
             foreach (var file in result.Files)
                 RunOutputs.Add(new StudioOutputRow(Path.GetFileName(file.Path), file.Path));
@@ -254,6 +262,16 @@ public abstract partial class StudioTabViewModel
         var key = subject?.Key;
         if (!force && string.Equals(key, _historySubject, StringComparison.OrdinalIgnoreCase) && key is not null)
             return;
+        if (!string.Equals(key, _historySubject, StringComparison.OrdinalIgnoreCase) && !_isRunning)
+        {
+            // Another look: the last run's results belong to the previous one.
+            RunOutputs.Clear();
+            OnPropertyChanged(nameof(HasRunOutputs));
+            RunStatus = null;
+            RunFailed = false;
+            OnPropertyChanged(nameof(RunFailed));
+            _runFolder = null;
+        }
         _historySubject = key;
         History.Clear();
         if (key is not null)

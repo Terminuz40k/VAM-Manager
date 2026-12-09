@@ -38,6 +38,7 @@ public partial class App : Application
     private AppSettings? _settings;
     private ScanStatusViewModel? _scan;
     private VamIndicator? _vamIndicator;
+    private StudioRunner? _studioRuns;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -773,6 +774,7 @@ public partial class App : Application
             (set, ct) => thumbnailLoader.LoadTextureSetAsync(set, ThumbnailDecodeWidth, ct),
             TextureStudioPaths.ForDataFolder(dataDirectory),
             PickFolder);
+        _studioRuns = studioSection.Runs;
         studioSection.SetDazScan(settingsSection.DazScan);
         settingsSection.PropertyChanged += (_, args) =>
         {
@@ -813,6 +815,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _scan?.Cancel();
+        // T9-4: a Texture Studio job still running is cancelled and given a few seconds to remove what it wrote.
+        _studioRuns?.CancelAndWait(TimeSpan.FromSeconds(5));
         _vamIndicator?.Dispose();
         if (_settingsStore is not null && _settings is not null)
         {

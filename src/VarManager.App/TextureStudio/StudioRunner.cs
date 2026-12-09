@@ -59,9 +59,83 @@ public sealed class StudioRunner
         }
     }
 
+    private CancellationTokenSource? _cancel;
+    private Task? _current;
+
     /// <summary>Runs a job off the UI thread: the output roots check, then <see cref="JobRunner"/> with progress and cancel.</summary>
-    internal Task<JobResult> RunAsync(JobFile job, IProgress<JobProgress> progress, CancellationToken cancellation) =>
-        Task.Run(() => _paths.Roots.Run(job, _paths.Roots.Staging, _registry, progress, cancellation), cancellation);
+    internal Task<JobResult> RunAsync(JobFile job, IProgress<JobProgress> progress, CancellationTokenSource cancel)
+    {
+        var token = cancel.Token;
+        var task = Task.Run(() => _paths.Roots.Run(job, _paths.Roots.Staging, _registry, progress, token), token);
+        _cancel = cancel;
+        _current = task;
+        return task;
+    }
+
+    /// <summary>The run that <paramref name="cancel"/> belongs to has ended.</summary>
+    internal void Finished(CancellationTokenSource cancel)
+    {
+        if (_cancel == cancel)
+        {
+            _cancel = null;
+            _current = null;
+        }
+    }
+
+    /// <summary>
+    /// When the app closes (T9-4): cancels the running job, if any, and waits up to
+    /// <paramref name="timeout"/> for it to stop and remove what it wrote. True when nothing is left running.
+    /// </summary>
+    public bool CancelAndWait(TimeSpan timeout)
+    {
+        var task = _current;
+        if (task is null || task.IsCompleted)
+            return true;
+        try
+        {
+            _cancel?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        try
+        {
+            return task.Wait(timeout);
+        }
+        catch (AggregateException)
+        {
+            return true; // it stopped: cancelled or failed, and cleaned up after itself
+        }
+    }
+
+    /// <summary>
+    /// At start (T9-4): removes stray <c>*.tmp</c> files under the studio's staging folder, left by a
+    /// run that was killed while writing a file. Touches nothing else. Returns how many were removed.
+    /// </summary>
+    public int SweepTempFiles()
+    {
+        var removed = 0;
+        try
+        {
+            if (!Directory.Exists(_paths.StudioFolder))
+                return 0;
+            foreach (var file in Directory.EnumerateFiles(_paths.StudioFolder, "*.tmp", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    File.Delete(file);
+                    removed++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+        return removed;
+    }
 
     private static void ShowFolder(string folder)
     {

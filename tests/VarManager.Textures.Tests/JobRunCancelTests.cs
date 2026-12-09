@@ -29,8 +29,18 @@ public class JobRunCancelTests : IDisposable
 
         public string Second { get; set; } = "second";
 
+        /// <summary>False: the handler never reports, so only the output writer can see a cancel.</summary>
+        public bool Reports { get; set; } = true;
+
         public void Run(JobContext context)
         {
+            if (!Reports)
+            {
+                context.Output.Write("first", ".txt", Encoding.UTF8.GetBytes("one"));
+                Between?.Invoke(context);
+                context.Output.Write(Second, ".txt", Encoding.UTF8.GetBytes(Second));
+                return;
+            }
             context.Report("Step one", 0.25);
             context.Output.Write("first", ".txt", Encoding.UTF8.GetBytes("one"));
             Between?.Invoke(context);
@@ -75,6 +85,34 @@ public class JobRunCancelTests : IDisposable
             JobRunner.Run(job, _temp.Path, new JobRegistry().Register(handler), null, cancel.Token));
 
         Assert.False(Directory.Exists(_temp.File("out")));
+    }
+
+    [Fact]
+    public void A_handler_that_never_reports_is_stopped_by_the_writer()
+    {
+        var (job, _) = Arrange();
+        using var cancel = new CancellationTokenSource();
+        var handler = new StepJob { Reports = false, Between = _ => cancel.Cancel() };
+
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            JobRunner.Run(job, _temp.Path, new JobRegistry().Register(handler), null, cancel.Token));
+
+        Assert.False(Directory.Exists(_temp.File("out")));
+    }
+
+    [Fact]
+    public void An_empty_output_folder_that_was_there_survives_a_cancelled_run()
+    {
+        var (job, output) = Arrange();
+        Directory.CreateDirectory(output);
+        using var cancel = new CancellationTokenSource();
+        var handler = new StepJob { After = c => { cancel.Cancel(); c.Report("after"); } };
+
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            JobRunner.Run(job, _temp.Path, new JobRegistry().Register(handler), null, cancel.Token));
+
+        Assert.True(Directory.Exists(output));
+        Assert.Empty(Directory.GetFileSystemEntries(output));
     }
 
     [Fact]

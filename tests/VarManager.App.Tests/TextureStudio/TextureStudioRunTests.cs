@@ -11,6 +11,9 @@ namespace VarManager.App.Tests.TextureStudio;
 /// </summary>
 public class TextureStudioRunTests : IDisposable
 {
+    /// <summary>The longest any await in these tests may take, so a run that never ends fails instead of hanging.</summary>
+    internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
+
     private readonly List<StudioFixture> _fixtures = [];
 
     public void Dispose()
@@ -19,9 +22,9 @@ public class TextureStudioRunTests : IDisposable
             fixture.Dispose();
     }
 
-    private StudioFixture Fixture(JobRegistry? registry = null)
+    private StudioFixture Fixture(JobRegistry? registry = null, int lookVersion = 1)
     {
-        var fixture = new StudioFixture(registry: registry);
+        var fixture = new StudioFixture(registry: registry, lookVersion: lookVersion);
         _fixtures.Add(fixture);
         return fixture;
     }
@@ -38,6 +41,9 @@ public class TextureStudioRunTests : IDisposable
 
         public string Then { get; set; } = "finish";
 
+        /// <summary>With Then "gate": the run finishes once this is set.</summary>
+        public ManualResetEventSlim Release { get; } = new();
+
         public void Run(JobContext context)
         {
             context.Report("First step", 0.5);
@@ -53,6 +59,9 @@ public class TextureStudioRunTests : IDisposable
                         Thread.Sleep(10);
                     }
                     throw new InvalidOperationException("the test was never cancelled");
+                case "gate":
+                    Release.Wait(TimeSpan.FromSeconds(30));
+                    break;
                 case "fail":
                     throw new JobException($"{type}: the second tile is damaged");
                 case "crash":
@@ -62,10 +71,10 @@ public class TextureStudioRunTests : IDisposable
         }
     }
 
-    private static (StudioFixture Fixture, FakeJob Job, CleanupTabViewModel Tab) WithFake(TextureStudioRunTests test, string then)
+    private static (StudioFixture Fixture, FakeJob Job, CleanupTabViewModel Tab) WithFake(TextureStudioRunTests test, string then, int lookVersion = 1)
     {
         var fake = new FakeJob(VarManager.Textures.Cleanup.BlemishDetectJob.TypeName) { Then = then };
-        var fixture = test.Fixture(new JobRegistry().Register(fake));
+        var fixture = test.Fixture(new JobRegistry().Register(fake), lookVersion);
         var tab = (CleanupTabViewModel)TextureStudioJobTests.Arrange(fixture, "cleanup", "face");
         Assert.True(tab.CanBuild);
         return (fixture, fake, tab);
@@ -81,7 +90,7 @@ public class TextureStudioRunTests : IDisposable
         var output = tab.OutputFolder!;
 
         Assert.True(tab.RunCommand.CanExecute(null));
-        await tab.RunAsync();
+        await tab.RunAsync().WaitAsync(Limit);
 
         Assert.False(tab.IsRunning);
         Assert.StartsWith("Done in ", tab.RunStatus);
@@ -152,7 +161,7 @@ public class TextureStudioRunTests : IDisposable
     {
         var (fixture, _, tab) = WithFake(this, then);
 
-        await tab.RunAsync();
+        await tab.RunAsync().WaitAsync(Limit);
 
         Assert.True(tab.RunFailed);
         Assert.StartsWith("Failed: ", tab.RunStatus);
@@ -169,9 +178,9 @@ public class TextureStudioRunTests : IDisposable
     public async Task History_lists_the_runs_of_the_look_newest_first_and_survives_a_restart()
     {
         var (fixture, _, tab) = WithFake(this, "finish");
-        await tab.RunAsync();
+        await tab.RunAsync().WaitAsync(Limit);
         tab.SelectTile("torso");
-        await tab.RunAsync();
+        await tab.RunAsync().WaitAsync(Limit);
 
         Assert.Equal(2, tab.History.Count);
         Assert.Contains("\"tile\": \"torso\"", tab.History[0].Run.Job);
@@ -201,16 +210,139 @@ public class TextureStudioRunTests : IDisposable
     public async Task Re_run_runs_the_same_job_again()
     {
         var (_, _, tab) = WithFake(this, "finish");
-        await tab.RunAsync();
+        await tab.RunAsync().WaitAsync(Limit);
         var first = tab.History[0];
         tab.SelectTile("torso"); // the tab now builds another job; Re-run still runs the recorded one
 
-        await tab.RerunAsync(first);
+        await tab.RerunAsync(first).WaitAsync(Limit);
 
         Assert.Equal(2, tab.History.Count);
         Assert.Equal(first.Run.Job, tab.History[0].Run.Job);
         Assert.Equal(first.Run.Outputs, tab.History[0].Run.Outputs);
         Assert.Equal(StudioRunResults.Done, tab.History[0].Run.Result);
+    }
+
+    [Fact]
+    public async Task The_pickers_and_options_are_locked_while_a_job_runs()
+    {
+        var (fixture, fake, tab) = WithFake(this, "gate");
+        Assert.True(fixture.Studio.IsIdle);
+
+        var running = tab.RunAsync();
+        Assert.True(fake.Wrote.Wait(TimeSpan.FromSeconds(30)));
+        Assert.False(fixture.Studio.IsIdle);
+        Assert.False(tab.CanRunNow);
+        fake.Release.Set();
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(fixture.Studio.IsIdle);
+        Assert.True(tab.CanRunNow);
+    }
+
+    [Fact]
+    public async Task A_look_change_during_a_run_leaves_the_new_looks_screen_alone()
+    {
+        var (fixture, fake, tab) = WithFake(this, "gate");
+        var running = tab.RunAsync();
+        Assert.True(fake.Wrote.Wait(TimeSpan.FromSeconds(30)));
+
+        // The pickers are locked in the view; a change that gets through anyway (here, from code).
+        fixture.Studio.Looks.Selected = fixture.Studio.Looks.Items.Single(i => i.Label == "Tan");
+        var sheetBefore = tab.ReviewSheetPath;
+        fake.Release.Set();
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Empty(tab.RunOutputs);
+        Assert.Equal(sheetBefore, tab.ReviewSheetPath);
+        Assert.Contains("This run was for Hana", tab.RunStatus);
+        Assert.Empty(tab.History);
+        fixture.Studio.Looks.Selected = fixture.Studio.Looks.Items.Single(i => i.Label == "Hana");
+        var item = Assert.Single(tab.History);
+        Assert.Equal(StudioRunResults.Done, item.Run.Result);
+    }
+
+    [Fact]
+    public async Task A_look_change_clears_the_last_runs_results()
+    {
+        var (fixture, _, tab) = WithFake(this, "finish");
+        await tab.RunAsync().WaitAsync(Limit);
+        Assert.NotEmpty(tab.RunOutputs);
+
+        fixture.Studio.Looks.Selected = fixture.Studio.Looks.Items.Single(i => i.Label == "Tan");
+
+        Assert.Empty(tab.RunOutputs);
+        Assert.False(tab.HasRunOutputs);
+        Assert.Null(tab.RunStatus);
+        Assert.False(tab.OpenFolderCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void The_history_keeps_the_newest_500_runs()
+    {
+        var fixture = Fixture();
+        var history = new StudioHistory(Path.Combine(fixture.Data, "cap.json"));
+        history.Load();
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        for (var i = 0; i < StudioHistory.MaxRuns + 5; i++)
+            history.Record(new StudioRun { Id = i.ToString(), Subject = "look", Tab = "cleanup", Started = start.AddMinutes(i), Result = StudioRunResults.Done });
+
+        var reloaded = new StudioHistory(history.FilePath);
+        reloaded.Load();
+        Assert.Equal(500, reloaded.Runs.Count);
+        Assert.Equal("5", reloaded.Runs[0].Id);
+        Assert.Equal("504", reloaded.For("look")[0].Id);
+    }
+
+    [Fact]
+    public async Task Version_10_is_newer_than_version_9()
+    {
+        var (fixture, _, tab) = WithFake(this, "finish", lookVersion: 9);
+        await tab.RunAsync().WaitAsync(Limit);
+        Assert.Contains("Kestrel.Hana.9.var:/", tab.History[0].Run.Job);
+
+        fixture.UpdateLook(10);
+
+        var item = Assert.Single(tab.History);
+        Assert.True(item.HasNewer);
+        Assert.Equal("Newer package: Kestrel.Hana.10", item.NewerText);
+        Assert.Contains(item.NewerJob!.Inputs, i => i.Contains("Kestrel.Hana.10.var:/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Stray_tmp_files_under_the_studio_folder_are_swept_at_start_and_nothing_else()
+    {
+        var fixture = Fixture();
+        var job = Directory.CreateDirectory(Path.Combine(fixture.Paths.StudioFolder, "cleanup", "abcd1234")).FullName;
+        File.WriteAllText(Path.Combine(job, "face_blemish_mask_123456.png.tmp"), "half");
+        File.WriteAllText(Path.Combine(job, "face_blemish_mask_123456.png"), "kept");
+        var elsewhere = Path.Combine(fixture.Paths.Roots.Staging, "looks.tmp");
+        File.WriteAllText(elsewhere, "not the studio's");
+        var history = fixture.Paths.HistoryFile + ".tmp";
+        File.WriteAllText(history, "not the studio folder");
+
+        var studio = new TextureStudioSectionViewModel(() => fixture.Sets, fixture.User, (_, _) => Task.FromResult<System.Windows.Media.ImageSource?>(null),
+            fixture.Paths, work: StudioWork.Inline);
+
+        Assert.False(File.Exists(Path.Combine(job, "face_blemish_mask_123456.png.tmp")));
+        Assert.True(File.Exists(Path.Combine(job, "face_blemish_mask_123456.png")));
+        Assert.True(File.Exists(elsewhere));
+        Assert.True(File.Exists(history));
+        Assert.Equal(0, studio.Runs.SweepTempFiles());
+    }
+
+    [Fact]
+    public async Task Closing_the_app_cancels_the_run_and_waits_for_its_cleanup()
+    {
+        var (fixture, fake, tab) = WithFake(this, "wait");
+        var output = tab.OutputFolder!;
+        var running = tab.RunAsync();
+        Assert.True(fake.Wrote.Wait(TimeSpan.FromSeconds(30)));
+
+        Assert.True(fixture.Studio.Runs.CancelAndWait(TimeSpan.FromSeconds(10)));
+
+        Assert.False(Directory.Exists(output));
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(fixture.Studio.Runs.CancelAndWait(TimeSpan.FromSeconds(1)));
     }
 
     [Fact]
@@ -239,12 +371,12 @@ public class TextureStudioRunTests : IDisposable
         var studio = new TextureStudioSectionViewModel(() => data.Sets, data.User, (_, _) => Task.FromResult<System.Windows.Media.ImageSource?>(null),
             data.Paths, work: StudioWork.Inline, registry: new JobRegistry().Register(fake));
         studio.SetDazScan(data.Daz);
-        await studio.ReloadAsync();
+        await studio.ReloadAsync().WaitAsync(Limit);
         studio.Looks.Selected = studio.Looks.Items.Single(i => i.Label == "Hana");
         studio.SelectedTab = studio.Cleanup;
 
         Assert.Empty(studio.Cleanup.History);
-        await studio.Cleanup.RunAsync();
+        await studio.Cleanup.RunAsync().WaitAsync(Limit);
 
         Assert.Single(studio.Cleanup.History);
         var reloaded = new StudioHistory(data.Paths.HistoryFile);
@@ -257,7 +389,7 @@ public class TextureStudioRunTests : IDisposable
     public async Task A_newer_package_version_is_marked_and_re_run_with_it()
     {
         var (fixture, _, tab) = WithFake(this, "finish");
-        await tab.RunAsync();
+        await tab.RunAsync().WaitAsync(Limit);
         Assert.False(tab.History[0].HasNewer);
 
         fixture.UpdateLook(2);
@@ -268,7 +400,7 @@ public class TextureStudioRunTests : IDisposable
         Assert.Contains(item.NewerJob!.Inputs, i => i.Contains("Kestrel.Hana.2.var:/", StringComparison.Ordinal));
         Assert.DoesNotContain(item.NewerJob.Inputs, i => i.Contains("Kestrel.Hana.1.var", StringComparison.Ordinal));
 
-        await tab.RerunAsync(item, newer: true);
+        await tab.RerunAsync(item, newer: true).WaitAsync(Limit);
 
         Assert.Equal(2, tab.History.Count);
         var rerun = tab.History[0];
@@ -298,7 +430,7 @@ public sealed class TextureStudioRunBytesTests : IClassFixture<ReleaseAfterClass
     public async Task Run_writes_the_same_bytes_as_vmtex_run_on_the_saved_job()
     {
         var tab = TextureStudioJobTests.Arrange(_fixture, "convert", "v4");
-        await tab.RunAsync();
+        await tab.RunAsync().WaitAsync(TextureStudioRunTests.Limit);
         Assert.StartsWith("Done", tab.RunStatus);
         var screen = tab.RunOutputs.ToDictionary(o => o.Name, o => File.ReadAllBytes(o.Path));
         Assert.Contains(screen.Keys, n => n.StartsWith("V4 Skin_torso_D_", StringComparison.Ordinal));
