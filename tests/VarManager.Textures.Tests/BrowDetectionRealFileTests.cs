@@ -15,7 +15,8 @@ namespace VarManager.Textures.Tests;
 /// end is nearer the midline), never DAZ-derived numbers. With VM_REVIEW set,
 /// <see cref="WriteReviewSheets"/> writes the overlay sheets to out/review/T4-1/ (or VM_REVIEW_OUT/T4-1).
 /// </summary>
-public class BrowDetectionRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BrowDetectionRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowDetectionRealFileTests>>
 {
     private const int Resolution = 4096;
 
@@ -29,7 +30,7 @@ public class BrowDetectionRealFileTests(ITestOutputHelper output)
         public required float[] Exclude { get; init; }
     }
 
-    private static readonly Lazy<Setup> Shared = new(() =>
+    private static readonly ClassCache<Setup> Shared = new(() =>
     {
         var source = new UvMapSource(
             FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/."),
@@ -55,7 +56,7 @@ public class BrowDetectionRealFileTests(ITestOutputHelper output)
         return BrowDetector.EyeExclusion(maps, generator.Landmarks.Get("eye", 1), generator.Landmarks.Get("eye", -1), BrowDetectionOptions.Default.EyeMarginCm, union);
     }
 
-    private static readonly Lazy<(UvTileMaps Maps, float[] Left, float[] Right, float[] Exclude)> Mirrored = new(() =>
+    private static readonly ClassCache<(UvTileMaps Maps, float[] Left, float[] Right, float[] Exclude)> Mirrored = new(() =>
     {
         // VaM's base layout mirrored left to right (u → 1 − u): the left brow lands where the right
         // one was in the image. A layout no real UV set has, so "nearer the image centre" or "left
@@ -105,7 +106,7 @@ public class BrowDetectionRealFileTests(ITestOutputHelper output)
         return file ?? throw new Xunit.Sdk.XunitException($"No face diffuse under samples/{where}.");
     }
 
-    private static readonly Dictionary<string, (PlanarImage Diffuse, BrowDetection Detection)> Detections = [];
+    private static readonly CacheDictionary<string, (PlanarImage Diffuse, BrowDetection Detection)> Detections = [];
 
     private static (PlanarImage Diffuse, BrowDetection Detection) Detect(string where)
     {

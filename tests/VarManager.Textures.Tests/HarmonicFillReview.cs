@@ -12,7 +12,8 @@ namespace VarManager.Textures.Tests;
 /// real torso diffuse, filled through a fill job. Writes to out/review/T3-1/ only when VM_REVIEW is
 /// set (skipped otherwise), so normal test runs never write files.
 /// </summary>
-public class HarmonicFillReview
+[Collection(LargeImages.Name)]
+public class HarmonicFillReview : IClassFixture<ReleaseAfterClass<HarmonicFillReview>>
 {
     [ReviewFact]
     public void Write_review_sheets()

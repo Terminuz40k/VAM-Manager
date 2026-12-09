@@ -16,7 +16,8 @@ namespace VarManager.Textures.Tests;
 /// only picks the texels each number is taken over. The [SamplesTheory] runs at 1024; the
 /// [ReviewFact] writes sheets at 4096 to out/review/T4-5/ (or VM_REVIEW_OUT/T4-5).
 /// </summary>
-public class BrowStrandLayerReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BrowStrandLayerReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowStrandLayerReview>>, IClassFixture<ReleaseAfterClass<BrowRemovalReview>>
 {
     /// <summary>The layer settings of the review: a strong mix and a clearly visible darkening.</summary>
     internal const double Mix = 1.0, Darken = 20.0;

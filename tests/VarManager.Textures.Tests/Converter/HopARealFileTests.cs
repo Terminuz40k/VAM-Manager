@@ -13,7 +13,8 @@ namespace VarManager.Textures.Tests.Converter;
 /// the extracted Cayman G3 kit (samples/kits/g3uv-g2f) and the Victoria 4 product zip. Returns early
 /// when they're absent. Writes debug sheets to out/review/T11-2/ (git-ignored).
 /// </summary>
-public class HopARealFileTests(ITestOutputHelper output) : IDisposable
+[Collection(LargeImages.Name)]
+public class HopARealFileTests(ITestOutputHelper output) : IDisposable, IClassFixture<ReleaseAfterClass<HopARealFileTests>>
 {
     private readonly TempDir _temp = new();
 

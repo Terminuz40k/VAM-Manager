@@ -13,7 +13,8 @@ namespace VarManager.Textures.Tests;
 /// Each row: before, after, donor check (green valid, red violation, yellow unfilled), donor offsets.
 /// Writes to out/review/T3-2/ only when VM_REVIEW is set (skipped otherwise).
 /// </summary>
-public class PatchMatchReview
+[Collection(LargeImages.Name)]
+public class PatchMatchReview : IClassFixture<ReleaseAfterClass<PatchMatchReview>>
 {
     private const int Cell = 384;
 

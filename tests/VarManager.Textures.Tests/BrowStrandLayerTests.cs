@@ -13,7 +13,8 @@ namespace VarManager.Textures.Tests;
 /// are measured on the written maps with <see cref="BrowStrandLayerMeasures"/> (own Lab, own
 /// high-pass, own slope decode); each check has a control that fails it.
 /// </summary>
-public class BrowStrandLayerTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BrowStrandLayerTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowStrandLayerTests>>, IClassFixture<ReleaseAfterClass<BrowFlowTests>>
 {
     private static float[] Fill(int count, float value)
     {
@@ -29,47 +30,44 @@ public class BrowStrandLayerTests(ITestOutputHelper output)
     private sealed record DetailScene(PlanarImage Diffuse, BrowDetection Detection, BrowFlowField Field, float[] Edit, BrowStrandResult Strands,
         bool[] Coherent, bool[] Incoherent, float[] Darkness);
 
-    private static DetailScene? _detail;
+    private static readonly ClassCache<DetailScene> DetailCache = new(BuildDetail);
 
     /// <summary>
     /// The T4-3 synthetic face at 2048: each brow is painted with clear strands toward its head and
     /// white noise toward its tail (as dark as the strands), so the flow's w is high on the first and
     /// about 0 on the second. Strands are drawn as the job does, inside the brow mask grown by 12 px × s.
     /// </summary>
-    private static DetailScene Detail()
+    private static DetailScene Detail() => DetailCache.Value;
+
+    private static DetailScene BuildDetail()
     {
-        lock (typeof(BrowStrandLayerTests))
+        const int n = BrowFlowTests.Resolution;
+        var scene = BrowFlowTests.Build(false);
+        var diffuse = BrowRemovalMeasures.Quantize(BrowFlowTests.Paint(scene.Maps));
+        var detection = BrowFlowTests.Detect(scene, diffuse);
+        var field = BrowFlow.Compute(diffuse, scene.Maps, detection);
+        var browMask = new float[n * n];
+        foreach (var brow in detection.Brows)
         {
-            if (_detail is not null)
-                return _detail;
-            const int n = BrowFlowTests.Resolution;
-            var scene = BrowFlowTests.Build(false);
-            var diffuse = BrowRemovalMeasures.Quantize(BrowFlowTests.Paint(scene.Maps));
-            var detection = BrowFlowTests.Detect(scene, diffuse);
-            var field = BrowFlow.Compute(diffuse, scene.Maps, detection);
-            var browMask = new float[n * n];
-            foreach (var brow in detection.Brows)
-            {
-                for (var i = 0; i < browMask.Length; i++)
-                    browMask[i] = Math.Max(browMask[i], brow.Mask[i]);
-            }
-            var edit = BrowRemoval.EditMask(browMask, n, n, scene.Maps.Island, 12f * n / 4096f);
-            var strands = BrowStrands.Render(detection, field, edit, 11);
-            var coherent = new bool[n * n];
-            var incoherent = new bool[n * n];
-            for (var i = 0; i < coherent.Length; i++)
-            {
-                if (!(browMask[i] > 0.5f))
-                    continue;
-                var k = field.IndexOf(i % n, i / n);
-                if (k < 0 || field.Owner[k] == 0)
-                    continue;
-                coherent[i] = field.Weight[k] >= 0.5f;
-                incoherent[i] = field.Weight[k] <= 0.05f;
-            }
-            var darkness = BrowStrandLayerMeasures.Darkness(diffuse, 1);
-            return _detail = new DetailScene(diffuse, detection, field, edit, strands, coherent, incoherent, darkness);
+            for (var i = 0; i < browMask.Length; i++)
+                browMask[i] = Math.Max(browMask[i], brow.Mask[i]);
         }
+        var edit = BrowRemoval.EditMask(browMask, n, n, scene.Maps.Island, 12f * n / 4096f);
+        var strands = BrowStrands.Render(detection, field, edit, 11);
+        var coherent = new bool[n * n];
+        var incoherent = new bool[n * n];
+        for (var i = 0; i < coherent.Length; i++)
+        {
+            if (!(browMask[i] > 0.5f))
+                continue;
+            var k = field.IndexOf(i % n, i / n);
+            if (k < 0 || field.Owner[k] == 0)
+                continue;
+            coherent[i] = field.Weight[k] >= 0.5f;
+            incoherent[i] = field.Weight[k] <= 0.05f;
+        }
+        var darkness = BrowStrandLayerMeasures.Darkness(diffuse, 1);
+        return new DetailScene(diffuse, detection, field, edit, strands, coherent, incoherent, darkness);
     }
 
     private static PlanarImage Normal(DetailScene s, BrowStrandResult strands) =>

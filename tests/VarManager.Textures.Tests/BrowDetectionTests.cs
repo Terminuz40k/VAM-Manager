@@ -17,7 +17,7 @@ namespace VarManager.Textures.Tests;
 /// so "the end nearer the image centre" or "the left end in the image" can't pass by luck: only the
 /// 3D rule finds the medial end on both. No DAZ files needed.
 /// </summary>
-public class BrowDetectionTests
+public class BrowDetectionTests : IClassFixture<ReleaseAfterClass<BrowDetectionTests>>
 {
     private const int Resolution = 1024;
 
@@ -31,7 +31,7 @@ public class BrowDetectionTests
 
     private sealed record Scene(UvTileMaps Maps, RegionMaskGenerator Generator, float[] Left, float[] Right, float[] Exclude);
 
-    private static readonly Dictionary<bool, Scene> Scenes = [];
+    private static readonly CacheDictionary<bool, Scene> Scenes = [];
 
     private static Scene Build(bool mirrorLayout)
     {

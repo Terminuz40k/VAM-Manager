@@ -16,7 +16,8 @@ namespace VarManager.Textures.Tests;
 /// Skipped without samples/. With VM_REVIEW set it also writes the seam strips and neck close-ups
 /// to out/review/T6-1/ (or VM_REVIEW_OUT/T6-1).
 /// </summary>
-public class NeckSeamRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class NeckSeamRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NeckSeamRealFileTests>>
 {
     private const int Resolution = 4096;
 
