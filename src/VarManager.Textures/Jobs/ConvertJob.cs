@@ -42,8 +42,9 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>padSource</c>: pad source maps inside their islands (default true; false only to show the bleed it prevents).</item>
 /// <item><c>review</c>: write the review sheets (default true).</item>
 /// <item><c>bumpStrength</c>: the height in mm a full 0 to 1 step of a bump map stands for (default 1; above 0, at most 100).</item>
-/// <item><c>normalConvention</c>: the source normal maps' convention, directx (default, VaM's, green = −V) or opengl;
-/// DAZ skins come either way.</item>
+/// <item><c>normalConvention</c>: the source normal maps' convention: auto (default), directx (VaM's, green = −V)
+/// or opengl. DAZ skins come either way; auto reads it from the maps (<see cref="NormalConventionDetector"/>)
+/// and falls back to directx when they don't tell, and the report says which it used and why.</item>
 /// <item><c>outputNormalConvention</c>: the written normal map's convention, directx (default, VaM's, SPEC O5) or opengl.</item>
 /// <item><c>rotateNormals</c>: turn normal maps into the target's tangent frames (default true; false only to show the lighting flips it prevents).</item>
 /// </list>
@@ -130,7 +131,8 @@ public sealed class ConvertJob : IJobHandler
         var bumpStrength = p.GetDouble("bumpStrength", MapSampler.DefaultBumpStrengthMm);
         if (!double.IsFinite(bumpStrength) || bumpStrength <= 0 || bumpStrength > MapSampler.MaxBumpStrengthMm)
             throw new JobException($"convert: bumpStrength is in mm, above 0 and at most {MapSampler.MaxBumpStrengthMm}, not {bumpStrength.ToString(CultureInfo.InvariantCulture)}.");
-        var sourceConvention = Convention(p.GetString("normalConvention", null), "normalConvention");
+        var sourceText = p.GetString("normalConvention", null)?.Trim().ToLowerInvariant();
+        NormalConvention? sourceConvention = sourceText is null or "auto" ? null : Convention(sourceText, "normalConvention");
         var outputConvention = Convention(p.GetString("outputNormalConvention", null), "outputNormalConvention");
         var rotateNormals = p.GetBool("rotateNormals", true);
 
@@ -216,8 +218,16 @@ public sealed class ConvertJob : IJobHandler
             }
         }
         var hasNormal = types.Contains(MapType.Normal) || types.Contains(MapType.Bump);
+        if (types.Contains(MapType.Normal) && sourceConvention is null)
+        {
+            var vote = NormalConventionDetector.Detect(skin.Of(MapType.Normal).Values);
+            sourceConvention = vote.Convention ?? NormalDefaults.VaM;
+            report.AppendLine(vote.Convention is { } found
+                ? $"normal maps: convention detected as {Name(found)} ({vote})."
+                : $"normal maps: convention not clear from the maps ({vote}); read as VaM's {Name(NormalDefaults.VaM)}. Set normalConvention if that is wrong.");
+        }
         if (types.Contains(MapType.Normal))
-            report.AppendLine(Invariant($"normal maps: read as {Name(sourceConvention)}, turned into the target's tangent frames: {(rotateNormals ? "yes" : "NO (control)")}"));
+            report.AppendLine(Invariant($"normal maps: read as {Name(sourceConvention!.Value)}, turned into the target's tangent frames: {(rotateNormals ? "yes" : "NO (control)")}"));
         if (types.Contains(MapType.Bump))
             report.AppendLine(Invariant($"bump maps: converted to normals in the target layout, a full step = {bumpStrength:0.###} mm"));
         if (types.Contains(MapType.Normal) && types.Contains(MapType.Bump))
@@ -237,7 +247,7 @@ public sealed class ConvertJob : IJobHandler
             Tiles = tiles,
             PadSource = padSource,
             RotateNormals = rotateNormals,
-            SourceNormalConvention = sourceConvention,
+            SourceNormalConvention = sourceConvention ?? NormalDefaults.VaM,
             OutputNormalConvention = outputConvention,
             BumpStrengthMm = (float)bumpStrength,
         };
@@ -299,7 +309,9 @@ public sealed class ConvertJob : IJobHandler
     {
         "opengl" => NormalConvention.OpenGL,
         "directx" => NormalConvention.DirectX,
-        _ => throw new JobException($"convert: {parameter} is opengl or directx, not \"{text}\"."),
+        _ => throw new JobException(parameter == "normalConvention"
+            ? $"convert: {parameter} is auto, opengl or directx, not \"{text}\"."
+            : $"convert: {parameter} is opengl or directx, not \"{text}\"."),
     };
 
     /// <summary>The map type of each input: diffuse for all when not given.</summary>
