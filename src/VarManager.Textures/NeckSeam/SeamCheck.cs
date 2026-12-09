@@ -37,12 +37,36 @@ public static class SeamCheck
         var result = new float[n];
         if (n == 0)
             return result;
-        var all = Enumerable.Range(0, n).ToArray();
-        var labA = Lab(SeamStrip.Extract(imageA, a, all, depth, seamAtBottom: false));
-        var labB = Lab(SeamStrip.Extract(imageB, b, all, depth, seamAtBottom: false));
+        var labA = SideLab(a, imageA, depth);
+        var labB = SideLab(b, imageB, depth);
         for (var k = 0; k < n; k++)
             result[k] = (float)ColorSpace.DeltaE76(labA[k], labB[k]);
         return result;
+    }
+
+    /// <summary>
+    /// Per sample of <paramref name="side"/>: the Lab colour of <paramref name="depth"/> texels inward
+    /// on <paramref name="image"/>, after skipping the first <paramref name="skip"/> (their mean in
+    /// sRGB, then converted). With no skip, one side of
+    /// <see cref="DeltaE(SeamPlacement, PlanarImage, SeamPlacement, PlanarImage, int)"/>, for a caller
+    /// that sees the two sides' tiles at different times (one tile in memory at a time). A skip keeps
+    /// the bilinear read off the gutter of an image that isn't padded.
+    /// </summary>
+    public static Lab[] SideLab(SeamPlacement side, PlanarImage image, int depth, int skip = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        var n = side.SampleCount;
+        if (n == 0)
+            return [];
+        var strip = SeamStrip.Extract(image, side, Enumerable.Range(0, n).ToArray(), depth + skip, seamAtBottom: false);
+        if (skip > 0)
+        {
+            var kept = new PlanarImage(n, depth, strip.Channels);
+            for (var c = 0; c < strip.Channels; c++)
+                Array.Copy(strip[c], skip * n, kept[c], 0, depth * n);
+            strip = kept;
+        }
+        return Lab(strip);
     }
 
     /// <summary>

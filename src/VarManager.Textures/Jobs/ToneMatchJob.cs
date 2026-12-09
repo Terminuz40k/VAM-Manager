@@ -1,9 +1,11 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using VarManager.Textures.Color;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Masks;
+using VarManager.Textures.NeckSeam;
 using VarManager.Textures.Tone;
 using VarManager.Textures.Uv;
 
@@ -12,7 +14,7 @@ namespace VarManager.Textures.Jobs;
 /// <summary>
 /// "tone-match": tone match of a new body set onto the original character's skin tone, global
 /// (docs/phase2/SPEC.md 6.1), spatial (6.2) or a mix of the two. Writes <c>&lt;new tile&gt;_tone_&lt;hash&gt;.png</c> per body tile and
-/// <c>tone-report_&lt;hash&gt;.json</c>.
+/// <c>tone-report_&lt;hash&gt;.json</c>, plus the job log <c>tone-log_&lt;hash&gt;.txt</c>.
 /// </summary>
 /// <remarks>
 /// Inputs, in this order: the original's diffuse tiles (O), then the new set's diffuse tiles (N), each
@@ -44,6 +46,15 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>withoutUvSet</c>: true runs without the .dsf inputs: no nail protection, no island
 /// map, no padding (the default refuses that, because nails would be tone-matched too).</item>
 /// </list>
+/// <para>Seam check (SPEC 6.3): with the UV set, the mean ΔE across the <c>torso|limbs</c> and
+/// <c>torso|genitals</c> seams is measured in the new set and in the output (<see cref="ToneSeamCheck"/>).
+/// When the output is worse than the new set by more than ΔE 0.5 on either, the job falls back: a
+/// spatial or mixed run to the global mode, then the global mode with the spread scales capped at 1.
+/// When that fails too, nothing is written. The result goes into the job log and the report's
+/// <c>seamCheck</c>. torso|genitals isn't measured while the genitals tile has no UV data (O7).
+/// Parameter <c>seamCheck</c>: <c>fallback</c> (default, as above) or <c>warn</c> (write the output as
+/// asked and put a warning in the log and the report: an explicit opt-out, for review or for a seam
+/// leveled afterwards).</para>
 /// </remarks>
 public sealed class ToneMatchJob : IJobHandler
 {
@@ -54,7 +65,7 @@ public sealed class ToneMatchJob : IJobHandler
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
-        ["tiles", "strength", "mode", "mix", "spatialSigma", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet"];
+        ["tiles", "strength", "mode", "mix", "spatialSigma", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet", "seamCheck"];
 
     public void Run(JobContext context)
     {
@@ -114,6 +125,9 @@ public sealed class ToneMatchJob : IJobHandler
             throw new JobException($"{TypeName}: spatialSigma is 4 to 512 texels (at 4096), not {spatialSigma}.");
         if (mix == 0 && p.Has("spatialSigma"))
             throw new JobException($"{TypeName}: spatialSigma means nothing in the global mode (mix 0).");
+        var seamCheckMode = (p.GetString("seamCheck", "fallback") ?? "fallback").ToLowerInvariant();
+        if (seamCheckMode is not ("fallback" or "warn"))
+            throw new JobException($"{TypeName}: seamCheck is fallback or warn, not \"{seamCheckMode}\".");
         var dither = p.GetBool("dither", true);
         int? bitDepth = p.Has("bitDepth") ? p.GetInt("bitDepth", 8) : null;
         if (bitDepth is not (null or 8 or 16))
@@ -155,7 +169,7 @@ public sealed class ToneMatchJob : IJobHandler
         // Statistics: all body tiles of a set together (SPEC 6.1).
         var original = new ToneSampler(statsOptions);
         var incoming = new ToneSampler(statsOptions);
-        var tileRecords = new JsonArray();
+        var newWidths = new Dictionary<string, int>();
         for (var k = 0; k < tiles.Count; k++)
         {
             var o = Load(inputs[k], tiles[k], "original");
@@ -164,6 +178,7 @@ public sealed class ToneMatchJob : IJobHandler
             var n = Load(inputs[tiles.Count + k], tiles[k], "new set");
             var nm = masks.For(tiles[k], n.Image, notes);
             incoming.Add(n.Image, nm.Stats);
+            newWidths[tiles[k]] = n.Image.Width;
         }
         ToneStats statsO, statsN;
         try
@@ -181,98 +196,272 @@ public sealed class ToneMatchJob : IJobHandler
         if (transform.JointFellBack)
             notes.Add("abTransfer joint: a covariance was degenerate (no spread in a or b, or a and b fully correlated), so separate per-channel scales were used.");
 
-        // One transform for every texel of every tile; nails kept; islands re-padded. Outputs are
-        // encoded here and written only once every tile and the result statistics succeeded, so a
-        // failure leaves nothing behind.
-        var pending = new List<(string Name, byte[] Bytes)>();
-        var result = new ToneSampler(statsOptions);
-        for (var k = 0; k < tiles.Count; k++)
+        // The inter-tile seam check (SPEC 6.3) reads the UV set's seam table, built at the largest
+        // figure tile of the new set (its samples are about one texel apart there).
+        var (seamTable, noTable) = SeamTableFor(source, tiles, newWidths, cacheFolder);
+        var seamDepth = SeamCheck.DefaultDepth(seamTable?.Resolution ?? 4096);
+        var seamWindow = new ToneSeamCheck(seamTable, tiles, seamDepth, noTable).Window;
+
+        // What to try, in order, until the seams pass: the job as asked; then, for a spatial or mixed
+        // run, the global mode (one transform for every tile keeps the new set's seams); then the
+        // global mode with the spread scales capped at 1 (an affine Lab map with no scale above 1
+        // can't widen a step). When every attempt fails, nothing is written.
+        var attempts = new List<Attempt> { new(mix, transform, transformOptions.MaxScale) };
+        if (seamTable is not null && seamCheckMode == "fallback")
         {
-            var input = inputs[tiles.Count + k];
-            var loaded = Load(input, tiles[k], "new set");
-            var tileMasks = masks.For(tiles[k], loaded.Image, notes);
-            var depth = bitDepth ?? loaded.BitDepth;
-            float[][]? shift = null;
-            if (mix > 0 && transformOptions.Strength > 0)
+            if (mix > 0)
+                attempts.Add(new(0, transform, transformOptions.MaxScale));
+            if (transformOptions.MaxScale > 1)
             {
-                // Spatial (SPEC 6.2): base(O) − base(N) per island, the gutter, nails and any flat
-                // background taking no part. The original is read again here, one tile at a time.
-                var o = Load(inputs[k], tiles[k], "original");
-                if (!o.Image.SameSize(loaded.Image))
-                    throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {tiles[k]} tile at one size " +
-                        $"({o.Image.Width}×{o.Image.Height} and {loaded.Image.Width}×{loaded.Image.Height}); resize one first, or use mode global.");
-                var om = masks.For(tiles[k], o.Image, notes);
-                shift = ToneSpatial.BaseShift(o.Image, om.Regions, loaded.Image, tileMasks.Regions, ToneMasks.Scaled((float)spatialSigma, loaded.Image.Width));
+                var capped = ToneTransform.Fit(statsO, statsN, new ToneTransformOptions
+                {
+                    Strength = transformOptions.Strength,
+                    MinScale = transformOptions.MinScale,
+                    MaxScale = 1,
+                    JointAb = transformOptions.JointAb,
+                });
+                if (!capped.Matrix.SequenceEqual(transform.Matrix) || !capped.Offset.SequenceEqual(transform.Offset))
+                    attempts.Add(new(0, capped, 1));
             }
-            var applyOptions = new ToneApplyOptions
-            {
-                Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tiles[k]),
-                SpatialShift = shift, Mix = mix, SpatialStrength = transformOptions.Strength,
-            };
-            var output = ToneApply.Apply(loaded.Image, transform, tileMasks.Keep, applyOptions);
-            if (tileMasks.Island is { } island && !ToneApply.IsUnchanged(transform, applyOptions))
-                EdgePadding.Apply(output, island);
-            result.Add(output, tileMasks.Stats);
-            var bytes = ImageIO.EncodePng(output, depth);
-            pending.Add((input.Name + "_tone", bytes));
-            tileRecords.Add(new JsonObject
-            {
-                ["tile"] = tiles[k],
-                ["original"] = inputs[k].Source,
-                ["new"] = input.Source,
-                ["output"] = OutputRules.HashedName(input.Name + "_tone", ".png", bytes),
-                ["width"] = loaded.Image.Width,
-                ["height"] = loaded.Image.Height,
-                ["bitDepth"] = depth,
-                ["uvData"] = tileMasks.Island is not null,
-                ["nailTexels"] = tileMasks.NailTexels,
-                ["gutterTexels"] = tileMasks.BackgroundTexels,
-                ["statsTexels"] = tileMasks.Stats.Count(v => v > 0.5f),
-            });
-        }
-        ToneStats statsOut;
-        try
-        {
-            statsOut = result.Compute();
-        }
-        catch (InvalidOperationException e)
-        {
-            throw new JobException($"{TypeName}: the result's statistics: {e.Message}", e);
         }
 
+        Produced? produced = null;
+        var tried = new List<(Attempt Attempt, IReadOnlyList<ToneSeamResult> Seams)>();
+        foreach (var attempt in attempts)
+        {
+            var run = Produce(attempt);
+            tried.Add((attempt, run.Seams));
+            if (run.Seams.All(s => s.Passed) || seamCheckMode == "warn")
+            {
+                produced = run;
+                break;
+            }
+        }
+        if (produced is null)
+        {
+            throw new JobException($"{TypeName}: every attempt makes an inter-tile seam worse than the new set by more than dE {ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture)} " +
+                $"(SPEC 6.3), so nothing was written. {string.Join(" ", tried.Select(t => $"{t.Attempt.Describe()}: {string.Join("; ", t.Seams.Where(s => s.Measured).Select(s => s.Describe()))}."))} " +
+                "Try a lower strength.");
+        }
+        var final = produced.Attempt;
+        var warned = !produced.Seams.All(s => s.Passed);
+        if (warned)
+        {
+            notes.Add($"WARNING (seamCheck warn): {string.Join(" and ", produced.Seams.Where(s => !s.Passed).Select(s => s.Name))} is worse than the new set by more than " +
+                $"dE {ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture)} (SPEC 6.3); written as asked. The default, seamCheck fallback, would not have written this.");
+        }
+        if (tried.Count > 1)
+        {
+            notes.Add($"Seam check (SPEC 6.3): {tried[0].Attempt.Describe()} made {string.Join(" and ", tried[0].Seams.Where(s => !s.Passed).Select(s => s.Name))} worse " +
+                $"than the new set by more than dE {ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture)}; the output is {final.Describe()} instead.");
+        }
+
+        var finalMix = final.Mix;
         var report = new JsonObject
         {
             ["schemaVersion"] = 1,
-            ["mode"] = mix == 0 ? "global" : mix == 1 ? "spatial" : "mix",
+            ["mode"] = ModeName(finalMix),
             ["abTransfer"] = abMode,
             ["strength"] = transformOptions.Strength,
-            ["tiles"] = tileRecords,
+            ["tiles"] = produced.TileRecords,
             ["original"] = Stats(statsO),
             ["new"] = Stats(statsN),
-            ["result"] = Stats(statsOut),
+            ["result"] = Stats(produced.Stats),
             ["meanDeltaE"] = new JsonObject
             {
                 ["newToOriginal"] = Round(ColorSpace.DeltaE76(statsN.MeanLab, statsO.MeanLab)),
-                ["resultToOriginal"] = Round(ColorSpace.DeltaE76(statsOut.MeanLab, statsO.MeanLab)),
+                ["resultToOriginal"] = Round(ColorSpace.DeltaE76(produced.Stats.MeanLab, statsO.MeanLab)),
             },
             ["transform"] = new JsonObject
             {
-                ["matrix"] = Numbers(transform.Matrix),
-                ["offset"] = Numbers(transform.Offset),
-                ["rawScales"] = Numbers(transform.RawScales),
-                ["clamped"] = new JsonArray(transform.Clamped.Select(c => (JsonNode)c).ToArray()),
+                ["matrix"] = Numbers(final.Transform.Matrix),
+                ["offset"] = Numbers(final.Transform.Offset),
+                ["rawScales"] = Numbers(final.Transform.RawScales),
+                ["clamped"] = new JsonArray(final.Transform.Clamped.Select(c => (JsonNode)c).ToArray()),
             },
             ["notes"] = new JsonArray(notes.Distinct().Select(n => (JsonNode)n).ToArray()),
         };
-        if (mix > 0)
+        if (finalMix > 0)
         {
             // Added only for the spatial mode, so a global run's report stays as T5-1 wrote it.
-            report["mix"] = mix;
+            report["mix"] = finalMix;
             report["spatialSigma"] = spatialSigma;
         }
-        foreach (var (name, bytes) in pending)
+        report["seamCheck"] = new JsonObject
+        {
+            ["maxAdded"] = ToneSeamCheck.MaxAdded,
+            ["depth"] = seamDepth,
+            ["window"] = seamWindow,
+            ["fellBack"] = tried.Count > 1,
+            ["onFailure"] = seamCheckMode,
+            ["passed"] = !warned,
+            ["seams"] = SeamRecords(produced.Seams),
+            ["attempts"] = new JsonArray(tried.Select(t => (JsonNode)new JsonObject
+            {
+                ["mode"] = ModeName(t.Attempt.Mix),
+                ["mix"] = t.Attempt.Mix,
+                ["maxScale"] = t.Attempt.MaxScale,
+                ["passed"] = t.Seams.All(s => s.Passed),
+                ["seams"] = SeamRecords(t.Seams),
+            }).ToArray()),
+        };
+
+        var log = new StringBuilder();
+        log.AppendLine(Invariant($"tone-match: {final.Describe()}, strength {transformOptions.Strength}, abTransfer {abMode}, tiles {string.Join(",", tiles)}"));
+        log.AppendLine(Invariant($"mean dE to the original: new set {ColorSpace.DeltaE76(statsN.MeanLab, statsO.MeanLab):0.00}, output {ColorSpace.DeltaE76(produced.Stats.MeanLab, statsO.MeanLab):0.00}"));
+        log.AppendLine(Invariant($"seam check (SPEC 6.3; mean dE76 across the seam, {seamDepth} texel(s) deep on each side after the first, averaged over {seamWindow} samples either way along it; the output may be worse than the new set by at most {ToneSeamCheck.MaxAdded:0.0}):"));
+        foreach (var (attempt, seams) in tried)
+        {
+            log.AppendLine($"  {attempt.Describe()}: {(seams.All(s => s.Passed) ? "passed" : warned ? "FAILED (written anyway: seamCheck warn)" : "FAILED")}");
+            foreach (var seam in seams)
+            {
+                log.AppendLine("    " + seam.Describe());
+                foreach (var part in seam.Parts)
+                    log.AppendLine(Invariant($"      {part.Label}: {part.MeanBefore:0.00} -> {part.MeanAfter:0.00} ({part.Added:+0.00;-0.00;+0.00}), {part.Samples} samples"));
+            }
+        }
+        foreach (var note in notes.Distinct())
+            log.AppendLine("note: " + note);
+
+        foreach (var (name, bytes) in produced.Pending)
             context.Output.Write(name, ".png", bytes);
         context.Output.Write("tone-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        context.Output.Write("tone-log", ".txt", new UTF8Encoding(false).GetBytes(log.ToString().Replace("\r\n", "\n")));
+
+        // One transform for every texel of every tile; nails kept; islands re-padded. Outputs are
+        // encoded here and written only once every tile, the result statistics and the seam check
+        // succeeded, so a failure leaves nothing behind.
+        Produced Produce(Attempt attempt)
+        {
+            var pending = new List<(string Name, byte[] Bytes)>();
+            var records = new JsonArray();
+            var result = new ToneSampler(statsOptions);
+            var check = new ToneSeamCheck(seamTable, tiles, seamDepth, noTable);
+            for (var k = 0; k < tiles.Count; k++)
+            {
+                var input = inputs[tiles.Count + k];
+                var loaded = Load(input, tiles[k], "new set");
+                var tileMasks = masks.For(tiles[k], loaded.Image, notes);
+                var depth = bitDepth ?? loaded.BitDepth;
+                float[][]? shift = null;
+                if (attempt.Mix > 0 && transformOptions.Strength > 0)
+                {
+                    // Spatial (SPEC 6.2): base(O) − base(N) per island, the gutter, nails and any flat
+                    // background taking no part. The original is read again here, one tile at a time.
+                    var o = Load(inputs[k], tiles[k], "original");
+                    if (!o.Image.SameSize(loaded.Image))
+                        throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {tiles[k]} tile at one size " +
+                            $"({o.Image.Width}×{o.Image.Height} and {loaded.Image.Width}×{loaded.Image.Height}); resize one first, or use mode global.");
+                    var om = masks.For(tiles[k], o.Image, notes);
+                    shift = ToneSpatial.BaseShift(o.Image, om.Regions, loaded.Image, tileMasks.Regions, ToneMasks.Scaled((float)spatialSigma, loaded.Image.Width));
+                }
+                var applyOptions = new ToneApplyOptions
+                {
+                    Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tiles[k]),
+                    SpatialShift = shift, Mix = attempt.Mix, SpatialStrength = transformOptions.Strength,
+                };
+                var output = ToneApply.Apply(loaded.Image, attempt.Transform, tileMasks.Keep, applyOptions);
+                if (tileMasks.Island is { } island && !ToneApply.IsUnchanged(attempt.Transform, applyOptions))
+                    EdgePadding.Apply(output, island);
+                result.Add(output, tileMasks.Stats);
+                if (tileMasks.Maps is { } tileMaps)
+                    check.Add(tiles[k], tileMaps, loaded.Image, Quantized(output, depth));
+                var bytes = ImageIO.EncodePng(output, depth);
+                pending.Add((input.Name + "_tone", bytes));
+                records.Add(new JsonObject
+                {
+                    ["tile"] = tiles[k],
+                    ["original"] = inputs[k].Source,
+                    ["new"] = input.Source,
+                    ["output"] = OutputRules.HashedName(input.Name + "_tone", ".png", bytes),
+                    ["width"] = loaded.Image.Width,
+                    ["height"] = loaded.Image.Height,
+                    ["bitDepth"] = depth,
+                    ["uvData"] = tileMasks.Island is not null,
+                    ["nailTexels"] = tileMasks.NailTexels,
+                    ["gutterTexels"] = tileMasks.BackgroundTexels,
+                    ["statsTexels"] = tileMasks.Stats.Count(v => v > 0.5f),
+                });
+            }
+            ToneStats statsOut;
+            try
+            {
+                statsOut = result.Compute();
+            }
+            catch (InvalidOperationException e)
+            {
+                throw new JobException($"{TypeName}: the result's statistics: {e.Message}", e);
+            }
+            return new Produced(attempt, pending, records, statsOut, check.Results());
+        }
+    }
+
+    /// <summary>One way of producing the output: the mix and the transform (and the spread cap it was fitted with).</summary>
+    private sealed record Attempt(double Mix, ToneTransform Transform, double MaxScale)
+    {
+        public string Describe() => Invariant($"mode {ModeName(Mix)}{(Mix is > 0 and < 1 ? $" (mix {Mix})" : "")}{(MaxScale == 1 && Mix == 0 ? " with the spread scales capped at 1" : "")}");
+    }
+
+    private sealed record Produced(Attempt Attempt, List<(string Name, byte[] Bytes)> Pending, JsonArray TileRecords, ToneStats Stats, IReadOnlyList<ToneSeamResult> Seams);
+
+    private static string ModeName(double mix) => mix == 0 ? "global" : mix == 1 ? "spatial" : "mix";
+
+    private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The seam table for the seam check, or null and why not: no UV set, or fewer than two figure
+    /// tiles with torso among them (the genitals tile has no UV data yet, O7).
+    /// </summary>
+    private static (SeamTable? Table, string? Why) SeamTableFor(UvMapSource? source, List<string> tiles, Dictionary<string, int> widths, string? cacheFolder)
+    {
+        if (source is null)
+            return (null, "no UV set (withoutUvSet), so there is no seam table");
+        var figureTiles = tiles.Where(t => VamTileTable.Default[t].Mesh == VamTile.FigureMesh).ToList();
+        if (!figureTiles.Contains("torso") || figureTiles.Count < 2)
+            return (null, "the job has fewer than two tiles with UV data, so no seam between them can be measured");
+        var resolution = figureTiles.Max(t => widths[t]);
+        try
+        {
+            return (cacheFolder is null
+                ? SeamTableBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default, resolution)
+                : new SeamTableCache(cacheFolder).GetOrBuild(source, VamTileTable.Default, resolution), null);
+        }
+        catch (Daz.DsfFormatException e)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+    }
+
+    private static JsonArray SeamRecords(IReadOnlyList<ToneSeamResult> seams) => new(seams.Select(s => (JsonNode)(s.Measured
+        ? new JsonObject
+        {
+            ["name"] = s.Name,
+            ["samples"] = s.Samples,
+            ["meanBefore"] = Round(s.MeanBefore),
+            ["meanAfter"] = Round(s.MeanAfter),
+            ["added"] = Round(s.Added),
+            ["passed"] = s.Passed,
+            ["parts"] = new JsonArray(s.Parts.Select(p => (JsonNode)new JsonObject
+            {
+                ["label"] = p.Label,
+                ["samples"] = p.Samples,
+                ["meanBefore"] = Round(p.MeanBefore),
+                ["meanAfter"] = Round(p.MeanAfter),
+            }).ToArray()),
+        }
+        : new JsonObject { ["name"] = s.Name, ["notMeasured"] = s.NotMeasured })).ToArray());
+
+    /// <summary>The image as it will be written: each colour channel quantized to the output bit depth.</summary>
+    private static PlanarImage Quantized(PlanarImage image, int bitDepth)
+    {
+        var copy = image.Clone();
+        for (var c = 0; c < Math.Min(3, copy.Channels); c++)
+        {
+            var plane = copy[c];
+            for (var i = 0; i < plane.Length; i++)
+                plane[i] = bitDepth == 16 ? ImageIO.Quantize16(plane[i]) / 65535f : ImageIO.Quantize8(plane[i]) / 255f;
+        }
+        return copy;
     }
 
     /// <summary>
@@ -343,7 +532,7 @@ public sealed class ToneMatchJob : IJobHandler
     /// <c>Regions</c> is the spatial mode's region map: the island id, or −1 on the gutter, nail
     /// surfaces and a flat background (one region for a tile without UV data).
     /// </summary>
-    private sealed record TileMasks(int[]? Island, float[]? Keep, float[] Stats, int NailTexels, int BackgroundTexels, int[] Regions);
+    private sealed record TileMasks(int[]? Island, float[]? Keep, float[] Stats, int NailTexels, int BackgroundTexels, int[] Regions, UvTileMaps? Maps = null);
 
     /// <summary>
     /// Builds each tile's masks: from the UV set once per tile and resolution, or, for a tile without
@@ -394,7 +583,7 @@ public sealed class ToneMatchJob : IJobHandler
             var islandRegions = new int[w * h];
             for (var i = 0; i < islandRegions.Length; i++)
                 islandRegions[i] = kept[i] > 0.5f ? -1 : maps.Island[i];
-            var masks = new TileMasks(maps.Island, keep, stats, kept.Count(v => v > 0.5f), maps.Island.Count(i => i < 0), islandRegions);
+            var masks = new TileMasks(maps.Island, keep, stats, kept.Count(v => v > 0.5f), maps.Island.Count(i => i < 0), islandRegions, maps);
             _built[(tile, w, h)] = masks;
             return masks;
         }
