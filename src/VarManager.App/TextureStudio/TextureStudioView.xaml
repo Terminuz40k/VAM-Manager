@@ -117,7 +117,7 @@
 
                     <DockPanel Margin="0,14,0,6">
                         <Button DockPanel.Dock="Right" Padding="12,5" Content="Save job.json" Command="{Binding SaveJobCommand}"
-                                ToolTip="Saves the job in the staging folder, to run with vmtex until running it here comes (T9-4)." />
+                                ToolTip="Saves the job in the staging folder, for running it outside the app with vmtex run. Run does the same here." />
                         <TextBlock Text="Job" Style="{StaticResource StudioHeading}" VerticalAlignment="Center" />
                     </DockPanel>
                     <TextBox Text="{Binding JobJson, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
@@ -128,6 +128,39 @@
                     <TextBlock Text="The job is built once everything above is there." Style="{StaticResource SecondaryText}"
                                Visibility="{Binding CanBuild, Converter={StaticResource InverseBoolToVisibility}}" />
                     <TextBlock Margin="0,6,0,0" Text="{Binding Notice}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                </StackPanel>
+
+                <!-- Run (T9-4): runs the job here, with progress and cancel; a run that doesn't finish keeps nothing. -->
+                <StackPanel Margin="0,16,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Padding="20,5" Content="Run" Style="{DynamicResource AccentButtonStyle}" Command="{Binding RunCommand}"
+                                AutomationProperties.AutomationId="RunJob"
+                                ToolTip="Runs the job. The results go to the staging folder in VarManagerData; nothing goes into VaM." />
+                        <Button Margin="8,0,0,0" Padding="12,5" Content="Cancel" Command="{Binding CancelCommand}"
+                                AutomationProperties.AutomationId="CancelJob"
+                                ToolTip="Stops the job. Nothing it wrote is kept."
+                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Margin="8,0,0,0" Padding="12,5" Content="Open folder" Command="{Binding OpenFolderCommand}"
+                                ToolTip="Opens the folder the last run wrote to." />
+                    </StackPanel>
+                    <ProgressBar Margin="0,10,0,0" Height="4" Width="460" HorizontalAlignment="Left"
+                                 IsIndeterminate="{Binding IsProgressIndeterminate, Mode=OneWay}" Value="{Binding RunPercent, Mode=OneWay}" Maximum="100"
+                                 AutomationProperties.Name="Run progress"
+                                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock x:Name="RunStatus" Margin="0,6,0,0" Text="{Binding RunStatus}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                               AutomationProperties.AutomationId="RunStatus"
+                               Visibility="{Binding HasRunStatus, Converter={StaticResource BoolToVisibility}}" />
+                    <StackPanel Margin="0,10,0,0" Visibility="{Binding HasRunOutputs, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Results" Style="{StaticResource StudioHeading}" Margin="0,0,0,6" />
+                        <ItemsControl ItemsSource="{Binding RunOutputs}" Focusable="False" AutomationProperties.Name="Results">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type studio:StudioOutputRow}">
+                                    <TextBlock Margin="0,1" Text="{Binding Name}" ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel Margin="0,16,0,0">
@@ -143,7 +176,53 @@
                         </Grid>
                     </Border>
                 </StackPanel>
+
+                <!-- History (T9-4): this tab's runs for the look (Convert: the skin folder), newest first. -->
+                <StackPanel Margin="0,16,0,0">
+                    <TextBlock Text="History" Style="{StaticResource StudioHeading}" Margin="0,4,0,6" />
+                    <TextBlock Text="Runs of this tool for this look are listed here." Style="{StaticResource SecondaryText}"
+                               Visibility="{Binding HasHistory, Converter={StaticResource InverseBoolToVisibility}}" />
+                    <ItemsControl ItemsSource="{Binding History}" Focusable="False" AutomationProperties.Name="History"
+                                  Visibility="{Binding HasHistory, Converter={StaticResource BoolToVisibility}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type studio:StudioHistoryItem}">
+                                <Border Margin="0,0,0,6" Padding="10,6" CornerRadius="6" BorderThickness="1"
+                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Margin="8,0,0,0" Padding="10,4" Content="Re-run" Command="{Binding RerunCommand}"
+                                                    ToolTip="Runs exactly this job again (the same job.json)." />
+                                            <Button Margin="8,0,0,0" Padding="10,4" Content="Open outputs" Command="{Binding OpenOutputsCommand}"
+                                                    ToolTip="{Binding Run.OutputFolder}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                                                <Run Text="{Binding When, Mode=OneWay}" /><Run Text="   " /><Run Text="{Binding What, Mode=OneWay}" FontWeight="SemiBold" />
+                                            </TextBlock>
+                                            <TextBlock x:Name="Result" Text="{Binding ResultText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding HasNewer, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="{Binding NewerText}" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                <Button Margin="8,0,0,0" Padding="10,2" Content="Re-run with newer package" Command="{Binding RerunNewerCommand}"
+                                                        ToolTip="Runs the same job on the newest version of the package; it writes to its own folder." />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                                        <Setter TargetName="Result" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding RunFailed}" Value="True">
+                    <Setter TargetName="RunStatus" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type studio:BodySwapTabViewModel}">

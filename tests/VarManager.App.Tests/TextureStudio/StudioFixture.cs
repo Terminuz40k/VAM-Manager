@@ -8,6 +8,7 @@ using VarManager.Core.User;
 using VarManager.Fixtures;
 using VarManager.Textures.Daz;
 using VarManager.Textures.Imaging;
+using VarManager.Textures.Jobs;
 using VarManager.Textures.Uv;
 
 namespace VarManager.App.Tests.TextureStudio;
@@ -25,19 +26,16 @@ internal sealed class StudioFixture : IDisposable
 
     /// <param name="dazRoot">The DAZ folder to scan; null builds the synthetic one.</param>
     /// <param name="faceDiffuse">The look's face diffuse PNG for a tile size; a plain skin tile when null.</param>
-    public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null)
+    /// <param name="registry">The job types the studio runs (T9-4); the real ones when null.</param>
+    public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null, JobRegistry? registry = null)
     {
         Data = Directory.CreateDirectory(_temp.Combine("VarManagerData")).FullName;
         var addon = Directory.CreateDirectory(_temp.Combine("VaM", "AddonPackages")).FullName;
+        _addon = addon;
+        _size = size;
+        _faceDiffuse = faceDiffuse;
 
-        var look = new VarBuilder("Kestrel", "Hana", 1);
-        var lookSlots = new Dictionary<string, string>();
-        foreach (var (zone, seed) in new[] { ("face", 1), ("torso", 2), ("limbs", 3), ("genitals", 4) })
-            lookSlots[zone + "DiffuseUrl"] = Add(look, $"{zone}D.png", zone == "face" && faceDiffuse is not null ? faceDiffuse(size) : Skin(size, 0.86f, 0.68f, 0.58f, seed));
-        lookSlots["faceNormalUrl"] = Add(look, "faceN.png", FlatNormal(size));
-        lookSlots["faceSpecularUrl"] = Add(look, "faceS.png", Grey(size, 0.4f));
-        lookSlots["faceGlossUrl"] = Add(look, "faceG.png", Grey(size, 0.6f));
-        look.AddTexturedPreset("Hana", lookSlots, character: "Female 1").Build(addon);
+        BuildLook(1);
 
         var body = new VarBuilder("Moss", "Tan", 1);
         var bodySlots = new Dictionary<string, string>();
@@ -55,13 +53,14 @@ internal sealed class StudioFixture : IDisposable
 
         Index = new LibraryScanner().FullScan(new ScanLocations(addon, null, null)).Index!;
         Sets = TextureSetCatalog.Build(Index, null, null);
+
         User = new UserStore(Data);
         User.Load();
 
         DazRoot = dazRoot ?? SyntheticDaz.Write(_temp.Combine("DAZ"));
         Daz = DazLibraryScanner.Scan(DazRoot);
         Paths = TextureStudioPaths.ForDataFolder(Data);
-        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, work: StudioWork.Inline);
+        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, work: StudioWork.Inline, registry: registry);
         Studio.SetDazScan(Daz);
         // Inline work: the reload and every tab refresh finish before the call returns.
         Studio.ReloadAsync().GetAwaiter().GetResult();
@@ -69,9 +68,9 @@ internal sealed class StudioFixture : IDisposable
 
     public string Data { get; }
 
-    public PackageIndex Index { get; }
+    public PackageIndex Index { get; private set; }
 
-    public IReadOnlyList<TextureSetEntry> Sets { get; }
+    public IReadOnlyList<TextureSetEntry> Sets { get; private set; }
 
     public UserStore User { get; }
 
@@ -93,6 +92,34 @@ internal sealed class StudioFixture : IDisposable
     }
 
     public void Dispose() => _temp.Dispose();
+
+    private readonly string _addon;
+    private readonly int _size;
+    private readonly Func<int, byte[]>? _faceDiffuse;
+
+    /// <summary>
+    /// A package update (T9-4): adds version <paramref name="version"/> of the look's package next to
+    /// the others, scans again and reloads the studio's sets.
+    /// </summary>
+    public void UpdateLook(int version)
+    {
+        BuildLook(version);
+        Index = new LibraryScanner().FullScan(new ScanLocations(_addon, null, null)).Index!;
+        Sets = TextureSetCatalog.Build(Index, null, null);
+        Studio.ReloadAsync().GetAwaiter().GetResult();
+    }
+
+    private void BuildLook(int version)
+    {
+        var look = new VarBuilder("Kestrel", "Hana", version);
+        var lookSlots = new Dictionary<string, string>();
+        foreach (var (zone, seed) in new[] { ("face", 1), ("torso", 2), ("limbs", 3), ("genitals", 4) })
+            lookSlots[zone + "DiffuseUrl"] = Add(look, $"{zone}D.png", zone == "face" && _faceDiffuse is not null ? _faceDiffuse(_size) : Skin(_size, 0.86f, 0.68f, 0.58f, seed + version - 1));
+        lookSlots["faceNormalUrl"] = Add(look, "faceN.png", FlatNormal(_size));
+        lookSlots["faceSpecularUrl"] = Add(look, "faceS.png", Grey(_size, 0.4f));
+        lookSlots["faceGlossUrl"] = Add(look, "faceG.png", Grey(_size, 0.6f));
+        look.AddTexturedPreset("Hana", lookSlots, character: "Female 1").Build(_addon);
+    }
 
     private static string Add(VarBuilder builder, string name, byte[] png)
     {

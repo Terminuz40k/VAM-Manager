@@ -54,17 +54,30 @@ public static class OutputRules
 /// </summary>
 public sealed class JobOutputWriter
 {
-    private readonly List<JobOutputFile> _files;
+    private readonly RunState _run;
 
-    internal JobOutputWriter(string folder)
-        : this(folder, [])
+    internal JobOutputWriter(string folder, IProgress<JobProgress>? progress = null, CancellationToken cancellation = default)
+        : this(folder, new RunState(progress, cancellation))
     {
     }
 
-    private JobOutputWriter(string folder, List<JobOutputFile> files)
+    private JobOutputWriter(string folder, RunState run)
     {
         Folder = Path.GetFullPath(folder);
-        _files = files;
+        _run = run;
+    }
+
+    /// <summary>What a writer and its subfolder writers share during one run.</summary>
+    private sealed class RunState(IProgress<JobProgress>? progress, CancellationToken cancellation)
+    {
+        public List<JobOutputFile> Files { get; } = [];
+
+        /// <summary>Folders this run created, in the order it created them.</summary>
+        public List<string> CreatedFolders { get; } = [];
+
+        public IProgress<JobProgress>? Progress { get; } = progress;
+
+        public CancellationToken Cancellation { get; } = cancellation;
     }
 
     /// <summary>
@@ -80,13 +93,13 @@ public sealed class JobOutputWriter
         if (segments.Any(s => s.Length == 0 || s is "." or ".." || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || s.EndsWith(".var", StringComparison.OrdinalIgnoreCase)))
             throw new JobException($"\"{relativeFolder}\" can't be an output folder.");
-        return new JobOutputWriter(Path.Combine([Folder, .. segments]), _files);
+        return new JobOutputWriter(Path.Combine([Folder, .. segments]), _run);
     }
 
     public string Folder { get; }
 
     /// <summary>Everything written or found identical so far, in order.</summary>
-    public IReadOnlyList<JobOutputFile> Files => _files;
+    public IReadOnlyList<JobOutputFile> Files => _run.Files;
 
     /// <summary>Encodes a lossless PNG (8- or 16-bit) and writes it as <c>&lt;name&gt;_&lt;hash&gt;.png</c>.</summary>
     public JobOutputFile WritePng(string name, PlanarImage image, int bitDepth = 8) =>
@@ -101,6 +114,7 @@ public sealed class JobOutputWriter
             throw new JobException($"\"{extension}\" isn't a file extension.");
         if (extension.Equals(".var", StringComparison.OrdinalIgnoreCase))
             throw new JobRefusedException("Won't write a .var (texture rule 1).");
+        _run.Cancellation.ThrowIfCancellationRequested();
 
         var path = Path.Combine(Folder, OutputRules.HashedName(name, extension, bytes));
         JobOutputFile result;
@@ -112,7 +126,8 @@ public sealed class JobOutputWriter
         }
         else
         {
-            Directory.CreateDirectory(Folder);
+            _run.Progress?.Report(new JobProgress($"Writing {Path.GetFileName(path)}"));
+            CreateFolder();
             var temp = path + ".tmp";
             try
             {
@@ -126,7 +141,55 @@ public sealed class JobOutputWriter
             }
             result = new JobOutputFile(path, Written: true);
         }
-        _files.Add(result);
+        _run.Files.Add(result);
         return result;
+    }
+
+    /// <summary>Creates <see cref="Folder"/>, noting each folder that wasn't there, so a run that stops can remove them.</summary>
+    private void CreateFolder()
+    {
+        var missing = new List<string>();
+        for (var folder = Folder; !string.IsNullOrEmpty(folder) && !Directory.Exists(folder); folder = Path.GetDirectoryName(folder))
+            missing.Add(folder);
+        Directory.CreateDirectory(Folder);
+        missing.Reverse();
+        foreach (var folder in missing)
+        {
+            if (!_run.CreatedFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+                _run.CreatedFolders.Add(folder);
+        }
+    }
+
+    /// <summary>
+    /// After a run that didn't finish (T9-4): deletes every file this run wrote and every folder it
+    /// created that is empty now, deepest first. Files that were there before (identical, not written)
+    /// stay. Best effort: a file that can't be deleted is left, and the run's own error still stands.
+    /// </summary>
+    internal void RemoveWritten()
+    {
+        foreach (var file in _run.Files.Where(f => f.Written))
+        {
+            try
+            {
+                File.Delete(file.Path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        _run.Files.Clear();
+        for (var i = _run.CreatedFolders.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                var folder = _run.CreatedFolders[i];
+                if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                    Directory.Delete(folder);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        _run.CreatedFolders.Clear();
     }
 }

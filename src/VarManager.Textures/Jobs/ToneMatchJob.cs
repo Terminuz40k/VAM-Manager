@@ -183,6 +183,7 @@ public sealed class ToneMatchJob : IJobHandler
         var newMasks = new Dictionary<string, TileMasks>();
         for (var k = 0; k < tiles.Count; k++)
         {
+            context.Report($"Measuring the {tiles[k]} tone");
             var o = Load(inputs[k], tiles[k], "original");
             var om = masks.For(tiles[k], o.Image, notes);
             original.Add(o.Image, om.Stats);

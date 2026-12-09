@@ -22,10 +22,12 @@ public sealed class TextureStudioPaths
     /// <summary>The cache folder's name inside VarManagerData (UV maps, masks, correspondences; safe to delete).</summary>
     public const string CacheFolderName = "TextureCache";
 
-    public TextureStudioPaths(TextureOutputRoots roots, string cacheFolder)
+    /// <param name="historyFile">The job history (T9-4); <c>studiohistory.json</c> next to the staging folder when null.</param>
+    public TextureStudioPaths(TextureOutputRoots roots, string cacheFolder, string? historyFile = null)
     {
         Roots = roots;
         CacheFolder = Path.GetFullPath(cacheFolder);
+        HistoryFile = Path.GetFullPath(historyFile ?? Path.Combine(Path.GetDirectoryName(roots.Staging)!, StudioHistory.FileName));
     }
 
     /// <summary>The paths for a VarManagerData folder.</summary>
@@ -41,6 +43,9 @@ public sealed class TextureStudioPaths
     public string JobsFolder => Path.Combine(StudioFolder, "jobs");
 
     public string CacheFolder { get; }
+
+    /// <summary>The job history file (T9-4): <c>VarManagerData\studiohistory.json</c>.</summary>
+    public string HistoryFile { get; }
 }
 
 /// <summary>
@@ -76,7 +81,8 @@ public class StudioWork
 /// The Texture Studio screen (T9-1, docs/phase2/SPEC.md): a look picker, a body set picker (favorites
 /// first, from the T8-1 texture set index) and the tabs Body swap, Cleanup, Brows and Convert. Each tab
 /// builds a job.json from the pickers and its options; the jobs are the Phase 2 job types, so the UI
-/// only builds job files (SPEC 2). Running them with progress and history is T9-4.
+/// only builds job files (SPEC 2). Each tab runs its job here too, with progress, cancel and a
+/// history per look (T9-4, <see cref="StudioRunner"/>).
 /// </summary>
 public sealed class TextureStudioSectionViewModel : SectionViewModel
 {
@@ -93,18 +99,21 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <param name="buildCatalog">The texture sets now (<see cref="TextureSetCatalog.Build"/> over the index and your own content).</param>
     /// <param name="pickFolder">Opens a folder dialog (Convert's skin folder); null in tests.</param>
     /// <param name="work">Where disk work runs; <see cref="StudioWork.Background"/> when null.</param>
+    /// <param name="registry">The job types runs use (T9-4); vmtex's own (<see cref="JobRegistry.CreateDefault"/>) when null.</param>
     public TextureStudioSectionViewModel(
         Func<IReadOnlyList<TextureSetEntry>> buildCatalog,
         UserStore user,
         Func<TextureSetEntry, CancellationToken, Task<ImageSource?>> loadThumbnail,
         TextureStudioPaths paths,
         Func<string?, string?>? pickFolder = null,
-        StudioWork? work = null)
+        StudioWork? work = null,
+        JobRegistry? registry = null)
         : base(SectionKey, "Texture Studio", "")
     {
         _buildCatalog = buildCatalog;
         Work = work ?? StudioWork.Background;
         Paths = paths;
+        Runs = new StudioRunner(paths, registry);
         // A look is the character whose face is kept: a preset or a scene's Person. A body set can be any set.
         Looks = new TextureSetPickerViewModel(() => _sets.Where(s => s.Kind != TextureSetKind.Folder).ToList(), user, loadThumbnail);
         BodySets = new TextureSetPickerViewModel(() => _sets, user, loadThumbnail);
@@ -121,6 +130,12 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     }
 
     public TextureStudioPaths Paths { get; }
+
+    /// <summary>Runs the tabs' jobs and keeps their history (T9-4).</summary>
+    public StudioRunner Runs { get; }
+
+    /// <summary>The texture sets the pickers list now (for the history's newer-package check).</summary>
+    internal IReadOnlyList<TextureSetEntry> Sets => _sets;
 
     /// <summary>Runs the catalog build and the tabs' disk work off the UI thread.</summary>
     public StudioWork Work { get; }

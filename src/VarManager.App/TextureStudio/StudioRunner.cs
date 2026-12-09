@@ -1,0 +1,182 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Input;
+using VarManager.App.Mvvm;
+using VarManager.Core.Packages;
+using VarManager.Core.Shared;
+using VarManager.Core.TextureSets;
+using VarManager.Textures.Jobs;
+
+namespace VarManager.App.TextureStudio;
+
+/// <summary>
+/// Runs the Texture Studio's jobs (T9-4) and keeps their history. A job runs in-process through the
+/// same runner as <c>vmtex run</c> (<see cref="JobRunner"/>), after the output roots check (texture
+/// rule 2), on the thread pool. One job runs at a time: they can use several GB at 4096 px.
+/// </summary>
+public sealed class StudioRunner
+{
+    private readonly TextureStudioPaths _paths;
+    private readonly JobRegistry? _registry;
+    private StudioHistory? _history;
+    private bool _isBusy;
+
+    public StudioRunner(TextureStudioPaths paths, JobRegistry? registry = null)
+    {
+        _paths = paths;
+        _registry = registry;
+    }
+
+    /// <summary>True while a tab's job runs; the other tabs' Run buttons wait.</summary>
+    public bool IsBusy
+    {
+        get => _isBusy;
+        internal set
+        {
+            if (_isBusy == value)
+                return;
+            _isBusy = value;
+            BusyChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    internal event EventHandler? BusyChanged;
+
+    /// <summary>Opens a folder in Explorer; tests replace it.</summary>
+    public Action<string> OpenFolder { get; set; } = ShowFolder;
+
+    /// <summary>The run history, loaded from <c>studiohistory.json</c> on first use.</summary>
+    public StudioHistory History
+    {
+        get
+        {
+            if (_history is null)
+            {
+                _history = new StudioHistory(_paths.HistoryFile);
+                _history.Load();
+            }
+            return _history;
+        }
+    }
+
+    /// <summary>Runs a job off the UI thread: the output roots check, then <see cref="JobRunner"/> with progress and cancel.</summary>
+    internal Task<JobResult> RunAsync(JobFile job, IProgress<JobProgress> progress, CancellationToken cancellation) =>
+        Task.Run(() => _paths.Roots.Run(job, _paths.Roots.Staging, _registry, progress, cancellation), cancellation);
+
+    private static void ShowFolder(string folder)
+    {
+        try
+        {
+            // Opening a window, not a file action.
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+}
+
+/// <summary>
+/// Reports progress on the thread that made it (the UI thread in the app), or at once when that thread
+/// has no synchronization context (tests). Unlike <see cref="Progress{T}"/> it never hops to the thread
+/// pool, so a report can't arrive after the run has ended.
+/// </summary>
+internal sealed class UiProgress<T>(Action<T> handler) : IProgress<T>
+{
+    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
+
+    public void Report(T value)
+    {
+        if (_context is null)
+            handler(value);
+        else
+            _context.Post(_ => handler(value), null);
+    }
+}
+
+/// <summary>One file a run wrote, as the results list shows it.</summary>
+public sealed record StudioOutputRow(string Name, string Path);
+
+/// <summary>
+/// One run in a tab's history list (T9-4): when, what, how it ended, with Re-run (the same job.json),
+/// Open outputs, and Re-run with a newer package when the library has a newer version of one of the
+/// job's input packages.
+/// </summary>
+public sealed class StudioHistoryItem
+{
+    internal StudioHistoryItem(StudioRun run, StudioTabViewModel tab, IReadOnlyDictionary<string, (string Path, string FullName)> newer)
+    {
+        Run = run;
+        var newerInputs = NewerInputs(run.Job, newer);
+        NewerJob = newerInputs.Job;
+        NewerText = newerInputs.Text;
+        RerunCommand = new RelayCommand(() => _ = tab.RerunAsync(this), () => tab.CanRunNow);
+        RerunNewerCommand = new RelayCommand(() => _ = tab.RerunAsync(this, newer: true), () => NewerJob is not null && tab.CanRunNow);
+        OpenOutputsCommand = new RelayCommand(() => tab.OpenOutputs(this), () => Directory.Exists(run.OutputFolder));
+    }
+
+    public StudioRun Run { get; }
+
+    public string When => Run.Started.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+
+    public string What => Run.JobType;
+
+    public string ResultText => Run.Result switch
+    {
+        StudioRunResults.Done => Run.Outputs.Count == 1 ? "Done, 1 file" : $"Done, {Run.Outputs.Count} files",
+        StudioRunResults.Cancelled => "Cancelled, nothing kept",
+        StudioRunResults.Failed => "Failed: " + Run.Message,
+        _ => Run.Result,
+    };
+
+    public bool IsFailed => Run.Result == StudioRunResults.Failed;
+
+    /// <summary>The job with its package inputs moved to the newest versions in the library, or null when none is newer.</summary>
+    public JobFile? NewerJob { get; }
+
+    /// <summary>"Newer package: Kestrel.Hana.2", or null.</summary>
+    public string? NewerText { get; }
+
+    public bool HasNewer => NewerJob is not null;
+
+    public ICommand RerunCommand { get; }
+
+    public ICommand RerunNewerCommand { get; }
+
+    public ICommand OpenOutputsCommand { get; }
+
+    /// <summary>
+    /// Moves every input of the form <c>C:\…\Creator.Package.12.var:/entry</c> whose package has a newer
+    /// version in <paramref name="newer"/> (package id → newest .var path) to that version, same entry.
+    /// </summary>
+    private static (JobFile? Job, string? Text) NewerInputs(string jobText, IReadOnlyDictionary<string, (string Path, string FullName)> newer)
+    {
+        if (newer.Count == 0)
+            return (null, null);
+        JobFile job;
+        try
+        {
+            job = JobFile.Parse(jobText);
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or JobException or NotSupportedException or InvalidOperationException)
+        {
+            return (null, null);
+        }
+        var names = new List<string>();
+        var changed = false;
+        for (var i = 0; i < job.Inputs.Count; i++)
+        {
+            if (!PackageEntryReader.TryParse(job.Inputs[i], out var parsed) || parsed!.VarPath is null
+                || !PackageName.TryParseFileName(parsed.VarPath, out var name, out _)
+                || !newer.TryGetValue(name.PackageId, out var latest)
+                || !PackageName.TryParseFileName(latest.Path, out var latestName, out _)
+                || latestName.Version <= name.Version)
+                continue;
+            job.Inputs[i] = (parsed with { VarPath = latest.Path }).ToString();
+            changed = true;
+            if (!names.Contains(latest.FullName, StringComparer.OrdinalIgnoreCase))
+                names.Add(latest.FullName);
+        }
+        return changed ? (job, (names.Count == 1 ? "Newer package: " : "Newer packages: ") + string.Join(", ", names)) : (null, null);
+    }
+}

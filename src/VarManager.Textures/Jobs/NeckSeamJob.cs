@@ -119,7 +119,9 @@ public sealed class NeckSeamJob : IJobHandler
         if (cacheFolder is not null)
             OutputRules.CheckFolder(cacheFolder, inputs.SelectMany(i => i.ProtectedFolders));
 
+        context.Report("Reading the maps");
         var loaded = images.Select(i => (Input: i, Loaded: i.LoadImage())).ToList();
+        context.Report("Leveling the neck seam");
         var resolution = loaded[0].Loaded.Image.Width;
         foreach (var (input, image) in loaded)
         {
