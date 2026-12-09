@@ -441,6 +441,7 @@ public class ToneSeamCheckTests : IDisposable
         Assert.Equal("spatial", stitched.Report["mode"]!.GetValue<string>());
         Assert.False(stitched.Report["seamCheck"]!["fellBack"]!.GetValue<bool>());
         Assert.Equal("stitch", stitched.Report["spatialSeams"]!.GetValue<string>());
+        Assert.True(stitched.Report["spatialSeamsBuilt"]!.GetValue<bool>());
         Assert.Equal("island", island.Report["spatialSeams"]!.GetValue<string>());
         Assert.Contains("spatialSeams stitch (T5-4)", stitched.Log);
 

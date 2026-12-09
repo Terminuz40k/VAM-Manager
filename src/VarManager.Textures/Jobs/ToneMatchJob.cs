@@ -219,6 +219,8 @@ public sealed class ToneMatchJob : IJobHandler
         // a time, before any output is made.
         ToneSeamStitch? stitch = null;
         var stitchIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (mix > 0 && transformOptions.Strength == 0 && spatialSeams == "stitch")
+            notes.Add("spatialSeams stitch: not built at strength 0 (nothing is edited).");
         if (mix > 0 && transformOptions.Strength > 0 && spatialSeams == "stitch")
         {
             var stitched = tiles.Where(t => newMasks[t].Maps is not null).ToList();
@@ -336,7 +338,9 @@ public sealed class ToneMatchJob : IJobHandler
             // Added only for the spatial mode, so a global run's report stays as T5-1 wrote it.
             report["mix"] = finalMix;
             report["spatialSigma"] = spatialSigma;
-            report["spatialSeams"] = stitch is null ? "island" : "stitch";
+            // As asked; spatialSeamsBuilt says whether the stitch ran (not without a seam table, or at strength 0).
+            report["spatialSeams"] = spatialSeams;
+            report["spatialSeamsBuilt"] = stitch is not null;
         }
         report["seamCheck"] = new JsonObject
         {

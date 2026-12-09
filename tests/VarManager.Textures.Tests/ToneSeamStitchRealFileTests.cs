@@ -131,6 +131,7 @@ public class ToneSeamStitchRealFileTests(ITestOutputHelper output)
                 output.WriteLine(F($"{name}: mean {seam["added"]!.GetValue<double>():+0.000;-0.000}, P90 {seam["addedP90"]!.GetValue<double>():+0.000;-0.000}, ") +
                     string.Join(", ", parts.Select(p => F($"{p.Label} {p.Added:+0.000;-0.000}"))));
                 Assert.Equal(seams, report["spatialSeams"]!.GetValue<string>());
+                Assert.Equal(seams == "stitch", report["spatialSeamsBuilt"]!.GetValue<bool>());
                 if (seams == "stitch")
                 {
                     // T5-4: spatial as asked, every gate of T5-3 passed, no shoulder part above 0.5.

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using VarManager.Textures.Color;
+using VarManager.Textures.Filters;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Tone;
@@ -44,7 +45,7 @@ public class ToneSeamStitchTests(ITestOutputHelper output) : IDisposable
         image[2][i] = Q(b);
     }
 
-    private static Fixture Make(Layout layout, int seed = 1, (float R, float G, float B)? gutter = null)
+    private static Fixture Make(Layout layout, int seed = 1, (float R, float G, float B)? gutter = null, float sigma = Sigma)
     {
         var sizeB = layout == Layout.TwiceDensity ? 128 : 64;
         var sameTile = layout == Layout.SameTile;
@@ -82,8 +83,8 @@ public class ToneSeamStitchTests(ITestOutputHelper output) : IDisposable
                 regionsB[y * sizeB + x] = regionB;
 
         var tiles = sameTile
-            ? new[] { new ToneStitchTile("a", 64, 64, regionsA, Sigma) }
-            : [new ToneStitchTile("a", 64, 64, regionsA, Sigma), new ToneStitchTile("b", sizeB, sizeB, regionsB, Sigma * sizeB / 64)];
+            ? new[] { new ToneStitchTile("a", 64, 64, regionsA, sigma) }
+            : [new ToneStitchTile("a", 64, 64, regionsA, sigma), new ToneStitchTile("b", sizeB, sizeB, regionsB, sigma * sizeB / 64)];
         var tileB = sameTile ? 0 : 1;
         var samples = new List<ToneStitchSample>();
         for (var k = 0; k <= 48; k++)
@@ -251,6 +252,106 @@ public class ToneSeamStitchTests(ITestOutputHelper output) : IDisposable
                     Assert.Equal(lab[c][i], blurred[c][i]);
     }
 
+    /// <summary>
+    /// The L shift next to the seam on each side, against what the surface gradient puts there: a
+    /// whole disc over a linear ramp averages to the ramp's value at its centre, so the stitched shift
+    /// at a texel is 3 + gradient × its surface coordinate (O − N = 58 − 55 + gradient × s). Mean over
+    /// the seam columns and rows 20..43 (the same stretch on B), A side and B side.
+    /// </summary>
+    private static (double A, double B) ErrorAtSeam(Fixture f, float[][][] shifts)
+    {
+        double a = 0, b = 0;
+        int na = 0, nb = 0;
+        for (var y = 20; y < 44; y++)
+        {
+            foreach (var x in f.SeamColumnsA)
+            {
+                a += shifts[0][0][y * 64 + x] - (3 + Gradient * (x + 0.5));
+                na++;
+            }
+        }
+        var tileB = f.Tiles[f.TileB];
+        for (var y = (int)(20 * f.ScaleB); y < (int)(44 * f.ScaleB); y++)
+        {
+            foreach (var x in f.SeamColumnsB)
+            {
+                b += shifts[f.TileB][0][y * tileB.Width + x] - (3 + Gradient * f.SurfaceB(x, y));
+                nb++;
+            }
+        }
+        return (a / na, b / nb);
+    }
+
+    [Theory]
+    [InlineData(Layout.Mirrored)]
+    [InlineData(Layout.TwiceDensity)]
+    [InlineData(Layout.SameTile)]
+    public void The_stitched_base_follows_the_surface_gradient_on_both_sides(Layout layout)
+    {
+        // At twice the density the other side's texels are half as far apart on the surface: carrying
+        // the apron across without the texel-size ratio would read the ramp at the wrong distance.
+        var f = Make(layout);
+        var (a, b) = ErrorAtSeam(f, Shifts(f, Stitch(f)));
+        var (ia, ib) = ErrorAtSeam(f, Shifts(f, null));
+        output.WriteLine($"{layout}: L shift at the seam minus the ramp: stitched A {a:0.000} B {b:0.000}; per island A {ia:0.000} B {ib:0.000}");
+        Assert.True(ia < -0.8 && ib > 0.8, $"{layout}: per island A {ia:0.000} B {ib:0.000}"); // control: each side bends inward
+        Assert.True(Math.Abs(a) < 0.1 && Math.Abs(b) < 0.1, $"{layout}: stitched A {a:0.000} B {b:0.000}");
+    }
+
+    [Fact]
+    public void A_wide_blur_with_a_strided_apron_equals_the_blur_of_the_uncut_surface()
+    {
+        // σ 30 lays the apron on every 2nd texel, each standing for 4. Two islands side by side on one
+        // tile, cut along x = 80 with no gutter: the apron maps each texel onto itself, so the stitched
+        // base must equal the masked blur over both islands together, as if there were no cut.
+        const int w = 160, h = 100;
+        const float sigma = 30;
+        var regions = new int[w * h];
+        var image = new PlanarImage(w, h, 3);
+        var random = new Random(5);
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = y * w + x;
+                var inside = y >= 10 && y < 90 && x >= 10 && x < 150;
+                regions[i] = !inside ? -1 : x < 80 ? 0 : 1;
+                image[0][i] = inside ? (float)(40 + 0.2 * x + 2 * (random.NextDouble() - 0.5)) : 0f;
+                image[1][i] = inside ? (float)(10 + 0.05 * y) : 0f;
+                image[2][i] = inside ? 15f : 0f;
+            }
+        }
+        var tile = new ToneStitchTile("t", w, h, regions, sigma);
+        var samples = Enumerable.Range(0, 81).Select(k => new ToneStitchSample(0, 0, 80f, 10f + k, 0, 0, 80f, 10f + k, 1)).ToArray();
+        var stitch = ToneSeamStitch.Build([tile], samples);
+        var srgb = new PlanarImage(w, h, 3);
+        for (var i = 0; i < w * h; i++)
+        {
+            var (r, g, b) = ColorSpace.LabToSrgb(new Lab(image[0][i], image[1][i], image[2][i]));
+            (srgb[0][i], srgb[1][i], srgb[2][i]) = ((float)r, (float)g, (float)b);
+        }
+        stitch.Gather(0, srgb, srgb);
+        var apron = stitch.Apron(0, original: true);
+        Assert.Equal(4f, apron.Weight);
+        var lab = ColorSpace.SrgbToLab(srgb);
+        var stitched = ToneSpatial.RegionBlur(lab, regions, sigma, apron);
+        var island = ToneSpatial.RegionBlur(lab, regions, sigma);
+        var uncut = MaskedGaussian.Blur(lab, regions.Select(r => r >= 0 ? 1f : 0f).ToArray(), sigma);
+        double worst = 0, worstIsland = 0;
+        for (var y = 30; y < 70; y++)
+        {
+            for (var x = 60; x < 100; x++)
+            {
+                var i = y * w + x;
+                worst = Math.Max(worst, Math.Abs(stitched[0][i] - uncut[0][i]));
+                worstIsland = Math.Max(worstIsland, Math.Abs(island[0][i] - uncut[0][i]));
+            }
+        }
+        output.WriteLine($"largest L difference to the uncut blur within 20 px of the cut: stitched {worst:0.000}, per island {worstIsland:0.000}");
+        Assert.True(worstIsland > 3, $"per island {worstIsland:0.000}"); // control
+        Assert.True(worst < 0.3, $"stitched {worst:0.000}");
+    }
+
     [Fact]
     public void The_stitch_is_deterministic()
     {
@@ -326,15 +427,26 @@ public class ToneSeamStitchTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact]
-    public void Without_a_seam_table_stitch_and_island_write_the_same_and_the_report_says_island()
+    public void Without_a_seam_table_stitch_and_island_write_the_same_and_the_report_says_the_stitch_was_not_built()
     {
         var (o, n) = WritePair();
         var stitch = JobRunner.Run(Job("stitch", o, n, ("mode", "spatial")), _temp.Path);
         var island = JobRunner.Run(Job("island", o, n, ("mode", "spatial"), ("spatialSeams", "island")), _temp.Path);
         Assert.Equal(File.ReadAllBytes(stitch.Files[0].Path), File.ReadAllBytes(island.Files[0].Path));
         var report = JsonNode.Parse(File.ReadAllText(stitch.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-report_")).Path))!;
-        Assert.Equal("island", report["spatialSeams"]!.GetValue<string>());
+        Assert.Equal("stitch", report["spatialSeams"]!.GetValue<string>()); // as asked (the default)
+        Assert.False(report["spatialSeamsBuilt"]!.GetValue<bool>());
         Assert.Contains(report["notes"]!.AsArray(), note => note!.GetValue<string>().StartsWith("spatialSeams stitch: no UV set"));
+        var islandReport = JsonNode.Parse(File.ReadAllText(island.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-report_")).Path))!;
+        Assert.Equal("island", islandReport["spatialSeams"]!.GetValue<string>());
+        Assert.False(islandReport["spatialSeamsBuilt"]!.GetValue<bool>());
+
+        // Strength 0 edits nothing, so the stitch isn't built either, and the report says so.
+        var zero = JobRunner.Run(Job("zero", o, n, ("mode", "spatial"), ("strength", 0)), _temp.Path);
+        var zeroReport = JsonNode.Parse(File.ReadAllText(zero.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-report_")).Path))!;
+        Assert.Equal("stitch", zeroReport["spatialSeams"]!.GetValue<string>());
+        Assert.False(zeroReport["spatialSeamsBuilt"]!.GetValue<bool>());
+        Assert.Contains(zeroReport["notes"]!.AsArray(), note => note!.GetValue<string>() == "spatialSeams stitch: not built at strength 0 (nothing is edited).");
     }
 
     [Fact]
