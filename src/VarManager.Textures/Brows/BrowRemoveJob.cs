@@ -29,7 +29,13 @@ namespace VarManager.Textures.Brows;
 /// the strands take <c>density</c>, <c>densityGamma</c>, <c>rootFeatherPx</c>, <c>rootFeatherDensity</c>,
 /// <c>poissonSpacing</c>, <c>lengthMinMm</c>, <c>lengthMaxMm</c>, <c>stepPx</c>, <c>angleJitter</c>,
 /// <c>bend</c>, <c>widthMm</c>, <c>minWidthPx</c>, <c>tipTaper</c>, <c>heightMin</c>, <c>heightMax</c>,
-/// <c>strength</c>, <c>supersample</c> and <c>downsample</c> (<see cref="BrowStrandOptions"/>); the job's seed places them.</item>
+/// <c>strength</c>, <c>supersample</c> and <c>downsample</c> (<see cref="BrowStrandOptions"/>); the job's seed places them.
+/// Two optional layers, both off (0) by default (SPEC 9.4 steps 6–7, <see cref="BrowStrandLayers"/>):
+/// <c>diffuseDetail</c> (0 .. 1, with <c>diffuseDetailSigmaPx</c> and <c>diffuseDetailRefL</c>) mixes
+/// height from the painted hairs into the strands, weighted by the flow's w; <c>diffuseDarken</c>
+/// (L*) darkens the diffuse under the strands' coverage and writes it as <c>&lt;diffuse&gt;_brows</c>
+/// (from the cleaned diffuse with <c>removeDiffuse</c>, whose <c>_nobrow</c> is then written only with
+/// <c>debug</c>). The specular and gloss maps are not darkened.</item>
 /// <item><c>removeDiffuse</c>: false (default); true also removes the brow from the diffuse, and
 /// from the specular and gloss maps if given, base policy replace, with the same correspondence.</item>
 /// <item><c>editDilatePx</c>: growth of the brow mask into the edit mask, px × s (default 12).</item>
@@ -84,6 +90,7 @@ public sealed class BrowRemoveJob : IJobHandler
     [
         "density", "densityGamma", "rootFeatherPx", "rootFeatherDensity", "poissonSpacing", "lengthMinMm", "lengthMaxMm", "stepPx",
         "angleJitter", "bend", "widthMm", "minWidthPx", "tipTaper", "heightMin", "heightMax", "strength", "supersample", "downsample",
+        "diffuseDetail", "diffuseDetailSigmaPx", "diffuseDetailRefL", "diffuseDarken",
     ];
 
     /// <summary>The strand parameters from job.json, each checked (NaN, infinity, range).</summary>
@@ -110,6 +117,10 @@ public sealed class BrowRemoveJob : IJobHandler
             Strength = (float)parameters.GetDouble("strength", d.Strength),
             Supersample = parameters.GetInt("supersample", d.Supersample),
             Downsample = (parameters.GetString("downsample", d.Downsample) ?? d.Downsample).ToLowerInvariant(),
+            DiffuseDetail = (float)parameters.GetDouble("diffuseDetail", d.DiffuseDetail),
+            DiffuseDetailSigmaPx = (float)parameters.GetDouble("diffuseDetailSigmaPx", d.DiffuseDetailSigmaPx),
+            DiffuseDetailRefL = (float)parameters.GetDouble("diffuseDetailRefL", d.DiffuseDetailRefL),
+            DiffuseDarken = (float)parameters.GetDouble("diffuseDarken", d.DiffuseDarken),
         };
         try
         {
@@ -302,15 +313,22 @@ public sealed class BrowRemoveJob : IJobHandler
 
         // Strand generation (SPEC 9.4 steps 1-5): the flow field, the strands inside the edit mask,
         // their slopes added to the cleaned normal.
+        // Optional (SPEC 9.4 steps 6-7, both off by default): height from the painted hairs where the
+        // flow read them, and the diffuse darkened under the strands' coverage.
         BrowStrandResult? strands = null;
         PlanarImage? generated = null;
+        PlanarImage? darkened = null;
         if (generate)
         {
             try
             {
                 var field = BrowFlow.Compute(diffuse, maps, detection, flowOptions);
                 strands = BrowStrands.Render(detection, field, result.EditMask, context.Seed, strandOptions);
-                generated = BrowStrands.Apply(result.Normal, convention, strands, strandOptions!.Strength, result.EditMask);
+                if (strandOptions!.DiffuseDetail > 0)
+                    strands = BrowStrandLayers.MixDiffuseDetail(strands, diffuse, field, result.EditMask, strandOptions, maps);
+                generated = BrowStrands.Apply(result.Normal, convention, strands, strandOptions.Strength, result.EditMask);
+                if (strandOptions.DiffuseDarken > 0)
+                    darkened = BrowStrandLayers.Darken(result.Diffuse ?? diffuse, strands, strandOptions.DiffuseDarken, result.EditMask);
             }
             catch (ArgumentException e)
             {
@@ -342,7 +360,14 @@ public sealed class BrowRemoveJob : IJobHandler
             }
             files["strandHeight"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_strands", PlanarImage.FromPlanes(n, n, shown), 16));
         }
-        foreach (var (role, image) in new[] { ("diffuse", result.Diffuse), ("specular", result.Specular), ("gloss", result.Gloss) })
+        if (darkened is not null)
+        {
+            // The strand layer: the (cleaned, with removeDiffuse) diffuse darkened under the strands.
+            files["diffuse"] = Name(context.Output.WritePng(images[Index("diffuse")].Name + "_brows", darkened, loaded[Index("diffuse")].BitDepth));
+            if (result.Diffuse is not null && debug)
+                files["diffuseNoBrow"] = Name(context.Output.WritePng(images[Index("diffuse")].Name + "_nobrow", result.Diffuse, loaded[Index("diffuse")].BitDepth));
+        }
+        foreach (var (role, image) in new[] { ("diffuse", darkened is null ? result.Diffuse : null), ("specular", result.Specular), ("gloss", result.Gloss) })
         {
             if (image is not null)
                 files[role] = Name(context.Output.WritePng(images[Index(role)].Name + "_nobrow", image, loaded[Index(role)].BitDepth));
@@ -427,6 +452,8 @@ public sealed class BrowRemoveJob : IJobHandler
                 ["lengthMaxMm"] = o.LengthMaxMm, ["stepPx"] = o.StepPx, ["angleJitter"] = o.AngleJitter, ["bend"] = o.Bend,
                 ["widthMm"] = o.WidthMm, ["minWidthPx"] = o.MinWidthPx, ["tipTaper"] = o.TipTaper, ["heightMin"] = o.HeightMin,
                 ["heightMax"] = o.HeightMax, ["strength"] = o.Strength, ["supersample"] = o.Supersample, ["downsample"] = o.Downsample, ["fidelity"] = flow.Fidelity,
+                ["diffuseDetail"] = o.DiffuseDetail, ["diffuseDetailSigmaPx"] = o.DiffuseDetailSigmaPx, ["diffuseDetailRefL"] = o.DiffuseDetailRefL,
+                ["diffuseDarken"] = o.DiffuseDarken,
             },
             ["brows"] = perBrow,
         };

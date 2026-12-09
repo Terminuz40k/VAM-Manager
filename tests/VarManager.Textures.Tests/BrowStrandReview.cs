@@ -33,7 +33,7 @@ public class BrowStrandReview(ITestOutputHelper output)
         public required IReadOnlyList<string> Files { get; init; }
     }
 
-    private static Run Execute(string where, int size, string folder, int seed = 1, params (string Name, JsonNode Value)[] parameters)
+    internal static Run Execute(string where, int size, string folder, int seed = 1, params (string Name, JsonNode Value)[] parameters)
     {
         var setup = BrowRemovalReview.For(size);
         var diffuse = ImageIO.Load(BrowRemovalReview.FacePath(where)).Image;

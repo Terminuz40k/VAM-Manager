@@ -19,7 +19,7 @@ public class BrowStrandTests(ITestOutputHelper output)
     // --- measuring ---------------------------------------------------------------------------
 
     /// <summary>Slopes (∂h/∂x, ∂h/∂y) in image coordinates (y down) from an RGB normal map, DirectX (green = −v), decoded here from scratch.</summary>
-    private static (float[] Dx, float[] Dy) ImageSlopes(PlanarImage map)
+    internal static (float[] Dx, float[] Dy) ImageSlopes(PlanarImage map)
     {
         var n = map.PixelCount;
         var dx = new float[n];
