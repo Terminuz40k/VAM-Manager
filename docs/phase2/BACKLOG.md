@@ -491,7 +491,7 @@ Acceptance criteria:
 - [x] When everything is found the card is one line, "All DAZ files found", with Show files to unfold the list
 - [x] View model tests (`DazFilesPanelTests`): missing and found rows, Convert with its dependencies, the folder paths, Check again and Open folder
 
-As built: `DazFilesViewModel` on every tab (`StudioTabViewModel.DazFiles`), rows from `StudioDaz.Rows`. A pattern that doesn't start at a top folder (Genesis 8.1's `Female 8_1\...`) shows `data\DAZ 3D\…\Female 8_1\...` for the part it doesn't name. `DazDropFolder.FolderOf` is now public so the card names exactly the folders `Ensure` makes.
+As built: `DazFilesViewModel` on every tab (`StudioTabViewModel.DazFiles`), rows from `StudioDaz.Rows`. The library folder comes from the path pattern, unless the file's entry in `daz-requirements.json` has the optional, display-only `library` field, which wins. That is set for Genesis 8.1's UV set, whose pattern starts at `Female 8_1\...`: `data\DAZ 3D\Genesis 8\Female 8_1\UV Sets\DAZ 3D\Base\`. Matching stays suffix-based on `path`; the README lists `library` too. `DazDropFolder.FolderOf` is now public so the card names exactly the folders `Ensure` makes.
 
 ### T9-2 Mask view and brush
 
