@@ -23,20 +23,45 @@ public class DazLibraryScannerTests : IDisposable
     }
 
     [Fact]
-    public void A_folder_with_a_data_folder_is_scanned_inside_and_outside_it_each_file_once()
+    public void A_DAZ_files_folder_with_a_data_folder_is_scanned_inside_and_outside_it_each_file_once()
     {
         // The app's DAZ files folder: its own folders at the top, plus a whole data folder copied in.
         Touch("Genesis 2/Female/Genesis2Female.dsf");
         Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf");
         Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Victoria 4/Victoria 4.dsf");
 
-        var scan = DazLibraryScanner.Scan(_temp.Path);
+        var scan = DazLibraryScanner.Scan([_temp.Path], wholeRoots: [_temp.Path]);
 
         Assert.Equal(3, scan.DsfCount);
         Assert.True(scan.Route("g2f")!.Available);
         Assert.True(scan.Route("v4")!.Available);
         Assert.Equal(_temp.File("Genesis 2/Female/Genesis2Female.dsf").Replace('/', '\\'), scan.Route("g2f")!.Files[0].FoundAt);
         Assert.Equal(2, scan.G2fUvSets.Count);
+    }
+
+    [Fact]
+    public void A_library_with_a_data_folder_is_scanned_only_inside_it()
+    {
+        // A real library's People and Props trees are huge: with a data folder, only data is looked at.
+        Touch("People/Genesis 2/Female/Genesis2Female.dsf");
+        Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf");
+
+        var scan = DazLibraryScanner.Scan(_temp.Path);
+
+        Assert.Equal(1, scan.DsfCount);
+        Assert.Null(scan.Route("g2f")!.Files[0].FoundAt);
+        Assert.NotNull(scan.Route("g2f")!.Files[1].FoundAt);
+    }
+
+    [Fact]
+    public void Only_a_folder_named_DAZ_files_with_its_README_is_a_DAZ_files_folder()
+    {
+        var root = DazDropFolder.Ensure(_temp.Path);
+        Assert.True(DazDropFolder.IsDropFolder(root));
+        Assert.True(DazDropFolder.IsDropFolder(root + Path.DirectorySeparatorChar));
+        Assert.False(DazDropFolder.IsDropFolder(_temp.Path));
+        File.Delete(Path.Combine(root, DazDropFolder.ReadmeName));
+        Assert.False(DazDropFolder.IsDropFolder(root));
     }
 
     [Fact]

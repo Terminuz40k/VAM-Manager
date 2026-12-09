@@ -52,6 +52,8 @@ public sealed class DazFilesViewModel : ObservableObject
     private IReadOnlyList<DazFileRow> _rows = [];
     private bool _isChecking = true;
     private bool _isExpanded;
+    private bool _hasResult;
+    private string? _error;
     private string? _notice;
 
     public DazFilesViewModel(TextureStudioSectionViewModel studio)
@@ -69,7 +71,7 @@ public sealed class DazFilesViewModel : ObservableObject
         private set => SetProperty(ref _rows, value);
     }
 
-    /// <summary>True while there is no scan yet (Settings is still looking, or Check again is running).</summary>
+    /// <summary>True while a DAZ scan runs and there is no result to show (Settings is looking, or Check again is running).</summary>
     public bool IsChecking
     {
         get => _isChecking;
@@ -82,13 +84,17 @@ public sealed class DazFilesViewModel : ObservableObject
 
     public int MissingCount => _rows.Count(r => r.IsMissing);
 
-    public bool AllFound => !_isChecking && MissingCount == 0;
+    /// <summary>True when there is a scan to show.</summary>
+    public bool HasResult => _hasResult;
 
-    public bool HasMissing => !_isChecking && MissingCount > 0;
+    public bool AllFound => _hasResult && MissingCount == 0;
 
-    /// <summary>The card's one line: looking, all found, or how many are missing.</summary>
+    public bool HasMissing => _hasResult && MissingCount > 0;
+
+    /// <summary>The card's one line: looking, not checked (or the scan failed), all found, or how many are missing.</summary>
     public string Heading =>
         _isChecking ? "Looking for the DAZ files…"
+        : !_hasResult ? (_error is null ? "The DAZ files haven't been checked yet. Press Check again." : $"The DAZ files couldn't be checked: {_error}")
         : MissingCount == 0 ? "All DAZ files found"
         : MissingCount == 1 ? $"1 of {_rows.Count} DAZ files is missing"
         : $"{MissingCount} of {_rows.Count} DAZ files are missing";
@@ -105,7 +111,7 @@ public sealed class DazFilesViewModel : ObservableObject
     }
 
     /// <summary>The list shows while files are missing, or when the user unfolds it.</summary>
-    public bool ShowsList => !_isChecking && _rows.Count > 0 && (MissingCount > 0 || _isExpanded);
+    public bool ShowsList => _hasResult && _rows.Count > 0 && (MissingCount > 0 || _isExpanded);
 
     public string ToggleText => _isExpanded ? "Hide files" : "Show files";
 
@@ -139,13 +145,17 @@ public sealed class DazFilesViewModel : ObservableObject
     /// <summary>The rows for <paramref name="routeIds"/> (and every route they build on) from <paramref name="scan"/>.</summary>
     internal void Update(DazLibraryScan? scan, IReadOnlyList<string> routeIds)
     {
-        IsChecking = scan is null;
+        // Checking means a scan actually runs: a failed or empty scan leaves Check again on.
+        _hasResult = scan is not null;
+        _error = _studio.DazScanError;
+        IsChecking = scan is null && _studio.IsDazScanning;
         Rows = scan is null ? [] : StudioDaz.Rows(scan, routeIds, DropRoot);
         RaiseState();
     }
 
     private void RaiseState()
     {
+        OnPropertyChanged(nameof(HasResult));
         OnPropertyChanged(nameof(MissingCount));
         OnPropertyChanged(nameof(AllFound));
         OnPropertyChanged(nameof(HasMissing));

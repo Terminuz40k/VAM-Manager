@@ -105,8 +105,14 @@ public static class DazLibraryScanner
     /// <summary>
     /// Scans several folders, such as the app's drop-in folder (<see cref="DazDropFolder"/>) and the
     /// user's DAZ library. A file found in an earlier folder wins. Folders that don't exist are skipped.
+    /// A root with a <c>data</c> folder is scanned only inside it (a real library's People and Props
+    /// trees are huge), except the roots in <paramref name="wholeRoots"/>: the app's DAZ files folder
+    /// has its own folders at the top and may also get a whole data folder copied in, so both are
+    /// scanned there, data first and only once.
     /// </summary>
-    public static DazLibraryScan Scan(IReadOnlyList<string> roots, IReadOnlyList<DazRoute>? routes = null, CancellationToken ct = default)
+    /// <param name="wholeRoots">Roots (of <paramref name="roots"/>) to scan whole even with a data folder: the DAZ files folder.</param>
+    public static DazLibraryScan Scan(IReadOnlyList<string> roots, IReadOnlyList<DazRoute>? routes = null, CancellationToken ct = default,
+        IReadOnlyCollection<string>? wholeRoots = null)
     {
         routes ??= Routes;
         var files = new List<string>();
@@ -115,11 +121,9 @@ public static class DazLibraryScanner
         {
             if (!Directory.Exists(root))
                 continue;
-            // A library's files are under <root>\data, but the app's DAZ files folder has its own
-            // folders at the top and may also get a whole data folder copied in: both are scanned,
-            // data first, and the data folder only once.
             var data = Path.Combine(root, "data");
-            string[] starts = Directory.Exists(data) ? [data, root] : [root];
+            var whole = wholeRoots?.Any(w => SamePath(w, root)) == true;
+            string[] starts = !Directory.Exists(data) ? [root] : whole ? [data, root] : [data];
             foreach (var start in starts)
             {
                 var found = new List<string>();
@@ -198,6 +202,9 @@ public static class DazLibraryScanner
         }
         return true;
     }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
     private static int FindIndex(List<string> normalized, string pattern)
     {

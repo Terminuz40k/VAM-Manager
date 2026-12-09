@@ -200,6 +200,24 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         RefreshTabs();
     }
 
+    /// <summary>True while Settings' DAZ scan runs; the DAZ files card says it is looking and Check again is off.</summary>
+    public bool IsDazScanning { get; private set; }
+
+    /// <summary>Why the last DAZ scan failed, or null.</summary>
+    public string? DazScanError { get; private set; }
+
+    /// <summary>Takes whether a DAZ scan runs now and why the last one failed (from Settings), and rebuilds the tab on screen.</summary>
+    public void SetDazScanState(bool scanning, string? error)
+    {
+        if (IsDazScanning == scanning && DazScanError == error)
+            return;
+        IsDazScanning = scanning;
+        DazScanError = error;
+        OnPropertyChanged(nameof(IsDazScanning));
+        OnPropertyChanged(nameof(DazScanError));
+        RefreshTabs();
+    }
+
     public bool CanCheckDazAgain => _checkDazAgain is not null;
 
     /// <summary>

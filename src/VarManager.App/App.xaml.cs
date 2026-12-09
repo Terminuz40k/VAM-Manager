@@ -776,11 +776,14 @@ public partial class App : Application
             // T9-1a: the DAZ files card checks again with Settings' scan and opens the DAZ files folder.
             checkDazAgain: () => settingsSection.RescanDazCommand.Execute(null),
             openFolder: OpenFolderInExplorer);
+        studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         studioSection.SetDazScan(settingsSection.DazScan);
         settingsSection.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(SettingsSectionViewModel.DazScan))
                 studioSection.SetDazScan(settingsSection.DazScan);
+            else if (args.PropertyName is nameof(SettingsSectionViewModel.IsDazScanning) or nameof(SettingsSectionViewModel.DazScanError))
+                studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         };
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);

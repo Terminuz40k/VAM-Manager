@@ -154,6 +154,7 @@ public sealed class DazFilesPanelTests : IDisposable
     [Fact]
     public void While_the_scan_runs_the_card_says_it_is_looking()
     {
+        Studio.SetDazScanState(scanning: true, error: null);
         Studio.SetDazScan(null);
         Studio.SelectedTab = Studio.Cleanup;
         var panel = Studio.Cleanup.DazFiles;
@@ -179,12 +180,49 @@ public sealed class DazFilesPanelTests : IDisposable
         panel.CheckAgainCommand.Execute(null);
         Assert.Equal(1, checks);
 
-        // What Settings' scan does next: no scan while it looks, then the new one.
+        // What Settings' scan does next: scanning, no scan while it looks, then the new one and done.
+        studio.SetDazScanState(scanning: true, error: null);
         studio.SetDazScan(null);
         Assert.True(panel.IsChecking);
         Assert.False(panel.CheckAgainCommand.CanExecute(null));
         studio.SetDazScan(_fixture.Daz);
+        studio.SetDazScanState(scanning: false, error: null);
         Assert.True(panel.AllFound);
+        Assert.True(panel.CheckAgainCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void A_failed_scan_says_why_and_leaves_check_again_on()
+    {
+        var studio = NewStudio(checkDazAgain: () => { });
+        studio.SelectedTab = studio.Cleanup;
+        var panel = studio.Cleanup.DazFiles;
+
+        studio.SetDazScanState(scanning: true, error: null);
+        studio.SetDazScan(null);
+        Assert.False(panel.CheckAgainCommand.CanExecute(null));
+
+        // Settings' scan failed: no scan, an error, and not scanning any more.
+        studio.SetDazScanState(scanning: false, error: "The DAZ library couldn't be scanned: access denied");
+
+        Assert.False(panel.IsChecking);
+        Assert.False(panel.HasResult);
+        Assert.False(panel.AllFound);
+        Assert.False(panel.HasMissing);
+        Assert.Equal("The DAZ files couldn't be checked: The DAZ library couldn't be scanned: access denied", panel.Heading);
+        Assert.True(panel.CheckAgainCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void No_scan_and_none_running_leaves_check_again_on()
+    {
+        var studio = NewStudio(checkDazAgain: () => { });
+        studio.SetDazScan(null);
+        studio.SelectedTab = studio.Cleanup;
+        var panel = studio.Cleanup.DazFiles;
+
+        Assert.False(panel.IsChecking);
+        Assert.StartsWith("The DAZ files haven't been checked yet", panel.Heading, StringComparison.Ordinal);
         Assert.True(panel.CheckAgainCommand.CanExecute(null));
     }
 
