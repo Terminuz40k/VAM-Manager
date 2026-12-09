@@ -271,7 +271,7 @@ Acceptance criteria:
 - [x] Relit preview shows no strand relief in the brow area
 - [x] Base layer change under 1 degree (brow ridge intact)
 
-As built: `BrowRemoval` (library) and job `brow-remove` (inputs: figure .dsf, UV set .dsf, face diffuse, face normal; optional specular and gloss with the diffuse option). The job finds the brows as `brow-detect` does, grows both masks by 12 px × s and fills them with the T3 fill engine, normal policy keep. Donors exclude the eye surroundings (`eyeDonorMarginCm`, 1 cm) and stray dark texels the detector saw outside the masks. `removeDiffuse` (default off) also fills the diffuse (and specular and gloss) with policy replace and the same correspondence. `mode` is `removeOnly`; `generate` is refused until T4-4. Both criteria are measured independently of the fill's own numbers: relit fine relief in the brow over that of the skin 3–10 mm round it, and the angle between σ_shape-blurred unit normals before and after. Each measure has a control that fails it: the unedited map for relief, and a fill with policy replace for the base. The samples hold no face normal maps, so the real-face runs use pseudo normal maps (diffuse darkness as height plus a ridge along the spine). Not yet checked on a real face normal map; recheck at T4-6 (user gate).
+As built: `BrowRemoval` (library) and job `brow-remove` (inputs: figure .dsf, UV set .dsf, face diffuse, face normal; optional specular and gloss with the diffuse option). The job finds the brows as `brow-detect` does, grows both masks by 12 px × s and fills them with the T3 fill engine, normal policy keep. Donors exclude the eye surroundings (`eyeDonorMarginCm`, 1 cm) and stray dark texels the detector saw outside the masks. `removeDiffuse` (default off) also fills the diffuse (and specular and gloss) with policy replace and the same correspondence. `mode` is `removeOnly` (`generate` came with T4-4). Changed in T4-4: the written edit mask (`face_brow_edit`) is the fill's footprint, the 12 px × s mask grown by the fill's own 3 px × s plus the re-padded gutter, since the fill changes those texels too (SPEC 9.2). Both criteria are measured independently of the fill's own numbers: relit fine relief in the brow over that of the skin 3–10 mm round it, and the angle between σ_shape-blurred unit normals before and after. Each measure has a control that fails it: the unedited map for relief, and a fill with policy replace for the base. The samples hold no face normal maps, so the real-face runs use pseudo normal maps (diffuse darkness as height plus a ridge along the spine). Not yet checked on a real face normal map; recheck at T4-6 (user gate).
 
 ### T4-3 Flow field
 
@@ -288,9 +288,11 @@ As built: job `brow-flow` (SPEC 9.3 "As built"). Deviation: the measured directi
 Roots, path integration, taper and profile, 2x render with max blend, slopes added to cleaned normal (SPEC 9.4 steps 1-5, 8).
 
 Acceptance criteria:
-- Same seed gives identical output
-- Normals outside the dilated brow mask change under 0.5 degrees
-- Strand length and width match the mm settings via texel size
+- [x] Same seed gives identical output
+- [x] Normals outside the dilated brow mask change under 0.5 degrees
+- [x] Strand length and width match the mm settings via texel size
+
+As built: library `BrowStrands` and `mode: generate` of job `brow-remove` (SPEC 9.4 "As built"). The criteria are measured from the written maps with the tests' own code: job outputs byte-compared for the same seed (and a different seed must differ); the angle between the generated map and both the input and the cleaned map outside the written edit mask (the fill's footprint), with controls that fail: hairs not confined, and the narrower 12 px mask against the input; hair length and width segmented from the output normal map on synthetic tiles with a known texel size, both for wide hairs (width rebuilt by integrating the slope across each hair) and for the default one-texel hairs (width from the cross-section's area, which the filters keep), with controls that render with a wrong texel size or wider hairs and fail. The 2× box downsample stair-stepped one-texel hairs; 4× with a tent filter lowers the checker energy over the hairs from 0.53 to 0.31 (the box is the control). Default strength 2 and density 0.75 per mm² from the review sheets (pseudo normal maps; recheck on real face normal maps at T4-6).
 
 ### T4-5 Diffuse-driven detail and diffuse strand layer
 

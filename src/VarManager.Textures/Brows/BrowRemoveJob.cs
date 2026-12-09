@@ -23,7 +23,13 @@ namespace VarManager.Textures.Brows;
 /// <para>Parameters:</para>
 /// <list type="bullet">
 /// <item><c>mode</c>: <c>removeOnly</c> (the default, SPEC 9.2's "remove only": no strands are
-/// generated). Strand generation (<c>generate</c>) comes with T4-4 and is refused until then.</item>
+/// generated) or <c>generate</c> (SPEC 9.4 steps 1–5: after the removal, new strands are drawn
+/// along the brow flow field of SPEC 9.3 with <see cref="BrowStrands"/> and their slopes added to the
+/// cleaned normal, only inside the edit mask). Every <c>brow-flow</c> parameter applies to the flow;
+/// the strands take <c>density</c>, <c>densityGamma</c>, <c>rootFeatherPx</c>, <c>rootFeatherDensity</c>,
+/// <c>poissonSpacing</c>, <c>lengthMinMm</c>, <c>lengthMaxMm</c>, <c>stepPx</c>, <c>angleJitter</c>,
+/// <c>bend</c>, <c>widthMm</c>, <c>minWidthPx</c>, <c>tipTaper</c>, <c>heightMin</c>, <c>heightMax</c>,
+/// <c>strength</c>, <c>supersample</c> and <c>downsample</c> (<see cref="BrowStrandOptions"/>); the job's seed places them.</item>
 /// <item><c>removeDiffuse</c>: false (default); true also removes the brow from the diffuse, and
 /// from the specular and gloss maps if given, base policy replace, with the same correspondence.</item>
 /// <item><c>editDilatePx</c>: growth of the brow mask into the edit mask, px × s (default 12).</item>
@@ -40,7 +46,11 @@ namespace VarManager.Textures.Brows;
 /// <item><c>debug</c>: true also writes the brow masks and the fill's blend weight.</item>
 /// </list>
 /// Writes <c>&lt;normal&gt;_nobrow</c> (and <c>&lt;diffuse&gt;_nobrow</c>, … with the diffuse option)
-/// at the input's bit depth, <c>face_brow_edit</c> (the edit mask) and <c>face_brow_remove.json</c>.
+/// at the input's bit depth, <c>face_brow_edit</c> (the edit mask: every texel the job may change,
+/// the fill's footprint, which is the brow mask grown by <c>editDilatePx</c>, then by the fill's own
+/// <c>dilate</c>, plus the gutter re-padded round it) and <c>face_brow_remove.json</c>.
+/// With <c>generate</c> the normal map is <c>&lt;normal&gt;_brows</c> instead (the cleaned one only
+/// with <c>debug</c>, which also writes the strand height, 16-bit, as <c>face_brow_strands</c>).
 /// The job's <c>seed</c> drives the fill; same job and seed, same bytes.
 /// </remarks>
 public sealed class BrowRemoveJob : IJobHandler
@@ -65,8 +75,52 @@ public sealed class BrowRemoveJob : IJobHandler
     [
         .. new BrowDetectJob().ParameterNames!,
         .. FillParameters,
+        .. BrowFlowJob.FlowParameters,
+        .. StrandParameters,
         "roles", "mode", "removeDiffuse", "editDilatePx", "eyeDonorMarginCm", "normalPolicy", "normalConvention", "debug",
     ];
+
+    private static readonly string[] StrandParameters =
+    [
+        "density", "densityGamma", "rootFeatherPx", "rootFeatherDensity", "poissonSpacing", "lengthMinMm", "lengthMaxMm", "stepPx",
+        "angleJitter", "bend", "widthMm", "minWidthPx", "tipTaper", "heightMin", "heightMax", "strength", "supersample", "downsample",
+    ];
+
+    /// <summary>The strand parameters from job.json, each checked (NaN, infinity, range).</summary>
+    public static BrowStrandOptions StrandOptions(JobParameters parameters)
+    {
+        var d = BrowStrandOptions.Default;
+        var options = new BrowStrandOptions
+        {
+            Density = (float)parameters.GetDouble("density", d.Density),
+            DensityGamma = (float)parameters.GetDouble("densityGamma", d.DensityGamma),
+            RootFeatherPx = (float)parameters.GetDouble("rootFeatherPx", d.RootFeatherPx),
+            RootFeatherDensity = (float)parameters.GetDouble("rootFeatherDensity", d.RootFeatherDensity),
+            PoissonSpacing = (float)parameters.GetDouble("poissonSpacing", d.PoissonSpacing),
+            LengthMinMm = (float)parameters.GetDouble("lengthMinMm", d.LengthMinMm),
+            LengthMaxMm = (float)parameters.GetDouble("lengthMaxMm", d.LengthMaxMm),
+            StepPx = (float)parameters.GetDouble("stepPx", d.StepPx),
+            AngleJitter = (float)parameters.GetDouble("angleJitter", d.AngleJitter),
+            Bend = (float)parameters.GetDouble("bend", d.Bend),
+            WidthMm = (float)parameters.GetDouble("widthMm", d.WidthMm),
+            MinWidthPx = (float)parameters.GetDouble("minWidthPx", d.MinWidthPx),
+            TipTaper = (float)parameters.GetDouble("tipTaper", d.TipTaper),
+            HeightMin = (float)parameters.GetDouble("heightMin", d.HeightMin),
+            HeightMax = (float)parameters.GetDouble("heightMax", d.HeightMax),
+            Strength = (float)parameters.GetDouble("strength", d.Strength),
+            Supersample = parameters.GetInt("supersample", d.Supersample),
+            Downsample = (parameters.GetString("downsample", d.Downsample) ?? d.Downsample).ToLowerInvariant(),
+        };
+        try
+        {
+            options.Validate();
+        }
+        catch (ArgumentException e)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+        return options;
+    }
 
     public void Run(JobContext context)
     {
@@ -84,10 +138,24 @@ public sealed class BrowRemoveJob : IJobHandler
     {
         var p = context.Parameters;
         var mode = p.GetString("mode", RemoveOnly) ?? RemoveOnly;
-        if (string.Equals(mode, Generate, StringComparison.OrdinalIgnoreCase))
-            throw new JobException($"{TypeName}: mode \"{Generate}\" (strand generation, SPEC 9.4) isn't built yet; use \"{RemoveOnly}\".");
-        if (!string.Equals(mode, RemoveOnly, StringComparison.OrdinalIgnoreCase))
+        var generate = string.Equals(mode, Generate, StringComparison.OrdinalIgnoreCase);
+        if (!generate && !string.Equals(mode, RemoveOnly, StringComparison.OrdinalIgnoreCase))
             throw new JobException($"{TypeName}: mode is \"{RemoveOnly}\" or \"{Generate}\", not \"{mode}\".");
+        BrowFlowOptions? flowOptions = null;
+        BrowStrandOptions? strandOptions = null;
+        if (generate)
+        {
+            try
+            {
+                flowOptions = BrowFlowJob.Options(p);
+            }
+            catch (JobException e)
+            {
+                var message = e.Message.StartsWith(BrowFlowJob.TypeName + ": ", StringComparison.Ordinal) ? e.Message[(BrowFlowJob.TypeName.Length + 2)..] : e.Message;
+                throw new JobException($"{TypeName}: {message}", e);
+            }
+            strandOptions = StrandOptions(p);
+        }
 
         if (context.Inputs.Count < 4)
             throw new JobException($"{TypeName}: inputs are the figure .dsf, the UV set .dsf, then the face images (diffuse and normal; see \"roles\").");
@@ -232,17 +300,55 @@ public sealed class BrowRemoveJob : IJobHandler
         if (donorsExcluded > 0)
             throw new JobException($"{TypeName}: {donorsExcluded} texels took their content from the brows, the eye surroundings or stray brow texels; nothing written.");
 
+        // Strand generation (SPEC 9.4 steps 1-5): the flow field, the strands inside the edit mask,
+        // their slopes added to the cleaned normal.
+        BrowStrandResult? strands = null;
+        PlanarImage? generated = null;
+        if (generate)
+        {
+            try
+            {
+                var field = BrowFlow.Compute(diffuse, maps, detection, flowOptions);
+                strands = BrowStrands.Render(detection, field, result.EditMask, context.Seed, strandOptions);
+                generated = BrowStrands.Apply(result.Normal, convention, strands, strandOptions!.Strength, result.EditMask);
+            }
+            catch (ArgumentException e)
+            {
+                throw new JobException($"{TypeName}: {e.Message}", e);
+            }
+            if (strands.Strands.Count == 0)
+                throw new JobException($"{TypeName}: no strand could be drawn (the flow field or the edit mask leaves no room for a root); nothing written.");
+        }
+
         string Name(JobOutputFile file) => Path.GetFileName(file.Path);
+        var normalName = images[Index("normal")].Name;
+        var normalDepth = loaded[Index("normal")].BitDepth;
         var files = new JsonObject
         {
-            ["normal"] = Name(context.Output.WritePng(images[Index("normal")].Name + "_nobrow", result.Normal, loaded[Index("normal")].BitDepth)),
+            ["normal"] = Name(generated is not null
+                ? context.Output.WritePng(normalName + "_brows", generated, normalDepth)
+                : context.Output.WritePng(normalName + "_nobrow", result.Normal, normalDepth)),
         };
+        if (generated is not null && debug)
+        {
+            files["normalNoBrow"] = Name(context.Output.WritePng(normalName + "_nobrow", result.Normal, normalDepth));
+            var top = strands!.Height.Length == 0 ? 0f : strands.Height.Max();
+            var shown = new float[n * n];
+            var (rx, ry, rw, rh) = strands.Region;
+            for (var row = 0; row < rh; row++)
+            {
+                for (var col = 0; col < rw; col++)
+                    shown[(ry + row) * n + rx + col] = top > 0 ? strands.Height[row * rw + col] / top : 0f;
+            }
+            files["strandHeight"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_strands", PlanarImage.FromPlanes(n, n, shown), 16));
+        }
         foreach (var (role, image) in new[] { ("diffuse", result.Diffuse), ("specular", result.Specular), ("gloss", result.Gloss) })
         {
             if (image is not null)
                 files[role] = Name(context.Output.WritePng(images[Index(role)].Name + "_nobrow", image, loaded[Index(role)].BitDepth));
         }
-        files["edit"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_edit", PlanarImage.FromPlanes(n, n, result.EditMask)));
+        // The edit mask written out is the fill's footprint: every texel that may differ from the input.
+        files["edit"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_edit", PlanarImage.FromPlanes(n, n, fill.Footprint)));
         if (debug)
         {
             foreach (var brow in detection.Brows)
@@ -256,7 +362,7 @@ public sealed class BrowRemoveJob : IJobHandler
             ["schemaVersion"] = 1,
             ["tile"] = BrowDetectJob.Tile,
             ["resolution"] = n,
-            ["mode"] = RemoveOnly,
+            ["mode"] = generate ? Generate : RemoveOnly,
             ["removeDiffuse"] = removeDiffuse,
             ["normalPolicy"] = normalPolicy.ToString().ToLowerInvariant(),
             ["normalConvention"] = convention == NormalConvention.DirectX ? "directx" : "opengl",
@@ -265,7 +371,8 @@ public sealed class BrowRemoveJob : IJobHandler
                 : new JsonObject { ["side"] = b.SideName, ["found"] = false, ["notFound"] = b.NotFound })).ToArray()),
             ["editDilatePx"] = editDilate,
             ["editDilate"] = Math.Round(result.EditDilate, 3),
-            ["editTexels"] = result.EditTexels,
+            ["editTexels"] = fill.Footprint.Count(v => v > 0),
+            ["browGrownTexels"] = result.EditTexels,
             ["eyeDonorMarginCm"] = eyeMargin,
             ["targets"] = match.Targets,
             ["filled"] = match.Targets - match.Unfilled,
@@ -284,7 +391,45 @@ public sealed class BrowRemoveJob : IJobHandler
             ["donorRadius"] = match.DonorRadius,
             ["files"] = files,
         };
+        if (strands is not null)
+            report["strands"] = StrandRecord(strands, strandOptions!, flowOptions!, context.Seed);
         context.Output.Write($"{BrowDetectJob.Tile}_brow_remove", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+    }
+
+    /// <summary>The strand part of the report: the parameters, the seed and per brow what was drawn.</summary>
+    private static JsonObject StrandRecord(BrowStrandResult strands, BrowStrandOptions o, BrowFlowOptions flow, int seed)
+    {
+        static double R(double v, int digits) => double.IsFinite(v) ? Math.Round(v, digits, MidpointRounding.ToEven) : 0;
+        var perBrow = new JsonArray();
+        foreach (var side in strands.Requested.Keys.Order())
+        {
+            var mine = strands.Strands.Where(s => s.Side == side).ToList();
+            perBrow.Add(new JsonObject
+            {
+                ["side"] = side > 0 ? "L" : "R",
+                ["requested"] = strands.Requested[side],
+                ["drawn"] = mine.Count,
+                ["clipped"] = mine.Count(s => s.Clipped),
+                ["meanLengthMm"] = mine.Count == 0 ? 0 : R(mine.Average(s => s.LengthPx) * strands.TexelMm, 3),
+                ["meanTargetLengthMm"] = mine.Count == 0 ? 0 : R(mine.Average(s => s.TargetLengthPx) * strands.TexelMm, 3),
+            });
+        }
+        return new JsonObject
+        {
+            ["seed"] = seed,
+            ["texelMm"] = R(strands.TexelMm, 5),
+            ["widthPx"] = strands.Strands.Count == 0 ? 0 : R(strands.Strands[0].WidthPx, 4),
+            ["region"] = new JsonArray(strands.Region.X, strands.Region.Y, strands.Region.Width, strands.Region.Height),
+            ["parameters"] = new JsonObject
+            {
+                ["density"] = o.Density, ["densityGamma"] = o.DensityGamma, ["rootFeatherPx"] = o.RootFeatherPx,
+                ["rootFeatherDensity"] = o.RootFeatherDensity, ["poissonSpacing"] = o.PoissonSpacing, ["lengthMinMm"] = o.LengthMinMm,
+                ["lengthMaxMm"] = o.LengthMaxMm, ["stepPx"] = o.StepPx, ["angleJitter"] = o.AngleJitter, ["bend"] = o.Bend,
+                ["widthMm"] = o.WidthMm, ["minWidthPx"] = o.MinWidthPx, ["tipTaper"] = o.TipTaper, ["heightMin"] = o.HeightMin,
+                ["heightMax"] = o.HeightMax, ["strength"] = o.Strength, ["supersample"] = o.Supersample, ["downsample"] = o.Downsample, ["fidelity"] = flow.Fidelity,
+            },
+            ["brows"] = perBrow,
+        };
     }
 
     private sealed record DetectSetup(BrowDetection Detection, UvTileMaps Maps, RegionMaskGenerator Generator);

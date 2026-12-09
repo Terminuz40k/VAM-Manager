@@ -35,7 +35,7 @@ public sealed class BrowFlowJob : IJobHandler
 
     public string Type => TypeName;
 
-    private static readonly string[] FlowParameters =
+    internal static readonly string[] FlowParameters =
     [
         "headEnd", "tailStart", "zoneBlend", "headAngleMedial", "headAngleEnd", "bodyAngleBelow", "bodyAngleAbove",
         "tailAngleStart", "tailAngleEnd", "spineBlendMm", "reachMm", "detailSigmaPx", "gradientSigmaPx", "integrationSigmaPx",
