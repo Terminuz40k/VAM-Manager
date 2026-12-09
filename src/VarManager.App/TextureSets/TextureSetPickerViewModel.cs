@@ -1,0 +1,159 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows.Input;
+using System.Windows.Media;
+using VarManager.App.Mvvm;
+using VarManager.App.Thumbnails;
+using VarManager.Core.TextureSets;
+using VarManager.Core.User;
+
+namespace VarManager.App.TextureSets;
+
+/// <summary>
+/// One texture set in a picker (T8-1, for T9-1's body set picker): name, package, zones, resolution,
+/// a lazily loaded thumbnail and a favorite star that is saved in user.json at once.
+/// </summary>
+public sealed class TextureSetItemViewModel : ObservableObject
+{
+    private readonly UserStore _user;
+    private bool _isFavorite;
+
+    public TextureSetItemViewModel(TextureSetEntry entry, UserStore user, Func<TextureSetEntry, CancellationToken, Task<ImageSource?>> loadThumbnail)
+    {
+        Entry = entry;
+        _user = user;
+        _isFavorite = entry.IsFavorite;
+        Thumbnail = new ThumbnailViewModel(Formatting.Initials(entry.Package?.Creator ?? entry.Label), ct => loadThumbnail(entry, ct));
+        ToggleFavoriteCommand = new RelayCommand(() => IsFavorite = !IsFavorite);
+    }
+
+    public TextureSetEntry Entry { get; }
+
+    public string Key => Entry.Key;
+
+    public string Label => Entry.Label;
+
+    /// <summary>"Creator.Package" for a set in a package; "Your files" for your own loose content.</summary>
+    public string Origin => Entry.Package?.PackageId ?? "Your files";
+
+    /// <summary>"face, torso, limbs, genitals": the zones it has maps for.</summary>
+    public string ZonesText => string.Join(", ", Entry.Zones);
+
+    /// <summary>"4096 px", or empty when no map's size is known.</summary>
+    public string ResolutionText => Entry.Resolution is { } r ? r.ToString(CultureInfo.InvariantCulture) + " px" : "";
+
+    public ThumbnailViewModel Thumbnail { get; }
+
+    public bool IsFavorite
+    {
+        get => _isFavorite;
+        set
+        {
+            if (_isFavorite == value)
+                return;
+            _user.SetTextureSetFavorite([Key], value);
+            // The store's event updates the flag (and the picker's order); set it here too in case nobody listens.
+            Refresh(value);
+        }
+    }
+
+    public ICommand ToggleFavoriteCommand { get; }
+
+    internal void Refresh(bool favorite) => SetProperty(ref _isFavorite, favorite, nameof(IsFavorite));
+}
+
+/// <summary>
+/// A list of texture sets to pick from (T8-1, hosted by T9-1's Texture Studio): favorites first, then
+/// by name, with a text filter. Starring a set saves it in user.json and moves it to the top. The
+/// sets come from <see cref="TextureSetCatalog"/>, so the list survives rescans with its favorites.
+/// </summary>
+public sealed class TextureSetPickerViewModel : ObservableObject
+{
+    private readonly Func<IReadOnlyList<TextureSetEntry>> _load;
+    private readonly UserStore _user;
+    private readonly Func<TextureSetEntry, CancellationToken, Task<ImageSource?>> _loadThumbnail;
+    private List<TextureSetItemViewModel> _all = [];
+    private string _filter = "";
+    private TextureSetItemViewModel? _selected;
+
+    /// <param name="load">Builds the current sets (<see cref="TextureSetCatalog.Build"/> over the index and your own content).</param>
+    public TextureSetPickerViewModel(
+        Func<IReadOnlyList<TextureSetEntry>> load,
+        UserStore user,
+        Func<TextureSetEntry, CancellationToken, Task<ImageSource?>> loadThumbnail)
+    {
+        _load = load;
+        _user = user;
+        _loadThumbnail = loadThumbnail;
+        _user.TextureSetFavoritesChanged += (_, keys) => OnFavoritesChanged(keys);
+        Reload();
+    }
+
+    /// <summary>The sets shown: favorites first, then by name, filtered by <see cref="Filter"/>.</summary>
+    public ObservableCollection<TextureSetItemViewModel> Items { get; } = [];
+
+    /// <summary>Every set, unfiltered.</summary>
+    public int Total => _all.Count;
+
+    /// <summary>Text to match in the name, package, character or zones; empty shows all.</summary>
+    public string Filter
+    {
+        get => _filter;
+        set
+        {
+            if (SetProperty(ref _filter, value ?? ""))
+                Apply();
+        }
+    }
+
+    public TextureSetItemViewModel? Selected
+    {
+        get => _selected;
+        set => SetProperty(ref _selected, value);
+    }
+
+    /// <summary>Builds the list again (after a refresh), keeping the selection when the set is still there.</summary>
+    public void Reload()
+    {
+        var selectedKey = _selected?.Key;
+        _all = _load()
+            .Select(e => new TextureSetItemViewModel(e with { IsFavorite = _user.IsTextureSetFavorite(e.Key) }, _user, _loadThumbnail))
+            .ToList();
+        OnPropertyChanged(nameof(Total));
+        Apply();
+        Selected = selectedKey is null ? null : Items.FirstOrDefault(i => string.Equals(i.Key, selectedKey, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void OnFavoritesChanged(IReadOnlyCollection<string> keys)
+    {
+        var changed = new HashSet<string>(keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in _all.Where(i => changed.Contains(i.Key)))
+            item.Refresh(_user.IsTextureSetFavorite(item.Key));
+        Apply();
+    }
+
+    private void Apply()
+    {
+        var selected = _selected;
+        var shown = _all
+            .Where(Matches)
+            .OrderByDescending(i => i.IsFavorite)
+            .ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(i => i.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        Items.Clear();
+        foreach (var item in shown)
+            Items.Add(item);
+        if (selected is not null && !Items.Contains(selected))
+            Selected = null;
+    }
+
+    private bool Matches(TextureSetItemViewModel item)
+    {
+        if (_filter.Trim().Length == 0)
+            return true;
+        var words = _filter.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var text = string.Join(' ', item.Label, item.Origin, item.Entry.Character ?? "", item.ZonesText);
+        return words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+    }
+}

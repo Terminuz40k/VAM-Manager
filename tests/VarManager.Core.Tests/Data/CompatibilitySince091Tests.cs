@@ -53,6 +53,24 @@ public abstract class CompatibilitySince097Tests(string version) : Compatibility
         Assert.Equal("v2 lost its gloss map", user.Note("Velvet.Noor", 2));
         Assert.True(user.HasVersionNote("Velvet.Noor", 2));
     }
+
+    [Fact]
+    public void Texture_set_favorites_start_empty_and_saving_one_keeps_the_rest()
+    {
+        var folder = CopySaved();
+        var user = new UserStore(folder);
+        user.Load();
+        Assert.Empty(user.TextureSetFavorites());
+
+        user.SetTextureSetFavorite(["Kestrel.Hana:/Custom/Atom/Person/Appearance/Kestrel/Preset_Skin.vap"], true);
+
+        var reloaded = new UserStore(folder);
+        reloaded.Load();
+        Assert.True(reloaded.IsTextureSetFavorite("Kestrel.Hana:/Custom/Atom/Person/Appearance/Kestrel/Preset_Skin.vap"));
+        Assert.Equal("v2 lost its gloss map", reloaded.Note("Velvet.Noor", 2));
+        Assert.True(reloaded.IsHidden("Gale.Bob"));
+        Assert.NotNull(reloaded.Disabled("Velvet.Noor.2"));
+    }
 }
 
 /// <summary>The saved data of a version from 0.9.6 on: the 0.9.4 checks plus the DAZ library folder (T2-2).</summary>

@@ -30,7 +30,7 @@ public class ConvertRealFileTests(ITestOutputHelper output) : IDisposable
     /// </summary>
     private static string CacheFolder => Path.Combine(Path.GetTempPath(), "vmtex-test-cache", "T11-4");
 
-    private List<string> DazRoots()
+    internal static List<string> DazRoots()
     {
         var root = Samples.Root!;
         var roots = new[] { "Starter essentials", Path.Combine("kits", "g3uv-g2f", "Content"), Path.Combine("kits", "g9uv-g8", "Content") }
@@ -66,7 +66,7 @@ public class ConvertRealFileTests(ITestOutputHelper output) : IDisposable
 
     private static readonly object V4Lock = new();
 
-    private ConverterSource Source(string route)
+    internal static ConverterSource Source(string route)
     {
         var scan = DazLibraryScanner.Scan(DazRoots());
         Assert.True(scan.Route(route)!.Available, ConverterSource.DescribeMissing(scan, route));
@@ -74,7 +74,7 @@ public class ConvertRealFileTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>The sample skin in samples/<paramref name="folder"/>, assigned by the file name heuristics (T11-5).</summary>
-    private static (Dictionary<string, PlanarImage> Maps, Dictionary<string, string> Files) Skin(string folder, string route)
+    internal static (Dictionary<string, PlanarImage> Maps, Dictionary<string, string> Files) Skin(string folder, string route)
     {
         var path = Path.Combine(Samples.Root!, folder);
         Assert.True(Directory.Exists(path), $"samples/{folder} is missing");

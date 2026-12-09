@@ -135,7 +135,8 @@ public static class ReferenceRewriter
             var (text, bom) = ReadText(meta);
             changes[meta.FullName] = Encode(UpdateMeta(text, spec.AddDependencies.Select(d => (d.FullName, d.License)), removed, spec.RemoveDependencies, stripped), bom);
         }
-        return new RepackChanges(changes, removedFiles, rewrittenEntries, [.. spec.AddDependencies.Select(d => d.FullName)], rewritten, bytes, stripped);
+        return new RepackChanges(changes, removedFiles, rewrittenEntries, [.. spec.AddDependencies.Select(d => d.FullName)], rewritten, bytes, stripped,
+            spec.RemovedFileUses is null ? null : new Dictionary<string, List<string>>(spec.RemovedFileUses, StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>

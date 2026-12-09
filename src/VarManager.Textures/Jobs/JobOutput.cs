@@ -54,11 +54,33 @@ public static class OutputRules
 /// </summary>
 public sealed class JobOutputWriter
 {
-    private readonly List<JobOutputFile> _files = [];
+    private readonly List<JobOutputFile> _files;
 
     internal JobOutputWriter(string folder)
+        : this(folder, [])
+    {
+    }
+
+    private JobOutputWriter(string folder, List<JobOutputFile> files)
     {
         Folder = Path.GetFullPath(folder);
+        _files = files;
+    }
+
+    /// <summary>
+    /// A writer for a subfolder of this one (T8-2: a look's files mirror VaM's folder tree), with the
+    /// same rules. Its files count as this writer's files too. <paramref name="relativeFolder"/> is
+    /// '/'-separated and must stay inside <see cref="Folder"/>.
+    /// </summary>
+    public JobOutputWriter In(string relativeFolder)
+    {
+        if (string.IsNullOrWhiteSpace(relativeFolder) || Path.IsPathRooted(relativeFolder))
+            throw new JobException($"\"{relativeFolder}\" isn't a relative output folder.");
+        var segments = relativeFolder.Split('/', '\\');
+        if (segments.Any(s => s.Length == 0 || s is "." or ".." || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || s.EndsWith(".var", StringComparison.OrdinalIgnoreCase)))
+            throw new JobException($"\"{relativeFolder}\" can't be an output folder.");
+        return new JobOutputWriter(Path.Combine([Folder, .. segments]), _files);
     }
 
     public string Folder { get; }

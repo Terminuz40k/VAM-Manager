@@ -69,6 +69,8 @@ public class CompatibilityTests : IDisposable
         var strip = Assert.Single(user.Strips("Kestrel.Hana"));
         Assert.Equal("Kestrel.Hana.1", strip.FullName);
         Assert.Equal("Moss.Gone.1", Assert.Single(strip.Dependencies).Name);
+        // U1-5 added the removed code files; a strip written before has none.
+        Assert.Null(strip.CodeFiles);
     }
 
     [Fact]
@@ -107,6 +109,9 @@ public class CompatibilityTests : IDisposable
         var hair = Assert.Single(result.Index.Records, r => r.FullName == "Gale.Hairpack.2");
         Assert.Equal("Bob", Assert.Single(hair.Content!.Wearables!).Name);
         Assert.False(hair.NeedsReread);
+        // T8-1: no texture sets yet. A refresh scans the file once for them, without rereading it.
+        Assert.Null(hair.Content.TextureSets);
+        Assert.True(hair.NeedsTextureCheck);
     }
 
     [Fact]

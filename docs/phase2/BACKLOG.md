@@ -190,8 +190,8 @@ The CLI confirmation flags moved to T11-4 (`vmtex convert`), where the converter
 Specular/gloss/roughness through the same correspondence; normal maps with tangent-frame rotation; bump/height to normal in the target layout (SPEC 15.7). Depends on T1-3 and T2-3.
 
 Acceptance criteria:
-- Relit preview of a converted normal map shows no lighting flips across graft areas or tile borders
-- Bump-converted normals match the diffuse features' positions
+- [x] Relit preview of a converted normal map shows no lighting flips across graft areas or tile borders
+- [x] Bump-converted normals match the diffuse features' positions
 
 ### T11-7 Fingernail fix for the G9 route
 
@@ -271,7 +271,7 @@ Acceptance criteria:
 - [x] Relit preview shows no strand relief in the brow area
 - [x] Base layer change under 1 degree (brow ridge intact)
 
-As built: `BrowRemoval` (library) and job `brow-remove` (inputs: figure .dsf, UV set .dsf, face diffuse, face normal; optional specular and gloss with the diffuse option). The job finds the brows as `brow-detect` does, grows both masks by 12 px × s and fills them with the T3 fill engine, normal policy keep. Donors exclude the eye surroundings (`eyeDonorMarginCm`, 1 cm) and stray dark texels the detector saw outside the masks. `removeDiffuse` (default off) also fills the diffuse (and specular and gloss) with policy replace and the same correspondence. `mode` is `removeOnly`; `generate` is refused until T4-4. Both criteria are measured independently of the fill's own numbers: relit fine relief in the brow over that of the skin 3–10 mm round it, and the angle between σ_shape-blurred unit normals before and after. Each measure has a control that fails it: the unedited map for relief, and a fill with policy replace for the base. The samples hold no face normal maps, so the real-face runs use pseudo normal maps (diffuse darkness as height plus a ridge along the spine). Not yet checked on a real face normal map; recheck at T4-6 (user gate).
+As built: `BrowRemoval` (library) and job `brow-remove` (inputs: figure .dsf, UV set .dsf, face diffuse, face normal; optional specular and gloss with the diffuse option). The job finds the brows as `brow-detect` does, grows both masks by 12 px × s and fills them with the T3 fill engine, normal policy keep. Donors exclude the eye surroundings (`eyeDonorMarginCm`, 1 cm) and stray dark texels the detector saw outside the masks. `removeDiffuse` (default off) also fills the diffuse (and specular and gloss) with policy replace and the same correspondence. `mode` is `removeOnly` (`generate` came with T4-4). Changed in T4-4: the written edit mask (`face_brow_edit`) is the fill's footprint, the 12 px × s mask grown by the fill's own 3 px × s plus the re-padded gutter, since the fill changes those texels too (SPEC 9.2). Both criteria are measured independently of the fill's own numbers: relit fine relief in the brow over that of the skin 3–10 mm round it, and the angle between σ_shape-blurred unit normals before and after. Each measure has a control that fails it: the unedited map for relief, and a fill with policy replace for the base. The samples hold no face normal maps, so the real-face runs use pseudo normal maps (diffuse darkness as height plus a ridge along the spine). Not yet checked on a real face normal map; recheck at T4-6 (user gate).
 
 ### T4-3 Flow field
 
@@ -288,16 +288,20 @@ As built: job `brow-flow` (SPEC 9.3 "As built"). Deviation: the measured directi
 Roots, path integration, taper and profile, 2x render with max blend, slopes added to cleaned normal (SPEC 9.4 steps 1-5, 8).
 
 Acceptance criteria:
-- Same seed gives identical output
-- Normals outside the dilated brow mask change under 0.5 degrees
-- Strand length and width match the mm settings via texel size
+- [x] Same seed gives identical output
+- [x] Normals outside the dilated brow mask change under 0.5 degrees
+- [x] Strand length and width match the mm settings via texel size
+
+As built: library `BrowStrands` and `mode: generate` of job `brow-remove` (SPEC 9.4 "As built"). The criteria are measured from the written maps with the tests' own code: job outputs byte-compared for the same seed (and a different seed must differ); the angle between the generated map and both the input and the cleaned map outside the written edit mask (the fill's footprint), with controls that fail: hairs not confined, and the narrower 12 px mask against the input; hair length and width segmented from the output normal map on synthetic tiles with a known texel size, both for wide hairs (width rebuilt by integrating the slope across each hair) and for the default one-texel hairs (width from the cross-section's area, which the filters keep), with controls that render with a wrong texel size or wider hairs and fail. The 2× box downsample stair-stepped one-texel hairs; 4× with a tent filter lowers the checker energy over the hairs from 0.53 to 0.31 (the box is the control). Default strength 2 and density 0.75 per mm² from the review sheets (pseudo normal maps; recheck on real face normal maps at T4-6).
 
 ### T4-5 Diffuse-driven detail and diffuse strand layer
 
 Optional height-from-diffuse mix weighted by coherence; optional diffuse darkening layer (SPEC 9.4 steps 6-7).
 
 Acceptance criteria:
-- Both options off by default and fully covered by job.json
+- [x] Both options off by default and fully covered by job.json
+
+As built: library `BrowStrandLayers`, parameters `diffuseDetail` (mix, with `diffuseDetailSigmaPx` and `diffuseDetailRefL`) and `diffuseDarken` (L*) of job `brow-remove` with `mode: generate` (SPEC 9.4 "As built (T4-5)"). Off (0, the default) leaves T4-4's maps byte-identical (checked against the T4-4 build on the reference face at 4096; the report gains the four values) and is covered by `Job_layers_off_by_default_give_the_same_maps_as_explicit_zeros`. Each option was also measured on the written maps with the tests' own code (own CIELAB, own 5×5 box high-pass, own slope decode). Diffuse detail: the normalized inner product of the added slopes with the gradient of the painted darkness, on the five sample faces at 4096 with mix 1, over brow texels with w ≥ 0.5 is 0.79 to 0.87 on, −0.03 to 0.02 off; over texels with w ≤ 0.05 (and no w above it within 2 texels) on equals off to 0.001 on every face. Synthetic face (strands vs noise): coherent 0.07 → 0.85, noise 0.01 → 0.03; the control (the same mix with w = 1 everywhere) takes the noise to 0.86 and fails. Diffuse layer: on wide synthetic hairs the inside of each hair darkens by 8.01 L* for k = 8 and 19.95 for k = 20, never more than k + 0.1; no texel changes off the hairs or outside the edit; the control (hairs not confined) changes 1297 texels outside. On the sample faces (k = 20) no diffuse or normal texel changes outside the written edit mask, none darkens off the hairs, the darkest is 20.2 L*. The high-pass σ is 2 px × s, not SPEC's 1 (sheets: dotted relief at 1). With both layers on, the darkening follows the mixed relief: the coverage is mixed like the height (synthetic face, mix 1, k 20, w ≥ 0.9: 7 of 2577 darkened texels not raised and 0 of 2570 raised texels not darkened; the strand coverage alone, the first build, as the control: 1189 of 2368 and 1391 of 2570). Hue kept (CIE xy shift over hair insides 0.0009 at k = 20; a grey darkening, the control, 0.083). The mix stays 2.5 texels clear of the edit's edge (edge row unchanged; with clearance 0, the control, 143 texels change). Off is pinned by SHA-256 of the maps of a synthetic generate job as the T4-4 build (16643cf) wrote them. Specular and gloss are not darkened (a colour layer, not a fill; T4-6 may revisit). Review sheets in `out/review/T4-5/` (pseudo normal maps, as T4-2/T4-4).
 
 ### T4-6 Eyebrow user gate
 
@@ -333,8 +337,21 @@ Job `tone-match` with `mode: spatial` / `mix` (`ToneSpatial` in `src/VarManager.
 Measure dE across torso|limbs and torso|genitals before and after (SPEC 6.3).
 
 Acceptance criteria:
-- Output never worse than the new set by more than dE 0.5 on those seams
-- Check result printed in the job log
+- [x] Output never worse than the new set by more than dE 0.5 on those seams (the job measures torso|limbs and torso|genitals in the new set and the output, gates the seam's mean and each part's mean at 0.5 and the 90th percentile of the per-sample increase at 0.75, and falls back when worse: spatial/mix to global, then global with the spread scales capped at 1, then writes nothing; `seamCheck: warn` is an explicit opt-out. On the two-skin pair at 2048, torso|limbs: global +0.09 and −0.12 (P90 +0.21, +0.03); spatial +0.66 and +0.50 (shoulder parts up to +1.05, P90 +1.41), so it fell back to global. Controls: the darker skin with its limbs tile 2 L lighter fails, 0.45 → 2.01; a synthetic 2 L step over a quarter of the seam fails on P90 (0.96) though its mean adds only 0.17. torso|genitals isn't measured while the genitals tile has no UV data (O7); measured on a synthetic graft)
+- [x] Check result printed in the job log (`tone-log_<hash>.txt`, which says what was asked and what was written and is written even when every attempt fails; plus `seamCheck` and `requestedMode` in the report)
+
+Job `tone-match` (`ToneSeamCheck` in `src/VarManager.Textures/Tone/`). Follow-up: T5-4, a seam-aware spatial base, so the spatial mode keeps through the check.
+
+### T5-4 Seam-aware spatial tone base
+
+The spatial mode (T5-2) blurs each UV island on its own. Where the tone difference between the two skins changes gradually across the torso|limbs seam, that makes a step (+0.9 to +1.05 ΔE at the shoulders on the real two-skin pair), so the T5-3 seam check always falls back to global on real skins. Compute the low-pass base so it continues across seams, using the seam table: blur in a domain where the seams are stitched together, or carry the base across each seam before blurring (SPEC 6.2).
+
+Acceptance criteria:
+- [x] On the real two-skin pair, spatial mode passes the T5-3 seam check (mean, per-part and P90 gates) without falling back (torso|limbs at 2048: mean +0.044 and +0.025, P90 +0.21 and +0.22, written as spatial; per island it was +0.66 and +0.50, P90 +1.41 and +1.42, and fell back)
+- [x] Mix 0 still equals global, and nothing bleeds into the gutter; all existing T5-2 and T5-3 tests still pass (the stitch is built only when mix > 0; the apron lives in each island's blur buffer and the output writes only island texels: gutter shift 0 and a different gutter colour changes nothing, synthetic; on the real pair gutter texels farther than 8 px from an island are identical per island and stitched)
+- [x] No shoulder part adds more than 0.5 ΔE (shoulder left/right +0.09/+0.05 and +0.11/+0.04, against +1.05/+0.93 and +0.94/+0.84 per island)
+
+Job `tone-match` parameter `spatialSeams` (`stitch` default, `island` as T5-2) (`ToneSeamStitch` in `src/VarManager.Textures/Tone/`).
 
 ## T6 Neck seam
 
@@ -377,7 +394,7 @@ Acceptance criteria:
 DoG candidates on L and a*, exclusions, candidate list output (SPEC 8.2).
 
 Acceptance criteria:
-- Candidate sheet on samples; false positives on features under 10% after exclusions
+- [x] Candidate sheet on samples; false positives on features under 10% after exclusions
 
 ### T7-2 Normal blemish detection
 
@@ -417,18 +434,20 @@ Acceptance criteria:
 Extend the package index to detect texture sets (zone -> map paths, resolution, UV set) in presets, scenes and Custom folders; favorites; thumbnails.
 
 Acceptance criteria:
-- Sets found in sample packages with correct zones
-- Favorites persist across rescans
+- [x] Sets found in sample packages with correct zones
+- [x] Favorites persist across rescans
+
+As built: sets live in `IndexContent.TextureSets` and `TextureImages` (index.json) and in owncontent.json for loose files; records from before are scanned once for them without a reread (`NeedsTextureCheck`). The UV set isn't in any file (O2): a set carries the `character` when the file names it. Favorites are `textureSetFavorites` in user.json, keyed version-independently (`TextureSetKey`). `TextureSetCatalog` and `TextureSetPickerViewModel` are what T9-1 uses.
 
 ### T8-2 Generated look output
 
 Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with hash names, write the textured preset via the Phase 1 preset writer, store job.json alongside. Per the T0-1 decision, outputs are written to a staging folder and reach VaM through the pending changes queue; the preset text comes from PresetTransform (SPEC 10, 12).
 
 Acceptance criteria:
-- Preset loads in VaM with the new textures (user check)
-- Re-running the job.json reproduces the files
-- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
-- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
+- [ ] Preset loads in VaM with the new textures (user check)
+- [x] Re-running the job.json reproduces the files
+- [x] The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- [x] The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 
