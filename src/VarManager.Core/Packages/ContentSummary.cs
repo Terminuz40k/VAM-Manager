@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using VarManager.Core.TextureSets;
 
 namespace VarManager.Core.Packages;
 
@@ -84,6 +85,12 @@ public sealed record ContentSummary
     /// <summary>Uncompressed size of every file in the package.</summary>
     public long TotalSize { get; init; }
 
+    /// <summary>Texture sets in its presets and scenes (T8-1).</summary>
+    public IReadOnlyList<TextureSetFound> TextureSets { get; init; } = [];
+
+    /// <summary>Images under Custom/Atom/Person/Textures with their size (T8-1).</summary>
+    public IReadOnlyList<TextureImage> TextureImages { get; init; } = [];
+
     public int PersonAtoms => Scenes.Sum(s => s.PersonAtoms ?? 0);
 
     public int UnreadableScenes => Scenes.Count(s => s.PersonAtoms is null);
@@ -102,6 +109,7 @@ public static class ContentSummarizer
         var uses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int presets = 0, hair = 0, clothing = 0, textures = 0;
         long total = 0;
+        var textureScan = new PackageTextureScan();
 
         foreach (var entry in zip.Entries)
         {
@@ -112,10 +120,16 @@ public static class ContentSummarizer
 
             // Presets of any kind (appearance, hair, clothing) can put items on a Person (D15-1).
             if ((IsUnder(path, "Custom/Atom/Person/") && Has(path, ".vap")) || (IsUnder(path, "Saves/Person/") && Has(path, ".json")))
-                CollectUses(entry, uses);
+            {
+                CollectUses(entry, uses, textureScan.Collector);
+                textureScan.Collected(path);
+            }
 
             if (IsUnder(path, "Saves/scene/") && Has(path, ".json"))
-                scenes.Add(Scene(path, entry, uses));
+            {
+                scenes.Add(Scene(path, entry, uses, textureScan.Collector));
+                textureScan.Collected(path);
+            }
             else if ((IsUnder(path, "Custom/Atom/Person/Appearance/") && Has(path, ".vap"))
                      || (IsUnder(path, "Saves/Person/appearance/") && Has(path, ".json")))
                 presets++;
@@ -132,8 +146,13 @@ public static class ContentSummarizer
             else if (IsUnder(path, "Custom/Atom/Person/Morphs/") && (Has(path, ".vmi") || Has(path, ".dsf")))
                 morphs.Add(path[..path.LastIndexOf('.')]);
             else if (IsUnder(path, "Custom/Atom/Person/Textures/") && ImageExtensions.Any(x => Has(path, x)))
+            {
                 textures++;
+                textureScan.AddImage(entry);
+            }
         }
+
+        var found = textureScan.Finish(zip);
 
         return new ContentSummary
         {
@@ -146,15 +165,17 @@ public static class ContentSummarizer
             Morphs = morphs.Count,
             Textures = textures,
             TotalSize = total,
+            TextureSets = found.Sets,
+            TextureImages = found.Images,
         };
     }
 
-    private static SceneInfo Scene(string path, ZipArchiveEntry entry, ISet<string> uses)
+    private static SceneInfo Scene(string path, ZipArchiveEntry entry, ISet<string> uses, TextureSlotCollector textures)
     {
         try
         {
             using var stream = entry.Open();
-            var counts = SceneScanner.Count(stream, uses);
+            var counts = SceneScanner.Count(stream, uses, textures);
             return new SceneInfo(path, counts.Persons, counts.Props);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
@@ -164,12 +185,12 @@ public static class ContentSummarizer
     }
 
     /// <summary>The items a preset uses; a broken preset adds what was read before the error.</summary>
-    private static void CollectUses(ZipArchiveEntry entry, ISet<string> uses)
+    private static void CollectUses(ZipArchiveEntry entry, ISet<string> uses, TextureSlotCollector textures)
     {
         try
         {
             using var stream = entry.Open();
-            SceneScanner.Count(stream, uses);
+            SceneScanner.Count(stream, uses, textures);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {

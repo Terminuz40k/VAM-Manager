@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VarManager.Core.TextureSets;
 
 namespace VarManager.Core.Packages;
 
@@ -39,9 +40,10 @@ public static class SceneScanner
     /// <summary>
     /// Returns the Person atoms and props. With <paramref name="wearableUses"/>, every string value
     /// that names a hair or clothing item (ends in ".vam") is added to it too (D15-1). Throws
-    /// <see cref="JsonException"/> on malformed JSON.
+    /// <see cref="JsonException"/> on malformed JSON. With <paramref name="textures"/>, every token
+    /// also goes to it, so texture sets are found in the same pass (T8-1).
     /// </summary>
-    public static SceneCounts Count(Stream scene, ISet<string>? wearableUses = null)
+    public static SceneCounts Count(Stream scene, ISet<string>? wearableUses = null, TextureSlotCollector? textures = null)
     {
         var buffer = new byte[InitialBuffer];
         var length = 0;
@@ -68,7 +70,10 @@ public static class SceneScanner
 
             var reader = new Utf8JsonReader(span, endOfStream, state);
             while (reader.Read())
+            {
                 walker.Visit(ref reader);
+                textures?.Visit(ref reader);
+            }
 
             if (endOfStream)
                 return new SceneCounts(walker.Persons, walker.Props);

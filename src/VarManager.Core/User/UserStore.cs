@@ -146,6 +146,13 @@ public sealed class UserFile : IVersionedData
     /// <summary>The strip log (D11-3) by Creator.Package, oldest first.</summary>
     public Dictionary<string, List<StripRecord>> Strips { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Favorite texture sets (T8-1), by their key (<c>TextureSetKey</c>): version-independent, so a
+    /// favorite survives rescans and package updates. Null, and left out of the file, when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? TextureSetFavorites { get; set; }
+
     /// <summary>Fields written by a newer version of the app, kept as they are (forward compatibility).</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -213,6 +220,13 @@ public sealed class UserStore
                     g => g.Key,
                     g => g.SelectMany(s => s.Value).Where(r => r is not null).OrderBy(r => r.StrippedAt).ToList(),
                     StringComparer.OrdinalIgnoreCase);
+            // Texture set favorites: each key once (case-insensitive), blanks dropped.
+            var favorites = (result.Value.TextureSetFavorites ?? [])
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Select(k => k.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            result.Value.TextureSetFavorites = favorites.Count == 0 ? null : favorites;
             _file = result.Value;
             LoadResult = result;
             LoadWarnings = warnings;
@@ -231,6 +245,64 @@ public sealed class UserStore
     public event EventHandler<IReadOnlyCollection<string>>? Changed;
 
     public bool IsFavorite(string? packageId) => Read(packageId, d => d.Favorite);
+
+    /// <summary>After texture set favorites changed and were saved, with the keys that changed (T8-1).</summary>
+    public event EventHandler<IReadOnlyCollection<string>>? TextureSetFavoritesChanged;
+
+    /// <summary>Whether the texture set with this key (<c>TextureSetKey</c>) is a favorite (T8-1).</summary>
+    public bool IsTextureSetFavorite(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return false;
+        lock (_gate)
+            return _file.TextureSetFavorites?.Contains(key.Trim(), StringComparer.OrdinalIgnoreCase) == true;
+    }
+
+    /// <summary>Every favorite texture set key, in the order they were marked.</summary>
+    public IReadOnlyList<string> TextureSetFavorites()
+    {
+        lock (_gate)
+            return _file.TextureSetFavorites?.ToList() ?? [];
+    }
+
+    /// <summary>Marks or unmarks texture sets as favorites and saves user.json (T8-1).</summary>
+    public void SetTextureSetFavorite(IEnumerable<string> keys, bool favorite)
+    {
+        var changed = new List<string>();
+        try
+        {
+            lock (_gate)
+            {
+                var list = _file.TextureSetFavorites ?? [];
+                foreach (var raw in keys)
+                {
+                    if (string.IsNullOrWhiteSpace(raw))
+                        continue;
+                    var key = raw.Trim();
+                    var at = list.FindIndex(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+                    if (favorite && at < 0)
+                    {
+                        list.Add(key);
+                        changed.Add(key);
+                    }
+                    else if (!favorite && at >= 0)
+                    {
+                        list.RemoveAt(at);
+                        changed.Add(key);
+                    }
+                }
+                if (changed.Count == 0)
+                    return;
+                _file.TextureSetFavorites = list.Count == 0 ? null : list;
+                DataFile.Save(FilePath, _file);
+            }
+        }
+        finally
+        {
+            if (changed.Count > 0)
+                TextureSetFavoritesChanged?.Invoke(this, changed);
+        }
+    }
 
     /// <summary>1 to 5, or 0 when not rated.</summary>
     public int Rating(string? packageId) => Read(packageId, d => d.Rating);

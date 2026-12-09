@@ -77,6 +77,59 @@ public sealed class ThumbnailCache
         }
     }
 
+    /// <summary>
+    /// A small image made from <paramref name="entry"/> (a texture, T8-1) by <paramref name="render"/>,
+    /// which gets the entry's stream and the cache file's stream, writes a JPEG and returns false when
+    /// the image can't be decoded (it must not throw for that). Cached like package thumbnails, and
+    /// pruned with them. Blocking file I/O: call it off the UI thread.
+    /// </summary>
+    public ThumbnailResult GetRendered(IndexRecord record, string entry, Func<Stream, Stream, bool> render)
+    {
+        var name = entry.Replace('\\', '/').TrimStart('/');
+        var item = RenderPrefix + name;
+        if (TryGetCached(record, item) is { } cached)
+            return cached;
+
+        var key = Key(record, item);
+        var target = Path.Combine(_directory, key + ".jpg");
+        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using var zip = ZipFile.OpenRead(record.Path);
+            var source = zip.Entries.FirstOrDefault(e => Matches(e.FullName, name));
+            System.IO.Directory.CreateDirectory(_directory);
+            var rendered = false;
+            if (source is not null)
+            {
+                using var input = source.Open();
+                using var file = File.Create(temp);
+                rendered = render(input, file);
+            }
+            if (!rendered)
+            {
+                File.Delete(temp);
+                File.WriteAllBytes(Path.Combine(_directory, key + NoImage), []);
+                return new ThumbnailResult(null, null);
+            }
+            File.Move(temp, target, overwrite: true);
+            return new ThumbnailResult(target, name);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            try
+            {
+                File.Delete(temp);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                // Left behind; Prune removes it with the package's other files.
+            }
+            return new ThumbnailResult(null, null);
+        }
+    }
+
+    private const string RenderPrefix = "render:";
+
     /// <summary>Deletes cached thumbnails of packages that changed or are gone. Returns how many files were removed.</summary>
     public int Prune(IEnumerable<IndexRecord> live)
     {

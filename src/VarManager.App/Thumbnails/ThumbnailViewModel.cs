@@ -12,18 +12,22 @@ namespace VarManager.App.Thumbnails;
 /// </summary>
 public sealed class ThumbnailViewModel : ObservableObject
 {
-    private readonly IndexRecord _record;
-    private readonly Func<IndexRecord, CancellationToken, Task<ImageSource?>> _load;
+    private readonly Func<CancellationToken, Task<ImageSource?>> _load;
     private CancellationTokenSource? _loading;
     private ImageSource? _image;
     private bool _started;
     private bool _done;
 
     public ThumbnailViewModel(IndexRecord record, Func<IndexRecord, CancellationToken, Task<ImageSource?>> load)
+        : this(Formatting.Initials(record.Creator), ct => load(record, ct))
     {
-        _record = record;
+    }
+
+    /// <summary>A thumbnail that isn't a package's own (a texture set's, T8-1), with the placeholder text to show until it loads.</summary>
+    public ThumbnailViewModel(string initials, Func<CancellationToken, Task<ImageSource?>> load)
+    {
         _load = load;
-        Initials = Formatting.Initials(record.Creator);
+        Initials = initials;
     }
 
     /// <summary>The creator's initials for the placeholder.</summary>
@@ -61,7 +65,7 @@ public sealed class ThumbnailViewModel : ObservableObject
         _loading = loading;
         try
         {
-            var image = await _load(_record, loading.Token);
+            var image = await _load(loading.Token);
             if (loading.IsCancellationRequested)
                 return;
             _image = image;
