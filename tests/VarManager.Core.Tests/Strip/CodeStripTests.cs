@@ -330,6 +330,135 @@ public class CodeStripTests : IDisposable
         Assert.Equal(3, again.ActiveStrip("Synth.Tool.1")!.CodeFiles!.Count);
     }
 
+    [Fact]
+    public async Task Enabling_a_code_stripped_package_after_Disable_warns_and_offers_the_strip_again()
+    {
+        var tool = Tool();
+        await StripCode(tool);
+        var index = await Index();
+        var queue = Queue();
+        DisablePlanner.Stage(queue, new DisablePlanner(stripped: r => _user.ActiveStrip(r.FullName)).Plan([index.ByPath(tool)!], _archive, index));
+        var report = queue.Apply(allowWhileVamRunning: false);
+        DisabledRecords.Update(report, _user, _addon);
+        StripLog.Update(report, _user);
+        Assert.True(Assert.Single(_user.Strips("Synth.Tool")).EndedByDisable);
+
+        index = await Index();
+        var archived = index.ByFullName("Synth.Tool.1").Single();
+        var warning = StripLog.EnableWarning(archived, _user);
+        Assert.NotNull(warning);
+        Assert.Contains("flagged code included", warning);
+        var enable = Queue();
+        EnablePlanner.Stage(enable, EnablePlanner.Plan([archived], _addon, index, _user.Disabled), warning: r => StripLog.EnableWarning(r, _user));
+        Assert.Equal([warning], enable.Entries.Single().Warnings);
+        enable.Apply(allowWhileVamRunning: false);
+
+        index = await Index();
+        var offer = StripLog.RedoFor(index.ByPath(tool)!, _user);
+        Assert.NotNull(offer);
+        Assert.True(offer.Code);
+        Assert.Empty(offer.Dependencies);
+        Assert.Equal("its flagged plugin code", offer.What);
+        Assert.Contains(StripLog.RedoOffers(index, _user), o => o.Code);
+    }
+
+    [Fact]
+    public async Task A_new_version_with_flagged_code_again_is_offered_the_code_strip_and_a_clean_one_is_not()
+    {
+        await StripCode(Tool(1));
+        var two = Tool(2);
+        var clean = new VarBuilder("Synth", "Tool", 3).AddPlugin("Hello", VarBuilder.HarmlessPlugin).Build(_addon);
+
+        var index = await Index();
+
+        Assert.True(StripLog.RedoFor(index.ByPath(two)!, _user)!.Code);
+        Assert.Null(StripLog.RedoFor(index.ByPath(clean)!, _user));
+    }
+
+    [Fact]
+    public async Task Redoing_dependencies_and_code_together_is_one_repack_logged_with_both()
+    {
+        var one = new VarBuilder("Synth", "Tool", 1).DependsOn("Missing.Skin.1").AddPlugin("Main", Risky).Build(_addon);
+        var index = await Index();
+        IReadOnlyList<StripCandidate> candidates;
+        using (var zip = ZipFile.OpenRead(one))
+            candidates = StripAnalyzer.Analyze(zip, _ => true);
+        var queue = Queue();
+        StripPlanner.Stage(queue, new StripPlanner().Plan(index.ByPath(one)!, candidates, ["Missing.Skin.1"], index, _archive, new StripSettings()));
+        StripLog.Update(queue.Apply(allowWhileVamRunning: false), _user);
+        await StripCode(one);
+        var two = new VarBuilder("Synth", "Tool", 2).DependsOn("Missing.Skin.1").AddPlugin("Main", Risky).Build(_addon);
+        index = await Index();
+        var offer = StripLog.RedoFor(index.ByPath(two)!, _user)!;
+        Assert.Equal("Missing.Skin.1 and its flagged plugin code", offer.What);
+        using (var zip = ZipFile.OpenRead(two))
+            candidates = StripAnalyzer.Analyze(zip, _ => true);
+        var deps = new StripPlanner().Plan(offer.Package, candidates, offer.Dependencies, index, _archive, new StripSettings());
+        var code = new CodeStripPlanner().Plan(offer.Package, index, _archive);
+        var redo = Queue();
+
+        Assert.True(StripPlanner.Stage(redo, CodeStripPlanner.Combine(deps, code)));
+        var report = redo.Apply(allowWhileVamRunning: false);
+        StripLog.Update(report, _user);
+
+        Assert.All(report.Entries, e => Assert.Equal(EntryRunStatus.Done, e.Status));
+        var log = _user.ActiveStrip("Synth.Tool.2")!;
+        Assert.Equal("Missing.Skin.1", Assert.Single(log.Dependencies).Name);
+        Assert.Equal(["Custom/Scripts/Synth/Main.cs"], log.CodeFiles);
+        Assert.Equal(SecurityVerdict.NoPlugins, (await Index()).ByPath(two)!.Security!.Verdict);
+    }
+
+    [Theory]
+    [InlineData(@"C:\VaM\Saves\scene\Mine.json", true)]
+    [InlineData("Saves/scene/Demo.json", true)]
+    [InlineData("Other.Pkg.2: Saves/scene/Demo.json", true)]
+    [InlineData(@"C:\VaM\Custom\Atom\Person\Plugins\Mine.vap", false)]
+    [InlineData(@"C:\VaM\Saves\scene\Mine.jpg", false)]
+    public void A_use_is_a_scene_by_its_folder_whatever_the_slashes(string where, bool scene) =>
+        Assert.Equal(scene, new CodeUse("Custom/Scripts/A.cs", where).IsScene);
+
+    [Fact]
+    public void Unknown_fields_on_a_strip_record_survive_loading_and_saving()
+    {
+        Directory.CreateDirectory(_data);
+        File.WriteAllText(Path.Combine(_data, "user.json"), """
+            {
+              "schemaVersion": 1,
+              "packages": {},
+              "strips": {
+                "Synth.Tool": [
+                  {
+                    "fullName": "Synth.Tool.1",
+                    "strippedAt": "2026-12-08T10:00:00+01:00",
+                    "dependencies": [],
+                    "codeFiles": [ "Custom/Scripts/Synth/Main.cs" ],
+                    "originalSha256": "aa",
+                    "strippedSha256": "bb",
+                    "archiveCopy": "D:\\Archive\\Synth\\Synth.Tool.1.var",
+                    "restoredAt": null,
+                    "endedByDisable": false,
+                    "isActive": true,
+                    "fromAFutureVersion": { "keep": [ 1, 2 ] }
+                  }
+                ]
+              }
+            }
+            """);
+        var user = new UserStore(_data);
+        user.Load();
+
+        user.MarkStripsRestored(["Synth.Tool.1"], DateTimeOffset.Now); // any change saves the file
+        var again = new UserStore(_data);
+        again.Load();
+
+        var record = Assert.Single(again.Strips("Synth.Tool"));
+        Assert.NotNull(record.RestoredAt);
+        var kept = record.Extra!["fromAFutureVersion"];
+        Assert.Equal([1, 2], kept.GetProperty("keep").EnumerateArray().Select(e => e.GetInt32()));
+        Assert.False(record.Extra.ContainsKey("isActive"));
+        Assert.Contains("fromAFutureVersion", File.ReadAllText(Path.Combine(_data, "user.json")));
+    }
+
     private sealed class NotRunning : IVamProcessDetector
     {
         public bool IsVamRunning() => false;

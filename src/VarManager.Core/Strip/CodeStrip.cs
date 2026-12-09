@@ -21,7 +21,7 @@ public sealed record CodeUse(string File, string Where)
 {
     /// <summary>A scene, which may stop working without the plugin; anything else is a preset.</summary>
     public bool IsScene =>
-        Where.Contains("Saves/scene/", StringComparison.OrdinalIgnoreCase) && Where.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        Where.Replace('\\', '/').Contains("Saves/scene/", StringComparison.OrdinalIgnoreCase) && Where.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -329,6 +329,21 @@ public sealed class CodeStripPlanner
 
     private static CodeStripPlan Problem(IndexRecord package, string problem) =>
         new(package, [], [], null, null, false, [], problem);
+
+    /// <summary>
+    /// A dependency strip that also removes the flagged code (U1-5), for redoing both on a new version
+    /// as one repack: two separate repacks of the same file would conflict in the queue.
+    /// </summary>
+    public static StripPlan Combine(StripPlan dependencies, CodeStripPlan code)
+    {
+        if (!dependencies.CanStage || !code.CanStage)
+            return dependencies;
+        return dependencies with
+        {
+            Spec = dependencies.Spec! with { RemoveEntries = [.. code.Files], RemovedFileUses = code.Spec!.RemovedFileUses },
+            Warnings = [.. dependencies.Warnings, .. code.Warnings],
+        };
+    }
 
     /// <summary>Stages the plan unless the package is queued for a code strip already; returns whether it was staged.</summary>
     /// <param name="group">The Pending group, for a bulk strip; null for one package.</param>

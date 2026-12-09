@@ -779,7 +779,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private IReadOnlyList<RedoOffer> _redoOffers = [];
     private string? _redoNotice;
 
-    /// <summary>"2 new versions of packages you stripped still have the stripped dependencies." Null when there are none or it was dismissed.</summary>
+    /// <summary>"2 versions of packages you stripped have what you stripped again." (dependencies, or flagged code, U1-5) Null when there are none or it was dismissed.</summary>
     public string? RedoNotice
     {
         get => _redoNotice;
@@ -806,8 +806,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         RedoNotice = _redoOffers.Count switch
         {
             0 => null,
-            1 => $"A new version of a package you stripped still has the stripped dependencies: {_redoOffers[0].Package.FullName}.",
-            var n => $"{n:N0} new versions of packages you stripped still have the stripped dependencies.",
+            1 => $"A version of a package you stripped has what you stripped again: {_redoOffers[0].Package.FullName} ({_redoOffers[0].What}).",
+            var n => $"{n:N0} versions of packages you stripped have what you stripped again.",
         };
         RelayCommand.RaiseCanExecuteChanged();
     }

@@ -171,4 +171,26 @@ public sealed class CodeStripActionTests
         Assert.EndsWith(" · 2 plugin files removed (flagged code)", history.StrippedText);
         Assert.DoesNotContain("dependencies", history.StrippedText);
     }
+
+    [Fact]
+    public void A_code_strip_undone_by_Disable_is_offered_again_in_the_detail_pane()
+    {
+        var record = new StripRecord
+        {
+            FullName = "Synth.Link.1",
+            StrippedAt = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero),
+            CodeFiles = ["Custom/Scripts/Synth/P.cs"],
+            OriginalSha256 = "aa",
+            ArchiveCopy = @"D:\VaM Archive\Synth\Synth.Link.1.var",
+            RestoredAt = new DateTimeOffset(2026, 12, 8, 11, 0, 0, TimeSpan.Zero),
+            EndedByDisable = true,
+        };
+        var offer = new VarManager.Core.Strip.RedoOffer(Rec("Synth.Link.1", SecurityVerdict.Suspicious), record, [], Code: true);
+
+        var history = new StripHistoryViewModel(null, offer, offers => Task.FromResult("staged"));
+
+        Assert.True(history.HasRedo);
+        Assert.StartsWith("This version was stripped of its flagged plugin code on ", history.RedoText);
+        Assert.True(history.RedoCommand.CanExecute(null));
+    }
 }

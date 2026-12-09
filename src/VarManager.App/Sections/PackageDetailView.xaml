@@ -292,7 +292,7 @@
                 <StackPanel Visibility="{Binding HasRedo, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="Strip like the earlier version" Style="{StaticResource PaneHeader}" />
                     <TextBlock Text="{Binding RedoText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
-                    <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip the same dependencies" Command="{Binding RedoCommand}"
+                    <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip it the same way" Command="{Binding RedoCommand}"
                             ToolTip="Stage the same strip on this version. Nothing changes until you apply it on the Pending screen." />
                     <TextBlock Margin="0,6,0,0" Text="{Binding Status}" Style="{StaticResource PaneText}" FontSize="12" TextWrapping="Wrap" />
                 </StackPanel>

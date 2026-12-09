@@ -11,8 +11,26 @@ using VarManager.Core.User;
 
 namespace VarManager.Core.Strip;
 
-/// <summary>A newer version of a stripped package that still has some of the stripped dependencies (D11-3).</summary>
-public sealed record RedoOffer(IndexRecord Package, StripRecord From, IReadOnlyList<string> Dependencies);
+/// <summary>
+/// A newer version of a stripped package that still has some of the stripped dependencies (D11-3),
+/// or flagged plugin code again where the earlier strip removed flagged code (<paramref name="Code"/>, U1-5).
+/// </summary>
+public sealed record RedoOffer(IndexRecord Package, StripRecord From, IReadOnlyList<string> Dependencies, bool Code = false)
+{
+    /// <summary>"Gale.Bob.3, Moss.Skin.2", "its flagged plugin code", or both.</summary>
+    public string What
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Dependencies.Count > 0)
+                parts.Add(string.Join(", ", Dependencies));
+            if (Code)
+                parts.Add("its flagged plugin code");
+            return string.Join(" and ", parts);
+        }
+    }
+}
 
 /// <summary>
 /// The strip log (D11-3): written after Apply, read for the Stripped archive status, the detail
@@ -82,6 +100,8 @@ public static class StripLog
                 FullName = Path.GetFileNameWithoutExtension(repack.Source),
                 StrippedAt = now,
                 Dependencies = Blocks(archive, repack.Repack!.RemoveDependencies),
+                // A redo that strips dependencies and flagged code in one repack (U1-5).
+                CodeFiles = repack.Repack.RemoveEntries.Count > 0 ? [.. repack.Repack.RemoveEntries] : null,
                 OriginalSha256 = hash(archive),
                 StrippedSha256 = File.Exists(repack.Source) ? hash(repack.Source) : null,
                 ArchiveCopy = archive,
@@ -135,7 +155,24 @@ public static class StripLog
         var names = earlier.Dependencies.Select(d => d.Name)
             .Where(n => record.Dependencies.Contains(n, StringComparer.OrdinalIgnoreCase))
             .ToList();
-        return names.Count == 0 ? null : new RedoOffer(record, earlier, names);
+        // U1-5: the earlier strip removed flagged code, and this version's code is flagged again.
+        var code = earlier.CodeFiles is { Count: > 0 } && record.Security?.IsFlagged == true;
+        return names.Count == 0 && !code ? null : new RedoOffer(record, earlier, names, code);
+    }
+
+    /// <summary>
+    /// The warning for enabling an archived version whose strip of flagged code ended when it was
+    /// disabled (U1-5): the original comes back with the flagged code. Null for anything else.
+    /// </summary>
+    public static string? EnableWarning(IndexRecord record, UserStore user)
+    {
+        var strip = user.Strips(record.PackageId)
+            .Where(s => s.EndedByDisable && s.CodeFiles is { Count: > 0 } && string.Equals(s.FullName, record.FullName, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(s => s.StrippedAt)
+            .LastOrDefault();
+        return strip is null
+            ? null
+            : $"Var Manager stripped flagged plugin code from {record.FullName} on {strip.StrippedAt.LocalDateTime:d}. Enabling puts the original back, flagged code included. After the next Refresh the Library offers to strip it again.";
     }
 
     /// <summary>Every installed version that can have an earlier strip redone.</summary>

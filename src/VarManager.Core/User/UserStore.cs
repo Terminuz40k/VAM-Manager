@@ -122,6 +122,10 @@ public sealed class StripRecord
     public bool EndedByDisable { get; set; }
 
     public bool IsActive => RestoredAt is null;
+
+    /// <summary>Fields written by a newer version of the app, kept as they are so loading and saving here doesn't drop them.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
