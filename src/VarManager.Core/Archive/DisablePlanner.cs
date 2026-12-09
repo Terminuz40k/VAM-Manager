@@ -207,7 +207,8 @@ public static class EnablePlanner
     }
 
     /// <summary>Stages a copy per staged item whose destination isn't queued already; returns how many.</summary>
-    public static int Stage(PendingQueue queue, IEnumerable<RestorePlanItem> plan, string? group = null)
+    /// <param name="warning">A warning for a package's entry, or null; the app passes what a strip undone by Disable brings back (U1-5).</param>
+    public static int Stage(PendingQueue queue, IEnumerable<RestorePlanItem> plan, string? group = null, Func<IndexRecord, string?>? warning = null)
     {
         var queued = queue.Entries
             .Where(e => e.Action is Action or RestorePlanner.Action)
@@ -221,7 +222,8 @@ public static class EnablePlanner
             if (!queued.Add(Path.GetFullPath(item.Destination!)))
                 continue;
             var name = item.Record.FullName ?? Path.GetFileNameWithoutExtension(item.Record.Path);
-            queue.Stage(Action, $"Restore {name}", [PendingStep.Copy(item.Record.Path, item.Destination!)], group: group);
+            var warnings = warning?.Invoke(item.Record) is { } text ? new List<string> { text } : [];
+            queue.Stage(Action, $"Restore {name}", [PendingStep.Copy(item.Record.Path, item.Destination!)], warnings, group);
             staged++;
         }
         return staged;

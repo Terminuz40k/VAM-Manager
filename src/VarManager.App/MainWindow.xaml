@@ -58,6 +58,12 @@
                     <TextBlock x:Name="Subtitle" Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Show in Library" Command="{Binding OpenCommand}"
                             ToolTip="Open the package in the Library, where you can disable or delete it through the Pending screen." />
+                    <!-- U1-5: strip the flagged files from the package, through Pending, original archived first. -->
+                    <StackPanel Visibility="{Binding HasStrip, Converter={StaticResource BoolToVisibility}}">
+                        <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip flagged code" Command="{Binding StripCommand}"
+                                ToolTip="Stage removing the flagged files from this package. Nothing changes until you apply it on the Pending screen; its dry-run lists every file and what uses it." />
+                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding StripText}" />
+                    </StackPanel>
                     <StackPanel Visibility="{Binding HasFlags, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Margin="0,18,0,6" Text="{Binding FlagsHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <ItemsControl ItemsSource="{Binding Flags}" Focusable="False">

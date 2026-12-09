@@ -22,6 +22,9 @@ public sealed class SecuritySectionViewModel : SectionViewModel
         "run the code and can't see inside a .dll, and code can be written to slip past it. Only use plugins from creators you trust.";
 
     private readonly Action<IndexRecord> _openInLibrary;
+    private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _stageStrip;
+    private string? _notice;
+    private bool _isStaging;
     private IReadOnlyList<SecurityRowViewModel> _all = [];
     private IReadOnlyList<SecurityRowViewModel> _rows = [];
     private SecurityRowViewModel? _selected;
@@ -35,12 +38,73 @@ public sealed class SecuritySectionViewModel : SectionViewModel
     private int _notYetChecked;
 
     /// <param name="openInLibrary">Shows a package in the Library; the section switches there first.</param>
-    public SecuritySectionViewModel(Action<IndexRecord> openInLibrary)
+    /// <param name="stageStrip">Stages Strip flagged code for installed packages (U1-5) and says what happened; null hides it.</param>
+    public SecuritySectionViewModel(Action<IndexRecord> openInLibrary, Func<IReadOnlyList<IndexRecord>, Task<string>>? stageStrip = null)
         : base(SectionKey, "Security scan", "")
     {
         _openInLibrary = openInLibrary;
+        _stageStrip = stageStrip;
         _show = ShowOptions[0];
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
+        StripAllCommand = new RelayCommand(() => _ = StripAsync(Strippable.Select(r => r.Record).ToList()), () => CanStripAll);
+        DismissNoticeCommand = new RelayCommand(() => Notice = null);
+        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
+    }
+
+    /// <summary>The listed packages Strip flagged code can work on: installed, with a warning.</summary>
+    private IEnumerable<SecurityRowViewModel> Strippable => _rows.Where(r => r.CanStrip);
+
+    /// <summary>Strip flagged code is offered at all (the app passed a stager).</summary>
+    public bool HasStrip => _stageStrip is not null;
+
+    public bool CanStripAll => _stageStrip is not null && !_isStaging && Strippable.Any();
+
+    /// <summary>"Strip flagged code from 3 installed packages", for every listed one (U1-5).</summary>
+    public string StripAllText
+    {
+        get
+        {
+            var n = Strippable.Count();
+            return n == 1 ? "Strip flagged code from 1 installed package" : $"Strip flagged code from {n:N0} installed packages";
+        }
+    }
+
+    /// <summary>U1-5: stages Strip flagged code for every listed installed package with a warning, as one Pending group.</summary>
+    public ICommand StripAllCommand { get; }
+
+    public ICommand DismissNoticeCommand { get; }
+
+    public ICommand OpenPendingCommand { get; }
+
+    /// <summary>What the last Strip flagged code staged, or why not.</summary>
+    public string? Notice
+    {
+        get => _notice;
+        private set
+        {
+            if (SetProperty(ref _notice, value))
+                OnPropertyChanged(nameof(HasNotice));
+        }
+    }
+
+    public bool HasNotice => !string.IsNullOrEmpty(_notice);
+
+    /// <summary>Stages Strip flagged code for these packages and shows what happened.</summary>
+    public async Task StripAsync(IReadOnlyList<IndexRecord> records)
+    {
+        if (_stageStrip is null || records.Count == 0 || _isStaging)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await _stageStrip(records);
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
     }
 
     /// <summary>What the list shows: flagged packages (the default), one level, or every package with code.</summary>
@@ -77,7 +141,7 @@ public sealed class SecuritySectionViewModel : SectionViewModel
         set
         {
             if (SetProperty(ref _selected, value))
-                Detail = value is null ? null : new SecurityDetailViewModel(value, Open);
+                Detail = value is null ? null : new SecurityDetailViewModel(value, Open, _stageStrip is null ? null : record => _ = StripAsync([record]), () => !_isStaging);
         }
     }
 
@@ -164,6 +228,8 @@ public sealed class SecuritySectionViewModel : SectionViewModel
         if (_selected is not null && !_rows.Contains(_selected))
             SelectedRow = null;
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(StripAllText));
+        RelayCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyText));
     }
@@ -211,6 +277,9 @@ public sealed class SecurityRowViewModel
 
     public bool IsFlagged => Report.IsFlagged;
 
+    /// <summary>Strip flagged code can work on it (U1-5): installed, with a warning.</summary>
+    public bool CanStrip => Report.IsFlagged && Record.Location == PackageLocation.AddonPackages && !Record.Unreadable;
+
     public int FlagCount => Report.Flags.Count;
 
     /// <summary>The first flag's reason, the most serious first, for the list.</summary>
@@ -232,10 +301,14 @@ public sealed class SecurityRowViewModel
 /// <summary>The detail pane on the Security screen: every flag with its file, line and reason.</summary>
 public sealed class SecurityDetailViewModel
 {
-    public SecurityDetailViewModel(SecurityRowViewModel row, Action<IndexRecord> open)
+    /// <param name="strip">Stages Strip flagged code for the package (U1-5); null when it isn't offered.</param>
+    /// <param name="canStage">False while a strip is being staged.</param>
+    public SecurityDetailViewModel(SecurityRowViewModel row, Action<IndexRecord> open, Action<IndexRecord>? strip = null, Func<bool>? canStage = null)
     {
         Row = row;
         OpenCommand = new RelayCommand(() => open(row.Record));
+        HasStrip = strip is not null && row.IsFlagged;
+        StripCommand = new RelayCommand(() => strip?.Invoke(row.Record), () => strip is not null && row.CanStrip && (canStage?.Invoke() ?? true));
         Flags = row.Report.Flags
             .OrderByDescending(f => f.Level)
             .ThenBy(f => f.File, StringComparer.OrdinalIgnoreCase)
@@ -256,6 +329,17 @@ public sealed class SecurityDetailViewModel
     public bool IsFlagged => Row.IsFlagged;
 
     public ICommand OpenCommand { get; }
+
+    /// <summary>The Strip flagged code button shows for a flagged package; it works on installed ones only.</summary>
+    public bool HasStrip { get; }
+
+    /// <summary>U1-5: stages removing the flagged files (and the script lists that name them) from the package.</summary>
+    public ICommand StripCommand { get; }
+
+    /// <summary>What Strip flagged code does, or why it can't here.</summary>
+    public string StripText => Row.CanStrip
+        ? "Removes the flagged files, and any script list (.cslist) that loads them, from the package. The original is archived first, and Restore original puts it back. Scenes that use the plugin may stop working; the Pending entry names them."
+        : "Only installed packages can be stripped. Archived packages aren't loaded by VaM.";
 
     public IReadOnlyList<SecurityFlagViewModel> Flags { get; }
 
