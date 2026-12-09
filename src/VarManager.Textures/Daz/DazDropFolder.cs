@@ -18,6 +18,15 @@ public static class DazDropFolder
     public static string PathIn(string dataDirectory) => Path.Combine(dataDirectory, FolderName);
 
     /// <summary>
+    /// True for a folder that is a DAZ files folder: named <see cref="FolderName"/> with the README in it.
+    /// A job's DAZ roots (convert's "daz") are plain paths, so the job scans such a root whole, the
+    /// same way the studio's scan did (<see cref="DazLibraryScanner.Scan(IReadOnlyList{string}, IReadOnlyList{DazRoute}?, CancellationToken, IReadOnlyCollection{string}?)"/>).
+    /// </summary>
+    public static bool IsDropFolder(string folder) =>
+        string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)), FolderName, StringComparison.OrdinalIgnoreCase)
+        && File.Exists(Path.Combine(folder, ReadmeName));
+
+    /// <summary>
     /// Creates the folder, one subfolder per required file and the README. Never deletes, moves or
     /// changes the user's files; only the README is rewritten, and only when its text changed.
     /// </summary>
@@ -44,7 +53,8 @@ public static class DazDropFolder
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private static string FolderOf(string pattern)
+    /// <summary>The folder (relative, with the OS separator) a required file's path pattern goes in: the pattern without its file name.</summary>
+    public static string FolderOf(string pattern)
     {
         var parts = pattern.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         return string.Join(Path.DirectorySeparatorChar, parts[..^1]);
@@ -75,6 +85,8 @@ public static class DazDropFolder
                 var again = seen.Add(path) ? "" : " (same file as above)";
                 sb.AppendLine($"  {path}{again}");
                 sb.AppendLine($"      from: {file.Product}");
+                if (file.Library is not null)
+                    sb.AppendLine($"      in your DAZ library: {file.Library}");
             }
             if (route.Requires.Count > 0)
                 sb.AppendLine($"  also needs: {string.Join(", ", route.Requires.Select(id => routes.FirstOrDefault(r => r.Id == id)?.Name ?? id))}");

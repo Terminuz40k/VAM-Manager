@@ -110,7 +110,14 @@ public abstract class StudioTabViewModel : ObservableObject
         Key = key;
         Title = title;
         SaveJobCommand = new RelayCommand(SaveJob, () => _job is not null);
+        DazFiles = new DazFilesViewModel(studio);
     }
+
+    /// <summary>The DAZ files the tab needs, found or missing, and where to put a missing one (T9-1a).</summary>
+    public DazFilesViewModel DazFiles { get; }
+
+    /// <summary>The routes whose DAZ files the tab needs (the card adds the routes they build on): the G2F figure and UV set.</summary>
+    protected virtual IReadOnlyList<string> DazRouteIds => [StudioDaz.G2fRouteId];
 
     protected TextureStudioSectionViewModel Studio { get; }
 
@@ -245,6 +252,7 @@ public abstract class StudioTabViewModel : ObservableObject
         var (available, routeText) = Route();
         IsRouteAvailable = available;
         RouteText = routeText;
+        DazFiles.Update(Studio.DazScan, DazRouteIds);
 
         var plan = Plan();
         var tabFolder = Path.Combine(Studio.Paths.StudioFolder, Key);

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "comment": "Which DAZ files each converter route needs (docs/phase2/SPEC.md 15.2). Paths are matched as case-insensitive suffixes of the files found in the library, so they work wherever the product is installed. '*' matches any characters within one path segment. Only file names live here, never values read from the files.",
+  "comment": "Which DAZ files each converter route needs (docs/phase2/SPEC.md 15.2). Paths are matched as case-insensitive suffixes of the files found in the library, so they work wherever the product is installed. '*' matches any characters within one path segment. Only file names live here, never values read from the files. 'library' (optional, display only) is the folder the product installs a file in, for a path that doesn't start at a top folder; matching never uses it.",
   "routes": [
     {
       "id": "g2f",
@@ -44,7 +44,7 @@
       "files": [
         { "path": "Genesis 8/Female/Genesis8Female.dsf", "product": "Genesis 8 Female Starter Essentials (free)" },
         { "path": "Genesis 8/Female/UV Sets/DAZ 3D/Base/Base Female.dsf", "product": "Genesis 8 Female Starter Essentials (free)" },
-        { "path": "Female 8_1/UV Sets/DAZ 3D/Base/Base 8.1 Female.dsf", "product": "Genesis 8.1 Female Starter Essentials (free)" }
+        { "path": "Female 8_1/UV Sets/DAZ 3D/Base/Base 8.1 Female.dsf", "product": "Genesis 8.1 Female Starter Essentials (free)", "library": "data\\DAZ 3D\\Genesis 8\\Female 8_1\\UV Sets\\DAZ 3D\\Base\\" }
       ]
     },
     {

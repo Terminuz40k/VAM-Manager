@@ -772,12 +772,18 @@ public partial class App : Application
             user,
             (set, ct) => thumbnailLoader.LoadTextureSetAsync(set, ThumbnailDecodeWidth, ct),
             TextureStudioPaths.ForDataFolder(dataDirectory),
-            PickFolder);
+            PickFolder,
+            // T9-1a: the DAZ files card checks again with Settings' scan and opens the DAZ files folder.
+            checkDazAgain: () => settingsSection.RescanDazCommand.Execute(null),
+            openFolder: OpenFolderInExplorer);
+        studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         studioSection.SetDazScan(settingsSection.DazScan);
         settingsSection.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(SettingsSectionViewModel.DazScan))
                 studioSection.SetDazScan(settingsSection.DazScan);
+            else if (args.PropertyName is nameof(SettingsSectionViewModel.IsDazScanning) or nameof(SettingsSectionViewModel.DazScanError))
+                studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         };
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
@@ -849,6 +855,19 @@ public partial class App : Application
         try
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Nothing to do if Explorer can't be started.
+        }
+    }
+
+    /// <summary>Opens a folder in Explorer (T9-1a). Opening a window, not a file action.</summary>
+    private static void OpenFolderInExplorer(string folder)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true })?.Dispose();
         }
         catch (System.ComponentModel.Win32Exception)
         {
