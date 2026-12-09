@@ -18,7 +18,8 @@ namespace VarManager.Textures.Tests;
 /// per-texel ΔE is meaningful here.
 /// <see cref="Write_review_sheets"/> writes sheets to out/review/T5-1/ (or VM_REVIEW_OUT/T5-1).
 /// </summary>
-public class ToneMatchReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class ToneMatchReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<ToneMatchReview>>
 {
     internal static readonly string[] Tiles = ["torso", "limbs", "genitals"];
     private static readonly string[] Files = ["TorsoD.jpg", "LimbsD.jpg", "GenitalsD.jpg"];

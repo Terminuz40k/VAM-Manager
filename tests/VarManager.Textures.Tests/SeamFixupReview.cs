@@ -24,7 +24,8 @@ namespace VarManager.Textures.Tests;
 /// The [SamplesFact] runs at 1024 and checks the numbers; the [ReviewFact] writes sheets at 4096 to
 /// out/review/T3-4/ (or VM_REVIEW_OUT/T3-4).
 /// </summary>
-public class SeamFixupReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class SeamFixupReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<SeamFixupReview>>
 {
     [SamplesFact]
     public void Real_seams_are_leveled_and_nothing_else_moves()

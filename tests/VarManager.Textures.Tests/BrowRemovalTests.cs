@@ -14,7 +14,7 @@ namespace VarManager.Textures.Tests;
 /// acceptance numbers come from <see cref="BrowRemovalMeasures"/>, which re-measures the written
 /// maps from scratch; each measure also gets a control that has to fail it.
 /// </summary>
-public class BrowRemovalTests(ITestOutputHelper output)
+public class BrowRemovalTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowRemovalTests>>
 {
     /// <summary>The relit relief inside the brow, over the skin's round it: at most this after removal.</summary>
     public const double MaxReliefRatioAfter = 1.3;
@@ -131,9 +131,9 @@ public class BrowRemovalTests(ITestOutputHelper output)
         return new Fixture { Size = size, Normal = BrowRemovalMeasures.Quantize(normal), Diffuse = BrowRemovalMeasures.Quantize(diffuse), BrowMask = brow, Ridge = ridge };
     }
 
-    private static readonly Lazy<Fixture> Shared = new(() => Create());
+    private static readonly ClassCache<Fixture> Shared = new(() => Create());
 
-    private static readonly Lazy<BrowRemovalResult> Removed = new(() =>
+    private static readonly ClassCache<BrowRemovalResult> Removed = new(() =>
     {
         var f = Shared.Value;
         return BrowRemoval.Remove(new BrowRemovalMaps { Normal = f.Normal, Diffuse = f.Diffuse }, f.BrowMask, null, Seeded(1));

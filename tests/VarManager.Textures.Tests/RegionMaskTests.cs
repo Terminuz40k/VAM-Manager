@@ -7,11 +7,11 @@ using VarManager.Textures.Uv;
 namespace VarManager.Textures.Tests;
 
 /// <summary>Region masks on the synthetic body (<see cref="SyntheticBody"/>): no DAZ files needed.</summary>
-public class RegionMaskTests
+public class RegionMaskTests : IClassFixture<ReleaseAfterClass<RegionMaskTests>>
 {
     private const int Resolution = 256;
 
-    private static readonly Lazy<(RegionMaskGenerator Generator, UvTileMaps Maps)> Body = new(() =>
+    private static readonly ClassCache<(RegionMaskGenerator Generator, UvTileMaps Maps)> Body = new(() =>
     {
         var (geometry, uvSet) = SyntheticBody.Load();
         var maps = UvTileMapBuilder.Build(geometry, uvSet, SyntheticBody.Tile, Resolution);

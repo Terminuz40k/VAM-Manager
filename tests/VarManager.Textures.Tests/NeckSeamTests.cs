@@ -141,11 +141,11 @@ internal static class SyntheticNeck
     }
 }
 
-public class NeckSeamTests
+public class NeckSeamTests : IClassFixture<ReleaseAfterClass<NeckSeamTests>>
 {
     private const int Resolution = 1024;
 
-    private static readonly Lazy<(UvTileMaps Face, UvTileMaps Torso, SeamTable Table)> Built = new(() =>
+    private static readonly ClassCache<(UvTileMaps Face, UvTileMaps Torso, SeamTable Table)> Built = new(() =>
     {
         var (geometry, uv) = SyntheticNeck.Load();
         var tiles = VamTileTable.Default;
