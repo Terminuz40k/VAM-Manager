@@ -28,13 +28,39 @@ public interface IJobHandler
 /// <summary>What a handler gets: resolved inputs, parameters, seed and the output writer.</summary>
 public sealed class JobContext
 {
-    internal JobContext(JobFile job, IReadOnlyList<JobInput> inputs, JobOutputWriter output, string baseFolder)
+    internal JobContext(JobFile job, IReadOnlyList<JobInput> inputs, JobOutputWriter output, string baseFolder,
+        IProgress<JobProgress>? progress = null, CancellationToken cancellation = default)
     {
         BaseFolder = baseFolder;
         Job = job;
         Inputs = inputs;
         Parameters = new JobParameters(job.Parameters);
         Output = output;
+        _progress = progress;
+        Cancellation = cancellation;
+    }
+
+    private readonly IProgress<JobProgress>? _progress;
+
+    /// <summary>
+    /// Set when the user cancels the run (T9-4). Handlers check it between steps through
+    /// <see cref="Report"/>; the output writer checks it before every file. A cancelled run leaves no
+    /// outputs: <see cref="JobRunner.Run(JobFile, string, JobRegistry?, IProgress{JobProgress}?, CancellationToken)"/>
+    /// removes what it wrote.
+    /// </summary>
+    public CancellationToken Cancellation { get; }
+
+    /// <summary>
+    /// Says which step the job is on (for the Texture Studio's progress line) and stops the run with
+    /// <see cref="OperationCanceledException"/> when it was cancelled. Never changes a result: same
+    /// job and seed, same bytes, with or without progress.
+    /// </summary>
+    /// <param name="step">What is being done now: "Converting torso".</param>
+    /// <param name="fraction">How far the whole job is, 0 to 1, when the handler knows; null otherwise.</param>
+    public void Report(string step, double? fraction = null)
+    {
+        Cancellation.ThrowIfCancellationRequested();
+        _progress?.Report(new JobProgress(step, fraction));
     }
 
     /// <summary>The folder relative paths in the job are resolved against (the job file's folder).</summary>
@@ -184,6 +210,9 @@ public sealed class JobRegistry
             : throw new JobException($"Unknown job type \"{type}\". Known types: {string.Join(", ", Types)}.");
 }
 
+/// <summary>Where a run is (T9-4): the step's text and, when known, how far the whole job is (0 to 1).</summary>
+public sealed record JobProgress(string Step, double? Fraction = null);
+
 /// <summary>What a run produced: the outputs in order, the job copy last.</summary>
 public sealed record JobResult(JobFile Job, string OutputFolder, IReadOnlyList<JobOutputFile> Files);
 
@@ -211,14 +240,36 @@ public static class JobRunner
     }
 
     /// <summary>Runs a job. <paramref name="baseFolder"/> anchors relative paths in it.</summary>
-    public static JobResult Run(JobFile job, string baseFolder, JobRegistry? registry = null)
-    {
-        var (handler, resolved, inputs) = Prepare(job, baseFolder, registry);
-        resolved.ResolvedInputs = inputs.Select(ResolvedInput.Of).ToList();
+    public static JobResult Run(JobFile job, string baseFolder, JobRegistry? registry = null) =>
+        Run(job, baseFolder, registry, null, CancellationToken.None);
 
-        var writer = new JobOutputWriter(resolved.Output);
-        handler.Run(new JobContext(resolved, inputs, writer, Path.GetFullPath(baseFolder)));
-        writer.Write("job", ".json", Encoding.UTF8.GetBytes(resolved.ToJson()));
+    /// <summary>
+    /// Runs a job with progress and cancel (T9-4). A run that doesn't finish, cancelled
+    /// (<see cref="OperationCanceledException"/>) or failed, leaves no partial outputs: every file this
+    /// run wrote is deleted again, and so is every folder it created that is empty afterwards. Files
+    /// that were already there with the same bytes (an earlier, finished run of the same job) stay.
+    /// Progress and cancel never change what a finished run writes.
+    /// </summary>
+    public static JobResult Run(JobFile job, string baseFolder, JobRegistry? registry, IProgress<JobProgress>? progress, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var (handler, resolved, inputs) = Prepare(job, baseFolder, registry);
+        progress?.Report(new JobProgress("Reading the inputs"));
+        resolved.ResolvedInputs = inputs.Select(ResolvedInput.Of).ToList();
+        cancellation.ThrowIfCancellationRequested();
+
+        var writer = new JobOutputWriter(resolved.Output, progress, cancellation);
+        try
+        {
+            progress?.Report(new JobProgress($"Running {handler.Type}"));
+            handler.Run(new JobContext(resolved, inputs, writer, Path.GetFullPath(baseFolder), progress, cancellation));
+            writer.Write("job", ".json", Encoding.UTF8.GetBytes(resolved.ToJson()));
+        }
+        catch
+        {
+            writer.RemoveWritten();
+            throw;
+        }
         return new JobResult(resolved, writer.Folder, writer.Files);
     }
 

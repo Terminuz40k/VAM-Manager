@@ -93,6 +93,7 @@ public sealed class NeckSeamJob : IJobHandler
 
         var options = new NeckSeamOptions
         {
+            Cancellation = context.Cancellation,
             FaceShare = (float)context.Parameters.GetDouble("faceShare", NeckSeamOptions.DefaultFaceShare),
             BandPixels = (float)context.Parameters.GetDouble("band", NeckSeamOptions.DefaultBandPixels),
             SmoothPixels = (float)context.Parameters.GetDouble("smoothing", NeckSeamOptions.DefaultSmoothPixels),
@@ -119,6 +120,7 @@ public sealed class NeckSeamJob : IJobHandler
         if (cacheFolder is not null)
             OutputRules.CheckFolder(cacheFolder, inputs.SelectMany(i => i.ProtectedFolders));
 
+        context.Report("Reading the maps");
         var loaded = images.Select(i => (Input: i, Loaded: i.LoadImage())).ToList();
         var resolution = loaded[0].Loaded.Image.Width;
         foreach (var (input, image) in loaded)
@@ -142,6 +144,7 @@ public sealed class NeckSeamJob : IJobHandler
                 throw new JobRefusedException("neck-seam: " + e.Message);
             }
         }
+        context.Report("Building the UV maps and seam table");
         var tiles = VamTileTable.Default;
         UvTileMaps faceMaps, torsoMaps;
         SeamTable table;
@@ -162,6 +165,7 @@ public sealed class NeckSeamJob : IJobHandler
         var pairs = new List<SeamMapPair>();
         for (var p = 0; p < kinds.Length; p++)
             pairs.Add(new SeamMapPair(kinds[p], loaded[2 * p].Loaded.Image, loaded[2 * p + 1].Loaded.Image));
+        context.Report("Leveling the neck seam");
         var result = NeckSeamLeveler.Level(table, faceMaps, torsoMaps, pairs, options);
 
         var report = new JsonObject

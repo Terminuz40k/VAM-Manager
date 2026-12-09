@@ -83,6 +83,7 @@ public sealed class BlemishDetectJob : IJobHandler
         var cacheFolder = MaskJobInputs.Folder(context, TypeName, "cache");
         var source = MaskJobInputs.Source(context, TypeName);
 
+        context.Report("Reading the diffuse");
         var diffuse = context.Inputs[2].LoadImage().Image;
         if (diffuse.Width != diffuse.Height)
             throw new JobException($"{TypeName}: the diffuse is {diffuse.Width}x{diffuse.Height}; a tile is square.");
@@ -95,10 +96,12 @@ public sealed class BlemishDetectJob : IJobHandler
                 "Detection holds about 25 float planes of the tile (about 1.7 GB at 4096, 7 GB at 8192); scale the tile down first.");
         }
 
+        context.Report("Building the UV maps and masks");
         var maps = MaskJobInputs.Maps(source, tile, diffuse.Width, cacheFolder, TypeName);
         var masks = new MaskSource(source, tile, maps, rules, cacheFolder);
         var exclude = masks.Union(exclusions);
 
+        context.Report("Finding candidates on the diffuse");
         var island = maps.IslandMask()[0];
         var detection = BlemishDetector.Detect(diffuse, island, exclude, options);
         var n = maps.Resolution;
@@ -107,6 +110,7 @@ public sealed class BlemishDetectJob : IJobHandler
         NormalPass? normalPass = null;
         if (normalOptions is not null)
         {
+            context.Report("Finding candidates on the normal map");
             var normalExclude = masks.Union(normalExclusions);
             var (slopes, resampled) = LoadSlopes(context.Inputs[3], n, convention);
             var normalDetection = NormalBlemishDetector.DetectSlopes(slopes, island, normalExclude, normalOptions);
@@ -114,6 +118,7 @@ public sealed class BlemishDetectJob : IJobHandler
             normalPass = new NormalPass(normalDetection, cross, normalOptions, convention, resampled, slopes, normalExclusions);
         }
 
+        context.Report("Drawing the overlay");
         var footprints = detection.Mask;
         if (normalPass is not null)
         {

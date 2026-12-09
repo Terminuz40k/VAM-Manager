@@ -17,6 +17,7 @@ using VarManager.Core.Files;
 using VarManager.Core.Inbox;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
+using VarManager.Core.Morphs;
 using VarManager.Core.OwnContent;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
@@ -38,6 +39,7 @@ public partial class App : Application
     private AppSettings? _settings;
     private ScanStatusViewModel? _scan;
     private VamIndicator? _vamIndicator;
+    private StudioRunner? _studioRuns;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -259,24 +261,29 @@ public partial class App : Application
         var assetHashes = new AssetHashCache(dataDirectory);
         var assetGate = new SemaphoreSlim(1, 1);
         var debloater = new DebloatPlanner(assetHashes, path => KnownHash(library.Current, path));
+        // Looks, Library and Duplicate morphs (D18-2) all go through DebloatHold: a package a queued
+        // de-bloat points at is held back, and nothing sent now or already queued is pointed at, so two
+        // de-bloats never remove what the other relies on.
         async Task<string> StageDebloatAsync(IReadOnlyList<IndexRecord> records)
         {
             var index = library.Current;
             var root = settingsSection.Validation.ArchiveRoot;
+            // The hold is read and the plans staged inside the gate, so a second de-bloat from another
+            // screen (or the plugin bridge) always plans against a queue that already holds the first one.
             await assetGate.WaitAsync();
-            List<DebloatPlan> plans;
             try
             {
-                plans = await Task.Run(() => records
+                var hold = DebloatHold.For(records, queue.Entries, target => !LookDetection.For(target, user).IsLook);
+                var plans = await Task.Run(() => hold.Send
                     .Where(r => r.Location == PackageLocation.AddonPackages)
-                    .Select(r => debloater.Plan(r, index, root, target => !LookDetection.For(target, user).IsLook, stripped: user.ActiveStrip(r.FullName)))
+                    .Select(r => debloater.Plan(r, index, root, hold.CanBeTarget, stripped: user.ActiveStrip(r.FullName)))
                     .ToList());
+                return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans)) + hold.Notice();
             }
             finally
             {
                 assetGate.Release();
             }
-            return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans));
         }
         // Extract (R1-6): a bundled morph or texture out to the same path in the VaM folder.
         Task<string> StageExtractAsync(IndexRecord look, BundledItem item)
@@ -531,6 +538,18 @@ public partial class App : Application
         var securitySection = new SecuritySectionViewModel(librarySection.Open, StageCodeStripAsync);
         securitySection.Load(library.Current);
 
+        // Duplicate morphs (D18-2): read on demand, hashes in the de-bloat cache. Send to de-bloat uses
+        // the D12 flow and its DebloatHold rule, so two copies can't both be removed in favour of each other.
+        var morphFinder = new DuplicateMorphFinder(new MorphScanner(), assetHashes);
+        var morphsSection = new DuplicateMorphsSectionViewModel(
+            (progress, cancel) =>
+            {
+                var index = library.Current;
+                return Task.Run(() => morphFinder.Find(index, record => LookDetection.For(record, user).IsLook, progress, cancel), cancel);
+            },
+            librarySection.Open,
+            StageDebloatAsync);
+
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
         var assetsSection = new AssetsSectionViewModel(
             index => AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook, ownContent.Current.WearableUses.ToList()),
@@ -631,6 +650,7 @@ public partial class App : Application
                 looksSection.Load(library.Current);
                 missingSection.Load(library.Current);
                 securitySection.Load(library.Current);
+                morphsSection.Invalidate();
                 _ = assetsSection.LoadAsync(library.Current);
                 cleanupSection.Invalidate();
                 reportSection.Invalidate();
@@ -772,23 +792,30 @@ public partial class App : Application
             user,
             (set, ct) => thumbnailLoader.LoadTextureSetAsync(set, ThumbnailDecodeWidth, ct),
             TextureStudioPaths.ForDataFolder(dataDirectory),
-            PickFolder);
+            PickFolder,
+            // T9-1a: the DAZ files card checks again with Settings' scan and opens the DAZ files folder.
+            checkDazAgain: () => settingsSection.RescanDazCommand.Execute(null),
+            openFolder: OpenFolderInExplorer);
+        studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
+        _studioRuns = studioSection.Runs;
         studioSection.SetDazScan(settingsSection.DazScan);
         settingsSection.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(SettingsSectionViewModel.DazScan))
                 studioSection.SetDazScan(settingsSection.DazScan);
+            else if (args.PropertyName is nameof(SettingsSectionViewModel.IsDazScanning) or nameof(SettingsSectionViewModel.DazScanError))
+                studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         };
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
 
         // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes.
         var quickApply = new QuickApplyViewModel(queue, pendingSection);
-        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection })
+        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, morphsSection })
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
@@ -813,6 +840,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _scan?.Cancel();
+        // T9-4: a Texture Studio job still running is cancelled and given a few seconds to remove what it wrote.
+        _studioRuns?.CancelAndWait(TimeSpan.FromSeconds(5));
         _vamIndicator?.Dispose();
         if (_settingsStore is not null && _settings is not null)
         {
@@ -849,6 +878,19 @@ public partial class App : Application
         try
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Nothing to do if Explorer can't be started.
+        }
+    }
+
+    /// <summary>Opens a folder in Explorer (T9-1a). Opening a window, not a file action.</summary>
+    private static void OpenFolderInExplorer(string folder)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true })?.Dispose();
         }
         catch (System.ComponentModel.Win32Exception)
         {

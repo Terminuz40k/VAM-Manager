@@ -59,6 +59,9 @@ public sealed class PatchMatchOptions
     /// <summary>Threads to use; −1 for all. Results are identical for any value (tests check this).</summary>
     public int MaxDegreeOfParallelism { get; init; } = -1;
 
+    /// <summary>Stops the fill with <see cref="OperationCanceledException"/> between steps when cancelled (T9-4); never changes a result.</summary>
+    public CancellationToken Cancellation { get; init; }
+
     /// <summary>The largest patch width.</summary>
     public const int MaxPatchSize = 63;
 
@@ -314,6 +317,7 @@ public static class PatchMatch
                     field = Upsample(levels[l + 1], field, level, l);
                 for (var em = 0; em < _options.EmIterations; em++)
                 {
+                    _options.Cancellation.ThrowIfCancellationRequested();
                     Search(level, field, l, em);
                     Vote(level, field, uniform: false);
                 }
@@ -599,10 +603,15 @@ public static class PatchMatch
         {
             var field = new Field(fine.Holes.Length);
             var seed = PassSeed(l, 0, 0, KindUpsample);
+            var cancellation = _options.Cancellation;
             For(fine.Holes.Length, (from, to) =>
             {
                 for (var s = from; s < to; s++)
                 {
+                    // The fallback search below can take seconds at 4096; a cancelled run stops here
+                    // (thrown after the loop, not inside it, so it isn't wrapped in an AggregateException).
+                    if (cancellation.IsCancellationRequested)
+                        return;
                     var p = fine.Holes[s];
                     int px = p % fine.W, py = p / fine.W;
                     int cx = Math.Min(px / 2, coarse.W - 1), cy = Math.Min(py / 2, coarse.H - 1);
@@ -632,6 +641,7 @@ public static class PatchMatch
                     field.Ok[s] = found;
                 }
             });
+            cancellation.ThrowIfCancellationRequested();
             Vote(fine, field, uniform: true);
             return field;
         }
@@ -648,6 +658,7 @@ public static class PatchMatch
             var searchRadius = _region ? Math.Max(level.W, level.H) : 2 * (int)Math.Ceiling(level.Radius);
             for (var it = 0; it < _options.SearchIterations; it++)
             {
+                _options.Cancellation.ThrowIfCancellationRequested();
                 var jump = Math.Max(1, JumpStart >> it);
                 var seed = PassSeed(l, em, it, KindSearch);
                 CountOccurrences(level, field, ox, oy, occ);

@@ -390,7 +390,7 @@ public sealed class CleanupFillJob : IJobHandler
             ShapeSigma = shapeSigma,
             RotateNormals = p.GetBool("rotateNormals", false),
             BaseCorrectionPasses = BaseCorrection(p, typeName),
-            Harmonic = new HarmonicFillOptions { Tolerance = tolerance },
+            Harmonic = new HarmonicFillOptions { Tolerance = tolerance, Cancellation = context.Cancellation },
             PatchMatch = new PatchMatchOptions
             {
                 PatchSize = patchSize,
@@ -398,6 +398,7 @@ public sealed class CleanupFillJob : IJobHandler
                 SearchIterations = search,
                 CoarsestSize = coarsest,
                 Seed = context.Seed,
+                Cancellation = context.Cancellation,
             },
         };
     }

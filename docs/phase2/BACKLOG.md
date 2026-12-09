@@ -481,6 +481,21 @@ Acceptance criteria:
 
 As built: one sidebar entry, Texture Studio, with the four tabs; the pickers are T8-1's `TextureSetPickerViewModel`. Each tab's job passes `JobRunner.Check` in the view model tests, and the non-convert jobs run end to end on the real G2F figure when `samples/` is present. Running jobs from the screen is T9-4 (SPEC 11, as built).
 
+### T9-1a DAZ files: which are needed and where to put them
+
+User feedback (2026-12-09, build 0.9.8): it must be clearer which DAZ files Texture Studio needs and where they go. Each tab's Route card becomes a DAZ files card.
+
+Acceptance criteria:
+- [x] Each tab lists every DAZ file it needs, one row per file, found or missing. Convert lists the chosen route with the routes it builds on (Victoria 4 adds the G2F files). A `*` pattern (Cayman's `gg_*.dsf`) is one row with a readable name ("gg_….dsf, any file whose name starts with gg_")
+- [x] A missing file shows its file name, the DAZ product it comes with, where it sits in a DAZ library (`data\DAZ 3D\...` or `data\Cayman\...`, from its path pattern) and the full folder under `VarManagerData\DAZ files\` to put it in
+- [x] "Open DAZ files folder" (and "Open folder" on each missing file) opens the folder in Explorer, creating the folders and README first (`DazDropFolder.Ensure`, off the UI thread); "Check again" reruns Settings' DAZ scan without going to Settings
+- [x] A found file shows where it was found (the DAZ files folder or the DAZ library) as a short path, with the full path in a tooltip
+- [x] Plain words, no route ids; a line says why the files are needed and that they are the user's licensed DAZ content, so the app can't include them
+- [x] When everything is found the card is one line, "All DAZ files found", with Show files to unfold the list
+- [x] View model tests (`DazFilesPanelTests`): missing and found rows, Convert with its dependencies, the folder paths, Check again and Open folder
+
+As built: `DazFilesViewModel` on every tab (`StudioTabViewModel.DazFiles`), rows from `StudioDaz.Rows`. The library folder comes from the path pattern, unless the file's entry in `daz-requirements.json` has the optional, display-only `library` field, which wins. That is set for Genesis 8.1's UV set, whose pattern starts at `Female 8_1\...`: `data\DAZ 3D\Genesis 8\Female 8_1\UV Sets\DAZ 3D\Base\`. Matching stays suffix-based on `path`; the README lists `library` too. `DazDropFolder.FolderOf` is now public so the card names exactly the folders `Ensure` makes.
+
 ### T9-2 Mask view and brush
 
 Tile view with zoom, mask overlay, brush and eraser, candidate list with toggles, donor-region brush. Paint over a generated region mask (add, subtract, replace) and a Mirror button that copies the mask to the other side of the body (SPEC 4.3).
@@ -512,8 +527,10 @@ Acceptance criteria:
 Run jobs with progress and cancel; per-look job history; re-run after a package update.
 
 Acceptance criteria:
-- Cancel leaves no partial outputs
-- History lists jobs per look and re-runs them
+- [x] Cancel leaves no partial outputs
+- [x] History lists jobs per look and re-runs them
+
+As built: each Texture Studio tab has **Run**, **Cancel** and **Open folder** (SPEC 11, as built T9-4). A run goes through the same runner as `vmtex run` (`JobRunner.Run` with a new `IProgress<JobProgress>` + `CancellationToken` overload, behind `TextureOutputRoots.Run`), on the thread pool, one job at a time. Progress is the current step (reading inputs, the handler's own steps, each file written) with a moving bar; the handlers say no fraction yet. Every studio job type checks for cancel between its stages, and the fill engine between iterations; the pickers and options are locked while a job runs, closing the app cancels it (up to 5 s for cleanup), and stray `.tmp` files under the studio folder are swept at start. A run that doesn't finish, cancelled or failed, keeps nothing: the output writer deletes every file the run wrote and every folder it created (files an earlier finished run of the same job left stay), in vmtex too. The results list the files and show the run's review sheet. History is `VarManagerData\studiohistory.json` (schema 1, `DataFile` save and load; a corrupt file is set aside and the history starts again; not in `UpgradeBackup`, since outputs can be regenerated), newest 500 runs. Each tab lists its runs for the look on screen (Convert: the skin folder), newest first, with Re-run (the recorded job.json) and Open outputs. When the library has a newer version of a job's input package, the entry says so and offers Re-run with the newer package: the same job with those inputs moved to the newest version, in its own output folder. Tests: Run from the screen writes the same bytes as `vmtex run` on the saved job (the converter on the synthetic DAZ library). No tab builds a generated look yet, so there is no "Stage for VaM" action; staging stays with `vmtex look --stage` (T8-2) until a tab builds a look. Chaining tone into seam is not done.
 
 ## T10 Optional extras
 

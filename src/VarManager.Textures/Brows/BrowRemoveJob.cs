@@ -218,6 +218,7 @@ public sealed class BrowRemoveJob : IJobHandler
         var debug = p.GetBool("debug", false);
 
         // The images: all square, one size (the tile resolution).
+        context.Report("Reading the face maps");
         var loaded = images.Select(i => i.LoadImage()).ToList();
         var first = loaded[0].Image;
         for (var k = 0; k < loaded.Count; k++)
@@ -238,6 +239,7 @@ public sealed class BrowRemoveJob : IJobHandler
             throw new JobException($"{TypeName}: the normal map has {normal.Channels} channels; it needs R, G and B.");
 
         // Detection, as brow-detect.
+        context.Report("Finding the brows");
         var setup = Detect(context, diffuse, detectionOptions);
         var detection = setup.Detection;
         var maps = setup.Maps;
@@ -283,6 +285,7 @@ public sealed class BrowRemoveJob : IJobHandler
         };
 
         BrowRemovalResult result;
+        context.Report("Filling the brows");
         try
         {
             result = BrowRemoval.Remove(removalMaps, browMask, constraints, options);
@@ -322,7 +325,9 @@ public sealed class BrowRemoveJob : IJobHandler
         {
             try
             {
+                context.Report("Measuring the hair direction");
                 var field = BrowFlow.Compute(diffuse, maps, detection, flowOptions);
+                context.Report("Growing the hairs");
                 strands = BrowStrands.Render(detection, field, result.EditMask, context.Seed, strandOptions);
                 if (strandOptions!.DiffuseDetail > 0)
                     strands = BrowStrandLayers.MixDiffuseDetail(strands, diffuse, field, result.EditMask, strandOptions, maps);

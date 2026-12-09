@@ -279,6 +279,7 @@ public static class NeckSeamLeveler
         var results = new List<LeveledMap>();
         foreach (var pair in maps)
         {
+            options.Cancellation.ThrowIfCancellationRequested();
             var normal = pair.Kind == SeamMapKind.Normal;
             var channels = normal ? 3 : LevelChannels(pair);
             var faceIn = Prepare(pair.Face, faceSide, pair.Kind, channels, convention);
@@ -328,6 +329,7 @@ public static class NeckSeamLeveler
             List<DetailStrength>? faceAfterBands = null, torsoAfterBands = null;
             for (var pass = 0; options.LevelDetail; pass++)
             {
+                options.Cancellation.ThrowIfCancellationRequested();
                 faceDetailed = Apply(pair.Face, faceIn, faceBands, options.DetailShare == 0f ? null : faceGains, faceSide, null,
                     0f, faceFalloff, faceDetailBand, pair.Kind, channels, convention);
                 torsoDetailed = Apply(pair.Torso, torsoIn, torsoBands, options.DetailShare == 1f ? null : torsoGains, torsoSide, null,
