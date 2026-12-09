@@ -112,15 +112,19 @@ public class ToneSeamCheckTests : IDisposable
         (float)(Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble()));
 
     /// <summary>Procedural skin on the tile's islands (base colour plus noise in L, a and b), black gutter, 8-bit quantized.</summary>
-    private static PlanarImage Skin(UvTileMaps maps, int seed, Lab colour, double lSpread = 1.5)
+    /// <param name="lPerCm">With a value: L rises by this much per cm of the sheet's x (continuous across the seam at x = 0).</param>
+    private static PlanarImage Skin(UvTileMaps maps, int seed, Lab colour, double lSpread = 1.5, double lPerCm = 0)
     {
         var random = new Random(seed);
         var image = new PlanarImage(Size, Size, 3);
+        var torso = maps.Tile == "torso";
         for (var i = 0; i < Size * Size; i++)
         {
             if (maps.Island[i] < 0)
                 continue;
-            var (r, g, b) = ColorSpace.LabToSrgb(new Lab(colour.L + lSpread * Gaussian(random), colour.A + 0.75 * Gaussian(random), colour.B + 0.75 * Gaussian(random)));
+            var u = (i % Size + 0.5) / Size;
+            var x = (u - 0.1) / 0.4 * 20 - (torso ? 20 : 0);
+            var (r, g, b) = ColorSpace.LabToSrgb(new Lab(colour.L + lPerCm * x + lSpread * Gaussian(random), colour.A + 0.75 * Gaussian(random), colour.B + 0.75 * Gaussian(random)));
             image[0][i] = ImageIO.Quantize8((float)r) / 255f;
             image[1][i] = ImageIO.Quantize8((float)g) / 255f;
             image[2][i] = ImageIO.Quantize8((float)b) / 255f;
@@ -380,7 +384,7 @@ public class ToneSeamCheckTests : IDisposable
     public void Spatial_job_that_carries_the_originals_seam_falls_back_to_global()
     {
         // The original has a clear torso/limbs step (dE 8); the new set has none. The spatial mode
-        // carries the original's tone map, seam included: the check fails, the job falls back to the
+        // carries the original's tone map, seam included (blurred into a ramp by the stitched base): the check fails, the job falls back to the
         // global mode, whose output is the global run's to the byte.
         var body = Build();
         string[] originals = [Save(Skin(body.Torso, 21, new Lab(55, 15, 20)), "o_torsoD"), Save(Skin(body.Limbs, 22, new Lab(63, 15, 20)), "o_limbsD")];
@@ -393,7 +397,12 @@ public class ToneSeamCheckTests : IDisposable
         Assert.Equal("spatial", attempts[0]!["mode"]!.GetValue<string>());
         Assert.False(attempts[0]!["passed"]!.GetValue<bool>());
         var failed = attempts[0]!["seams"]!.AsArray().Single(s => s!["name"]!.GetValue<string>() == "torso|limbs")!;
-        Assert.True(failed["added"]!.GetValue<double>() > 4, $"the spatial output's added dE {failed["added"]}");
+        // T5-4: the stitched base (the default) blurs across the seam, so of the original's sharp step
+        // only a ramp is carried (about 1.4 here), still over the gate; each island on its own carries it whole.
+        Assert.True(failed["added"]!.GetValue<double>() > ToneSeamCheck.MaxAdded, $"the spatial output's added dE {failed["added"]}");
+        var island = RunJob("island", originals, news, body, ("mode", "spatial"), ("spatialSeams", "island"));
+        var islandFailed = island.Report["seamCheck"]!["attempts"]!.AsArray()[0]!["seams"]!.AsArray().Single(s => s!["name"]!.GetValue<string>() == "torso|limbs")!;
+        Assert.True(islandFailed["added"]!.GetValue<double>() > 4, $"the per-island output's added dE {islandFailed["added"]}");
         Assert.True(attempts[1]!["passed"]!.GetValue<bool>());
         Assert.True(spatial.Report["seamCheck"]!["fellBack"]!.GetValue<bool>());
         Assert.Equal("global", spatial.Report["mode"]!.GetValue<string>());
@@ -409,6 +418,36 @@ public class ToneSeamCheckTests : IDisposable
         var spatialNames = spatial.Result.Files.Where(f => f.Path.Contains("_tone_")).Select(f => Path.GetFileName(f.Path)).Order();
         var globalNames = global.Result.Files.Where(f => f.Path.Contains("_tone_")).Select(f => Path.GetFileName(f.Path)).Order();
         Assert.Equal(globalNames, spatialNames);
+    }
+
+    [Fact]
+    public void Stitched_spatial_job_keeps_a_gradient_across_the_seam_that_per_island_steps()
+    {
+        // T5-4: the original's L rises 0.4 per cm across the whole sheet (continuous over the seam), the
+        // new set is flat. Each island blurred on its own makes base(O) − base(N) step at the seam and the
+        // check fails; the stitched base (the default) runs on across it and passes as asked.
+        var body = Build();
+        string[] originals = [Save(Skin(body.Torso, 41, new Lab(60, 15, 20), lPerCm: 0.4), "o_torsoD"), Save(Skin(body.Limbs, 42, new Lab(60, 15, 20), lPerCm: 0.4), "o_limbsD")];
+        string[] news = [Save(Skin(body.Torso, 43, new Lab(66, 10, 14)), "n_torsoD"), Save(Skin(body.Limbs, 44, new Lab(66, 10, 14)), "n_limbsD")];
+        var island = RunJob("island", originals, news, body, ("mode", "spatial"), ("spatialSigma", 240), ("spatialSeams", "island"), ("seamCheck", "warn"));
+        var stitched = RunJob("stitched", originals, news, body, ("mode", "spatial"), ("spatialSigma", 240));
+        static JsonNode Seam(Run run) => run.Report["seamCheck"]!["seams"]!.AsArray().Single(s => s!["name"]!.GetValue<string>() == "torso|limbs")!;
+        var before = Seam(island);
+        var after = Seam(stitched);
+        Assert.False(before["passed"]!.GetValue<bool>(), before.ToJsonString());
+        Assert.True(before["added"]!.GetValue<double>() > 1, before.ToJsonString());
+        Assert.True(after["passed"]!.GetValue<bool>(), after.ToJsonString());
+        Assert.True(after["added"]!.GetValue<double>() < 0.25, after.ToJsonString());
+        Assert.Equal("spatial", stitched.Report["mode"]!.GetValue<string>());
+        Assert.False(stitched.Report["seamCheck"]!["fellBack"]!.GetValue<bool>());
+        Assert.Equal("stitch", stitched.Report["spatialSeams"]!.GetValue<string>());
+        Assert.Equal("island", island.Report["spatialSeams"]!.GetValue<string>());
+        Assert.Contains("spatialSeams stitch (T5-4)", stitched.Log);
+
+        // A rerun is byte-identical.
+        var again = RunJob("again", originals, news, body, ("mode", "spatial"), ("spatialSigma", 240));
+        Assert.Equal(stitched.Result.Files.Where(f => f.Path.Contains("_tone_")).Select(f => File.ReadAllBytes(f.Path)),
+            again.Result.Files.Where(f => f.Path.Contains("_tone_")).Select(f => File.ReadAllBytes(f.Path)));
     }
 
     [Fact]
