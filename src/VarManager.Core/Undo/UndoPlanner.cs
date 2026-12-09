@@ -41,7 +41,7 @@ public sealed class UndoPlanner
 {
     public const string Action = "Undo";
 
-    private readonly Func<FileOpsLocations> _locations;
+    private readonly Func<QueueLocations> _locations;
     private readonly Func<string, string> _hash;
     private readonly Func<string, string?>? _archiveOriginal;
 
@@ -49,14 +49,20 @@ public sealed class UndoPlanner
     /// <param name="archiveOriginal">
     /// For an older repack line that doesn't name its archive original: finds it for the package path, or null.
     /// </param>
-    public UndoPlanner(Func<FileOpsLocations> locations, Func<string, string>? hash = null, Func<string, string?>? archiveOriginal = null)
+    /// <param name="locations">AddonPackages, the archive, Keep and To be deleted, from settings.</param>
+    public UndoPlanner(Func<QueueLocations> locations, Func<string, string>? hash = null, Func<string, string?>? archiveOriginal = null)
     {
         _locations = locations;
         _hash = hash ?? FileHash.Sha256;
         _archiveOriginal = archiveOriginal;
     }
 
-    public static string GroupFor(AppliedRun run) => $"Undo Apply of {run.Started.ToLocalTime():yyyy-MM-dd HH:mm:ss}";
+    /// <summary>Unique per Apply, so two Applies in the same second can both be staged.</summary>
+    public static string GroupFor(AppliedRun run) =>
+        $"Undo Apply of {run.Started.ToLocalTime():yyyy-MM-dd HH:mm:ss} ({(run.ApplyId is { } id ? id.ToString("N")[..8] : "older log " + run.Started.ToLocalTime().ToString("HH:mm:ss.fff"))})";
+
+    public const string MultiStepLegacy =
+        "This older log line is part of a change of several steps (for example an inbox switch). Older logs don't say which steps belong together, so it isn't undone.";
 
     /// <summary>Works out the undo. Reads the disk and hashes the files it checks.</summary>
     public UndoPlan Plan(AppliedRun run)
@@ -73,6 +79,7 @@ public sealed class UndoPlanner
             .GroupBy(x => x.line.EntryId?.ToString() ?? "line" + x.i)
             .Select(g => g.Select(x => x.line).ToList())
             .Reverse();
+        var multiStep = run.Legacy ? RefilledPaths(run) : [];
 
         foreach (var lines in groups)
         {
@@ -81,9 +88,10 @@ public sealed class UndoPlanner
             var problems = new List<UndoLine>();
             var warnings = new List<string>();
             var trial = disk.Fork();
+            var blockers = new List<UndoLine>();
             foreach (var line in Enumerable.Reverse(lines))
             {
-                var outcome = Reverse(line, locations, trial);
+                var outcome = Touches(line, multiStep) ? Cannot(MultiStepLegacy, holdsEntry: true) : Reverse(line, locations, trial);
                 switch (outcome)
                 {
                     case { Step: { } step }:
@@ -95,13 +103,24 @@ public sealed class UndoPlanner
                     case { Changed: true }:
                         problems.Add(new UndoLine(line, outcome.Text));
                         break;
+                    case { HoldsEntry: true }:
+                        blockers.Add(new UndoLine(line, outcome.Text));
+                        break;
                     default:
                         notReversible.Add(new UndoLine(line, outcome.Text));
                         break;
                 }
             }
 
-            // An entry is undone whole or not at all: one changed file holds back the rest of it.
+            // An entry is undone whole or not at all: a step that must not be reversed holds back the rest of it,
+            if (blockers.Count > 0)
+            {
+                notReversible.AddRange(blockers);
+                skipped.AddRange(problems);
+                notReversible.AddRange(undone.Select(u => u with { Text = $"Not undone: part of \"{Title(lines[0])}\" can't be undone, and a change is undone whole or not at all." }));
+                continue;
+            }
+            // and so does one changed file.
             if (problems.Count > 0)
             {
                 skipped.AddRange(problems);
@@ -151,13 +170,42 @@ public sealed class UndoPlanner
     private static string Title(ActionLogEntry line) =>
         line.EntryTitle ?? $"{AppliedRun.ActionName(line.Action)} {Path.GetFileName(line.Action == FileOpKind.Extract ? line.Destination : line.Source)}";
 
-    private sealed record Outcome(PendingStep? Step, string Text, bool Changed = false, string? Warning = null);
+    private sealed record Outcome(PendingStep? Step, string Text, bool Changed = false, string? Warning = null, bool HoldsEntry = false);
 
-    private static Outcome Cannot(string text) => new(null, text);
+    /// <param name="holdsEntry">The rest of the entry must not be undone without this step either.</param>
+    private static Outcome Cannot(string text, bool holdsEntry = false) => new(null, text, HoldsEntry: holdsEntry);
+
+    /// <summary>
+    /// In an older log (no entry ids): paths one line takes away and another fills again, the mark of a
+    /// change of several steps (an inbox switch: archive and delete the installed file, move the new one in).
+    /// </summary>
+    private static HashSet<string> RefilledPaths(AppliedRun run)
+    {
+        var lines = run.Changes.ToList();
+        var removed = lines.Where(l => l.Action is FileOpKind.Delete or FileOpKind.Move or FileOpKind.Recycle).Select(l => Path.GetFullPath(l.Source));
+        var created = lines.Where(l => l.Action is FileOpKind.Move or FileOpKind.Copy && l.Destination is not null).Select(l => Path.GetFullPath(l.Destination!));
+        var set = new HashSet<string>(removed, StringComparer.OrdinalIgnoreCase);
+        set.IntersectWith(created);
+        return set;
+    }
+
+    private static bool Touches(ActionLogEntry line, HashSet<string> paths)
+    {
+        if (paths.Count == 0)
+            return false;
+        try
+        {
+            return paths.Contains(Path.GetFullPath(line.Source)) || line.Destination is not null && paths.Contains(Path.GetFullPath(line.Destination));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 
     private static Outcome Changed(string text) => new(null, text, Changed: true);
 
-    private Outcome Reverse(ActionLogEntry line, FileOpsLocations locations, Disk disk)
+    private Outcome Reverse(ActionLogEntry line, QueueLocations locations, Disk disk)
     {
         try
         {
@@ -178,9 +226,12 @@ public sealed class UndoPlanner
         }
     }
 
-    private Outcome ReverseMove(ActionLogEntry line, FileOpsLocations locations, Disk disk)
+    private Outcome ReverseMove(ActionLogEntry line, QueueLocations locations, Disk disk)
     {
         var moved = line.Destination!;
+        // Hard rule 2: a package leaves AddonPackages only for the archive, To be deleted or Keep.
+        if (InAddonPackages(moved, locations) && !InFolder(line.Source, locations.ToBeDeleted) && !InFolder(line.Source, locations.Keep))
+            return Cannot($"Moving {Name(moved)} back would take a package out of AddonPackages. Archive it or move it to To be deleted instead.", holdsEntry: true);
         if (Unchanged(line, moved, disk) is { } changed)
             return changed;
         if (disk.Exists(line.Source))
@@ -196,7 +247,7 @@ public sealed class UndoPlanner
         return new(Expect(PendingStep.Move(moved, line.Source), line), $"Move {Name(moved)} back to {Folder(line.Source)}");
     }
 
-    private Outcome ReverseCopy(ActionLogEntry line, FileOpsLocations locations, Disk disk)
+    private Outcome ReverseCopy(ActionLogEntry line, QueueLocations locations, Disk disk)
     {
         var copy = line.Destination!;
         if (InArchive(copy, locations))
@@ -237,7 +288,7 @@ public sealed class UndoPlanner
         var path = line.Source;
         var archive = line.ArchiveCopy ?? _archiveOriginal?.Invoke(path);
         if (string.IsNullOrEmpty(archive))
-            return Cannot($"{Name(path)} was repacked, but the log doesn't name its archive original. Put it back with Restore original in the Library.");
+            return Cannot($"{Name(path)} was repacked, but the log doesn't name its archive original and no single one can be found. Put it back with Restore original in the Library.");
         if (Unchanged(line, path, disk) is { } changed)
             return changed;
         if (!File.Exists(archive))
@@ -250,7 +301,7 @@ public sealed class UndoPlanner
             Warning: $"{Name(path)} gets its archive original back: any earlier strip or de-bloat of it is undone too.");
     }
 
-    private Outcome ReverseExtract(ActionLogEntry line, FileOpsLocations locations, Disk disk)
+    private Outcome ReverseExtract(ActionLogEntry line, QueueLocations locations, Disk disk)
     {
         var file = line.Destination!;
         if (InAddonPackages(file, locations) || InArchive(file, locations))
@@ -279,10 +330,13 @@ public sealed class UndoPlanner
 
     private static PendingStep Expect(PendingStep step, ActionLogEntry line) => step with { ExpectedSha256 = line.Sha256 };
 
-    private static bool InArchive(string path, FileOpsLocations locations) =>
+    private static bool InArchive(string path, QueueLocations locations) =>
         !string.IsNullOrEmpty(locations.ArchiveRoot) && PathRules.IsSameOrInside(path, locations.ArchiveRoot);
 
-    private static bool InAddonPackages(string path, FileOpsLocations locations) =>
+    private static bool InFolder(string path, string? folder) =>
+        !string.IsNullOrEmpty(folder) && PathRules.IsSameOrInside(path, folder);
+
+    private static bool InAddonPackages(string path, QueueLocations locations) =>
         !string.IsNullOrEmpty(locations.AddonPackages) && PathRules.IsSameOrInside(path, locations.AddonPackages);
 
     private static string Name(string? path) => Path.GetFileName(path) ?? "";

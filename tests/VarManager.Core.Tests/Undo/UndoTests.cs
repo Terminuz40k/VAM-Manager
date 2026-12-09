@@ -183,7 +183,7 @@ public class UndoTests : IDisposable
     }
 
     [Fact]
-    public void A_replace_from_the_inbox_is_reversed_in_order()
+    public void An_inbox_switch_is_not_reversed_and_AddonPackages_stays_as_it_is()
     {
         // Inbox "replace the installed one": archive and delete the installed file, move the new one in.
         var installed = Write(_addon, "Kestrel.Hana.1.var", "old");
@@ -191,16 +191,47 @@ public class UndoTests : IDisposable
         var copy = Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var");
         Applied(("Replace installed", "Replace Kestrel.Hana.1",
             [PendingStep.Copy(installed, copy), PendingStep.Delete(installed, copy), PendingStep.Move(incoming, installed)]));
-        Assert.Equal("new!", File.ReadAllText(installed));
+        var addonBefore = Snapshot(_addon);
 
         var plan = UndoLast();
 
-        var undo = Assert.Single(plan.Entries);
-        Assert.Equal([PendingStepKind.Move, PendingStepKind.Copy], undo.Steps.Select(s => s.Kind));
-        Assert.Equal(EntryRunStatus.WouldRun, Assert.Single(Stage(plan).DryRun().Entries).Status);
-        Assert.Equal(EntryRunStatus.Done, Assert.Single(Queue().Apply(false).Entries).Status);
-        Assert.Equal("old", File.ReadAllText(installed));
-        Assert.Equal("new!", File.ReadAllText(incoming));
+        Assert.False(plan.CanUndo);
+        Assert.Contains(plan.NotReversible, l => l.Text.Contains("out of AddonPackages"));
+        Assert.Equal(0, UndoPlanner.Stage(Queue(), plan));
+        Assert.Equal(addonBefore, Snapshot(_addon));
+    }
+
+    [Fact]
+    public void An_inbox_import_is_not_reversed_and_AddonPackages_stays_as_it_is()
+    {
+        var incoming = Write(_inbox, "Kestrel.Hana.1.var", "hana");
+        var installed = Path.Combine(_addon, "Kestrel.Hana.1.var");
+        Applied(("Import from inbox", "Import Kestrel.Hana.1", [PendingStep.Move(incoming, installed)]));
+        var addonBefore = Snapshot(_addon);
+
+        var plan = UndoLast();
+
+        Assert.False(plan.CanUndo);
+        Assert.Contains("would take a package out of AddonPackages", Assert.Single(plan.NotReversible).Text);
+        Assert.Empty(plan.Skipped);
+        Assert.Equal(0, UndoPlanner.Stage(Queue(), plan));
+        Assert.Equal(addonBefore, Snapshot(_addon));
+        Assert.False(File.Exists(incoming));
+    }
+
+    [Fact]
+    public void A_move_out_of_Keep_into_AddonPackages_is_moved_back()
+    {
+        var keep = Directory.CreateDirectory(_temp.Combine("Keep")).FullName;
+        var kept = Write(keep, "a.var", "a");
+        var installed = Path.Combine(_addon, "a.var");
+        Applied(("Install", "Install a", [PendingStep.Move(kept, installed)]));
+
+        var plan = new UndoPlanner(() => new QueueLocations(_addon, _archive, _inbox, keep, _toBeDeleted)).Plan(ApplyHistory.From(_log.ReadAll().Entries)[0]);
+
+        StageAndApply(plan);
+        Assert.True(File.Exists(kept));
+        Assert.False(File.Exists(installed));
     }
 
     // ---- what can't be reversed ----
@@ -340,17 +371,31 @@ public class UndoTests : IDisposable
     [Fact]
     public void One_changed_file_holds_back_the_rest_of_its_entry()
     {
-        var installed = Write(_addon, "Kestrel.Hana.1.var", "old");
-        var incoming = Write(_inbox, "Kestrel.Hana.1.var", "new!");
-        var copy = Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var");
-        Applied(("Replace installed", "Replace Kestrel.Hana.1",
-            [PendingStep.Copy(installed, copy), PendingStep.Delete(installed, copy), PendingStep.Move(incoming, installed)]));
-        File.WriteAllText(installed, "edited");
+        var a = Write(_addon, "a.var", "aaaa");
+        var b = Write(_addon, "b.var", "bbbb");
+        Applied(("Delete", "Delete a and b", [PendingStep.Move(a, Path.Combine(_toBeDeleted, "a.var")), PendingStep.Move(b, Path.Combine(_toBeDeleted, "b.var"))]));
+        File.WriteAllText(Path.Combine(_toBeDeleted, "b.var"), "edited");
 
         var plan = UndoLast();
 
         Assert.False(plan.CanUndo);
         Assert.Equal(2, plan.Skipped.Count);
+    }
+
+    [Fact]
+    public void Two_Applies_in_the_same_second_get_their_own_undo_groups()
+    {
+        var a = Write(_addon, "a.var", "a");
+        var b = Write(_addon, "b.var", "b");
+        Applied(("Delete", "Delete a", [PendingStep.Move(a, Path.Combine(_toBeDeleted, "a.var"))]));
+        Applied(("Delete", "Delete b", [PendingStep.Move(b, Path.Combine(_toBeDeleted, "b.var"))]));
+        var history = ApplyHistory.From(_log.ReadAll().Entries);
+        var queue = Queue();
+
+        Assert.NotEqual(UndoPlanner.GroupFor(history[0]), UndoPlanner.GroupFor(history[1]));
+        Assert.Equal(1, UndoPlanner.Stage(queue, Planner().Plan(history[0])));
+        Assert.Equal(1, UndoPlanner.Stage(queue, Planner().Plan(history[1])));
+        Assert.Equal(2, queue.Count);
     }
 
     [Fact]
@@ -459,6 +504,25 @@ public class UndoTests : IDisposable
     }
 
     [Fact]
+    public void An_older_multi_step_change_is_listed_as_not_reversible()
+    {
+        var t = DateTimeOffset.Now;
+        var installed = Write(_addon, "Kestrel.Hana.1.var", "new!");
+        var copy = Write(Path.Combine(_archive, "Kestrel"), "Kestrel.Hana.1.var", "old");
+        var incoming = Path.Combine(_inbox, "Kestrel.Hana.1.var");
+        // An inbox switch as 0.9.x logged it: three lines, nothing saying they belong together.
+        _log.Append(Legacy(t, FileOpKind.Copy, installed, copy, "old"));
+        _log.Append(Legacy(t, FileOpKind.Delete, installed, copy, "old"));
+        _log.Append(Legacy(t, FileOpKind.Move, incoming, installed, "new!"));
+
+        var plan = Planner().Plan(ApplyHistory.From(_log.ReadAll().Entries)[0]);
+
+        Assert.False(plan.CanUndo);
+        Assert.Equal(3, plan.NotReversible.Count);
+        Assert.All(plan.NotReversible, l => Assert.Equal(UndoPlanner.MultiStepLegacy, l.Text));
+    }
+
+    [Fact]
     public void An_older_repack_line_finds_its_archive_original_through_the_resolver()
     {
         var package = new VarBuilder("Kestrel", "Hana", 1).AddFile("Custom/extra.txt", "extra").Build(_addon);
@@ -472,7 +536,7 @@ public class UndoTests : IDisposable
         var run = ApplyHistory.From(_log.ReadAll().Entries)[0];
 
         Assert.False(Planner().Plan(run).CanUndo); // no archive original named, none found
-        var plan = new UndoPlanner(Locations, archiveOriginal: path => Path.GetFileName(path) == "Kestrel.Hana.1.var" ? copy : null).Plan(run);
+        var plan = new UndoPlanner(QueueLocations, archiveOriginal: path => Path.GetFileName(path) == "Kestrel.Hana.1.var" ? copy : null).Plan(run);
 
         StageAndApply(plan);
         Assert.Equal(original, File.ReadAllBytes(package));
@@ -526,7 +590,9 @@ public class UndoTests : IDisposable
 
     private FileOpsLocations Locations() => new(_addon, _archive);
 
-    private UndoPlanner Planner() => new(Locations);
+    private QueueLocations QueueLocations() => new(_addon, _archive, _inbox, null, _toBeDeleted);
+
+    private UndoPlanner Planner() => new(QueueLocations);
 
     private UndoPlan UndoLast() => Planner().Plan(ApplyHistory.From(_log.ReadAll().Entries)[0]);
 
@@ -559,7 +625,7 @@ public class UndoTests : IDisposable
         new(_data,
             new LoggingFileOps(new FileOps(Locations, _vam, _bin), _log),
             _vam,
-            () => new QueueLocations(_addon, _archive, _inbox, null, _toBeDeleted));
+            QueueLocations);
 
     private static ActionLogEntry Legacy(DateTimeOffset when, FileOpKind kind, string source, string? destination, string? content, bool dryRun = false) => new()
     {

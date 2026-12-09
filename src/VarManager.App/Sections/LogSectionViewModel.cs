@@ -208,7 +208,11 @@ public sealed class LogSectionViewModel : SectionViewModel
         IsLoading = true;
         try
         {
-            var result = await Task.Run(_read);
+            var (result, history) = await Task.Run(() =>
+            {
+                var read = _read();
+                return (read, ApplyHistory.From(read.Entries));
+            });
             _all = result.Entries
                 .OrderByDescending(e => e.Timestamp)
                 .Select(e => new LogRowViewModel(e))
@@ -216,7 +220,7 @@ public sealed class LogSectionViewModel : SectionViewModel
             _unreadable = result.UnreadableLines;
             _loadError = null;
             var selected = SelectedApply?.Run.Key;
-            Applies = ApplyHistory.From(result.Entries).Select(r => new AppliedRunViewModel(r)).ToList();
+            Applies = history.Select(r => new AppliedRunViewModel(r)).ToList();
             SelectedApply = Applies.FirstOrDefault(a => a.Run.Key == selected);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -276,7 +280,9 @@ public sealed class AppliedRunViewModel
     public string Summary => $"{Run.Describe()} \u00b7 {PendingSectionViewModel.Count(Run.EntryCount, "change", "changes")}";
 
     /// <summary>For lines written before Applies had an id: grouped by time, best effort.</summary>
-    public string? Note => Run.Legacy ? "Older log: grouped by time" : null;
+    public string? Note => Run.Legacy ? LegacyNote : null;
+
+    public const string LegacyNote = "Older log: grouped by time; this may include more than one Apply. Remove entries on Pending if needed.";
 
     public override string ToString() => $"{Time} {Summary}";
 }
@@ -305,6 +311,9 @@ public sealed class UndoPreviewViewModel
     public IReadOnlyList<string> NotReversible { get; }
 
     public IReadOnlyList<string> Skipped { get; }
+
+    /// <summary>For an Apply from an older log, grouped by time: it may include more than one Apply.</summary>
+    public string? Note => Plan.Run.Legacy ? AppliedRunViewModel.LegacyNote : null;
 
     public bool HasUndone => Undone.Count > 0;
 

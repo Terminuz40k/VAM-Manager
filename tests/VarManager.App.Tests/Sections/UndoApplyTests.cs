@@ -27,7 +27,7 @@ public sealed class UndoApplyTests : IDisposable
         _log = new ActionLog(_data);
         var fileOps = new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, _archive), new NoVam(), new Bin()), _log);
         _queue = new PendingQueue(_data, fileOps, new NoVam(), () => new QueueLocations(_addon, _archive, null, null, _toBeDeleted));
-        _planner = new UndoPlanner(() => new FileOpsLocations(_addon, _archive));
+        _planner = new UndoPlanner(() => new QueueLocations(_addon, _archive, null, null, _toBeDeleted));
     }
 
     public void Dispose()
@@ -204,7 +204,10 @@ public sealed class UndoApplyTests : IDisposable
 
         await vm.ReloadAsync();
 
-        Assert.Equal("Older log: grouped by time", Assert.Single(vm.Applies).Note);
+        Assert.Equal("Older log: grouped by time; this may include more than one Apply. Remove entries on Pending if needed.", Assert.Single(vm.Applies).Note);
+        vm.SelectedApply = vm.Applies[0];
+        await WaitFor(() => vm.Preview is not null);
+        Assert.Equal(AppliedRunViewModel.LegacyNote, vm.Preview!.Note);
     }
 
     [Fact]

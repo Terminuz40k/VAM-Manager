@@ -678,15 +678,18 @@ public partial class App : Application
 
         // Undo an earlier Apply (D18-1): planned from the action log off the UI thread, staged as one Pending group.
         var undoPlanner = new UndoPlanner(
-            () => new FileOpsLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot),
+            QueueLocations,
             path => KnownHash(library.Current, path),
             ArchiveOriginalFor);
         string? ArchiveOriginalFor(string packagePath)
         {
-            // An older repack line names no archive original: the strip log's, else the archive copy of the same version.
+            // An older repack line names no archive original: the strip log's, else the one archive copy of the
+            // same version. With several (re-uploads) and no strip log to decide, none: undo doesn't guess.
             var fullName = Path.GetFileNameWithoutExtension(packagePath);
-            return user.ActiveStrip(fullName)?.ArchiveCopy
-                ?? library.Current.ByFullName(fullName).Where(r => r.Location == PackageLocation.Archive).OrderBy(r => r.IsReupload).FirstOrDefault()?.Path;
+            if (user.ActiveStrip(fullName)?.ArchiveCopy is { } stripped)
+                return stripped;
+            var archived = library.Current.ByFullName(fullName).Where(r => r.Location == PackageLocation.Archive).ToList();
+            return archived.Count == 1 ? archived[0].Path : null;
         }
         Task<UndoPlan> PlanUndoAsync(AppliedRun run) => Task.Run(() => undoPlanner.Plan(run));
         string StageUndo(UndoPlan plan) => UndoPlanner.Notice(plan, UndoPlanner.Stage(queue, plan));
