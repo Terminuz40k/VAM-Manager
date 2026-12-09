@@ -75,21 +75,31 @@ public sealed class BrowStrandResult
     public float TexelMm { get; }
 
     /// <summary>
-    /// The strand height over the tile, in texels (a hair of root half-width r stands h0 · r high at
-    /// its root), downsampled from the supersampled max-blended buffer. 0 where no hair is.
+    /// The strand height over <see cref="Region"/> (row-major, Region.Width per row), in texels (a
+    /// hair of root half-width r stands h0 · r high at its root), downsampled from the supersampled
+    /// max-blended buffer. 0 where no hair is, and in the region's outer two texels, so the gradient
+    /// fits inside the region. Only the region is kept: a whole 4096 tile would cost 64 MB a plane.
     /// </summary>
     public float[] Height { get; }
 
     /// <summary>
-    /// Share of each texel the hairs cover (0 .. 1, from the supersampled buffer). Not used here; it is
-    /// the hook for the diffuse strand layer (SPEC 9.4 step 7, T4-5).
+    /// Share of each texel of <see cref="Region"/> the hairs cover (0 .. 1, filtered like the height).
+    /// Not used here; it is the hook for the diffuse strand layer (SPEC 9.4 step 7, T4-5).
     /// </summary>
     public float[] Coverage { get; }
 
     public IReadOnlyList<BrowStrand> Strands { get; }
 
-    /// <summary>The rectangle (texels) that holds every hair; <see cref="Height"/> is 0 outside it.</summary>
+    /// <summary>The rectangle (texels) that holds every hair with room for the filter and the gradient; empty without strands.</summary>
     public (int X, int Y, int Width, int Height) Region { get; }
+
+    /// <summary>The height at tile texel (x, y); 0 outside <see cref="Region"/>.</summary>
+    public float HeightAt(int x, int y)
+    {
+        x -= Region.X;
+        y -= Region.Y;
+        return x < 0 || y < 0 || x >= Region.Width || y >= Region.Height ? 0f : Height[y * Region.Width + x];
+    }
 
     /// <summary>Roots asked for per side (density × area, plus the ring); <see cref="Strands"/> may hold fewer when the sampler or the flow ran out.</summary>
     public IReadOnlyDictionary<int, int> Requested { get; }
@@ -108,8 +118,8 @@ public sealed class BrowStrandResult
 /// <item><b>Profile:</b> width w0 = max(0.08 mm, 1 px) at the root, tapering to 0.3 · w0 at the tip;
 /// cross-section h = h0 · taper · r0 · sqrt(1 − (d/r)²), h0 ~ U(0.8, 1.0). Flat ends: the hair
 /// starts at its root and stops at its tip.</item>
-/// <item><b>Render</b> into a height buffer at 2× with max blending (overlapping hairs don't
-/// stack), then a box downsample.</item>
+/// <item><b>Render</b> into a height buffer at 4× (SPEC: 2×) with max blending (overlapping hairs
+/// don't stack), then a tent downsample, so hairs one texel wide don't stair-step.</item>
 /// <item><b>To normals</b> (<see cref="Apply"/>): slopes = strength × gradient of the height, added
 /// to the cleaned normal's slopes, encoded only inside the allowed area.</item>
 /// </list>
@@ -121,8 +131,8 @@ public static class BrowStrands
     /// <summary>The hair direction at tile coordinates (x, y): a unit vector root → tip, or false where undefined.</summary>
     public delegate bool FlowSampler(float x, float y, out float dx, out float dy);
 
-    /// <summary>Hairs keep this many texels (beyond their half-width) clear of the allowed area's edge, for the gradient stencil and the downsample.</summary>
-    public const float EdgeClearancePx = 1.5f;
+    /// <summary>Hairs keep this many texels (beyond their half-width) clear of the allowed area's edge: the tent filter (1) and the gradient stencil (1), plus half a texel.</summary>
+    public const float EdgeClearancePx = 2.5f;
 
     /// <summary>The detected brows and the flow field of T4-1 and T4-3; hairs only within <paramref name="allowed"/> (the edit mask).</summary>
     public static BrowStrandResult Render(BrowDetection detection, BrowFlowField field, float[] allowed, int seed, BrowStrandOptions? options = null)
@@ -168,7 +178,7 @@ public static class BrowStrands
         var widthPx = Math.Max(options.WidthMm / texelMm, options.MinWidthPx);
         var r0 = widthPx / 2;
         var clearance = r0 + EdgeClearancePx;
-        var clear = DistanceTransform.Compute(allowed.Select(v => !(v > 0.5f)).ToArray(), n, n).Distance;
+        var clear = ClearanceField.Compute(allowed, n);
 
         var random = new Random(seed);
         var strands = new List<BrowStrand>();
@@ -188,46 +198,32 @@ public static class BrowStrands
             }
         }
 
-        var height = new float[n * n];
-        var coverage = new float[n * n];
-        var region = Rasterize(strands, n, r0, options, height, coverage);
+        var (region, height, coverage) = Rasterize(strands, n, r0, options);
         // Safety: nothing outside the allowed area (paths keep their clearance, so normally a no-op).
-        for (var i = 0; i < height.Length; i++)
+        for (var row = 0; row < region.Height; row++)
         {
-            if (!(allowed[i] > 0.5f))
+            for (var col = 0; col < region.Width; col++)
             {
-                height[i] = 0;
-                coverage[i] = 0;
+                if (!(allowed[(region.Y + row) * n + region.X + col] > 0.5f))
+                {
+                    height[row * region.Width + col] = 0;
+                    coverage[row * region.Width + col] = 0;
+                }
             }
         }
         return new BrowStrandResult(n, texelMm, height, coverage, strands, region, requested);
     }
 
     /// <summary>
-    /// The strand slopes: <paramref name="strength"/> × the height's gradient (central differences,
-    /// +v up as in <see cref="NormalSlopes.FromHeight"/>), over the whole tile.
+    /// The strand slopes over <see cref="BrowStrandResult.Region"/>: <paramref name="strength"/> × the
+    /// height's gradient (central differences, +v up as in <see cref="NormalSlopes.FromHeight"/>).
+    /// The region's outer texels hold no height, so the gradient never needs a texel outside it.
     /// </summary>
     public static PlanarImage Slopes(BrowStrandResult strands, float strength)
     {
         ArgumentNullException.ThrowIfNull(strands);
-        var n = strands.Resolution;
-        var result = new PlanarImage(n, n, 2);
-        var (x0, y0, w, h) = strands.Region;
-        if (w <= 0 || h <= 0)
-            return result;
-        // The gradient reaches one texel past the hairs: work on the region grown by 2.
-        int cx0 = Math.Max(0, x0 - 2), cy0 = Math.Max(0, y0 - 2), cx1 = Math.Min(n - 1, x0 + w + 1), cy1 = Math.Min(n - 1, y0 + h + 1);
-        int cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1;
-        var crop = new float[cw * ch];
-        for (var row = 0; row < ch; row++)
-            Array.Copy(strands.Height, (cy0 + row) * n + cx0, crop, row * cw, cw);
-        var slopes = NormalSlopes.FromHeight(crop, cw, ch, strength);
-        for (var row = 0; row < ch; row++)
-        {
-            Array.Copy(slopes[0], row * cw, result[0], (cy0 + row) * n + cx0, cw);
-            Array.Copy(slopes[1], row * cw, result[1], (cy0 + row) * n + cx0, cw);
-        }
-        return result;
+        var (_, _, w, h) = strands.Region;
+        return w <= 0 || h <= 0 ? new PlanarImage(1, 1, 2) : NormalSlopes.FromHeight(strands.Height, w, h, strength);
     }
 
     /// <summary>
@@ -246,15 +242,24 @@ public static class BrowStrands
             throw new ArgumentException($"The strength is {strength}; it must be 0 or more.", nameof(strength));
         var map = NormalMap.Decode(cleaned, convention);
         var slopes = map.Slopes();
-        var add = Slopes(strands, strength);
         var mask = new float[allowed.Length];
-        for (var i = 0; i < mask.Length; i++)
+        var (x0, y0, w, h) = strands.Region;
+        if (w > 0 && h > 0)
         {
-            if (!(allowed[i] > 0.5f) || (add[0][i] == 0f && add[1][i] == 0f))
-                continue;
-            slopes[0][i] += add[0][i];
-            slopes[1][i] += add[1][i];
-            mask[i] = 1f;
+            var add = Slopes(strands, strength);
+            var n = cleaned.Width;
+            for (var row = 0; row < h; row++)
+            {
+                for (var col = 0; col < w; col++)
+                {
+                    int k = row * w + col, i = (y0 + row) * n + x0 + col;
+                    if (!(allowed[i] > 0.5f) || (add[0][k] == 0f && add[1][k] == 0f))
+                        continue;
+                    slopes[0][i] += add[0][k];
+                    slopes[1][i] += add[1][k];
+                    mask[i] = 1f;
+                }
+            }
         }
         return map.EncodeEdited(slopes, mask);
     }
@@ -264,7 +269,7 @@ public static class BrowStrands
     /// mask and a sparse falling ring in the feather outside it, only where hairs may grow and the
     /// flow is defined.
     /// </summary>
-    private static List<(float X, float Y)> Roots(int n, BrowStrandSource source, FlowSampler flow, float[] allowed, float[] clear, float clearance,
+    private static List<(float X, float Y)> Roots(int n, BrowStrandSource source, FlowSampler flow, float[] allowed, ClearanceField clear, float clearance,
         float scale, BrowStrandOptions options, Random random, out int count)
     {
         var roots = new List<(float X, float Y)>();
@@ -305,7 +310,7 @@ public static class BrowStrands
             if (!inside[i] && featherPx > 0 && distance[i] <= featherPx)
                 weight[i] = ringWeight * (1 - distance[i] / (featherPx + 1));
             int tx = x0 + i % w, ty = y0 + i / w, j = ty * n + tx;
-            if (weight[i] > 0 && (!(allowed[j] > 0.5f) || clear[j] < clearance || !flow(tx, ty, out _, out _)))
+            if (weight[i] > 0 && (!(allowed[j] > 0.5f) || clear.At(tx, ty) < clearance || !flow(tx, ty, out _, out _)))
                 weight[i] = 0;
             if (inside[i])
                 eligibleInside += weight[i];
@@ -383,7 +388,7 @@ public static class BrowStrands
     /// hair would come within its clearance of the allowed area's edge. Null if it can't take a step.
     /// </summary>
     private static (float[] X, float[] Y, float Length)? Path(float rx, float ry, float length, float jitter, float bend, FlowSampler flow,
-        float[] clear, int n, float clearance, float step)
+        ClearanceField clear, int n, float clearance, float step)
     {
         if (!Clear(rx, ry, clear, n, clearance))
             return null;
@@ -411,13 +416,71 @@ public static class BrowStrands
         return xs.Count < 2 ? null : (xs.ToArray(), ys.ToArray(), s);
     }
 
-    private static bool Clear(float x, float y, float[] clear, int n, float clearance)
+    private static bool Clear(float x, float y, ClearanceField clear, int n, float clearance)
     {
         int ix = (int)MathF.Round(x), iy = (int)MathF.Round(y);
         if (ix < 0 || iy < 0 || ix >= n || iy >= n)
             return false;
         // The distance is to the nearest texel centre outside; the point may sit up to half a texel off its own centre.
-        return clear[iy * n + ix] - 0.71f >= clearance;
+        return clear.At(ix, iy) - 0.71f >= clearance;
+    }
+
+    /// <summary>
+    /// Distance (texels) from each texel to the nearest texel outside the allowed area, over the
+    /// allowed area's bounding box grown by 2 (everything outside that box is outside the area), so a
+    /// 4096 tile doesn't need whole-tile planes.
+    /// </summary>
+    internal sealed class ClearanceField
+    {
+        private readonly int _x0, _y0, _w, _h;
+        private readonly float[] _distance;
+
+        private ClearanceField(int x0, int y0, int w, int h, float[] distance)
+        {
+            (_x0, _y0, _w, _h, _distance) = (x0, y0, w, h, distance);
+        }
+
+        public static ClearanceField Compute(float[] allowed, int n)
+        {
+            if (!Bounds(allowed, n, out var x0, out var y0, out var x1, out var y1))
+                return new ClearanceField(0, 0, 0, 0, []);
+            x0 = Math.Max(0, x0 - 2);
+            y0 = Math.Max(0, y0 - 2);
+            x1 = Math.Min(n - 1, x1 + 2);
+            y1 = Math.Min(n - 1, y1 + 2);
+            int w = x1 - x0 + 1, h = y1 - y0 + 1;
+            var outside = new bool[w * h];
+            var any = false;
+            for (var row = 0; row < h; row++)
+            {
+                for (var col = 0; col < w; col++)
+                {
+                    var o = !(allowed[(y0 + row) * n + x0 + col] > 0.5f);
+                    outside[row * w + col] = o;
+                    any |= o;
+                }
+            }
+            if (!any)
+            {
+                // The whole tile is allowed: the distance is to the tile's edge (one texel beyond it).
+                var d = new float[w * h];
+                for (var row = 0; row < h; row++)
+                {
+                    for (var col = 0; col < w; col++)
+                        d[row * w + col] = Math.Min(Math.Min(col, row), Math.Min(w - 1 - col, h - 1 - row)) + 1;
+                }
+                return new ClearanceField(x0, y0, w, h, d);
+            }
+            return new ClearanceField(x0, y0, w, h, DistanceTransform.Compute(outside, w, h).Distance);
+        }
+
+        /// <summary>The distance at tile texel (x, y); 0 outside the box.</summary>
+        public float At(int x, int y)
+        {
+            x -= _x0;
+            y -= _y0;
+            return x < 0 || y < 0 || x >= _w || y >= _h ? 0f : _distance[y * _w + x];
+        }
     }
 
     private static (float X, float Y) Turn(float x, float y, float angle)
@@ -430,11 +493,11 @@ public static class BrowStrands
     /// Draws every strand into a supersampled height buffer over the strands' bounding box (max blend),
     /// then box-downsamples height and coverage into the tile planes. Returns the box (texels).
     /// </summary>
-    private static (int X, int Y, int Width, int Height) Rasterize(List<BrowStrand> strands, int n, float r0, BrowStrandOptions options,
-        float[] height, float[] coverage)
+    private static ((int X, int Y, int Width, int Height) Region, float[] Height, float[] Coverage) Rasterize(List<BrowStrand> strands, int n,
+        float r0, BrowStrandOptions options)
     {
         if (strands.Count == 0)
-            return (0, 0, 0, 0);
+            return ((0, 0, 0, 0), [], []);
         float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
         foreach (var strand in strands)
         {
@@ -443,7 +506,8 @@ public static class BrowStrands
             minY = Math.Min(minY, strand.PathY.Min());
             maxY = Math.Max(maxY, strand.PathY.Max());
         }
-        var margin = r0 + 2;
+        // Room for the hair's half-width, the filter's reach (1 texel) and the gradient (2 texels).
+        var margin = r0 + 4;
         int x0 = Math.Max(0, (int)MathF.Floor(minX - margin)), y0 = Math.Max(0, (int)MathF.Floor(minY - margin));
         int x1 = Math.Min(n - 1, (int)MathF.Ceiling(maxX + margin)), y1 = Math.Min(n - 1, (int)MathF.Ceiling(maxY + margin));
         int w = x1 - x0 + 1, h = y1 - y0 + 1;
@@ -506,27 +570,70 @@ public static class BrowStrands
             }
         }
 
-        var inv = 1f / (ss * ss);
-        for (var row = 0; row < h; row++)
+        var weights = FilterWeights(ss, options.Downsample);
+        var height = Downsample(buffer, sw, sh, w, h, ss, weights);
+        var cover = new float[covered.Length];
+        for (var i = 0; i < cover.Length; i++)
+            cover[i] = covered[i] ? 1f : 0f;
+        var coverage = Downsample(cover, sw, sh, w, h, ss, weights);
+        return ((x0, y0, w, h), height, coverage);
+    }
+
+    /// <summary>
+    /// The 1D downsample weights for supersample offsets −ss .. 2ss − 1 round a texel's first
+    /// supersample: the box takes its own ss samples equally; the tent weighs each sample by
+    /// max(0, 1 − |d|) with d its distance in texels from the texel centre, normalized.
+    /// </summary>
+    internal static float[] FilterWeights(int ss, string filter)
+    {
+        var weights = new float[3 * ss];
+        float sum = 0;
+        for (var k = 0; k < weights.Length; k++)
+        {
+            var offset = k - ss; // supersample index relative to the texel's first one
+            var d = MathF.Abs((offset + 0.5f) / ss - 0.5f);
+            weights[k] = filter == BrowStrandOptions.Box ? (offset >= 0 && offset < ss ? 1f : 0f) : Math.Max(0f, 1f - d);
+            sum += weights[k];
+        }
+        for (var k = 0; k < weights.Length; k++)
+            weights[k] /= sum;
+        return weights;
+    }
+
+    /// <summary>Separable downsample of a supersampled plane (sw × sh) to w × h texels with <see cref="FilterWeights"/>.</summary>
+    private static float[] Downsample(float[] source, int sw, int sh, int w, int h, int ss, float[] weights)
+    {
+        var rows = new float[w * sh];
+        Parallel.For(0, sh, y =>
         {
             for (var col = 0; col < w; col++)
             {
-                float sum = 0, cov = 0;
-                for (var a = 0; a < ss; a++)
+                float sum = 0;
+                for (var k = 0; k < weights.Length; k++)
                 {
-                    for (var b = 0; b < ss; b++)
-                    {
-                        var i = (row * ss + a) * sw + col * ss + b;
-                        sum += buffer[i];
-                        cov += covered[i] ? 1 : 0;
-                    }
+                    var x = col * ss + k - ss;
+                    if (x >= 0 && x < sw && weights[k] != 0)
+                        sum += weights[k] * source[y * sw + x];
                 }
-                var j = (y0 + row) * n + x0 + col;
-                height[j] = sum * inv;
-                coverage[j] = cov * inv;
+                rows[y * w + col] = sum;
             }
-        }
-        return (x0, y0, w, h);
+        });
+        var result = new float[w * h];
+        Parallel.For(0, h, row =>
+        {
+            for (var col = 0; col < w; col++)
+            {
+                float sum = 0;
+                for (var k = 0; k < weights.Length; k++)
+                {
+                    var y = row * ss + k - ss;
+                    if (y >= 0 && y < sh && weights[k] != 0)
+                        sum += weights[k] * rows[y * w + col];
+                }
+                result[row * w + col] = sum;
+            }
+        });
+        return result;
     }
 
     private static bool Bounds(float[] plane, int n, out int x0, out int y0, out int x1, out int y1)

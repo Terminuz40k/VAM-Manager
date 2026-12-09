@@ -79,18 +79,26 @@ public class BrowStrandReview(ITestOutputHelper output)
         };
     }
 
-    private static (double Inside, double Outside) Change(Run run)
+    /// <summary>
+    /// The largest normal change inside the written edit mask (the fill's footprint) against the
+    /// cleaned map, and outside it against the cleaned map and against the job's input.
+    /// </summary>
+    private static (double Inside, double Outside, double OutsideVsInput) Change(Run run)
     {
         var angles = BrowStrandTests.Angles(run.Cleaned, run.Generated);
-        double inside = 0, outside = 0;
+        var fromInput = BrowStrandTests.Angles(run.Normal, run.Generated);
+        double inside = 0, outside = 0, outsideInput = 0;
         for (var i = 0; i < angles.Length; i++)
         {
             if (run.Edit[i] > 0.5f)
+            {
                 inside = Math.Max(inside, angles[i]);
-            else
-                outside = Math.Max(outside, angles[i]);
+                continue;
+            }
+            outside = Math.Max(outside, angles[i]);
+            outsideInput = Math.Max(outsideInput, fromInput[i]);
         }
-        return (inside, outside);
+        return (inside, outside, outsideInput);
     }
 
     private string Describe(string label, Run run)
@@ -105,11 +113,12 @@ public class BrowStrandReview(ITestOutputHelper output)
     {
         using var temp = new TempDir();
         var run = Execute(where, 1024, temp.Path);
-        var (inside, outside) = Change(run);
+        var (inside, outside, outsideInput) = Change(run);
         output.WriteLine(Describe(label, run));
-        output.WriteLine($"change vs the cleaned map: inside the edit up to {inside:0.00} deg, outside {outside:0.000} deg");
+        output.WriteLine($"change vs the cleaned map: inside the edit up to {inside:0.00} deg, outside {outside:0.000} deg; outside vs the input {outsideInput:0.000} deg");
         Assert.True(inside > 2, "no strand relief");
-        Assert.True(outside < 0.5, $"normals outside the edit moved {outside:0.000} deg");
+        Assert.True(outside < 0.5, $"normals outside the edit moved {outside:0.000} deg from the cleaned map");
+        Assert.True(outsideInput < 0.5, $"normals outside the edit moved {outsideInput:0.000} deg from the input");
         foreach (var brow in run.Report["strands"]!["brows"]!.AsArray())
             Assert.True((int)brow!["drawn"]! > 50, brow.ToJsonString());
     }
@@ -196,9 +205,9 @@ public class BrowStrandReview(ITestOutputHelper output)
                 continue;
             using var temp = new TempDir();
             var run = Execute(where, 4096, temp.Path, 1, extra);
-            var (inside, outside) = Change(run);
+            var (inside, outside, outsideInput) = Change(run);
             output.WriteLine(Describe(label, run));
-            output.WriteLine($"  change inside the edit up to {inside:0.00} deg, outside {outside:0.000} deg");
+            output.WriteLine($"  change inside the edit up to {inside:0.00} deg, outside {outside:0.000} deg (vs the input {outsideInput:0.000} deg)");
             var regions = Regions(run);
             var zoom = new[] { Zoom(run) };
             ImageIO.SavePng(ReviewSheets.Relit($"T4-4 {label}: pseudo normal map (input)", NormalSlopes.Decode(run.Normal), run.Diffuse, 512, null, regions),

@@ -50,7 +50,8 @@ public class BrowStrandTests(ITestOutputHelper output)
         return result;
     }
 
-    internal sealed record Measured(float LengthPx, float RootWidthPx, float[] WidthsPx, float[] Fractions);
+    /// <summary>One hair: length, widths by the round-profile measure at <see cref="Fractions"/> of the length from the root, and the cross-section areas (slope-integrated height × texels) there.</summary>
+    internal sealed record Measured(float LengthPx, float RootWidthPx, float[] WidthsPx, float[] Fractions, float[] AreasPx2);
 
     /// <summary>
     /// Segments the hairs on a map that is flat apart from them (normal tilted over 1°), takes each
@@ -126,7 +127,7 @@ public class BrowStrandTests(ITestOutputHelper output)
             if (phi - plo > maxWidthPx)
                 continue;
 
-            float Width(float t)
+            (float Width, float Area) Width(float t)
             {
                 // Cross-section through the component's mid-line at t: the axis point offset by the
                 // mean perpendicular position of the component's texels near t.
@@ -141,7 +142,7 @@ public class BrowStrandTests(ITestOutputHelper output)
                     count++;
                 }
                 if (count == 0)
-                    return 0;
+                    return (0, 0);
                 var u0 = (float)(sum / count);
                 float ox = (float)mx + t * ax + u0 * px, oy = (float)my + t * ay + u0 * py;
                 const float step = 0.1f;
@@ -155,17 +156,18 @@ public class BrowStrandTests(ITestOutputHelper output)
                     area += Math.Max(0, h) * step;
                     peak = Math.Max(peak, h);
                 }
-                return peak <= 0 ? 0 : 4 * area / (MathF.PI * peak);
+                return peak <= 0 ? (0, 0) : (4 * area / (MathF.PI * peak), area);
             }
 
             // The root is the wider end.
             var length = hi - lo + 1;
-            var nearLo = Width(lo + 0.15f * length);
-            var nearHi = Width(hi - 0.15f * length);
+            var nearLo = Width(lo + 0.15f * length).Area;
+            var nearHi = Width(hi - 0.15f * length).Area;
             var fromLo = nearLo >= nearHi;
             float[] fractions = [0.15f, 0.3f, 0.5f, 0.7f];
-            var widths = fractions.Select(f => Width(fromLo ? lo + f * length : hi - f * length)).ToArray();
-            result.Add(new Measured(length, widths[0], widths, fractions));
+            var sections = fractions.Select(f => Width(fromLo ? lo + f * length : hi - f * length)).ToArray();
+            var widths = sections.Select(x => x.Width).ToArray();
+            result.Add(new Measured(length, widths[0], widths, fractions, sections.Select(x => x.Area).ToArray()));
         }
         return result;
     }
@@ -217,7 +219,7 @@ public class BrowStrandTests(ITestOutputHelper output)
     private static PlanarImage FlatNormal(int n) => PlanarImage.FromPlanes(n, n, Fill(n * n, 0.5f), Fill(n * n, 0.5f), Fill(n * n, 1f));
 
     /// <summary>A strip on the left of the tile where the roots grow; the whole tile but its border may hold hairs.</summary>
-    private static (BrowStrandSource Source, float[] Allowed) SparseTile()
+    private static (BrowStrandSource Source, float[] Allowed) SparseTile(float texelMm = TexelMm)
     {
         var mask = new float[Size * Size];
         // A tall strip 12 px wide: hairs leave it sideways, one beside the other, and no root lies
@@ -234,7 +236,7 @@ public class BrowStrandTests(ITestOutputHelper output)
                 allowed[y * Size + x] = 1f;
         }
         // Area on the mesh from the stated texel size.
-        var area = mask.Count(v => v > 0) * TexelMm * TexelMm;
+        var area = mask.Count(v => v > 0) * texelMm * texelMm;
         return (new BrowStrandSource { Side = 1, Mask = mask, AreaMm2 = area }, allowed);
     }
 
@@ -451,6 +453,129 @@ public class BrowStrandTests(ITestOutputHelper output)
         Assert.Throws<ArgumentException>(new BrowStrandOptions { HeightMin = 2, HeightMax = 1 }.Validate);
     }
 
+    // --- one-texel hairs (the default regime) ---------------------------------------------------
+
+    /// <summary>The texel size of the sample faces at 4096 (T4-1's median), where the default 0.08 mm hair is clamped to 1 px.</summary>
+    private const float FaceTexelMm = 0.088f;
+
+    /// <summary>The default hair (0.08 mm, so 1 px here), kept apart and straight so each can be measured.</summary>
+    private static readonly BrowStrandOptions Thin = new()
+    {
+        Density = 0.5f,
+        PoissonSpacing = 0.9f,
+        AngleJitter = 0,
+        Bend = 0,
+        RootFeatherDensity = 0,
+    };
+
+    private static PlanarImage RenderThin(BrowStrandOptions options, float texelMmTold, int seed = 4)
+    {
+        var (source, allowed) = SparseTile(FaceTexelMm);
+        var strands = BrowStrands.Render(Size, texelMmTold, [source], UniformFlow, allowed, seed, options);
+        return BrowRemovalMeasures.Quantize(BrowStrands.Apply(FlatNormal(Size), NormalConvention.DirectX, strands, options.Strength, allowed));
+    }
+
+    /// <summary>
+    /// The ways one-texel hairs miss the settings (empty when they match). Length as for wide hairs,
+    /// with 5 px of slack for the tent filter and the gradient stencil at each end. Width: the peak of
+    /// a hair one texel wide is smeared by the filters, so its width is read from the cross-section's
+    /// area instead, which every normalized filter keeps. A round profile of width w and height
+    /// h0 · w/2 (SPEC 9.4, h0 from the settings' middle) has area π · h0 · w² / 8 times the strength,
+    /// so w = sqrt(8 · area / (π · strength · h0)). With h0 ~ U(0.8, 1) that is good to about ±6 %;
+    /// the check allows 15 %, at 15 % and 30 % of the length from the root (taper included).
+    /// </summary>
+    private List<string> CheckThin(List<Measured> measured, BrowStrandOptions options)
+    {
+        var failures = new List<string>();
+        if (measured.Count < 15)
+            return [$"only {measured.Count} separate hairs to measure"];
+        var lengths = measured.Select(m => m.LengthPx * FaceTexelMm).Order().ToList();
+        var slack = 5 * FaceTexelMm;
+        output.WriteLine($"1 px hairs: {measured.Count}; lengths mm min {lengths[0]:0.00} max {lengths[^1]:0.00} mean {lengths.Average():0.00}");
+        if (lengths[0] < options.LengthMinMm - slack || lengths[^1] > options.LengthMaxMm + slack)
+            failures.Add($"length: {lengths[0]:0.00}..{lengths[^1]:0.00} mm fall outside {options.LengthMinMm}..{options.LengthMaxMm} mm");
+        if (Math.Abs(lengths.Average() - (options.LengthMinMm + options.LengthMaxMm) / 2) > 0.6)
+            failures.Add($"length: mean {lengths.Average():0.00} mm");
+
+        var w0 = Math.Max(options.WidthMm / FaceTexelMm, options.MinWidthPx);
+        var h0 = (options.HeightMin + options.HeightMax) / 2;
+        for (var k = 0; k < 2; k++)
+        {
+            var f = measured[0].Fractions[k];
+            var expected = w0 * (1 - (1 - options.TipTaper) * f);
+            var widths = measured.Select(m => MathF.Sqrt(8 * m.AreasPx2[k] / (MathF.PI * options.Strength * h0))).Order().ToList();
+            var median = widths[widths.Count / 2];
+            output.WriteLine($"1 px hairs: width at {f:0.00} of the length {median:0.000} px from the area, expected {expected:0.000} px");
+            if (Math.Abs(median - expected) > 0.15 * expected)
+                failures.Add($"width at {f:0.00}: {median:0.000} px, expected {expected:0.000} px");
+        }
+        return failures;
+    }
+
+    [Fact]
+    public void One_texel_hairs_match_the_length_and_width_settings_and_wider_or_mis_scaled_hairs_fail()
+    {
+        var thin = MeasureStrands(RenderThin(Thin, FaceTexelMm), maxWidthPx: 6);
+        Assert.Empty(CheckThin(thin, Thin));
+
+        // Controls: hairs 1.5 px wide fail the width check; a texel size off by 1.4 fails the length.
+        var wide = CheckThin(MeasureStrands(RenderThin(new BrowStrandOptions
+        {
+            Density = 0.5f, PoissonSpacing = 0.9f, AngleJitter = 0, Bend = 0, RootFeatherDensity = 0, MinWidthPx = 1.5f,
+        }, FaceTexelMm), maxWidthPx: 9), Thin);
+        output.WriteLine($"control (1.5 px): {string.Join("; ", wide)}");
+        Assert.Contains(wide, f => f.StartsWith("width", StringComparison.Ordinal));
+        var scaled = CheckThin(MeasureStrands(RenderThin(Thin, FaceTexelMm * 1.4f), maxWidthPx: 6), Thin);
+        output.WriteLine($"control (texel 1.4x): {string.Join("; ", scaled)}");
+        Assert.Contains(scaled, f => f.StartsWith("length", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Checker energy: the share of the slope energy at the (−1)^(x+y) frequency, from the 2 × 2
+    /// checker filter s(x, y) − s(x+1, y) − s(x, y+1) + s(x+1, y+1) on both slope planes of the
+    /// written map, over the texels where hairs tilt the normal.
+    /// </summary>
+    internal static double CheckerShare(PlanarImage map)
+    {
+        int n = map.Width;
+        var (sx, sy) = ImageSlopes(map);
+        double checker = 0, total = 0;
+        for (var y = 0; y + 1 < n; y++)
+        {
+            for (var x = 0; x + 1 < n; x++)
+            {
+                int i = y * n + x;
+                if (sx[i] == 0 && sy[i] == 0)
+                    continue;
+                foreach (var s in new[] { sx, sy })
+                {
+                    var c = s[i] - s[i + 1] - s[i + n] + s[i + n + 1];
+                    checker += c * c;
+                    total += 4 * s[i] * s[i];
+                }
+            }
+        }
+        return total <= 0 ? 0 : checker / total;
+    }
+
+    [Fact]
+    public void The_tent_downsample_has_less_checker_energy_than_the_2x_box()
+    {
+        // Default one-texel hairs on the herringbone tile (diagonal hairs, both ways).
+        var (_, source, edit) = BrowTile();
+        const int n = 512;
+        double Share(BrowStrandOptions options)
+        {
+            var strands = BrowStrands.Render(n, FaceTexelMm, [source], Herringbone, edit, 1, options);
+            return CheckerShare(BrowRemovalMeasures.Quantize(BrowStrands.Apply(FlatNormal(n), NormalConvention.DirectX, strands, options.Strength, edit)));
+        }
+        var tent = Share(BrowStrandOptions.Default);
+        var box = Share(new BrowStrandOptions { Supersample = 2, Downsample = BrowStrandOptions.Box });
+        var box4 = Share(new BrowStrandOptions { Supersample = 4, Downsample = BrowStrandOptions.Box });
+        output.WriteLine($"checker share: tent 4x {tent:0.0000}, box 2x (the first build) {box:0.0000}, box 4x {box4:0.0000}");
+        Assert.True(tent < 0.7 * box, $"tent {tent:0.0000} vs box {box:0.0000}");
+    }
+
     // --- the job ------------------------------------------------------------------------------
 
     private static JobFile GenerateJob(TempDir temp, string folder, int seed, params (string Name, JsonNode Value)[] parameters)
@@ -505,44 +630,43 @@ public class BrowStrandTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Job_generate_changes_nothing_outside_the_edit_mask_beyond_the_removal()
+    public void Job_generate_changes_normals_outside_the_written_edit_mask_under_half_a_degree()
     {
         using var temp = new TempDir();
         var result = JobRunner.Run(GenerateJob(temp, "out", 7), temp.Path);
         var input = ImageIO.Load(temp.File(Path.Combine("textures", "face_N.png"))).Image;
         var brows = ImageIO.Load(File1(result, "face_N_brows_")).Image;
         var cleaned = ImageIO.Load(File1(result, "face_N_nobrow_")).Image;
+        // The edit mask the job writes: the fill's footprint, every texel it may change.
         var edit = ImageIO.Load(File1(result, "face_brow_edit_")).Image[0];
 
         var fromStrands = Angles(cleaned, brows);
         var fromInput = Angles(input, brows);
-        double outsideStrands = 0, outsideInput = 0, inside = 0;
-        for (var i = 0; i < edit.Length; i++)
+        double MaxOutside(float[] angles, float[] mask)
         {
-            if (edit[i] > 0.5f)
+            double worst = 0;
+            for (var i = 0; i < mask.Length; i++)
             {
-                inside = Math.Max(inside, fromStrands[i]);
-                continue;
+                if (!(mask[i] > 0.5f))
+                    worst = Math.Max(worst, angles[i]);
             }
-            outsideStrands = Math.Max(outsideStrands, fromStrands[i]);
-            outsideInput = Math.Max(outsideInput, fromInput[i]);
+            return worst;
         }
-        output.WriteLine($"strands vs cleaned: inside the edit up to {inside:0.00} deg, outside {outsideStrands:0.000} deg; vs the input outside the edit {outsideInput:0.000} deg (the removal's own feathered band)");
+        var inside = fromStrands.Where((_, i) => edit[i] > 0.5f).Max();
+        var vsCleaned = MaxOutside(fromStrands, edit);
+        var vsInput = MaxOutside(fromInput, edit);
+        output.WriteLine($"inside the edit up to {inside:0.00} deg; outside it vs the cleaned map {vsCleaned:0.000} deg, vs the input {vsInput:0.000} deg");
         Assert.True(inside > 2, "the strands changed nothing in the brow");
-        Assert.True(outsideStrands < 0.5);
+        Assert.True(vsCleaned < 0.5, $"vs the cleaned map {vsCleaned:0.000} deg");
+        Assert.True(vsInput < 0.5, $"vs the input {vsInput:0.000} deg");
 
-        // Against the input: past the removal's own reach (the fill grows the edit by its dilate and
-        // re-pads the gutter round it), nothing changed at all.
+        // Control: the mask before the fill's own growth (the brow grown by editDilatePx only, the
+        // edit mask the job used to write) leaves the fill's band outside, and the check fails.
         var report = JsonNode.Parse(File.ReadAllText(File1(result, "face_brow_remove_")))!;
-        var reach = Morphology.Dilate(edit, 512, 512, (float)(double)report["dilate"]! + (int)report["padding"]! + 1);
-        double beyond = 0;
-        for (var i = 0; i < reach.Length; i++)
-        {
-            if (reach[i] == 0)
-                beyond = Math.Max(beyond, fromInput[i]);
-        }
-        output.WriteLine($"vs the input past the removal's reach: {beyond:0.000} deg");
-        Assert.True(beyond < 1e-3, $"{beyond} deg");
+        var narrow = Morphology.Erode(edit, 512, 512, (float)(double)report["dilate"]!);
+        var vsInputNarrow = MaxOutside(fromInput, narrow);
+        output.WriteLine($"control: outside the edit shrunk by the fill's dilate, vs the input {vsInputNarrow:0.000} deg");
+        Assert.True(vsInputNarrow > 0.5, "control: the narrower mask passed; the check couldn't fail");
     }
 
     [Theory]

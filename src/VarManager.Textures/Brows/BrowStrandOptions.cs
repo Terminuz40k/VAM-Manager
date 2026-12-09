@@ -63,13 +63,26 @@ public sealed class BrowStrandOptions
     /// The strength slider: slopes = this × the gradient of the height (in texels), added to the
     /// cleaned normal (SPEC 9.4 step 5; T4-6 tunes the default with the user). At 1 a hair is as steep
     /// as its round cross-section before the downsample; a hair one texel wide is then only a few
-    /// degrees, so the default is 2 (seen on the review sheets: about 30° at most inside the brow,
-    /// single hairs clear in the relit zoom; 3 starts to alias into a checker pattern).
+    /// degrees, so the default is 2 (seen on the review sheets: about 26° at most inside the brow
+    /// with the 4× tent render, single hairs clear in the relit zoom).
     /// </summary>
     public float Strength { get; init; } = 2f;
 
-    /// <summary>The height buffer's resolution over the tile's (SPEC: 2×), max-blended, then box-downsampled.</summary>
-    public int Supersample { get; init; } = 2;
+    /// <summary>
+    /// The height buffer's resolution over the tile's, max-blended, then downsampled. SPEC 9.4 says 2×;
+    /// 4× (deviation, seen on the review sheets) with the tent filter keeps hairs one texel wide from
+    /// stair-stepping into a checker pattern under side light.
+    /// </summary>
+    public int Supersample { get; init; } = 4;
+
+    /// <summary>The tent downsample (<see cref="Downsample"/>): each texel weighs the buffer by a triangle 2 texels wide.</summary>
+    public const string Tent = "tent";
+
+    /// <summary>The box downsample: each texel is the mean of its own supersamples (the first build; aliases one-texel hairs).</summary>
+    public const string Box = "box";
+
+    /// <summary>How the buffer is downsampled: <see cref="Tent"/> (default) or <see cref="Box"/>.</summary>
+    public string Downsample { get; init; } = Tent;
 
     public static BrowStrandOptions Default { get; } = new();
 
@@ -96,8 +109,10 @@ public sealed class BrowStrandOptions
         if (HeightMax < HeightMin)
             throw new ArgumentException($"heightMax ({HeightMax}) must be at least heightMin ({HeightMin}).");
         Check(Strength, "strength", 0, 10, lowOpen: false);
-        if (Supersample is < 1 or > 4)
-            throw new ArgumentException($"supersample is {Supersample}; it must be a whole number from 1 up to 4.");
+        if (Supersample is < 1 or > 8)
+            throw new ArgumentException($"supersample is {Supersample}; it must be a whole number from 1 up to 8.");
+        if (Downsample is not (Tent or Box))
+            throw new ArgumentException($"downsample is \"{Downsample}\"; it must be \"{Tent}\" or \"{Box}\".");
     }
 
     private static void Check(float value, string name, float low, float high, bool lowOpen)

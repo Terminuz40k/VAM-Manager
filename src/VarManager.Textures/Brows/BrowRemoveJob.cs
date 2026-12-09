@@ -29,7 +29,7 @@ namespace VarManager.Textures.Brows;
 /// the strands take <c>density</c>, <c>densityGamma</c>, <c>rootFeatherPx</c>, <c>rootFeatherDensity</c>,
 /// <c>poissonSpacing</c>, <c>lengthMinMm</c>, <c>lengthMaxMm</c>, <c>stepPx</c>, <c>angleJitter</c>,
 /// <c>bend</c>, <c>widthMm</c>, <c>minWidthPx</c>, <c>tipTaper</c>, <c>heightMin</c>, <c>heightMax</c>,
-/// <c>strength</c> and <c>supersample</c> (<see cref="BrowStrandOptions"/>); the job's seed places them.</item>
+/// <c>strength</c>, <c>supersample</c> and <c>downsample</c> (<see cref="BrowStrandOptions"/>); the job's seed places them.</item>
 /// <item><c>removeDiffuse</c>: false (default); true also removes the brow from the diffuse, and
 /// from the specular and gloss maps if given, base policy replace, with the same correspondence.</item>
 /// <item><c>editDilatePx</c>: growth of the brow mask into the edit mask, px × s (default 12).</item>
@@ -46,7 +46,9 @@ namespace VarManager.Textures.Brows;
 /// <item><c>debug</c>: true also writes the brow masks and the fill's blend weight.</item>
 /// </list>
 /// Writes <c>&lt;normal&gt;_nobrow</c> (and <c>&lt;diffuse&gt;_nobrow</c>, … with the diffuse option)
-/// at the input's bit depth, <c>face_brow_edit</c> (the edit mask) and <c>face_brow_remove.json</c>.
+/// at the input's bit depth, <c>face_brow_edit</c> (the edit mask: every texel the job may change,
+/// the fill's footprint, which is the brow mask grown by <c>editDilatePx</c>, then by the fill's own
+/// <c>dilate</c>, plus the gutter re-padded round it) and <c>face_brow_remove.json</c>.
 /// With <c>generate</c> the normal map is <c>&lt;normal&gt;_brows</c> instead (the cleaned one only
 /// with <c>debug</c>, which also writes the strand height, 16-bit, as <c>face_brow_strands</c>).
 /// The job's <c>seed</c> drives the fill; same job and seed, same bytes.
@@ -81,7 +83,7 @@ public sealed class BrowRemoveJob : IJobHandler
     private static readonly string[] StrandParameters =
     [
         "density", "densityGamma", "rootFeatherPx", "rootFeatherDensity", "poissonSpacing", "lengthMinMm", "lengthMaxMm", "stepPx",
-        "angleJitter", "bend", "widthMm", "minWidthPx", "tipTaper", "heightMin", "heightMax", "strength", "supersample",
+        "angleJitter", "bend", "widthMm", "minWidthPx", "tipTaper", "heightMin", "heightMax", "strength", "supersample", "downsample",
     ];
 
     /// <summary>The strand parameters from job.json, each checked (NaN, infinity, range).</summary>
@@ -107,6 +109,7 @@ public sealed class BrowRemoveJob : IJobHandler
             HeightMax = (float)parameters.GetDouble("heightMax", d.HeightMax),
             Strength = (float)parameters.GetDouble("strength", d.Strength),
             Supersample = parameters.GetInt("supersample", d.Supersample),
+            Downsample = (parameters.GetString("downsample", d.Downsample) ?? d.Downsample).ToLowerInvariant(),
         };
         try
         {
@@ -329,8 +332,14 @@ public sealed class BrowRemoveJob : IJobHandler
         if (generated is not null && debug)
         {
             files["normalNoBrow"] = Name(context.Output.WritePng(normalName + "_nobrow", result.Normal, normalDepth));
-            var top = strands!.Height.Max();
-            var shown = strands.Height.Select(v => top > 0 ? v / top : 0f).ToArray();
+            var top = strands!.Height.Length == 0 ? 0f : strands.Height.Max();
+            var shown = new float[n * n];
+            var (rx, ry, rw, rh) = strands.Region;
+            for (var row = 0; row < rh; row++)
+            {
+                for (var col = 0; col < rw; col++)
+                    shown[(ry + row) * n + rx + col] = top > 0 ? strands.Height[row * rw + col] / top : 0f;
+            }
             files["strandHeight"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_strands", PlanarImage.FromPlanes(n, n, shown), 16));
         }
         foreach (var (role, image) in new[] { ("diffuse", result.Diffuse), ("specular", result.Specular), ("gloss", result.Gloss) })
@@ -338,7 +347,8 @@ public sealed class BrowRemoveJob : IJobHandler
             if (image is not null)
                 files[role] = Name(context.Output.WritePng(images[Index(role)].Name + "_nobrow", image, loaded[Index(role)].BitDepth));
         }
-        files["edit"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_edit", PlanarImage.FromPlanes(n, n, result.EditMask)));
+        // The edit mask written out is the fill's footprint: every texel that may differ from the input.
+        files["edit"] = Name(context.Output.WritePng($"{BrowDetectJob.Tile}_brow_edit", PlanarImage.FromPlanes(n, n, fill.Footprint)));
         if (debug)
         {
             foreach (var brow in detection.Brows)
@@ -361,7 +371,8 @@ public sealed class BrowRemoveJob : IJobHandler
                 : new JsonObject { ["side"] = b.SideName, ["found"] = false, ["notFound"] = b.NotFound })).ToArray()),
             ["editDilatePx"] = editDilate,
             ["editDilate"] = Math.Round(result.EditDilate, 3),
-            ["editTexels"] = result.EditTexels,
+            ["editTexels"] = fill.Footprint.Count(v => v > 0),
+            ["browGrownTexels"] = result.EditTexels,
             ["eyeDonorMarginCm"] = eyeMargin,
             ["targets"] = match.Targets,
             ["filled"] = match.Targets - match.Unfilled,
@@ -415,7 +426,7 @@ public sealed class BrowRemoveJob : IJobHandler
                 ["rootFeatherDensity"] = o.RootFeatherDensity, ["poissonSpacing"] = o.PoissonSpacing, ["lengthMinMm"] = o.LengthMinMm,
                 ["lengthMaxMm"] = o.LengthMaxMm, ["stepPx"] = o.StepPx, ["angleJitter"] = o.AngleJitter, ["bend"] = o.Bend,
                 ["widthMm"] = o.WidthMm, ["minWidthPx"] = o.MinWidthPx, ["tipTaper"] = o.TipTaper, ["heightMin"] = o.HeightMin,
-                ["heightMax"] = o.HeightMax, ["strength"] = o.Strength, ["supersample"] = o.Supersample, ["fidelity"] = flow.Fidelity,
+                ["heightMax"] = o.HeightMax, ["strength"] = o.Strength, ["supersample"] = o.Supersample, ["downsample"] = o.Downsample, ["fidelity"] = flow.Fidelity,
             },
             ["brows"] = perBrow,
         };
