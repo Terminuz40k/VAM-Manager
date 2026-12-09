@@ -21,7 +21,8 @@ namespace VarManager.Textures.Tests;
 /// <see cref="BrowRemovalMeasures"/>. The [SamplesFact] runs at 1024; the [ReviewFact] writes sheets
 /// at 4096 to out/review/T4-2/ (or VM_REVIEW_OUT/T4-2).
 /// </summary>
-public class BrowRemovalReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BrowRemovalReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowRemovalReview>>
 {
     internal static readonly string Cache = Path.Combine(Path.GetTempPath(), "vmtex-t4-2-cache");
 
@@ -44,7 +45,7 @@ public class BrowRemovalReview(ITestOutputHelper output)
         public required float[] Exclude { get; init; }
     }
 
-    private static readonly Dictionary<int, Setup> Setups = [];
+    private static readonly CacheDictionary<int, Setup> Setups = [];
 
     internal static Setup For(int resolution)
     {

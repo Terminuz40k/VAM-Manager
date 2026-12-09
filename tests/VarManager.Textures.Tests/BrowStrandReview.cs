@@ -17,7 +17,8 @@ namespace VarManager.Textures.Tests;
 /// mode generate on the real face layout. The [SamplesFact]s run at 1024 and 512; the [ReviewFact]
 /// writes relit sheets at 4096 to out/review/T4-4/ (or VM_REVIEW_OUT/T4-4).
 /// </summary>
-public class BrowStrandReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BrowStrandReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowStrandReview>>, IClassFixture<ReleaseAfterClass<BrowRemovalReview>>
 {
     internal sealed class Run
     {

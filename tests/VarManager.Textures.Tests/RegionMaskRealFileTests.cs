@@ -17,7 +17,8 @@ namespace VarManager.Textures.Tests;
 /// VM_REVIEW_OUT/T2-6): every mask over VaM's UV template, a front view of the mesh coloured by
 /// mask, and the mirror checks.
 /// </summary>
-public class RegionMaskRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class RegionMaskRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<RegionMaskRealFileTests>>
 {
     private const int Resolution = 4096;
 
@@ -27,15 +28,15 @@ public class RegionMaskRealFileTests(ITestOutputHelper output)
         (0.7f, 0.2f, 0.85f), (0.05f, 0.75f, 0.75f), (0.9f, 0.3f, 0.6f),
     ];
 
-    private static readonly Lazy<(UvMapSource Source, RegionMaskGenerator Generator)> Shared = new(() =>
+    private static readonly ClassCache<(UvMapSource Source, RegionMaskGenerator Generator)> Shared = new(() =>
     {
         var source = Source();
         return (source, new RegionMaskGenerator(source.Geometry));
     });
 
-    private static readonly Dictionary<string, UvTileMaps> MapsByTile = [];
+    private static readonly CacheDictionary<string, UvTileMaps> MapsByTile = [];
 
-    private static readonly Dictionary<string, float[]> MaskCache = [];
+    private static readonly CacheDictionary<string, float[]> MaskCache = [];
 
     private static string? FindPath(string suffix)
     {

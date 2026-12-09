@@ -13,7 +13,8 @@ namespace VarManager.Textures.Tests.Converter;
 /// review sheets, the G9 sample skin. Skipped without samples/; with samples/ but a file missing,
 /// the test fails and names the missing product.
 /// </summary>
-public class HopBRealFileTests(ITestOutputHelper output) : IDisposable
+[Collection(LargeImages.Name)]
+public class HopBRealFileTests(ITestOutputHelper output) : IDisposable, IClassFixture<ReleaseAfterClass<HopBRealFileTests>>
 {
     private readonly TempDir _temp = new();
 
