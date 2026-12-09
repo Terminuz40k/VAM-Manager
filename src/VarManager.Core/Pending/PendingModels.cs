@@ -45,6 +45,13 @@ public sealed record PendingStep
     /// <summary>For <see cref="PendingStepKind.Extract"/>: the file inside the package, as "Custom/Atom/...".</summary>
     public string? Entry { get; init; }
 
+    /// <summary>
+    /// When set (an undo, D18-1), Apply skips the entry unless the source still has this SHA-256: the
+    /// file the earlier Apply left, never a later one. Left out of pending.json when null.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedSha256 { get; init; }
+
     public long? SourceSize { get; init; }
 
     public DateTime? SourceModifiedUtc { get; init; }
@@ -145,6 +152,9 @@ public sealed record QueueRunReport(
     bool BlockedByVam = false,
     bool Cancelled = false)
 {
+    /// <summary>The id the run's action log lines carry (D18-1), so the Apply can be undone.</summary>
+    public Guid ApplyId { get; init; }
+
     public int Copies => Count(FileOpKind.Copy) + Count(FileOpKind.Move);
 
     public int DeletionsBackedByArchive => Count(FileOpKind.Delete);

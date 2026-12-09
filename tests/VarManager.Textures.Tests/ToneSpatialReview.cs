@@ -19,7 +19,8 @@ namespace VarManager.Textures.Tests;
 /// tone map, so the band goes. Images are made in a temp folder, never in samples/ or git.
 /// <see cref="Write_review_sheets"/> writes sheets to out/review/T5-2/ (or VM_REVIEW_OUT/T5-2).
 /// </summary>
-public class ToneSpatialReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class ToneSpatialReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<ToneSpatialReview>>
 {
     /// <summary>The band's weight at row fraction <paramref name="v"/>: 1 inside 0.45..0.70, soft edges.</summary>
     private static double Band(double v)

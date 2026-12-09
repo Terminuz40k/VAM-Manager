@@ -11,7 +11,8 @@ namespace VarManager.Textures.Tests;
 /// Skipped without samples/; fails when samples/ is there but the files are missing. Writes review sheets to out/review/T2-4/ in the repo
 /// (git-ignored).
 /// </summary>
-public class SeamTableRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class SeamTableRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<SeamTableRealFileTests>>
 {
     private const int Resolution = 4096;
 

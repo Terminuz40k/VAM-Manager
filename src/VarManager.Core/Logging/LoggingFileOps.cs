@@ -21,25 +21,25 @@ public sealed class LoggingFileOps : IFileOps
     }
 
     public FileOpResult Copy(string source, string destination, FileOpOptions options) =>
-        Log(_inner.Copy(source, destination, options));
+        Log(_inner.Copy(source, destination, options), options);
 
     public FileOpResult Move(string source, string destination, FileOpOptions options) =>
-        Log(_inner.Move(source, destination, options));
+        Log(_inner.Move(source, destination, options), options);
 
     public FileOpResult Delete(string path, string? verifiedArchiveCopy, FileOpOptions options, RepackDerivation? derivation = null) =>
-        Log(_inner.Delete(path, verifiedArchiveCopy, options, derivation));
+        Log(_inner.Delete(path, verifiedArchiveCopy, options, derivation), options);
 
     public FileOpResult Replace(string path, Action<string> write, Func<string, string?>? verify, FileOpOptions options) =>
-        Log(_inner.Replace(path, write, verify, options));
+        Log(_inner.Replace(path, write, verify, options), options);
 
     public FileOpResult Extract(string package, string entry, string destination, FileOpOptions options) =>
-        Log(_inner.Extract(package, entry, destination, options));
+        Log(_inner.Extract(package, entry, destination, options), options);
 
-    private FileOpResult Log(FileOpResult result)
+    private FileOpResult Log(FileOpResult result, FileOpOptions options)
     {
         try
         {
-            _log.Append(ActionLogEntry.From(result, _clock()));
+            _log.Append(ActionLogEntry.From(result, _clock(), options.Context, ModifiedTime(result)));
             return result;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -47,6 +47,27 @@ public sealed class LoggingFileOps : IFileOps
             // The file operation already happened and can't be undone; say loudly that it went unlogged.
             var note = $"The action log couldn't be written: {ex.Message}";
             return result with { Message = result.Message is null ? note : $"{result.Message} {note}" };
+        }
+    }
+
+    /// <summary>The modified time of the file a done operation left behind, for undo's change check (D18-1).</summary>
+    private static DateTime? ModifiedTime(FileOpResult result)
+    {
+        if (result.Outcome != FileOpOutcome.Done || result.DryRun)
+            return null;
+        var left = result.Kind switch
+        {
+            FileOpKind.Copy or FileOpKind.Move or FileOpKind.Extract => result.Destination,
+            FileOpKind.Replace => result.Source,
+            _ => null,
+        };
+        try
+        {
+            return left is not null && File.Exists(left) ? File.GetLastWriteTimeUtc(left) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
         }
     }
 }

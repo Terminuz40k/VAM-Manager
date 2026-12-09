@@ -23,6 +23,15 @@ public sealed class PendingSectionViewModel : SectionViewModel
     public PluginRequestsViewModel? PluginRequests { get; init; }
 
     public bool HasPluginRequests => PluginRequests is not null;
+
+    /// <summary>
+    /// Stages the undo of the Apply with this id (D18-1) and returns the notice; set by the app. Null
+    /// hides "Undo this Apply".
+    /// </summary>
+    public Func<Guid, Task<string>>? UndoApply { get; init; }
+
+    private string? _undoNotice;
+    private bool _isUndoing;
     private readonly Func<string, string> _shorten;
     private readonly RelayCommand _dryRunCommand;
     private readonly RelayCommand _applyCommand;
@@ -52,6 +61,7 @@ public sealed class PendingSectionViewModel : SectionViewModel
         _cancelCommand = new RelayCommand(() => _cancellation?.Cancel(), () => IsRunning);
         _clearCommand = new RelayCommand(_queue.Clear, () => !IsRunning && _queue.Count > 0);
         DismissResultsCommand = new RelayCommand(() => LastRun = null);
+        UndoLastApplyCommand = new RelayCommand(() => _ = UndoLastApplyAsync(), () => CanUndoLastRun && !IsRunning && !_isUndoing);
         OpenMissingCommand = new RelayCommand(() => Navigate(MissingSectionViewModel.SectionKey));
 
         // Apply saves the queue from its worker thread; the screen is rebuilt once the run is over.
@@ -78,6 +88,46 @@ public sealed class PendingSectionViewModel : SectionViewModel
 
     public ICommand OpenMissingCommand { get; }
 
+    /// <summary>Stages the undo of the Apply whose results are shown (D18-1).</summary>
+    public ICommand UndoLastApplyCommand { get; }
+
+    /// <summary>The results shown are of an Apply that changed files, and the app can undo it.</summary>
+    public bool CanUndoLastRun => UndoApply is not null && _lastRun is { DryRun: false } run && run.Report.Entries.Any(e => e.Status == EntryRunStatus.Done);
+
+    /// <summary>What "Undo this Apply" staged, shown under the results.</summary>
+    public string? UndoNotice
+    {
+        get => _undoNotice;
+        private set
+        {
+            if (SetProperty(ref _undoNotice, value))
+                OnPropertyChanged(nameof(HasUndoNotice));
+        }
+    }
+
+    public bool HasUndoNotice => _undoNotice is not null;
+
+    public async Task UndoLastApplyAsync()
+    {
+        if (!CanUndoLastRun || IsRunning || _isUndoing)
+            return;
+        _isUndoing = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            UndoNotice = await UndoApply!(_lastRun!.Report.ApplyId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            UndoNotice = $"The undo couldn't be planned: {ex.Message}";
+        }
+        finally
+        {
+            _isUndoing = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
     public IReadOnlyList<PendingGroupViewModel> Groups
     {
         get => _groups;
@@ -97,8 +147,11 @@ public sealed class PendingSectionViewModel : SectionViewModel
         get => _lastRun;
         private set
         {
-            if (SetProperty(ref _lastRun, value))
-                OnPropertyChanged(nameof(HasLastRun));
+            if (!SetProperty(ref _lastRun, value))
+                return;
+            OnPropertyChanged(nameof(HasLastRun));
+            OnPropertyChanged(nameof(CanUndoLastRun));
+            UndoNotice = null;
         }
     }
 

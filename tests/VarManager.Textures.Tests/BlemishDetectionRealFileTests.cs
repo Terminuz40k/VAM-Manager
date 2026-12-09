@@ -29,7 +29,8 @@ namespace VarManager.Textures.Tests;
 /// </para>
 /// With VM_REVIEW set, the sheets go to out/review/T7-1/ (or VM_REVIEW_OUT/T7-1).
 /// </summary>
-public class BlemishDetectionRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BlemishDetectionRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BlemishDetectionRealFileTests>>
 {
     private const int Resolution = 4096;
 
@@ -45,7 +46,7 @@ public class BlemishDetectionRealFileTests(ITestOutputHelper output)
         ("converted-v4", "converted/V4_*"),
     ];
 
-    private static readonly Lazy<(UvMapSource Source, RegionMaskGenerator Generator)> Mesh = new(() =>
+    private static readonly ClassCache<(UvMapSource Source, RegionMaskGenerator Generator)> Mesh = new(() =>
     {
         var source = new UvMapSource(
             FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/."),

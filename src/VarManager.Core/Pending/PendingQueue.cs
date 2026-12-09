@@ -16,6 +16,7 @@ public sealed class PendingQueue
     public const string FileName = "pending.json";
     public const string ChangedSinceStaging = "Changed since staging: the file was modified, moved or removed. Stage it again.";
     public const string ConflictPrefix = "Conflicts with";
+    public const string ChangedSinceApply = "Changed since the Apply it undoes (SHA-256 differs), so it isn't undone.";
 
     private readonly string _path;
     private readonly IFileOps _fileOps;
@@ -151,6 +152,7 @@ public sealed class PendingQueue
             return new QueueRunReport(dryRun, blocked, new SpaceChange(0, 0, 0, 0), BlockedByVam: true);
         }
 
+        var applyId = Guid.NewGuid();
         var options = new FileOpOptions(DryRun: dryRun, AllowWhileVamRunning: allowWhileVamRunning || dryRun);
         var results = new List<EntryRunResult>();
         var cancelled = false;
@@ -168,7 +170,7 @@ public sealed class PendingQueue
                 break;
             }
 
-            results.Add(RunEntry(entry, options));
+            results.Add(RunEntry(entry, options with { Context = new ApplyContext(applyId, entry.Id, entry.Action, entry.Title) }));
         }
         progress?.Report(new QueueProgress(results.Count(r => r.Status != EntryRunStatus.NotStarted), entries.Count, ""));
 
@@ -179,7 +181,7 @@ public sealed class PendingQueue
                 SaveAndNotify();
         }
 
-        return new QueueRunReport(dryRun, results, SpaceFor(results, locations), Cancelled: cancelled);
+        return new QueueRunReport(dryRun, results, SpaceFor(results, locations), Cancelled: cancelled) { ApplyId = applyId };
     }
 
     private EntryRunResult RunEntry(PendingEntry entry, FileOpOptions options)
@@ -188,6 +190,8 @@ public sealed class PendingQueue
             return new EntryRunResult(entry, EntryRunStatus.Skipped, conflict, []);
         if (entry.Steps.Any(HasChanged))
             return new EntryRunResult(entry, EntryRunStatus.Skipped, ChangedSinceStaging, []);
+        if (entry.Steps.Any(HashDiffers))
+            return new EntryRunResult(entry, EntryRunStatus.Skipped, ChangedSinceApply, []);
 
         var stepResults = new List<FileOpResult>();
         // In a dry-run nothing is created, so later steps that depend on an earlier step's output
@@ -197,7 +201,8 @@ public sealed class PendingQueue
         var wouldRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var step in entry.Steps)
         {
-            var r = options.DryRun ? DryRunStep(step, options, wouldCreate, wouldRemove) : Execute(step, options);
+            var stepOptions = options.Context is null ? options : options with { Context = options.Context with { ArchiveCopy = step.ArchiveCopy } };
+            var r = options.DryRun ? DryRunStep(step, stepOptions, wouldCreate, wouldRemove) : Execute(step, stepOptions);
             stepResults.Add(r);
             if (r.Outcome == FileOpOutcome.Blocked)
                 return new EntryRunResult(entry, EntryRunStatus.Blocked, r.Message, stepResults);
@@ -285,6 +290,20 @@ public sealed class PendingQueue
         if (step.SourceSize is null)
             return true; // the source didn't exist when it was staged
         return !info.Exists || info.Length != step.SourceSize || info.LastWriteTimeUtc != step.SourceModifiedUtc;
+    }
+
+    private static bool HashDiffers(PendingStep step)
+    {
+        if (step.ExpectedSha256 is null)
+            return false;
+        try
+        {
+            return !string.Equals(FileHash.Sha256(step.Source), step.ExpectedSha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>
