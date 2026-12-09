@@ -71,6 +71,9 @@ public sealed record PendingStep
     public bool RemovesSource => Kind is PendingStepKind.Move or PendingStepKind.Delete or PendingStepKind.Recycle;
 }
 
+/// <summary>One entry to add with <see cref="PendingQueue.StageMany"/>: the arguments of <see cref="PendingQueue.Stage"/>.</summary>
+public sealed record PendingStaging(string Action, string Title, IReadOnlyList<PendingStep> Steps, IReadOnlyList<string>? Warnings = null, string? Group = null);
+
 /// <summary>
 /// One user-facing change, for example "Archive Kestrel.Hana.3": a group name for the Pending
 /// screen, a title, the steps in the order they run, and warnings from the feature that staged it.

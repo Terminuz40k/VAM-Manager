@@ -44,6 +44,7 @@ public class ArchiveSortMoveTests : IDisposable
     [InlineData("into reuploads")]
     [InlineData("out of reuploads")]
     [InlineData("renamed")]
+    [InlineData("case changed")]
     public void Every_other_move_in_the_archive_is_blocked(string kind)
     {
         var source = kind == "out of reuploads" ? Package("Kestrel", "_reuploads", "2026-01-02") : Package("misc");
@@ -52,6 +53,7 @@ public class ArchiveSortMoveTests : IDisposable
             "out" => _temp.Combine("Elsewhere", "Kestrel.Bob.1.var"),
             "into reuploads" => Path.Combine(_archive, "Kestrel", "_reuploads", "2026-01-02", "Kestrel.Bob.1.var"),
             "out of reuploads" => Path.Combine(_archive, "Kestrel", "Kestrel.Bob.1.var"),
+            "case changed" => Path.Combine(_archive, "Kestrel", "kestrel.bob.1.var"),
             _ => Path.Combine(_archive, "Kestrel", "Kestrel.Bob.2.var"),
         };
 

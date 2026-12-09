@@ -349,6 +349,105 @@ public class PendingQueueTests : IDisposable
         Assert.Null(queue.ConflictFor(eb.Id));
     }
 
+    [Fact]
+    public void StageMany_adds_every_entry_with_one_save_and_one_notification()
+    {
+        var a = Write(_addon, "a.var", "a");
+        var b = Write(_addon, "b.var", "bb");
+        var queue = Queue();
+        var changed = 0;
+        queue.Changed += (_, _) => changed++;
+
+        var added = queue.StageMany(
+        [
+            new PendingStaging("Disable", "a", [PendingStep.Recycle(a)], ["careful"], "Group"),
+            new PendingStaging("Archive", "b", [PendingStep.Copy(b, ArchivePath("b.var"))]),
+        ]);
+
+        Assert.Equal(2, added.Count);
+        Assert.Equal(1, changed);
+        Assert.Equal(["careful"], added[0].Warnings);
+        Assert.Equal("Group", added[0].Group);
+        Assert.Equal(2, added[1].Steps[0].SourceSize);
+        Assert.Equal(added.Select(e => e.Id), Queue().Entries.Select(e => e.Id));
+    }
+
+    [Fact]
+    public void StageMany_adds_nothing_when_an_entry_has_no_steps()
+    {
+        var a = Write(_addon, "a.var", "a");
+        var queue = Queue();
+
+        Assert.Throws<ArgumentException>(() => queue.StageMany(
+        [
+            new PendingStaging("Disable", "a", [PendingStep.Recycle(a)]),
+            new PendingStaging("Disable", "empty", []),
+        ]));
+
+        Assert.Equal(0, queue.Count);
+    }
+
+    [Fact]
+    public void Indexed_conflicts_match_comparing_every_pair()
+    {
+        string A(string name) => Path.Combine(_addon, name);
+        string R(string name) => ArchivePath(name);
+        var queue = Queue();
+        queue.StageMany(
+        [
+            new PendingStaging("Disable", "e0", [PendingStep.Delete(A("a.var"), R("a.var"))]),
+            new PendingStaging("Restore", "e1", [PendingStep.Copy(R("a.var"), A("a.var"))]),
+            new PendingStaging("Remove", "e2", [PendingStep.Recycle(A("A.VAR"))]),
+            new PendingStaging("Archive", "e3", [PendingStep.Copy(A("b.var"), R("b.var"))]),
+            new PendingStaging("Archive only", "e4", [PendingStep.Copy(Path.Combine(_inbox, "b.var"), R("b.var"))]),
+            new PendingStaging("Unrelated", "e5", [PendingStep.Recycle(A("c.var"))]),
+            new PendingStaging("Sort", "e6", [PendingStep.Move(A("d.var"), A(Path.Combine("Hair", "d.var")))]),
+            new PendingStaging("Extract", "e7", [PendingStep.Extract(A("d.var"), "x.json", Path.Combine(_temp.Path, "x.json"))]),
+            new PendingStaging("Two steps", "e8", [PendingStep.Copy(A("e.var"), R("e.var")), PendingStep.Delete(A("e.var"), R("e.var"))]),
+            new PendingStaging("Reads", "e9", [PendingStep.Copy(A("e.var"), Path.Combine(_temp.Path, "e.var"))]),
+            new PendingStaging("Self only", "e10", [PendingStep.Copy(A("f.var"), R("f.var")), PendingStep.Delete(A("f.var"), R("f.var"))]),
+        ]);
+
+        var expected = PairwiseConflicts(queue.Entries);
+        foreach (var entry in queue.Entries)
+            Assert.Equal(expected.GetValueOrDefault(entry.Id), queue.ConflictFor(entry.Id));
+        Assert.Equal(9, expected.Count); // e0 to e4 and e6 to e9; e5 and e10 stand alone
+    }
+
+    /// <summary>The conflict rule as every pair was compared before the paths were indexed.</summary>
+    private static Dictionary<Guid, string> PairwiseConflicts(IReadOnlyList<PendingEntry> entries)
+    {
+        static HashSet<string> Touched(PendingEntry e) =>
+            e.Steps.SelectMany(s => new[] { s.Source, s.Destination, s.ArchiveCopy }).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static string? Overlap(PendingEntry a, PendingEntry b)
+        {
+            var aTouches = Touched(a);
+            var bTouches = Touched(b);
+            var hit = a.Steps.Where(s => s.RemovesSource).Select(s => s.Source).FirstOrDefault(bTouches.Contains)
+                ?? b.Steps.Where(s => s.RemovesSource).Select(s => s.Source).FirstOrDefault(aTouches.Contains);
+            if (hit is not null)
+                return hit;
+            var aWrites = a.Steps.Select(s => s.Destination).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return b.Steps.Select(s => s.Destination).OfType<string>().FirstOrDefault(aWrites.Contains);
+        }
+
+        var conflicts = new Dictionary<Guid, string>();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            for (var j = i + 1; j < entries.Count; j++)
+            {
+                var a = entries[i];
+                var b = entries[j];
+                if (Overlap(a, b) is { } path)
+                {
+                    conflicts.TryAdd(a.Id, $"{PendingQueue.ConflictPrefix} \"{b.Title}\" ({b.Action}) over {Path.GetFileName(path)}. Remove one of them.");
+                    conflicts.TryAdd(b.Id, $"{PendingQueue.ConflictPrefix} \"{a.Title}\" ({a.Action}) over {Path.GetFileName(path)}. Remove one of them.");
+                }
+            }
+        }
+        return conflicts;
+    }
+
     // ---- cancel ----
 
     [Fact]

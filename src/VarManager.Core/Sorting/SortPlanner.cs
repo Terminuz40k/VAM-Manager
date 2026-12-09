@@ -144,7 +144,7 @@ public sealed class SortPlanner
             .SelectMany(e => e.Steps)
             .Select(s => s.Source)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var staged = 0;
+        var batch = new List<PendingStaging>();
         foreach (var item in plan.Where(i => i.Outcome == SortOutcome.Move))
         {
             var source = Path.GetFullPath(item.Record.Path);
@@ -154,10 +154,10 @@ public sealed class SortPlanner
             var where = item.Record.Location == PackageLocation.AddonPackages
                 ? $"AddonPackages\\{Path.GetFileName(Path.GetDirectoryName(creatorFolder))}\\{Path.GetFileName(creatorFolder)}"
                 : $"Archive\\{Path.GetFileName(creatorFolder)}";
-            queue.Stage(Action, $"Sort {item.Name} into {where}", [PendingStep.Move(source, item.Destination!)], group: group);
-            staged++;
+            batch.Add(new PendingStaging(Action, $"Sort {item.Name} into {where}", [PendingStep.Move(source, item.Destination!)], Group: group));
         }
-        return staged;
+        // One save, one conflict check and one Changed for the whole sort.
+        return queue.StageMany(batch).Count;
     }
 
     /// <summary>"Staged 12 moves: apply them on the Pending screen · 30 already sorted · 2 conflicts: …".</summary>

@@ -5,6 +5,7 @@ using VarManager.Core.Pending;
 using VarManager.Core.Sorting;
 using VarManager.Core.User;
 using VarManager.Fixtures;
+using Xunit.Abstractions;
 
 namespace VarManager.Core.Tests.Sorting;
 
@@ -21,9 +22,11 @@ public class SortPlannerTests : IDisposable
     private readonly string _data;
     private readonly Vam _vam = new();
     private readonly Dictionary<string, string> _chosen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ITestOutputHelper _output;
 
-    public SortPlannerTests()
+    public SortPlannerTests(ITestOutputHelper output)
     {
+        _output = output;
         _addon = Directory.CreateDirectory(_temp.Combine("VaM", "AddonPackages")).FullName;
         _archive = Directory.CreateDirectory(_temp.Combine("Archive")).FullName;
         _inbox = Directory.CreateDirectory(_temp.Combine("Inbox")).FullName;
@@ -163,6 +166,67 @@ public class SortPlannerTests : IDisposable
         Assert.Contains("_reuploads", plan.Single(i => i.Record.Path == reupload).Reason);
         Assert.Contains("strip log", plan.Single(i => i.Record.Path == pinned).Reason);
         Assert.Contains("only installed and archived", plan.Single(i => i.Record.Path == inbox).Reason);
+    }
+
+    [Fact]
+    public async Task An_archive_copy_a_real_strip_log_points_at_stays_where_it_is()
+    {
+        var original = new VarBuilder("Kestrel", "Old", 1).AddHair("Old").Build(ArchiveFolder("misc"));
+        var other = new VarBuilder("Kestrel", "Other", 1).AddHair("Other").Build(ArchiveFolder("misc"));
+        var user = new UserStore(_data);
+        user.Load();
+        user.RecordStrip(new StripRecord
+        {
+            FullName = "Kestrel.Old.1",
+            StrippedAt = DateTimeOffset.Now,
+            Dependencies = [new StrippedDependency { Name = "A.B.1", Json = "{ }" }],
+            OriginalSha256 = FileHash.Sha256(original),
+            // As the strip wrote it: not necessarily in the case or form the index uses.
+            ArchiveCopy = original.ToUpperInvariant(),
+        });
+        var index = await Index();
+
+        // Wired as in App.xaml.cs: the pinned set comes from the strip log in user.json.
+        var pinned = user.StripArchiveCopies();
+        var plan = new SortPlanner(r => PackageTypeInfo.Of(r, false, null), pinned.Contains).Plan(index.Records, _addon, _archive);
+
+        var kept = plan.Single(i => i.Record.Path == original);
+        Assert.Equal(SortOutcome.Skipped, kept.Outcome);
+        Assert.Contains("strip log", kept.Reason);
+        Assert.Equal(SortOutcome.Move, plan.Single(i => i.Record.Path == other).Outcome);
+    }
+
+    [Fact]
+    public void Staging_a_whole_library_sort_of_5000_moves_is_fast()
+    {
+        var records = Enumerable.Range(0, 5000).Select(i => new IndexRecord
+        {
+            Path = Path.Combine(_archive, "misc", $"Creator{i % 100}.Package{i}.1.var"),
+            Location = PackageLocation.Archive,
+            FullName = $"Creator{i % 100}.Package{i}.1",
+            Creator = $"Creator{i % 100}",
+            Package = $"Package{i}",
+            Version = 1,
+        }).ToList();
+        var queue = Queue();
+        // Something already queued that one of the sort moves conflicts with.
+        queue.Stage("Archive", "Package7", [PendingStep.Recycle(records[7].Path)]);
+        var plan = Planner().Plan(records, _addon, _archive);
+        var changed = 0;
+        queue.Changed += (_, _) => changed++;
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var staged = SortPlanner.Stage(queue, plan, "Sort into folders · whole library");
+        watch.Stop();
+        _output.WriteLine($"Staged {staged} sort moves in {watch.ElapsedMilliseconds} ms");
+
+        Assert.Equal(5000, staged);
+        Assert.Equal(5001, queue.Count);
+        Assert.Equal(1, changed); // one save and one notification for the whole sort
+        Assert.Equal(5001, new PendingQueue(_data, new FileOps(() => new FileOpsLocations(_addon, _archive), _vam, new Bin()), _vam, () => new QueueLocations(_addon, _archive, _inbox)).Count);
+        Assert.NotNull(queue.ConflictFor(queue.Entries[0].Id));
+        Assert.Equal(2, queue.Entries.Count(e => queue.ConflictFor(e.Id) is not null));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"Staging took {watch.Elapsed}.");
     }
 
     [Fact]

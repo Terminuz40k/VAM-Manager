@@ -319,7 +319,7 @@ public sealed class FileOps : IFileOps
         IsInArchive(dst)
         && PathRules.SameVolume(src, dst)
         && string.Equals(Path.GetExtension(src), ".var", StringComparison.OrdinalIgnoreCase)
-        && string.Equals(Path.GetFileName(src), Path.GetFileName(dst), StringComparison.OrdinalIgnoreCase)
+        && string.Equals(Path.GetFileName(src), Path.GetFileName(dst), StringComparison.Ordinal)
         && !InReuploads(src) && !InReuploads(dst);
 
     private bool InReuploads(string path)

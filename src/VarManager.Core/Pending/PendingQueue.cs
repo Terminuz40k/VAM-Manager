@@ -62,22 +62,42 @@ public sealed class PendingQueue
     /// </summary>
     public PendingEntry Stage(string action, string title, IEnumerable<PendingStep> steps, IEnumerable<string>? warnings = null, string? group = null)
     {
-        var snapshotted = steps.Select(Snapshot).ToList();
-        if (snapshotted.Count == 0)
-            throw new ArgumentException("An entry needs at least one step.", nameof(steps));
-
-        var entry = new PendingEntry
-        {
-            Action = action,
-            Title = title,
-            StagedAt = _clock(),
-            Steps = snapshotted,
-            Warnings = warnings?.ToList() ?? [],
-            Group = group,
-        };
+        var entry = NewEntry(new PendingStaging(action, title, steps.ToList(), warnings?.ToList(), group));
         _entries.Add(entry);
         SaveAndNotify();
         return entry;
+    }
+
+    /// <summary>
+    /// Adds many entries at once, as <see cref="Stage"/> does for one, but recomputes conflicts,
+    /// saves pending.json and raises <see cref="Changed"/> only once (a whole-library sort stages
+    /// thousands). Nothing is added if any entry has no steps.
+    /// </summary>
+    public IReadOnlyList<PendingEntry> StageMany(IEnumerable<PendingStaging> stagings)
+    {
+        var added = stagings.Select(NewEntry).ToList();
+        if (added.Count == 0)
+            return added;
+        _entries.AddRange(added);
+        SaveAndNotify();
+        return added;
+    }
+
+    private PendingEntry NewEntry(PendingStaging staging)
+    {
+        var snapshotted = staging.Steps.Select(Snapshot).ToList();
+        if (snapshotted.Count == 0)
+            throw new ArgumentException("An entry needs at least one step.", "steps");
+
+        return new PendingEntry
+        {
+            Action = staging.Action,
+            Title = staging.Title,
+            StagedAt = _clock(),
+            Steps = snapshotted,
+            Warnings = staging.Warnings?.ToList() ?? [],
+            Group = staging.Group,
+        };
     }
 
     public bool Remove(Guid entryId)
@@ -269,23 +289,70 @@ public sealed class PendingQueue
 
     /// <summary>
     /// Two entries conflict when one takes away a file the other reads, writes or also takes away,
-    /// or when both write the same destination. Both get flagged.
+    /// or when both write the same destination. Both get flagged; each entry's message names the
+    /// first queued entry it conflicts with. Paths are indexed, so this is roughly linear in the
+    /// number of steps (same results as comparing every pair).
     /// </summary>
     private void RecomputeConflicts()
     {
-        var conflicts = new Dictionary<Guid, string>();
+        // Entry indices per path, ascending, each index at most once per list.
+        var removes = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        var touches = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        var writes = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        static void Add(Dictionary<string, List<int>> map, string path, int index)
+        {
+            if (!map.TryGetValue(path, out var list))
+                map[path] = list = [];
+            if (list.Count == 0 || list[^1] != index)
+                list.Add(index);
+        }
         for (var i = 0; i < _entries.Count; i++)
         {
-            for (var j = i + 1; j < _entries.Count; j++)
+            foreach (var step in _entries[i].Steps)
             {
-                var a = _entries[i];
-                var b = _entries[j];
-                if (Overlap(a, b) is { } path)
+                Add(touches, step.Source, i);
+                if (step.Destination is not null)
                 {
-                    conflicts.TryAdd(a.Id, $"{ConflictPrefix} \"{b.Title}\" ({b.Action}) over {Path.GetFileName(path)}. Remove one of them.");
-                    conflicts.TryAdd(b.Id, $"{ConflictPrefix} \"{a.Title}\" ({a.Action}) over {Path.GetFileName(path)}. Remove one of them.");
+                    Add(touches, step.Destination, i);
+                    Add(writes, step.Destination, i);
                 }
+                if (step.ArchiveCopy is not null)
+                    Add(touches, step.ArchiveCopy, i);
+                if (step.RemovesSource)
+                    Add(removes, step.Source, i);
             }
+        }
+
+        // The first entry other than k in a list (lists are ascending), or int.MaxValue.
+        static int FirstOther(Dictionary<string, List<int>> map, string path, int k)
+        {
+            if (!map.TryGetValue(path, out var list))
+                return int.MaxValue;
+            if (list[0] != k)
+                return list[0];
+            return list.Count > 1 ? list[1] : int.MaxValue;
+        }
+
+        var conflicts = new Dictionary<Guid, string>();
+        for (var k = 0; k < _entries.Count; k++)
+        {
+            var entry = _entries[k];
+            var partner = int.MaxValue;
+            foreach (var path in Touched(entry))
+                partner = Math.Min(partner, FirstOther(removes, path, k));
+            foreach (var step in entry.Steps)
+            {
+                if (step.RemovesSource)
+                    partner = Math.Min(partner, FirstOther(touches, step.Source, k));
+                if (step.Destination is not null)
+                    partner = Math.Min(partner, FirstOther(writes, step.Destination, k));
+            }
+            if (partner == int.MaxValue)
+                continue;
+
+            var other = _entries[partner];
+            var path2 = k < partner ? Overlap(entry, other) : Overlap(other, entry);
+            conflicts[entry.Id] = $"{ConflictPrefix} \"{other.Title}\" ({other.Action}) over {Path.GetFileName(path2)}. Remove one of them.";
         }
         _conflicts = conflicts;
     }
