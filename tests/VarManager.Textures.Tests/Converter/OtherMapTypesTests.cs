@@ -323,13 +323,13 @@ public class OtherMapTypesTests : IDisposable
 
     // ---- the convert job ----
 
-    internal static List<string> WriteSkinWithOthers(string folder)
+    internal static List<string> WriteSkinWithOthers(string folder, NormalConvention convention = NormalDefaults.VaM)
     {
         var files = SyntheticSkinLibrary.WriteSkin(folder).ToList();
         foreach (var (name, k) in new[] { ("FACE", 0), ("TORSO", 1), ("LIMBS", 2) })
         {
             var normal = Path.Combine(folder, $"skin_{name}_N.png");
-            ImageIO.SavePng(NormalChecks.FromHeight(64, Height, 0.05 * (k + 1)), normal, 16);
+            ImageIO.SavePng(NormalChecks.FromHeight(64, Height, 0.05 * (k + 1), convention), normal, 16);
             var spec = Path.Combine(folder, $"skin_{name}_S.png");
             ImageIO.SavePng(NormalChecks.Grey(64, (u, v) => 0.3 + 0.1 * k), spec, 8);
             files.Add(normal);
@@ -385,11 +385,75 @@ public class OtherMapTypesTests : IDisposable
         Assert.Contains("combined", report);
         Assert.Contains("torso: normal frames: 100.00 % of texels turned", report);
         Assert.Contains("limbs: normal frames: 0.00 % of texels turned more than 10°, 100.00 % mirrored", report);
+        // No normalConvention in the job: read from the maps (written green = -V, VaM's).
+        Assert.Contains("normal maps: convention detected as DirectX (green = -V)", report);
         var normal = ImageIO.Load(a.Files.Single(f => Path.GetFileName(f.Path).StartsWith("converted_torso_N_", StringComparison.Ordinal)).Path).Image;
         Assert.Equal(3, normal.Channels);
         var spec = ImageIO.Load(a.Files.Single(f => Path.GetFileName(f.Path).StartsWith("converted_torso_S_", StringComparison.Ordinal)).Path).Image;
         Assert.Equal(1, spec.Channels);
         Assert.InRange(spec[0][32 * 64 + 32], 0.39f, 0.41f);
+    }
+
+    /// <summary>A relief that is not a sum of a function of u and one of v, so its slopes have a curl when misread.</summary>
+    private static double Relief(double u, double v) =>
+        0.3 * Math.Sin(2 * Math.PI * (3.1 * u + 1.7 * v)) * Math.Cos(2 * Math.PI * (1.3 * u - 2.9 * v)) + 0.1 * Math.Sin(2 * Math.PI * 7.3 * u * v);
+
+    [Theory]
+    [InlineData(NormalConvention.OpenGL, false)]
+    [InlineData(NormalConvention.DirectX, false)]
+    [InlineData(NormalConvention.OpenGL, true)]
+    [InlineData(NormalConvention.DirectX, true)]
+    public void The_source_normal_convention_is_read_from_the_maps(NormalConvention convention, bool eightBit)
+    {
+        var map = NormalChecks.FromHeight(256, Relief, 0.02, convention);
+        // Half the image a flat gutter and a seam-like jump, as a real map has: they must not decide.
+        for (var y = 0; y < 256; y++)
+        {
+            for (var x = 200; x < 256; x++)
+            {
+                var i = y * 256 + x;
+                (map[0][i], map[1][i], map[2][i]) = x < 228 ? (0.5f, 0.5f, 1f) : (map[0][(y * 7 % 256) * 256 + x - 100], map[1][(y * 7 % 256) * 256 + x - 100], map[2][(y * 7 % 256) * 256 + x - 100]);
+            }
+        }
+        if (eightBit)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                for (var i = 0; i < map[c].Length; i++)
+                    map[c][i] = MathF.Round(map[c][i] * 255) / 255;
+            }
+        }
+        var vote = NormalConventionDetector.Detect([map, null]);
+        Assert.Equal(convention, vote.Convention);
+        Assert.True(vote.Share > 0.9, vote.ToString());
+    }
+
+    [Fact]
+    public void A_map_that_cannot_tell_its_convention_gives_no_answer()
+    {
+        var flat = new PlanarImage(128, 128, 3);
+        Array.Fill(flat[0], 0.5f);
+        Array.Fill(flat[1], 0.5f);
+        Array.Fill(flat[2], 1f);
+        Assert.Null(NormalConventionDetector.Detect([flat]).Convention);
+        // A sum of a function of u and one of v has no curl either way.
+        var separable = NormalChecks.FromHeight(128, (u, v) => Math.Sin(9 * u) + Math.Cos(7 * v), 0.02);
+        Assert.Null(NormalConventionDetector.Detect([separable]).Convention);
+    }
+
+    [Fact]
+    public void Convert_job_reads_an_opengl_source_by_itself_and_an_explicit_convention_wins()
+    {
+        var library = TurnedLibrary();
+        var files = WriteSkinWithOthers(_temp.File("skin"), NormalConvention.OpenGL);
+        var auto = JobRunner.Run(Job(library, files, _temp.File("out-auto")), _temp.Path);
+        var report = File.ReadAllText(auto.Files.Single(f => f.Path.EndsWith(".txt")).Path);
+        Assert.Contains("normal maps: convention detected as OpenGL (green = +V)", report);
+        var forced = JobRunner.Run(Job(library, files, _temp.File("out-forced"), p => p["normalConvention"] = "opengl"), _temp.Path);
+        var a = ImageIO.Load(auto.Files.Single(f => Path.GetFileName(f.Path).StartsWith("converted_torso_N_", StringComparison.Ordinal)).Path).Image;
+        var b = ImageIO.Load(forced.Files.Single(f => Path.GetFileName(f.Path).StartsWith("converted_torso_N_", StringComparison.Ordinal)).Path).Image;
+        Assert.Equal(a[1], b[1]);
+        Assert.DoesNotContain("detected", File.ReadAllText(forced.Files.Single(f => f.Path.EndsWith(".txt")).Path));
     }
 
     [Theory]

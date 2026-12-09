@@ -101,7 +101,6 @@ public sealed class FrameTransform
         if (map.Length != c.TexelCount)
             throw new ArgumentException($"The map holds {map.Length} texels; the tile has {c.TexelCount}.", nameof(map));
         float[] u = c.U, v = c.V;
-        var graft = c.Graft;
         var cos = new float[c.TexelCount];
         var sin = new float[c.TexelCount];
         var sign = new sbyte[c.TexelCount];
@@ -117,22 +116,10 @@ public sealed class FrameTransform
                 sign[i] = 1;
                 if (map[i] < 0 || !float.IsFinite(u[i]) || !float.IsFinite(v[i]))
                     continue;
-                // Target +u is +x; target +v is −y (row 0 is the top).
-                var hasA = Derivative(x - 1 >= 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1, out var ax, out var ay);
-                var hasB = Derivative(y + 1 < n ? i + n : -1, y - 1 >= 0 ? i - n : -1, out var bx, out var by);
-                if (!hasA && !hasB)
+                if (!SourceSteps(c, map, x, y, out var ax, out var ay, out var bx, out var by, out var oneAxis))
                     continue;
-                if (!hasA)
-                {
-                    // The +V axis alone: +U is it turned a quarter clockwise (an unmirrored frame).
-                    (ax, ay) = (by, -bx);
+                if (oneAxis)
                     rowOneAxis[y]++;
-                }
-                else if (!hasB)
-                {
-                    (bx, by) = (-ay, ax);
-                    rowOneAxis[y]++;
-                }
                 if (axes is not null)
                 {
                     var t = target!.Triangle[i];
@@ -149,45 +136,6 @@ public sealed class FrameTransform
                 sin[i] = (float)(ay / length);
                 sign[i] = ax * by - ay * bx < 0 ? (sbyte)-1 : (sbyte)1;
                 known[i] = true;
-
-                // The derivative of the source UV along one target axis, from the neighbours before
-                // and after texel i on that axis (−1 where there is none).
-                bool Derivative(int before, int after, out double dx, out double dy)
-                {
-                    var hasBefore = Usable(before);
-                    var hasAfter = Usable(after);
-                    dx = dy = 0;
-                    if (!hasBefore && !hasAfter)
-                        return false;
-                    double fx = 0, fy = 0, bx2 = 0, by2 = 0;
-                    if (hasAfter)
-                    {
-                        fx = (double)u[after] - u[i];
-                        fy = (double)v[after] - v[i];
-                    }
-                    if (hasBefore)
-                    {
-                        bx2 = (double)u[i] - u[before];
-                        by2 = (double)v[i] - v[before];
-                    }
-                    if (hasBefore && hasAfter)
-                    {
-                        double lf = Math.Sqrt(fx * fx + fy * fy), lb = Math.Sqrt(bx2 * bx2 + by2 * by2);
-                        double ex = fx - bx2, ey = fy - by2;
-                        if (Math.Sqrt(ex * ex + ey * ey) <= 0.25 * (lf + lb))
-                        {
-                            (dx, dy) = ((fx + bx2) / 2, (fy + by2) / 2);
-                            return true;
-                        }
-                        // A source seam on one side: the shorter step stays on this texel's island.
-                        (dx, dy) = lf <= lb ? (fx, fy) : (bx2, by2);
-                        return true;
-                    }
-                    (dx, dy) = hasAfter ? (fx, fy) : (bx2, by2);
-                    return true;
-                }
-
-                bool Usable(int j) => j >= 0 && map[j] == map[i] && graft[j] == graft[i] && float.IsFinite(u[j]) && float.IsFinite(v[j]);
             }
         });
 
@@ -248,8 +196,106 @@ public sealed class FrameTransform
         return new FrameTransform(n, cos, sin, sign, stats);
     }
 
+    /// <summary>
+    /// The source UV steps (a, b) per one target texel along the target's +u and +v at texel (x, y):
+    /// the columns of the correspondence's derivative. Differences go only to neighbours that read
+    /// the same map through the same graft; where a source seam runs between two texels the shorter
+    /// one-sided difference is taken (both, averaged, when they agree). With one usable axis the
+    /// other is that one turned a quarter (an unmirrored, unstretched frame; <paramref name="oneAxis"/>).
+    /// </summary>
+    internal static bool SourceSteps(TileCorrespondence c, sbyte[] map, int x, int y,
+        out double ax, out double ay, out double bx, out double by, out bool oneAxis)
+    {
+        var n = c.Resolution;
+        var i = y * n + x;
+        float[] u = c.U, v = c.V;
+        var graft = c.Graft;
+        oneAxis = false;
+        bx = by = 0;
+        ax = ay = 0;
+        if (map[i] < 0 || !float.IsFinite(u[i]) || !float.IsFinite(v[i]))
+            return false;
+        // Target +u is +x; target +v is −y (row 0 is the top).
+        var hasA = Derivative(x - 1 >= 0 ? i - 1 : -1, x + 1 < n ? i + 1 : -1, out ax, out ay);
+        var hasB = Derivative(y + 1 < n ? i + n : -1, y - 1 >= 0 ? i - n : -1, out bx, out by);
+        if (!hasA && !hasB)
+            return false;
+        if (!hasA)
+        {
+            // The +V axis alone: +U is it turned a quarter clockwise (an unmirrored frame).
+            (ax, ay) = (by, -bx);
+            oneAxis = true;
+        }
+        else if (!hasB)
+        {
+            (bx, by) = (-ay, ax);
+            oneAxis = true;
+        }
+        return true;
+
+        // The derivative of the source UV along one target axis, from the neighbours before
+        // and after texel i on that axis (−1 where there is none).
+        bool Derivative(int before, int after, out double dx, out double dy)
+        {
+            var hasBefore = Usable(before);
+            var hasAfter = Usable(after);
+            dx = dy = 0;
+            if (!hasBefore && !hasAfter)
+                return false;
+            double fx = 0, fy = 0, bx2 = 0, by2 = 0;
+            if (hasAfter)
+            {
+                fx = (double)u[after] - u[i];
+                fy = (double)v[after] - v[i];
+            }
+            if (hasBefore)
+            {
+                bx2 = (double)u[i] - u[before];
+                by2 = (double)v[i] - v[before];
+            }
+            if (hasBefore && hasAfter)
+            {
+                double lf = Math.Sqrt(fx * fx + fy * fy), lb = Math.Sqrt(bx2 * bx2 + by2 * by2);
+                double ex = fx - bx2, ey = fy - by2;
+                if (Math.Sqrt(ex * ex + ey * ey) <= 0.25 * (lf + lb))
+                {
+                    (dx, dy) = ((fx + bx2) / 2, (fy + by2) / 2);
+                    return true;
+                }
+                // A source seam on one side: the shorter step stays on this texel's island.
+                (dx, dy) = lf <= lb ? (fx, fy) : (bx2, by2);
+                return true;
+            }
+            (dx, dy) = hasAfter ? (fx, fy) : (bx2, by2);
+            return true;
+        }
+
+        bool Usable(int j) => j >= 0 && map[j] == map[i] && graft[j] == graft[i] && float.IsFinite(u[j]) && float.IsFinite(v[j]);
+    }
+
+    /// <summary>
+    /// The source surface's dP/du and dP/dv (cm per source UV unit) at a texel of target triangle
+    /// <paramref name="o"/>/9, from the target's (<see cref="TriangleAxes"/>) and the source UV steps
+    /// (a, b) per target texel at resolution <paramref name="n"/>: dP/d(source uv) = dP/d(target uv) · J⁻¹.
+    /// </summary>
+    internal static bool SourceAxes(double[] axes, int o, int n, double ax, double ay, double bx, double by, Span<double> su, Span<double> sv)
+    {
+        var det = ax * by - bx * ay;
+        if (Math.Abs(det) < 1e-30 || (axes[o + 6] == 0 && axes[o + 7] == 0 && axes[o + 8] == 0))
+            return false;
+        // J (source UV per target UV) = [a b]·n, so J⁻¹ = [by −bx; −ay ax] / (det·n).
+        var scale = 1.0 / (det * n);
+        double i00 = by * scale, i01 = -bx * scale, i10 = -ay * scale, i11 = ax * scale;
+        for (var k = 0; k < 3; k++)
+        {
+            su[k] = axes[o + k] * i00 + axes[o + 3 + k] * i10;
+            sv[k] = axes[o + k] * i01 + axes[o + 3 + k] * i11;
+        }
+        return true;
+    }
+
     /// <summary>Per tile triangle: dP/du, dP/dv (cm per UV unit) and the unit face normal; 9 values, zero when degenerate.</summary>
-    private static double[] TriangleAxes(UvTileMaps target)
+    internal static double[] TriangleAxes(UvTileMaps target)
     {
         var axes = new double[9 * target.TriangleCount];
         var uv = target.TriangleUv;

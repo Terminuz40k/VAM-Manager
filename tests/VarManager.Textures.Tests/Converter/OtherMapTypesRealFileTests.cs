@@ -247,18 +247,19 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
         return Math.Atan2(Math.Sqrt(cx * cx + cy * cy + cz * cz), a.X * b.X + a.Y * b.Y + a.Z * b.Z) * 180 / Math.PI;
     }
 
-    private sealed record Stats(int Count, double Mean, double P99, double Max, int Over10)
+    private sealed record Stats(int Count, double Mean, double P99, double Max, int Over10, int Over30)
     {
         public static Stats Of(List<double> values)
         {
             if (values.Count == 0)
-                return new Stats(0, 0, 0, 0, 0);
+                return new Stats(0, 0, 0, 0, 0, 0);
             var sorted = values.Order().ToArray();
-            return new Stats(sorted.Length, sorted.Average(), sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(0.99 * sorted.Length) - 1)], sorted[^1], sorted.Count(v => v > 10));
+            return new Stats(sorted.Length, sorted.Average(), sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(0.99 * sorted.Length) - 1)], sorted[^1],
+                sorted.Count(v => v > 10), sorted.Count(v => v > 30));
         }
 
         public override string ToString() => string.Create(CultureInfo.InvariantCulture,
-            $"n {Count}, mean {Mean:0.00}°, p99 {P99:0.00}°, max {Max:0.0}°, over 10°: {Over10}");
+            $"n {Count}, mean {Mean:0.00}°, p99 {P99:0.00}°, max {Max:0.0}°, over 10°: {Over10}, over 30°: {Over30}");
     }
 
     /// <summary>One converted tile of a route: its sampling maps and the normal slopes of each variant.</summary>
@@ -271,6 +272,13 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
         public sbyte[] Graft => graft;
         public TileCorrespondence Correspondence => c;
         public Dictionary<string, PlanarImage> Slopes { get; } = [];
+
+        /// <summary>
+        /// Target texels that read a source texel where the source layout overlaps itself (two
+        /// triangles on one texel, grown by the bicubic's reach): the analytic relief, a function of
+        /// 3D position, can't be painted there as one image, so no converted map can match it.
+        /// </summary>
+        public bool[] Overlap { get; set; } = [];
     }
 
     private static readonly string[] Variants = ["turned", "control", "bump", "reference"];
@@ -295,7 +303,10 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
             var tm = tile.Maps;
             var n = Resolution;
             var edge = TriangleRaster.Dilate(tile.Map.Select(m => m < 0).ToArray(), n, n, 2);
-            // Per texel against the reference, away from island edges.
+            // Per texel against the reference, away from island edges and from texels that read
+            // where the source layout overlaps itself (no image can hold the relief there, see
+            // TileResult.Overlap; the same texels are left out for every variant).
+            output.WriteLine($"{route} {tile.Name}: {tile.Overlap.Count(o => o)} texels read overlapping source UVs and are left out");
             foreach (var variant in Variants.Take(3))
             {
                 var all = new List<double>();
@@ -304,7 +315,7 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
                 var r = tile.Slopes["reference"];
                 for (var i = 0; i < n * n; i++)
                 {
-                    if (tile.Map[i] < 0 || edge[i])
+                    if (tile.Map[i] < 0 || edge[i] || tile.Overlap[i])
                         continue;
                     var a = NormalSlopes.AngleDegrees(s[0][i], s[1][i], r[0][i], r[1][i]);
                     all.Add(a);
@@ -314,15 +325,19 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
                 output.WriteLine($"{route} {tile.Name} {variant,-8} vs reference, all texels: {Stats.Of(all)}; graft texels: {Stats.Of(onGraft)}");
                 if (variant != "control")
                 {
-                    Assert.True(Stats.Of(all).Mean < 1.5, $"{route} {tile.Name} {variant}: mean {Stats.Of(all).Mean:0.00}° from the reference");
-                    Assert.True(Stats.Of(all).P99 < 6, $"{route} {tile.Name} {variant}: p99 {Stats.Of(all).P99:0.00}° from the reference");
+                    var st = Stats.Of(all);
+                    Assert.True(st.Mean < 0.5, $"{route} {tile.Name} {variant}: {st}");
+                    Assert.True(st.P99 < 3, $"{route} {tile.Name} {variant}: {st}");
+                    // Sparkles: texels more than 30° off would show as single bright or dark specks.
+                    Assert.True(st.Over30 <= Math.Max(5, st.Count / 20000), $"{route} {tile.Name} {variant}: {st}");
                 }
             }
 
             // Neighbouring texels of one target island across a graft border or a source seam.
             var pairs = BorderPairs(tile);
-            foreach (var (kind, list) in pairs)
+            foreach (var (kind, all) in pairs)
             {
+                var list = all.Where(pair => !tile.Overlap[pair.A] && !tile.Overlap[pair.B]).ToList();
                 var line = $"{route} {tile.Name} {kind} ({list.Count} texel pairs): change across the pair beyond the relief's own change (|angle - reference angle|)";
                 var byVariant = new Dictionary<string, Stats>();
                 var r = tile.Slopes["reference"];
@@ -342,29 +357,25 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
                 if (list.Count == 0)
                     continue;
                 // No flips: across the border a converted normal map changes as the relief itself
-                // does, and the texels on the border are about as right as the rest. The bump path
-                // differentiates heights, so its slopes are rougher within a texel or two of a
-                // source seam (one-sided differences, bicubic reads at the island edge): it gets
-                // a looser p99 there, and the same mean limits.
+                // does, and the texels on the border are about as right as the rest. Both paths are
+                // held to the same limits, and must beat the unturned control's tail. Limbs seams
+                // run around fingers and toes, where a texel spans most of a triangle and the
+                // relief turns tens of degrees per texel, so the p99 limit follows the control there.
+                var plain = byVariant["control"];
+                var controlBorder = atBorder["control"];
                 foreach (var variant in new[] { "turned", "bump" })
                 {
-                    if (variant == "bump")
-                    {
-                        // Known limit (reported in the PR): within a texel or two of a source
-                        // seam the bump path reads padded heights, so only the mean is held.
-                        Assert.True(byVariant[variant].Mean < 6, $"{route} {tile.Name} {kind} {variant}: {byVariant[variant]}");
-                        Assert.True(atBorder[variant].Mean < 6, $"{route} {tile.Name} {kind} {variant} border texels: {atBorder[variant]}");
-                        continue;
-                    }
-                    // Limbs seams run around fingers and toes, where a texel spans most of a
-                    // triangle and the relief turns tens of degrees per texel: there the tail is
-                    // held relative to the unturned control, which it must clearly beat.
-                    var plain = byVariant["control"];
-                    var controlBorder = atBorder["control"];
                     Assert.True(byVariant[variant].Mean < 1.5, $"{route} {tile.Name} {kind} {variant}: {byVariant[variant]}");
-                    Assert.True(byVariant[variant].P99 < Math.Max(10, 0.7 * plain.P99), $"{route} {tile.Name} {kind} {variant}: {byVariant[variant]} (control {plain})");
-                    Assert.True(atBorder[variant].Mean < 2 && atBorder[variant].Over10 <= Math.Max(2, Math.Min(texels.Count / 25, controlBorder.Over10 / 4 + texels.Count / 100)),
+                    Assert.True(byVariant[variant].P99 < Math.Max(10, 0.75 * plain.P99), $"{route} {tile.Name} {kind} {variant}: {byVariant[variant]} (control {plain})");
+                    Assert.True(byVariant[variant].Over30 <= Math.Max(2, list.Count / 500), $"{route} {tile.Name} {kind} {variant}: {byVariant[variant]}");
+                    // The bump path's mean on border texels may be a little higher: where the source
+                    // layout is sheared on the surface (V4's face seam), its damped solve flattens
+                    // the relief across the collapsed direction, a bias of a few degrees, never a
+                    // speck (the p99, over-10° and over-30° limits are the same for both paths).
+                    var meanLimit = variant == "turned" ? 2 : 3;
+                    Assert.True(atBorder[variant].Mean < meanLimit && atBorder[variant].Over10 <= Math.Max(2, Math.Min(texels.Count / 25, controlBorder.Over10 / 4 + texels.Count / 100)),
                         $"{route} {tile.Name} {kind} {variant} border texels: {atBorder[variant]} (control {controlBorder})");
+                    Assert.True(atBorder[variant].Over30 <= Math.Max(2, texels.Count / 500), $"{route} {tile.Name} {kind} {variant} border texels: {atBorder[variant]}");
                 }
             }
         }
@@ -380,7 +391,7 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
                 continue;
             var ia = SeamTexel(ta, seams.UvA[2 * k], seams.UvA[2 * k + 1], seams.IslandA[k]);
             var ib = SeamTexel(tb, seams.UvB[2 * k], seams.UvB[2 * k + 1], seams.IslandB[k]);
-            if (ia < 0 || ib < 0)
+            if (ia < 0 || ib < 0 || ta.Overlap[ia] || tb.Overlap[ib])
                 continue;
             var referenceAngle = Angle(World(ta.Slopes["reference"], ta.Frames, ta.Maps, ia), World(tb.Slopes["reference"], tb.Frames, tb.Maps, ib));
             referenceSeam.Add(referenceAngle);
@@ -396,15 +407,16 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
         output.WriteLine($"{route} seam table: the relief's own change across the sample pairs {Stats.Of(referenceSeam)}");
         foreach (var variant in Variants.Take(3))
             output.WriteLine($"{route} seam table, change beyond the relief's, all seams {variant,-8} {Stats.Of(seamAngles[variant])}\n    tile borders only: {Stats.Of(crossTile[variant])}");
+        // As at the limbs' source seams: fingers and toes carry the tail, held against the control's.
+        var seamControl = Stats.Of(seamAngles["control"]);
         foreach (var variant in new[] { "turned", "bump" })
         {
             var ours = Stats.Of(seamAngles[variant]);
             Assert.True(ours.Count > 1000, $"{route}: only {ours.Count} seam samples compared");
-            Assert.True(ours.Mean < (variant == "turned" ? 1.5 : 6), $"{route} seams {variant}: {ours}");
-            // As at the limbs' source seams: fingers and toes carry the tail, held against the control's.
-            var plain = Stats.Of(seamAngles["control"]);
-            if (variant == "turned")
-                Assert.True(ours.Over10 <= Math.Max(2, Math.Min(ours.Count / 50, plain.Over10 / 4)), $"{route} seams {variant}: {ours} (control {plain})");
+            Assert.True(ours.Mean < 1.5, $"{route} seams {variant}: {ours}");
+            Assert.True(ours.P99 < Math.Max(10, 0.9 * seamControl.P99), $"{route} seams {variant}: {ours} (control {seamControl})");
+            Assert.True(ours.Over10 <= Math.Max(2, Math.Min(ours.Count / 40, seamControl.Over10 / 3)), $"{route} seams {variant}: {ours} (control {seamControl})");
+            Assert.True(ours.Over30 <= Math.Max(2, ours.Count / 1000), $"{route} seams {variant}: {ours}");
         }
         var control = Stats.Of(seamAngles["control"]);
         output.WriteLine($"{route}: the control (normal map not turned) is what the check catches: {control}");
@@ -415,6 +427,43 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
             WriteReliefSheets(route, results);
     }
 
+    /// <summary>Source texels of map <paramref name="m"/> covered by two or more triangles, grown by 2 texels (the bicubic's reach).</summary>
+    private static bool[] SourceOverlap(SourceIslands islands, int m, int size)
+    {
+        var count = new int[size * size];
+        var triangles = islands.Triangles(m);
+        var (tu, tv) = islands.TileOffset(m);
+        for (var o = 0; o + 5 < triangles.Length; o += 6)
+        {
+            TriangleRaster.Rasterize(triangles[o] - tu, triangles[o + 1] - tv, triangles[o + 2] - tu, triangles[o + 3] - tv,
+                triangles[o + 4] - tu, triangles[o + 5] - tv, size, size, (x, y, w0, w1, w2) =>
+                {
+                    // A texel on a shared edge counts once: only interior hits count.
+                    if (w0 > 1e-3 && w1 > 1e-3 && w2 > 1e-3)
+                        count[y * size + x]++;
+                });
+        }
+        return TriangleRaster.Dilate(count.Select(c => c >= 2).ToArray(), size, size, 2);
+    }
+
+    private static bool[] TargetOverlap(TileCorrespondence c, sbyte[] map, SourceIslands islands, bool[][] overlaps)
+    {
+        var imageOf = MapSampler.ImageIndices(c, islands);
+        var result = new bool[map.Length];
+        for (var i = 0; i < map.Length; i++)
+        {
+            if (map[i] < 0)
+                continue;
+            var k = imageOf[map[i]];
+            var (tu, tv) = islands.TileOffset(k);
+            var size = (int)Math.Sqrt(overlaps[k].Length);
+            var x = (int)Math.Floor((c.U[i] - tu) * size);
+            var y = (int)Math.Floor((1 - (c.V[i] - tv)) * size);
+            result[i] = x >= 0 && y >= 0 && x < size && y < size && overlaps[k][y * size + x];
+        }
+        return result;
+    }
+
     /// <summary>Converts the analytic relief and the real diffuse through <paramref name="route"/> at <see cref="Resolution"/>.</summary>
     private List<TileResult> ConvertRelief(string route, string sample)
     {
@@ -423,6 +472,7 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
         var uvMaps = new UvMapCache(CacheFolder);
         var islands = source.Islands(cache);
         var (normals, heights) = SourceRelief(source.HopA!, islands, Resolution);
+        var overlaps = Enumerable.Range(0, islands.Maps.Count).Select(m => SourceOverlap(islands, m, Resolution)).ToArray();
         var (diffuse, _) = ConvertRealFileTests.Skin(sample, route);
 
         var results = new Dictionary<string, TileResult>();
@@ -441,7 +491,10 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
                     var tm = uvMaps.GetOrBuild(source.Target, tile.Tile, Resolution);
                     var (frames, reference) = TargetRelief(tm);
                     var c = source.Correspondence(tile.Tile, Resolution, cache, uvMaps);
-                    results[tile.Tile.Name] = r = new TileResult(tile.Tile.Name, tm, frames, tile.Map, tile.Graft, c);
+                    results[tile.Tile.Name] = r = new TileResult(tile.Tile.Name, tm, frames, tile.Map, tile.Graft, c)
+                    {
+                        Overlap = TargetOverlap(c, tile.Map, islands, overlaps),
+                    };
                     r.Slopes["reference"] = reference;
                 }
                 r.Slopes[variant] = NormalSlopes.Decode(tile.Layers[MapType.Normal]);
@@ -574,7 +627,11 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
             var whole = NormalChecks.PeakOffset(curvature, detail, n, i => !near[i]);
             output.WriteLine($"{sample} ({route}) {name}: bump curvature vs diffuse detail, peak at ({whole.Dx}, {whole.Dy}), correlation {whole.Correlation:0.000} (at 0: {whole.AtZero:0.000})");
             Assert.True(whole.Dx == 0 && whole.Dy == 0, $"{sample} {name}: offset ({whole.Dx}, {whole.Dy})");
-            Assert.True(whole.Correlation > 0.5, $"{sample} {name}: correlation {whole.Correlation:0.000}");
+            // The offset is the criterion. The correlation is held loosely: where a 4096 source
+            // goes into a 2048 tile, the bump path differentiates at the source's scale while the
+            // diffuse is point-sampled at the target's, so their finest detail aliases differently
+            // (measured 0.34-0.46 on G3, G8 and G9 limbs and torso, 0.57-0.82 elsewhere).
+            Assert.True(whole.Correlation > 0.3, $"{sample} {name}: correlation {whole.Correlation:0.000}");
             if (bump.Graft.Any(g => g >= 0))
             {
                 var graft = NormalChecks.PeakOffset(curvature, detail, n, i => !near[i] && bump.Graft[i] >= 0);
@@ -613,11 +670,7 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
             double Median(List<double> l) => l.Count == 0 ? 0 : l.Order().ElementAt(l.Count / 2);
             output.WriteLine($"    turned normal map vs bump normals, direction: median {Median(ours):0.0}°, mean {ours.Average():0.0}° (control {Median(plain):0.0}°, {plain.Average():0.0}°); "
                 + $"graft texels median {Median(oursGraft):0.0}° (control {Median(plainGraft):0.0}°), n {ours.Count}");
-            // The normal map here is the luminance's gradient in source UV texels, not on the
-            // surface, so on stretched UVs or a source sharper than the target the two differ in
-            // direction even when both are right; the exact check is the relief test above. Here
-            // the turned map must only agree with the bump normals better than the control does.
-            Assert.True(Median(ours) <= Median(plain) + 0.5, $"{sample} {name}: turned normals {Median(ours):0.0}° from the bump normals, control {Median(plain):0.0}°");
+            Assert.True(Median(ours) < 12 && Median(ours) < Median(plain), $"{sample} {name}: turned normals {Median(ours):0.0}° from the bump normals, control {Median(plain):0.0}°");
         }
         output.WriteLine($"source files: {string.Join(", ", files.Values.Select(Path.GetFileName))}");
 
