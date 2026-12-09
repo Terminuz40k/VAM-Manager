@@ -260,26 +260,28 @@ public partial class App : Application
         var assetHashes = new AssetHashCache(dataDirectory);
         var assetGate = new SemaphoreSlim(1, 1);
         var debloater = new DebloatPlanner(assetHashes, path => KnownHash(library.Current, path));
-        Task<string> StageDebloatAsync(IReadOnlyList<IndexRecord> records) =>
-            StageDebloatToAsync(records, target => !LookDetection.For(target, user).IsLook);
-        async Task<string> StageDebloatToAsync(IReadOnlyList<IndexRecord> records, Func<IndexRecord, bool> canBeTarget)
+        // Looks, Library and Duplicate morphs (D18-2) all go through DebloatHold: a package a queued
+        // de-bloat points at is held back, and nothing sent now or already queued is pointed at, so two
+        // de-bloats never remove what the other relies on.
+        async Task<string> StageDebloatAsync(IReadOnlyList<IndexRecord> records)
         {
             var index = library.Current;
             var root = settingsSection.Validation.ArchiveRoot;
+            var hold = DebloatHold.For(records, queue.Entries, target => !LookDetection.For(target, user).IsLook);
             await assetGate.WaitAsync();
             List<DebloatPlan> plans;
             try
             {
-                plans = await Task.Run(() => records
+                plans = await Task.Run(() => hold.Send
                     .Where(r => r.Location == PackageLocation.AddonPackages)
-                    .Select(r => debloater.Plan(r, index, root, canBeTarget, stripped: user.ActiveStrip(r.FullName)))
+                    .Select(r => debloater.Plan(r, index, root, hold.CanBeTarget, stripped: user.ActiveStrip(r.FullName)))
                     .ToList());
             }
             finally
             {
                 assetGate.Release();
             }
-            return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans));
+            return DebloatPlanner.Notice(plans, DebloatPlanner.Stage(queue, plans)) + hold.Notice();
         }
         // Extract (R1-6): a bundled morph or texture out to the same path in the VaM folder.
         Task<string> StageExtractAsync(IndexRecord look, BundledItem item)
@@ -535,16 +537,8 @@ public partial class App : Application
         securitySection.Load(library.Current);
 
         // Duplicate morphs (D18-2): read on demand, hashes in the de-bloat cache. Send to de-bloat uses
-        // the D12 flow, but never points one sent package at another, or at one already queued for
-        // de-bloat, so two copies can't both be removed in favour of each other.
+        // the D12 flow and its DebloatHold rule, so two copies can't both be removed in favour of each other.
         var morphFinder = new DuplicateMorphFinder(new MorphScanner(), assetHashes);
-        Task<string> StageMorphDebloatAsync(IReadOnlyList<IndexRecord> records)
-        {
-            var held = records.Select(r => Path.GetFullPath(r.Path))
-                .Concat(queue.Entries.Where(e => e.Action == DebloatPlanner.Action).SelectMany(e => e.Steps).Select(s => s.Source))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return StageDebloatToAsync(records, target => !held.Contains(target.Path) && !LookDetection.For(target, user).IsLook);
-        }
         var morphsSection = new DuplicateMorphsSectionViewModel(
             (progress, cancel) =>
             {
@@ -552,7 +546,7 @@ public partial class App : Application
                 return Task.Run(() => morphFinder.Find(index, record => LookDetection.For(record, user).IsLook, progress, cancel), cancel);
             },
             librarySection.Open,
-            StageMorphDebloatAsync);
+            StageDebloatAsync);
 
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
         var assetsSection = new AssetsSectionViewModel(

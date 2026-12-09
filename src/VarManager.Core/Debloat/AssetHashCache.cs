@@ -103,7 +103,26 @@ public sealed class AssetHashCache
     /// </summary>
     public IReadOnlyDictionary<string, string> HashMany(IndexRecord package, IEnumerable<string> entryPaths, CancellationToken cancellationToken = default)
     {
-        var record = Record(package);
+        // The zip is opened at most once: for the entry list when it isn't cached, and for the hashes.
+        ZipArchive? zip = null;
+        try
+        {
+            var record = Cached(package);
+            if (record is null)
+            {
+                zip = ZipFile.OpenRead(package.Path);
+                record = Record(package, zip);
+            }
+            return HashMany(package, record, entryPaths, ref zip, cancellationToken);
+        }
+        finally
+        {
+            zip?.Dispose();
+        }
+    }
+
+    private Dictionary<string, string> HashMany(IndexRecord package, AssetHashRecord record, IEnumerable<string> entryPaths, ref ZipArchive? zip, CancellationToken cancellationToken)
+    {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var missing = new List<AssetEntry>();
         lock (_gate)
@@ -121,7 +140,7 @@ public sealed class AssetHashCache
         }
         if (missing.Count == 0)
             return result;
-        using var zip = ZipFile.OpenRead(package.Path);
+        zip ??= ZipFile.OpenRead(package.Path);
         foreach (var entry in missing)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -173,12 +192,23 @@ public sealed class AssetHashCache
 
     private AssetHashRecord Record(IndexRecord package)
     {
-        lock (_gate)
-        {
-            if (_records.TryGetValue(package.Path, out var known) && known.PackageSize == package.Size && known.PackageModifiedUtc == package.ModifiedUtc)
-                return known;
-        }
+        if (Cached(package) is { } known)
+            return known;
         using var zip = ZipFile.OpenRead(package.Path);
+        return Record(package, zip);
+    }
+
+    private AssetHashRecord? Cached(IndexRecord package)
+    {
+        lock (_gate)
+            return _records.TryGetValue(package.Path, out var known) && known.PackageSize == package.Size && known.PackageModifiedUtc == package.ModifiedUtc
+                ? known
+                : null;
+    }
+
+    /// <summary>Reads the record from a zip the caller has open already.</summary>
+    private AssetHashRecord Record(IndexRecord package, ZipArchive zip)
+    {
         var record = new AssetHashRecord
         {
             PackagePath = package.Path,

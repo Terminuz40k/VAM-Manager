@@ -140,7 +140,7 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="50" MinWidth="40" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="260" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Preload morphs" Binding="{Binding PreloadText}" Width="110" MinWidth="90" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Preload morphs" Binding="{Binding PreloadText}" Width="135" MinWidth="125" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="At startup" Binding="{Binding StartupMorphs, StringFormat=N0}" SortMemberPath="StartupMorphs" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Morphs" Binding="{Binding Morphs, StringFormat=N0}" SortMemberPath="Morphs" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />

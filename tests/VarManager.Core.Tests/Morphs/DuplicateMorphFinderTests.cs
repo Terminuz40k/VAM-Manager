@@ -194,8 +194,42 @@ public class DuplicateMorphFinderTests : IDisposable
         var report = Find(await Index());
 
         Assert.Equal(["Kestrel.Hana.1"], report.DebloatCandidates().Select(r => r.FullName));
+        // Narrowed to the Wide Jaw group, Gale.Pack still isn't sent: it is the original of Thin Neck.
         var jaw = report.SameName.Single(g => g.DisplayName == "Wide Jaw");
-        Assert.Equal(["Gale.Pack.1"], report.DebloatCandidates([jaw]).Select(r => r.FullName));
+        Assert.True(jaw.Copies.Single(c => c.Package.FullName == "Gale.Pack.1").IsIdenticalCopy);
+        Assert.Empty(report.DebloatCandidates([jaw]));
+    }
+
+    [Fact]
+    public async Task The_original_of_a_same_shape_group_is_never_sent_to_de_bloat()
+    {
+        // Moss.Shapes is the original of the shape under "Slim Neck" / "Thin Neck" (its own creator
+        // folder), and holds an identical copy of Ann's Wide Jaw.
+        Morph(Morph(new VarBuilder("Moss", "Shapes", 1), "Moss", "SlimNeck", "Slim Neck", Shape("neck")), "Ann", "Wide", "Wide Jaw", Shape("jaw")).Build(_addon);
+        Morph(new VarBuilder("Gale", "NeckPack", 1), "Other", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        Morph(new VarBuilder("Ann", "Jaw", 1), "Ann", "Wide", "Wide Jaw", Shape("jaw")).Build(_addon);
+
+        var report = Find(await Index());
+
+        Assert.Equal("Moss.Shapes.1", Assert.Single(report.SameContent).Copies[0].Package.FullName);
+        Assert.True(report.SameName.Single().Copies.Single(c => c.Package.FullName == "Moss.Shapes.1").IsIdenticalCopy);
+        Assert.Empty(report.DebloatCandidates());
+    }
+
+    [Fact]
+    public async Task A_package_other_packages_depend_on_is_not_sent_to_de_bloat_and_is_counted()
+    {
+        Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        Morph(new VarBuilder("Kestrel", "Hana", 1).AddScene("Hana"), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        Morph(new VarBuilder("Moss", "Look", 1).AddScene("Look"), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        new VarBuilder("Ann", "Scene", 1).AddScene("S").DependsOn("Kestrel.Hana.1").DependsOn("Gale.NeckPack.1").Build(_addon);
+        new VarBuilder("Bea", "Scene", 1).AddScene("S").DependsOn("Gale.NeckPack.latest").Build(_addon);
+
+        var report = Find(await Index());
+
+        Assert.Equal("Gale.NeckPack.1", report.SameName.Single().Copies[0].Package.FullName);
+        Assert.Equal(["Moss.Look.1"], report.DebloatCandidates().Select(r => r.FullName));
+        Assert.Equal(["Kestrel.Hana.1"], report.UsedByOthers().Select(r => r.FullName));
     }
 
     [Fact]
@@ -281,6 +315,31 @@ public class DuplicateMorphFinderTests : IDisposable
         }
         Assert.Equal(5, first.TotalMorphs);
         Assert.Equal(3, Assert.Single(first.SameName).Copies.Count);
+    }
+
+    [Fact]
+    public async Task A_cancelled_check_still_saves_the_hashes_it_learned()
+    {
+        for (var i = 0; i < 30; i++)
+            Morph(new VarBuilder("Gale", $"Pack{i:00}", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        var index = await Index();
+        using var cancel = new CancellationTokenSource();
+        var progress = new SyncProgress(p =>
+        {
+            if (p.Phase == MorphScanProgress.Comparing && p.Done > 0)
+                cancel.Cancel();
+        });
+
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            new DuplicateMorphFinder(new MorphScanner(), new AssetHashCache(_data)).Find(index, progress: progress, cancellationToken: cancel.Token));
+
+        var saved = new AssetHashCache(_data);
+        Assert.Contains(index.In(PackageLocation.AddonPackages), r => saved.Entries(r).Any(e => e.Sha256 is not null));
+    }
+
+    private sealed class SyncProgress(Action<MorphScanProgress> report) : IProgress<MorphScanProgress>
+    {
+        public void Report(MorphScanProgress value) => report(value);
     }
 
     [Fact]

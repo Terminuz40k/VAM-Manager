@@ -125,7 +125,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
         }
     }
 
-    /// <summary>"1,240 morphs in 310 packages · 18 names listed more than once (23 extra copies) · …".</summary>
+    /// <summary>"1,240 morphs in 310 installed packages · 18 names listed more than once (23 extra copies) · of those names: 15 byte-identical in every copy, 3 with different contents · …".</summary>
     public string Summary
     {
         get
@@ -135,12 +135,15 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
             var parts = new List<string>
             {
                 $"{Plural(r.TotalMorphs, "morph", "morphs")} in {Plural(r.Packages.Count, "installed package", "installed packages")}",
-                $"{Plural(r.SameName.Count, "name listed more than once", "names listed more than once")} ({Plural(r.ExtraCopies, "extra copy", "extra copies")}: {r.IdenticalGroups:N0} byte-identical, {r.DifferentContentGroups:N0} with different content)",
+                $"{Plural(r.SameName.Count, "name listed more than once", "names listed more than once")} ({Plural(r.ExtraCopies, "extra copy", "extra copies")})",
+                $"of those names: {r.IdenticalGroups:N0} byte-identical in every copy, {r.DifferentContentGroups:N0} with different contents",
                 $"{Plural(r.SameContent.Count, "shape", "shapes")} under more than one name",
                 $"{Plural(r.PreloadPackages, "package preloads", "packages preload")} {Plural(r.PreloadMorphs, "morph", "morphs")} at every startup",
             };
             if (r.Problems.Count > 0)
                 parts.Add($"{Plural(r.Problems.Count, "package", "packages")} couldn't be opened");
+            if (r.UsedByOthers().Count is var used and > 0)
+                parts.Add($"{Plural(used, "package", "packages")} with identical copies not sent to de-bloat: used by other packages");
             return string.Join(" · ", parts);
         }
     }
@@ -210,7 +213,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
             {
                 MorphNameRowViewModel row => new MorphGroupDetailViewModel(row.Title, row.Subtitle, row.Group.Copies, Open,
                     _stageDebloat is null ? null : () => _report?.DebloatCandidates([row.Group]) ?? [], records => _ = SendAsync(records), () => !_isStaging),
-                MorphContentRowViewModel row => new MorphGroupDetailViewModel(row.Names, row.Subtitle, row.Group.Copies, Open, null, null, null),
+                MorphContentRowViewModel row => MorphGroupDetailViewModel.SameShape(row.Names, row.Subtitle, row.Group.Copies, Open),
                 MorphPackageRowViewModel row => new MorphPackageDetailViewModel(row, Open),
                 _ => null,
             };
@@ -303,11 +306,20 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
             _stale = true;
             SetReport(null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex)
         {
+            // Anything else (an AggregateException from the parallel read, a bug) is shown, never left to fault silently.
             if (cancel != _cancel)
                 return;
-            _error = $"The check stopped: {ex.Message}";
+            var cause = ex is AggregateException aggregate ? aggregate.Flatten().InnerExceptions.FirstOrDefault() ?? ex : ex;
+            if (cause is OperationCanceledException)
+            {
+                _wasCancelled = true;
+                _stale = true;
+                SetReport(null);
+                return;
+            }
+            _error = $"The check stopped: {cause.Message}";
             _stale = true;
             SetReport(null);
         }
@@ -509,6 +521,22 @@ public sealed class MorphGroupDetailViewModel
         SendCommand = new RelayCommand(() => send?.Invoke(Candidates), () => send is not null && Candidates.Count > 0 && (canStage?.Invoke() ?? true));
     }
 
+    private MorphGroupDetailViewModel(string title, string subtitle, IReadOnlyList<MorphCopyViewModel> copies)
+    {
+        Title = title;
+        Subtitle = subtitle;
+        Copies = copies;
+        Candidates = [];
+        SendCommand = new RelayCommand(() => { }, () => false);
+    }
+
+    /// <summary>
+    /// A same-shape group: labels come from this group, not from the by-name grouping. Its first copy
+    /// (the original rule) is the original; every other copy has the identical shape file.
+    /// </summary>
+    public static MorphGroupDetailViewModel SameShape(string title, string subtitle, IReadOnlyList<MorphCopy> copies, Action<IndexRecord> open) =>
+        new(title, subtitle, copies.Select((c, i) => new MorphCopyViewModel(c, i == 0 ? "Original" : "Identical copy", i == 0, open)).ToList());
+
     public string Title { get; }
 
     public string Subtitle { get; }
@@ -530,7 +558,7 @@ public sealed class MorphGroupDetailViewModel
     /// <summary>What Send to de-bloat does, or why it can't here.</summary>
     public string SendNote => Candidates.Count > 0
         ? "De-bloat removes every bundled item of those packages that has an identical original installed, not only this morph, and makes them depend on the original instead. Each original is archived first. Nothing changes until you apply it on the Pending screen."
-        : "No copy here is byte-identical to its original in another package, or each one is itself an original.";
+        : "No copy here can be sent: none is byte-identical to its original in another package, or each package holding one is itself an original or is used by other packages.";
 }
 
 /// <summary>One copy of a morph in the detail pane.</summary>
@@ -544,6 +572,16 @@ public sealed class MorphCopyViewModel
             : copy.IsIdenticalCopy ? "Identical copy" + (variants > 1 ? $" of content {copy.Variant}" : "")
             : copy.FullHash is null ? "Not compared (couldn't be read)"
             : variants > 1 ? $"Same as content {copy.Variant} (another version of the original's package)" : "Same as the original (another version of its package)";
+        IsOriginal = copy.IsOriginal;
+        OpenCommand = new RelayCommand(() => open(copy.Package));
+    }
+
+    /// <summary>A copy whose label the caller worked out for its own group (a same-shape group).</summary>
+    public MorphCopyViewModel(MorphCopy copy, string status, bool isOriginal, Action<IndexRecord> open)
+    {
+        Copy = copy;
+        Status = status;
+        IsOriginal = isOriginal;
         OpenCommand = new RelayCommand(() => open(copy.Package));
     }
 
@@ -557,7 +595,7 @@ public sealed class MorphCopyViewModel
 
     public string Status { get; }
 
-    public bool IsOriginal => Copy.IsOriginal;
+    public bool IsOriginal { get; }
 
     public bool Preload => Copy.Preload;
 

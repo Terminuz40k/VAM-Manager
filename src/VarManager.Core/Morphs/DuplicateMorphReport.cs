@@ -146,17 +146,33 @@ public sealed class DuplicateMorphReport
     /// <summary>Copies beyond the first VaM lists under a name it already shows.</summary>
     public int ExtraCopies => SameName.Sum(g => g.Copies.Count - 1);
 
+    /// <summary>Package ids (Creator.Package) that other installed packages declare as a dependency.</summary>
+    public IReadOnlySet<string> DependedOn { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Installed packages that hold a byte-identical copy of a morph whose original is in another
-    /// package, and are not an original themselves for any of those copies: what "Send identical
-    /// copies to de-bloat" stages. <paramref name="groups"/> narrows it to some groups.
+    /// package: what "Send identical copies to de-bloat" stages. Left out: a package that is the
+    /// original of any morph anywhere in the report (by name or same shape), so the copies pointed at
+    /// it are never removed twice, and a package other installed packages depend on (see
+    /// <see cref="UsedByOthers"/>). <paramref name="groups"/> narrows it to some groups.
     /// </summary>
-    public IReadOnlyList<IndexRecord> DebloatCandidates(IEnumerable<SameNameGroup>? groups = null)
+    public IReadOnlyList<IndexRecord> DebloatCandidates(IEnumerable<SameNameGroup>? groups = null) =>
+        WithIdenticalCopies(groups).Where(p => !IsUsedByOthers(p)).ToList();
+
+    /// <summary>Packages with identical copies that aren't sent because other installed packages depend on them.</summary>
+    public IReadOnlyList<IndexRecord> UsedByOthers(IEnumerable<SameNameGroup>? groups = null) =>
+        WithIdenticalCopies(groups).Where(IsUsedByOthers).ToList();
+
+    private bool IsUsedByOthers(IndexRecord package) => package.PackageId is { } id && DependedOn.Contains(id);
+
+    private List<IndexRecord> WithIdenticalCopies(IEnumerable<SameNameGroup>? groups)
     {
-        var copies = (groups ?? SameName).SelectMany(g => g.Copies).ToList();
-        // An original stays whole this round, so the copies pointed at it are never removed twice.
-        var originals = copies.Where(c => c.IsOriginal).Select(c => c.Package.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return copies
+        // An original stays whole this round, whichever group it is the original of.
+        var originals = SameName.SelectMany(g => g.Copies).Where(c => c.IsOriginal)
+            .Concat(SameContent.Where(g => g.Copies.Count > 0).Select(g => g.Copies[0]))
+            .Select(c => c.Package.Path)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return (groups ?? SameName).SelectMany(g => g.Copies)
             .Where(c => c.IsIdenticalCopy && !originals.Contains(c.Package.Path))
             .Select(c => c.Package)
             .DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase)
@@ -197,6 +213,23 @@ public sealed class DuplicateMorphFinder
         Func<IndexRecord, bool>? isLook = null,
         IProgress<MorphScanProgress>? progress = null,
         CancellationToken cancellationToken = default)
+    {
+        // Hashes learned before a cancel or a failure are kept, so the next check starts from them.
+        try
+        {
+            return Build(index, isLook, progress, cancellationToken);
+        }
+        finally
+        {
+            _hashes.Save();
+        }
+    }
+
+    private DuplicateMorphReport Build(
+        PackageIndex index,
+        Func<IndexRecord, bool>? isLook,
+        IProgress<MorphScanProgress>? progress,
+        CancellationToken cancellationToken)
     {
         var installed = index.In(PackageLocation.AddonPackages).Where(r => !r.Unreadable).ToList();
         var packages = installed.Where(r => r.Content is { Morphs: > 0 })
@@ -283,7 +316,6 @@ public sealed class DuplicateMorphFinder
             mp.IdenticalCopies = perPackage[mp.Package.Path].Count(c => c.IsIdenticalCopy);
         }
 
-        _hashes.Save();
         return new DuplicateMorphReport
         {
             SameName = sameName
@@ -299,6 +331,7 @@ public sealed class DuplicateMorphFinder
                 .ThenBy(p => p.Package.FullName, StringComparer.OrdinalIgnoreCase)
                 .ToList(),
             Problems = problems,
+            DependedOn = dependents.Where(d => d.Value > 0).Select(d => d.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
         };
     }
 

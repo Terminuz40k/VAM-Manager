@@ -75,7 +75,7 @@ public sealed class DuplicateMorphsSectionTests : IDisposable
         Assert.Equal(3, vm.PackageRows[0].StartupMorphs);
         Assert.Equal("Not set", vm.PackageRows[1].PreloadText);
         Assert.Equal(
-            "7 morphs in 5 installed packages · 1 name listed more than once (2 extra copies: 0 byte-identical, 1 with different content) · 1 shape under more than one name · 1 package preloads 3 morphs at every startup",
+            "7 morphs in 5 installed packages · 1 name listed more than once (2 extra copies) · of those names: 0 byte-identical in every copy, 1 with different contents · 1 shape under more than one name · 1 package preloads 3 morphs at every startup",
             vm.Summary);
     }
 
@@ -149,6 +149,61 @@ public sealed class DuplicateMorphsSectionTests : IDisposable
         Assert.False(without.CanSendAll);
         without.SelectedItem = without.NameRows[0];
         Assert.False(Assert.IsType<MorphGroupDetailViewModel>(without.Detail).HasDebloat);
+    }
+
+    [Fact]
+    public async Task A_same_shape_group_labels_its_own_original_and_identical_copies()
+    {
+        var vm = new DuplicateMorphsSectionViewModel(Runner(await Library()), _ => { }, _ => Task.FromResult(""));
+        await vm.LoadAsync();
+        vm.Show = DuplicateMorphsSectionViewModel.ShowSameContent;
+
+        vm.SelectedItem = vm.ContentRows[0];
+
+        var detail = Assert.IsType<MorphGroupDetailViewModel>(vm.Detail);
+        Assert.Equal(3, detail.Copies.Count);
+        Assert.Equal(["Original", "Identical copy", "Identical copy"], detail.Copies.Select(c => c.Status));
+        Assert.Equal([true, false, false], detail.Copies.Select(c => c.IsOriginal));
+        // Moss.Shapes holds the shape under another name: not "another version of the original's package".
+        Assert.DoesNotContain(detail.Copies, c => c.Status.Contains("another version"));
+        Assert.Equal(vm.ContentRows[0].Original, detail.Copies[0].Package);
+        Assert.False(detail.HasDebloat);
+    }
+
+    [Fact]
+    public async Task A_package_other_packages_use_is_not_sent_and_the_summary_says_why()
+    {
+        Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        Morph(new VarBuilder("Kestrel", "Hana", 1).AddScene("Hana"), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        new VarBuilder("Ann", "Scene", 1).AddScene("S").DependsOn("Kestrel.Hana.1").DependsOn("Gale.NeckPack.1").Build(_addon);
+        new VarBuilder("Bea", "Scene", 1).AddScene("S").DependsOn("Gale.NeckPack.1").Build(_addon);
+        var service = new LibraryService(new IndexStore(_data));
+        await service.RefreshAsync(new ScanLocations(_addon, null, null));
+        var vm = new DuplicateMorphsSectionViewModel(Runner(service.Current), _ => { }, _ => Task.FromResult(""));
+
+        await vm.LoadAsync();
+
+        Assert.False(vm.CanSendAll);
+        Assert.EndsWith(" · 1 package with identical copies not sent to de-bloat: used by other packages", vm.Summary);
+        vm.SelectedItem = vm.NameRows[0];
+        Assert.Empty(Assert.IsType<MorphGroupDetailViewModel>(vm.Detail).Candidates);
+    }
+
+    [Fact]
+    public async Task A_failed_check_shows_the_error_instead_of_faulting()
+    {
+        var vm = new DuplicateMorphsSectionViewModel((_, _) => Task.FromException<DuplicateMorphReport>(
+            new AggregateException(new InvalidOperationException("boom"))), _ => { });
+
+        await vm.LoadAsync();
+
+        Assert.False(vm.IsRunning);
+        Assert.Null(vm.Report);
+        Assert.Equal("The check stopped: boom", vm.Summary);
+
+        var other = new DuplicateMorphsSectionViewModel((_, _) => throw new NullReferenceException("bug"), _ => { });
+        await other.LoadAsync();
+        Assert.Equal("The check stopped: bug", other.Summary);
     }
 
     [Fact]
