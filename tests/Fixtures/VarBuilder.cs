@@ -193,6 +193,14 @@ public sealed class VarBuilder
     public VarBuilder AddTexture(string name, int bytes = 1024) =>
         AddFile($"Custom/Atom/Person/Textures/{Creator}/{name}.jpg", Bytes(name, bytes));
 
+    /// <summary>Plugin source under Custom/Scripts/&lt;Creator&gt;/ (U1-4); made-up code, never a real plugin.</summary>
+    public VarBuilder AddPlugin(string name, string source) =>
+        AddFile($"Custom/Scripts/{Creator}/{name}.cs", source);
+
+    /// <summary>A harmless synthetic plugin: a VaM script that only logs its name.</summary>
+    public const string HarmlessPlugin =
+        "using UnityEngine;\nnamespace Synthetic\n{\n    public class Hello : MVRScript\n    {\n        public override void Init()\n        {\n            SuperController.LogMessage(\"Hello\");\n        }\n    }\n}\n";
+
     /// <summary>Writes the .var into <paramref name="folder"/> and returns its path.</summary>
     public string Build(string folder)
     {

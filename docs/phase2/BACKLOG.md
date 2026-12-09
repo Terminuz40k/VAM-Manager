@@ -249,7 +249,9 @@ Acceptance criteria:
 When a mask touches an island boundary with a seam partner, level that seam segment on every edited map.
 
 Acceptance criteria:
-- Synthetic edit across a seam leaves no step in the seam strip
+- [x] Synthetic edit across a seam leaves no step in the seam strip
+
+As built: `SeamFixup` (library, same tile or several tiles) and cleanup-fill step 7 (same tile; on by default with .dsf inputs). A cleanup-fill job over two tiles at once (torso|genitals, SPEC 8.4) is left to the pubic hair item, which builds that job; the library already levels a seam across two tiles (reviewed on the shoulder, torso|limbs).
 
 ## T4 Eyebrows on normal maps
 
@@ -266,16 +268,20 @@ Acceptance criteria:
 Normal map brow removal with policy keep; optional diffuse removal; remove-only mode (SPEC 9.2).
 
 Acceptance criteria:
-- Relit preview shows no strand relief in the brow area
-- Base layer change under 1 degree (brow ridge intact)
+- [x] Relit preview shows no strand relief in the brow area
+- [x] Base layer change under 1 degree (brow ridge intact)
+
+As built: `BrowRemoval` (library) and job `brow-remove` (inputs: figure .dsf, UV set .dsf, face diffuse, face normal; optional specular and gloss with the diffuse option). The job finds the brows as `brow-detect` does, grows both masks by 12 px × s and fills them with the T3 fill engine, normal policy keep. Donors exclude the eye surroundings (`eyeDonorMarginCm`, 1 cm) and stray dark texels the detector saw outside the masks. `removeDiffuse` (default off) also fills the diffuse (and specular and gloss) with policy replace and the same correspondence. `mode` is `removeOnly`; `generate` is refused until T4-4. Both criteria are measured independently of the fill's own numbers: relit fine relief in the brow over that of the skin 3–10 mm round it, and the angle between σ_shape-blurred unit normals before and after. Each measure has a control that fails it: the unedited map for relief, and a fill with policy replace for the base. The samples hold no face normal maps, so the real-face runs use pseudo normal maps (diffuse darkness as height plus a ridge along the spine). Not yet checked on a real face normal map; recheck at T4-6 (user gate).
 
 ### T4-3 Flow field
 
 Parametric template plus measured structure-tensor direction with coherence blend (SPEC 9.3).
 
 Acceptance criteria:
-- Flow overlay sheet shows the herringbone pattern on a soft-brow face
-- On a detailed-brow face, flow follows the painted strands
+- [x] Flow overlay sheet shows the herringbone pattern on a soft-brow face
+- [x] On a detailed-brow face, flow follows the painted strands
+
+As built: job `brow-flow` (SPEC 9.3 "As built"). Deviation: the measured direction also needs strand contrast relative to the surrounding skin, not only coherence, so a soft airbrushed brow keeps the herringbone template; T4-6 should revisit the gate's defaults.
 
 ### T4-4 Strand renderer
 
@@ -307,7 +313,7 @@ Acceptance criteria:
 Robust Lab statistics over all three body tiles, per-channel transfer with clamped spread, optional joint a/b transfer, strength slider, nails untouched (SPEC 6.1).
 
 Acceptance criteria:
-- [ ] Tanned sample set moves to within mean dE 2 of the pale original over the skin mask (met on a synthetic tan of the samples' G2F reference skin: mean dE 17.3 before, 0.58 after at 2048 and 0.59 to 0.65 per tile at 4096; waits for a real tanned/pale sample set in `samples/<look>/{original,new-set}/`. On a real set, measure means and distributions over each set's own skin mask (the report's `meanDeltaE.resultToOriginal`, spreads, histograms), not per-texel ΔE: the two sets are different textures; see SPEC 6.1)
+- [x] Tone-matching skin B onto a different skin A brings B's mean Lab to within ΔE 2 of A's, moves its per-channel percentiles (P5..P95) toward A's and moves no per-channel spread away from A's (0.15 tolerance), measured over each image's own skin mask against the untouched B as a control (the user's decision: the tone match moves one skin onto a different skin's tone; there is no pale/tanned pair of one skin). Measured independently of the job's report: plain means, standard deviations and P5/P25/P50/P75/P95 per channel from the written PNGs, over the test's own mask (UV islands eroded by 3 px × s, nails grown by 8 px × s, 2.5σ outliers in L and chroma), never per-texel ΔE. Met on the palest and darkest of the five G2F-layout sample skins (the numbers are for the samples on the user's machine as of this item; the test picks its pair at run time and skips without two skins at least ΔE 6 apart) (torso and limbs at 2048, mean ΔE 9.74 apart), both ways: B onto A mean ΔE 9.74 → 0.31, A onto B 9.74 → 0.28; mean P5..P95 gap L 9.04 → 0.82 / 0.38, a 1.35 → 0.37 / 0.41, b 3.27 → 0.32 / 0.19; spread gap L 1.46 → 0.73 / 0.30, a 0.39 → 0.32 / 0.38, b 0.39 → 0.18 / 0.11 (the L spread ratio is 1.6, so the 0.7–1.3 clamp leaves part of the gap one way). Also met on a synthetic tan of the reference skin (mean dE 17.3 → 0.58 at 2048). Test `ToneMatchTwoSkins`.
 - [x] Nails bit-identical outside the feather (all fingernail and toenail texels unchanged on the real limbs tile)
 
 Job `tone-match` (`ToneMatchJob`, code in `src/VarManager.Textures/Tone/`).

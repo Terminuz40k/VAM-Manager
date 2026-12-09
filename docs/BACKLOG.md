@@ -1067,6 +1067,15 @@ Acceptance criteria:
 - [x] The data files as 0.9.6 writes them are saved in `tests/Fixtures/Data/0.9.6` and loaded by `Compatibility096Tests` (the 0.9.4 checks); the 0.9 to 0.9.5 tests still pass
 - [x] The single-file exe is built
 
+#### R1-20 Version 0.9.7
+
+Everything merged since 0.9.6 as a build for everyday use (user request, 2026-12-08): package notes (D16-2), the security scan (U1-4), the app menu (U1-1 to U1-3) and the Texture Studio work merged so far.
+
+Acceptance criteria:
+- [x] Version 0.9.7 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.7 writes them are saved in `tests/Fixtures/Data/0.9.7` and loaded by `Compatibility097Tests` (the 0.9.6 checks plus package notes); the 0.9 to 0.9.6 tests still pass
+- [x] The single-file exe is built
+
 ## Additions (user requests, 2026-12-08)
 
 Four buckets added after Phase 1 shipped. They don't block Phase 2. Order and timing:
@@ -1123,12 +1132,14 @@ Scan packages for plugin code (`.cs`, `.cslist`, `.dll`) and sort each package t
 
 Out of scope: removing creator watermarks or buyer IDs used to trace leaked paid content.
 
+Rules live in `src/VarManager.Core/Security/SecurityRules.json`, each with a plain-words reason; raising its `version` re-checks only the code of every package once. The results stay in each package's index record (`security`), so U1-5 can strip the listed code files.
+
 Acceptance criteria:
-- [ ] Every flag names the file, the line and the reason in plain words
-- [ ] Results are cached in the index and re-checked only when a package changes
-- [ ] Scanning 10,000 packages adds under a minute to a full scan (target)
-- [ ] The screen states that a clean result doesn't prove a package is safe
-- [ ] Unit tests on fixture packages for each category
+- [x] Every flag names the file, the line and the reason in plain words
+- [x] Results are cached in the index and re-checked only when a package changes
+- [x] Scanning 10,000 packages adds under a minute to a full scan (target)
+- [x] The screen states that a clean result doesn't prove a package is safe
+- [x] Unit tests on fixture packages for each category
 
 #### U1-5 Strip flagged code from packages
 

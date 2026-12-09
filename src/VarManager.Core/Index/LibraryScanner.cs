@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Enumeration;
 using VarManager.Core.Packages;
+using VarManager.Core.Security;
 using VarManager.Core.Shared;
 
 namespace VarManager.Core.Index;
@@ -37,7 +38,8 @@ public sealed record ScanResult(
     int Added = 0,
     int Changed = 0,
     int Removed = 0,
-    int Unchanged = 0);
+    int Unchanged = 0,
+    int SecurityChecked = 0);
 
 /// <summary>
 /// Walks AddonPackages, the archive and the Keep folder recursively and the inbox's top level, and reads .var files
@@ -51,10 +53,14 @@ public sealed class LibraryScanner
     public const int MaxDepth = 32;
 
     private readonly Func<string, VarReadResult> _read;
+    private readonly Func<string, SecurityReport> _checkSecurity;
 
-    public LibraryScanner(Func<string, VarReadResult>? read = null)
+    /// <param name="read">Reads a package; tests count calls through it.</param>
+    /// <param name="checkSecurity">The security scan alone (U1-4), for unchanged files that lack it.</param>
+    public LibraryScanner(Func<string, VarReadResult>? read = null, Func<string, SecurityReport>? checkSecurity = null)
     {
         _read = read ?? VarReader.Read;
+        _checkSecurity = checkSecurity ?? (path => SecurityScanner.ScanFile(path));
     }
 
     /// <summary>Finds every .var file, its location, size and mtime, in one pass over each folder.</summary>
@@ -83,6 +89,9 @@ public sealed class LibraryScanner
         var files = FindFiles(locations);
         var records = new ConcurrentBag<IndexRecord>();
         var toRead = new List<(FoundFile File, bool IsNew, string? KnownHash)>();
+        // U1-4: unchanged files from before the security scan, or checked with older rules, are only
+        // checked for plugin code; everything else in their record stays as it is.
+        var toCheck = new List<IndexRecord>();
         var unchanged = 0;
 
         foreach (var file in files)
@@ -91,7 +100,11 @@ public sealed class LibraryScanner
             var same = existing is not null && existing.Size == file.Size && existing.ModifiedUtc == file.ModifiedUtc;
             if (same && !existing!.NeedsReread)
             {
-                records.Add(existing.Location == file.Location ? existing : existing with { Location = file.Location });
+                var kept = existing.Location == file.Location ? existing : existing with { Location = file.Location };
+                if (kept.NeedsSecurityCheck)
+                    toCheck.Add(kept);
+                else
+                    records.Add(kept);
                 unchanged++;
             }
             else
@@ -100,18 +113,33 @@ public sealed class LibraryScanner
             }
         }
 
-        var done = unchanged;
+        var done = unchanged - toCheck.Count;
         var lastReport = Stopwatch.StartNew();
         progress?.Report(new ScanProgress(done, files.Count, null));
 
         try
         {
+            var work = toRead.Select(t => (Read: (FoundFile?)t.File, t.KnownHash, Check: (IndexRecord?)null))
+                .Concat(toCheck.Select(r => (Read: (FoundFile?)null, KnownHash: (string?)null, Check: (IndexRecord?)r)));
             Parallel.ForEach(
-                toRead,
+                work,
                 new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) },
                 item =>
                 {
-                    records.Add(IndexRecord.From(_read(item.File.Path), item.File.Location, item.File.Size, item.File.ModifiedUtc, item.KnownHash));
+                    string path;
+                    if (item.Read is { } file)
+                    {
+                        var record = IndexRecord.From(_read(file.Path), file.Location, file.Size, file.ModifiedUtc, item.KnownHash);
+                        // A file the reader couldn't open as a zip (a bad name) still gets its check, once.
+                        records.Add(record.NeedsSecurityCheck ? record with { Security = _checkSecurity(file.Path) } : record);
+                        path = file.Path;
+                    }
+                    else
+                    {
+                        var record = item.Check!;
+                        records.Add(record with { Security = _checkSecurity(record.Path) });
+                        path = record.Path;
+                    }
                     var n = Interlocked.Increment(ref done);
                     if (progress is not null && (n == files.Count || lastReport.ElapsedMilliseconds >= 100))
                     {
@@ -119,7 +147,7 @@ public sealed class LibraryScanner
                         {
                             if (n == files.Count || lastReport.ElapsedMilliseconds >= 100)
                             {
-                                progress.Report(new ScanProgress(n, files.Count, Path.GetFileName(item.File.Path)));
+                                progress.Report(new ScanProgress(n, files.Count, Path.GetFileName(path)));
                                 lastReport.Restart();
                             }
                         }
@@ -128,10 +156,10 @@ public sealed class LibraryScanner
         }
         catch (OperationCanceledException)
         {
-            return new ScanResult(null, files.Count, done - unchanged, 0, watch.Elapsed, Cancelled: true);
+            return new ScanResult(null, files.Count, Math.Max(0, done - unchanged), 0, watch.Elapsed, Cancelled: true);
         }
 
-        if (toRead.Count == 0)
+        if (toRead.Count == 0 && toCheck.Count == 0)
             progress?.Report(new ScanProgress(files.Count, files.Count, null));
 
         var index = new PackageIndex(records, DateTimeOffset.Now);
@@ -146,7 +174,8 @@ public sealed class LibraryScanner
             Added: toRead.Count(t => t.IsNew),
             Changed: toRead.Count(t => !t.IsNew),
             Removed: current.Records.Count(r => !seen.Contains(r.Path)),
-            Unchanged: unchanged);
+            Unchanged: unchanged,
+            SecurityChecked: toCheck.Count);
     }
 
     private static void Add(List<FoundFile> found, string? root, PackageLocation location, bool recurse)
