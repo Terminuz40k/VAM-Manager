@@ -345,7 +345,7 @@ public class RegionMaskRealFileTests(ITestOutputHelper output) : IClassFixture<R
         var second = JobRunner.Run(Job(temp.File("out2")), temp.Path);
         var names = first.Files.Select(f => Path.GetFileName(f.Path)).Where(n => n.EndsWith(".png", StringComparison.Ordinal)).Order().ToList();
         output.WriteLine(string.Join(", ", names));
-        Assert.Equal(4, names.Count);
+        Assert.Equal(5, names.Count); // brow_search L and R, face_features, lips, normal_features (T7-2)
         Assert.Contains(names, n => n.StartsWith("face_brow_search_L_", StringComparison.Ordinal));
         foreach (var (a, b) in first.Files.Zip(second.Files).Where(p => p.First.Path.EndsWith(".png", StringComparison.Ordinal)))
             Assert.Equal(File.ReadAllBytes(a.Path), File.ReadAllBytes(b.Path));

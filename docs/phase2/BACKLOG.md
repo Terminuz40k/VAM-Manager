@@ -401,8 +401,8 @@ Acceptance criteria:
 Curvature blobs, cross-reference with diffuse candidates, source tags (SPEC 8.3).
 
 Acceptance criteria:
-- Moles present only in the normal map are found on the samples
-- Each candidate tagged diffuse/normal/both
+- [x] Moles present only in the normal map are found on the samples
+- [x] Each candidate tagged diffuse/normal/both
 
 ### T7-3 Pubic hair detection
 
@@ -464,7 +464,9 @@ Acceptance criteria:
 Texture Studio screen: look picker, body set picker (favorites first), tabs Body swap / Cleanup / Brows / Convert (route availability, source assignment, review sheet), in Phase 1's UI framework and theme.
 
 Acceptance criteria:
-- Builds a valid job.json from the UI for each tab
+- [x] Builds a valid job.json from the UI for each tab
+
+As built: one sidebar entry, Texture Studio, with the four tabs; the pickers are T8-1's `TextureSetPickerViewModel`. Each tab's job passes `JobRunner.Check` in the view model tests, and the non-convert jobs run end to end on the real G2F figure when `samples/` is present. Running jobs from the screen is T9-4 (SPEC 11, as built).
 
 ### T9-2 Mask view and brush
 

@@ -250,31 +250,42 @@ public static class BlemishDetector
     /// <see cref="BlemishOptions.CrowdRatio"/>. Decided on the list before any is dropped, so the
     /// order doesn't matter.
     /// </summary>
-    private static List<BlemishCandidate> Uncrowd(List<BlemishCandidate> candidates, BlemishOptions options, float s, SortedDictionary<string, int> rejected)
+    private static List<BlemishCandidate> Uncrowd(List<BlemishCandidate> candidates, BlemishOptions options, float s, SortedDictionary<string, int> rejected) =>
+        Uncrowd(candidates, c => c.X, c => c.Y, c => c.Score, options.CrowdRadiusPx * s, options.CrowdCount, options.CrowdRatio, rejected);
+
+    /// <summary>
+    /// The crowding rule for any candidate type (diffuse here, normal in <see cref="NormalBlemishDetector"/>):
+    /// an item with <paramref name="count"/> or more others within <paramref name="radius"/> px is
+    /// dropped unless its score is <paramref name="ratio"/> × their median. Decided on the list
+    /// before any is dropped, so the order doesn't matter; the kept items keep their order.
+    /// </summary>
+    internal static List<T> Uncrowd<T>(List<T> candidates, Func<T, float> xOf, Func<T, float> yOf, Func<T, float> scoreOf,
+        float radius, int count, float ratio, SortedDictionary<string, int> rejected) where T : class
     {
-        if (options.CrowdCount <= 0 || candidates.Count == 0)
+        if (count <= 0 || candidates.Count == 0)
             return candidates;
-        var radius = options.CrowdRadiusPx * s;
         var r2 = radius * radius;
-        var byX = candidates.OrderBy(c => c.X).ThenBy(c => c.Y).ToList();
-        var xs = byX.Select(c => c.X).ToArray();
-        var keep = new List<BlemishCandidate>();
+        var byX = candidates.OrderBy(xOf).ThenBy(yOf).ToList();
+        var xs = byX.Select(xOf).ToArray();
+        var keep = new List<T>();
         var scores = new List<float>();
         foreach (var c in candidates)
         {
             scores.Clear();
-            var start = Array.BinarySearch(xs, c.X - radius);
+            float cx = xOf(c), cy = yOf(c);
+            var start = Array.BinarySearch(xs, cx - radius);
             if (start < 0)
                 start = ~start;
-            while (start > 0 && xs[start - 1] >= c.X - radius)
+            while (start > 0 && xs[start - 1] >= cx - radius)
                 start--;
-            for (var k = start; k < byX.Count && byX[k].X <= c.X + radius; k++)
+            for (var k = start; k < byX.Count && xs[k] <= cx + radius; k++)
             {
                 var o = byX[k];
-                if (!ReferenceEquals(o, c) && (o.X - c.X) * (o.X - c.X) + (o.Y - c.Y) * (o.Y - c.Y) <= r2)
-                    scores.Add(o.Score);
+                float ox = xs[k], oy = yOf(o);
+                if (!ReferenceEquals(o, c) && (ox - cx) * (ox - cx) + (oy - cy) * (oy - cy) <= r2)
+                    scores.Add(scoreOf(o));
             }
-            if (scores.Count >= options.CrowdCount && c.Score < options.CrowdRatio * Median(scores))
+            if (scores.Count >= count && scoreOf(c) < ratio * Median(scores))
             {
                 rejected["crowded"] = rejected.GetValueOrDefault("crowded") + 1;
                 continue;
@@ -637,7 +648,7 @@ public static class BlemishDetector
         return values.Count % 2 == 1 ? values[m] : 0.5f * (values[m - 1] + values[m]);
     }
 
-    private static float Mad(List<float> values, float median)
+    internal static float Mad(List<float> values, float median)
     {
         var deviations = values.Select(v => MathF.Abs(v - median)).ToList();
         return Median(deviations);

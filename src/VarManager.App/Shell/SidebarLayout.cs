@@ -39,7 +39,7 @@ public static class SidebarLayout
         new(VarManagement, "Var Management",
             "looks", "library", "assets", "inbox", "cleanup", "report", "missing", "package-builder"),
         new(TextureStudio, "Texture Studio",
-            "texture-body-swap", "texture-cleanup", "texture-brows", "texture-convert", "texture-convert-to-daz"),
+            "texture-studio", "texture-convert-to-daz"),
         new(MorphStudio, "Morph Studio",
             "morph-import", "morph-export"),
         new(Tools, "Tools",
