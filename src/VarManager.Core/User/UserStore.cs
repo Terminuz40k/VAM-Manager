@@ -101,6 +101,13 @@ public sealed class StripRecord
 
     public List<StrippedDependency> Dependencies { get; set; } = [];
 
+    /// <summary>
+    /// The plugin code and program files removed by Strip flagged code (U1-5), as entry paths. Null
+    /// (and left out of user.json) for a strip that removed only dependencies, as every strip before U1-5.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? CodeFiles { get; set; }
+
     public string OriginalSha256 { get; set; } = "";
 
     public string? StrippedSha256 { get; set; }
@@ -385,6 +392,8 @@ public sealed class UserStore
             else
             {
                 active.Dependencies.AddRange(record.Dependencies.Where(d => !active.Dependencies.Any(a => string.Equals(a.Name, d.Name, StringComparison.OrdinalIgnoreCase))));
+                if (record.CodeFiles is { Count: > 0 } code)
+                    active.CodeFiles = [.. (active.CodeFiles ?? []).Concat(code).Distinct(StringComparer.OrdinalIgnoreCase)];
                 active.StrippedSha256 = record.StrippedSha256;
             }
             return (true, [id]);

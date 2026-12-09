@@ -53,6 +53,8 @@
                       ToolTip="Stage moving it from the Keep folder back into AddonPackages, to the subfolder it came from." />
             <MenuItem Header="De-bloat" Command="{Binding DebloatCommand}"
                       ToolTip="Stage removing bundled copies of installed originals and pointing at the originals instead. The original is archived first." />
+            <MenuItem Header="{Binding StripCodeButtonText}" Command="{Binding StripCodeCommand}"
+                      ToolTip="Stage removing the plugin files the security scan flagged. The original is archived first and can be restored. Nothing changes until you apply it on the Pending screen." />
             <MenuItem Header="Restore original from archive" Command="{Binding RestoreOriginalCommand}"
                       ToolTip="Stage putting the archived original back over a package that was changed (de-bloated or stripped)." />
             <MenuItem Header="{Binding DisableCreatorText}" Command="{Binding DisableCreatorCommand}"

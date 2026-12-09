@@ -34,6 +34,13 @@ public sealed record RepackSpec
     /// <summary>Set when the package was already changed by Var Manager; null for an untouched package.</summary>
     public RepackDerivation? ChangedFrom { get; init; }
 
+    /// <summary>
+    /// For a code strip (U1-5): removed entry to the scenes and presets that load it, so the dry-run
+    /// names them. Null (and left out of pending.json) for every other repack.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, List<string>>? RemovedFileUses { get; init; }
+
     /// <summary>"remove 4 files, repoint 4 paths, add dependency Gale.Bob.3".</summary>
     public string Describe()
     {
@@ -61,7 +68,8 @@ public sealed record RepackChanges(
     IReadOnlyList<string> AddedDependencies,
     int ReferencesRewritten,
     long BytesRemoved,
-    IReadOnlyList<string>? StrippedDependencies = null)
+    IReadOnlyList<string>? StrippedDependencies = null,
+    IReadOnlyDictionary<string, List<string>>? FileUses = null)
 {
     // BytesRemoved: the removed entries' compressed size, which is what leaves the disk.
     /// <summary>
@@ -100,7 +108,7 @@ public sealed record RepackChanges(
             lines.AddRange(items.Select(i => "• " + i));
         }
         if (RemovedFiles.Count > 0 || stripped.Count == 0)
-            Section($"{Verb("Would remove", "Removed")} {RemovedFiles.Count:N0} files ({Format(BytesRemoved)}):", RemovedFiles);
+            Section($"{Verb("Would remove", "Removed")} {RemovedFiles.Count:N0} files ({Format(BytesRemoved)}):", RemovedFiles.Select(WithUses));
         if (RewrittenEntries.Count > 0)
             Section($"{Verb("Would repoint", "Repointed")} {ReferencesRewritten:N0} references in:", RewrittenEntries);
         if (AddedDependencies.Count > 0)
@@ -109,6 +117,12 @@ public sealed record RepackChanges(
             Section($"{Verb("Would strip from", "Stripped from")} meta.json's dependencies:", stripped);
         return lines;
     }
+
+    /// <summary>"Custom/Scripts/…/Plugin.cslist · used by Saves/scene/Demo.json, …" for a removed file something loads (U1-5).</summary>
+    private string WithUses(string file) =>
+        FileUses is not null && (FileUses.TryGetValue(file, out var uses) || FileUses.TryGetValue(file.Replace('\\', '/'), out uses)) && uses.Count > 0
+            ? $"{file} · used by {string.Join(", ", uses)}"
+            : file;
 
     private static string Format(long bytes) =>
         bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024.0:0.#} KB" : $"{bytes} B";

@@ -56,8 +56,24 @@ public static class StripLog
             restored.AddRange(entry.Steps.Where(s => s.Kind == PendingStepKind.RestoreOriginal).Select(s => Path.GetFileNameWithoutExtension(s.Source)));
             disabled.AddRange(entry.Steps.Where(s => s.Kind == PendingStepKind.Delete && s.Derived is not null).Select(s => Path.GetFileNameWithoutExtension(s.Source)));
             // Another change of a stripped package (de-bloat): the log follows its new SHA-256.
-            foreach (var other in entry.Steps.Where(s => s.Kind == PendingStepKind.Repack && s.Repack?.ChangedFrom is not null && entry.Action != StripPlanner.Action && File.Exists(s.Source)))
+            foreach (var other in entry.Steps.Where(s => s.Kind == PendingStepKind.Repack && s.Repack?.ChangedFrom is not null
+                         && entry.Action is not (StripPlanner.Action or CodeStripPlanner.Action) && File.Exists(s.Source)))
                 user.UpdateStrippedHash(Path.GetFileNameWithoutExtension(other.Source), hash(other.Source));
+            // Strip flagged code (U1-5): logged like a dependency strip, with the removed files.
+            if (entry.Action == CodeStripPlanner.Action
+                && entry.Steps.LastOrDefault(s => s.Kind == PendingStepKind.Repack) is { Repack.RemoveEntries.Count: > 0, ArchiveCopy: { } codeArchive } code)
+            {
+                user.RecordStrip(new StripRecord
+                {
+                    FullName = Path.GetFileNameWithoutExtension(code.Source),
+                    StrippedAt = now,
+                    CodeFiles = [.. code.Repack!.RemoveEntries],
+                    OriginalSha256 = hash(codeArchive),
+                    StrippedSha256 = File.Exists(code.Source) ? hash(code.Source) : null,
+                    ArchiveCopy = codeArchive,
+                });
+                continue;
+            }
             if (entry.Action != StripPlanner.Action
                 || entry.Steps.LastOrDefault(s => s.Kind == PendingStepKind.Repack) is not { Repack.RemoveDependencies.Count: > 0, ArchiveCopy: { } archive } repack)
                 continue;

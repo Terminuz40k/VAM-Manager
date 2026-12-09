@@ -148,6 +148,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(DisableButtonText));
             OnPropertyChanged(nameof(DeleteButtonText));
             OnPropertyChanged(nameof(KeepButtonText));
+            OnPropertyChanged(nameof(StripCodeButtonText));
             OnPropertyChanged(nameof(HideButtonText));
             OnPropertyChanged(nameof(MoveBackButtonText));
             OnPropertyChanged(nameof(SelectedCreator));
@@ -186,6 +187,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         RestoreOriginalCommand = new RelayCommand(
             () => _ = StageAsync(RestoreOriginalStager!, PackageLocation.AddonPackages),
             () => RestoreOriginalStager is not null && !_isStaging && Selection.SelectedItems.Any(r => r.ArchiveState is ArchiveState.Differs or ArchiveState.Stripped));
+        StripCodeCommand = new RelayCommand(() => _ = StripCodeSelectedAsync(), () => CanStripCode);
         DisableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: true), () => CanBulkCreator);
         EnableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: false), () => CanBulkCreator);
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
@@ -713,6 +715,33 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     /// originals go, and their references point at the originals. Set by the app.
     /// </summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? DebloatStager { get; set; }
+
+    /// <summary>
+    /// Stages stripping the flagged code from the given installed packages (U1-5), as one Pending
+    /// group when there are several, and says what happened. Set by the app.
+    /// </summary>
+    public Func<IReadOnlyList<IndexRecord>, Task<string>>? CodeStripStager { get; set; }
+
+    /// <summary>U1-5: stages removing the flagged plugin files from the selected installed packages; the original is archived first.</summary>
+    public ICommand StripCodeCommand { get; }
+
+    private IEnumerable<PackageRowViewModel> CodeStrippable =>
+        Selection.SelectedItems.Where(r => r.Record.Location == PackageLocation.AddonPackages && r.IsSecurityFlagged);
+
+    public bool CanStripCode => CodeStripStager is not null && !_isStaging && CodeStrippable.Any();
+
+    /// <summary>"Strip flagged code" or "Strip flagged code from 3".</summary>
+    public string StripCodeButtonText
+    {
+        get
+        {
+            var n = CodeStrippable.Count();
+            return n <= 1 ? "Strip flagged code" : $"Strip flagged code from {n:N0}";
+        }
+    }
+
+    public Task StripCodeSelectedAsync() =>
+        CanStripCode ? StageRecordsAsync(CodeStripStager!, CodeStrippable.Select(r => r.Record).ToList()) : Task.CompletedTask;
 
     /// <summary>What an installed look bundles and where the originals are, for its detail pane (D14-7). Set by the app.</summary>
     public Func<IndexRecord, Task<VarManager.Core.Debloat.BundleReport>>? Bundles { get; set; }

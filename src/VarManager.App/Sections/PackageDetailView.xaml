@@ -274,6 +274,16 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <!-- U1-5: the plugin files Strip flagged code removed. -->
+                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding RemovedCode}" Focusable="False"
+                                  Visibility="{Binding HasRemovedCode, Converter={StaticResource BoolToVisibility}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <TextBlock Margin="0,4,0,0" Text="{Binding OriginalText}" Style="{StaticResource PaneText}" FontSize="12" TextWrapping="Wrap" />
                     <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Restore original"
                             Command="{Binding DataContext.Actions.RestoreOriginalCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"

@@ -411,6 +411,43 @@ public partial class App : Application
                 parts.Add($"{refused.Count:N0} not staged: {refused[0].Package.FullName}: {refused[0].Problem}");
             return string.Join(" · ", parts);
         }
+        // Strip flagged code (U1-5): the files the security scan flagged, out of installed packages, the
+        // originals archived first. Scenes and presets that load them are named: in the package, in other
+        // installed packages that depend on it, and in your own loose files.
+        var codeStripper = new CodeStripPlanner(path => KnownHash(library.Current, path));
+        async Task<string> StageCodeStripAsync(IReadOnlyList<IndexRecord> records)
+        {
+            var index = library.Current;
+            var root = settingsSection.Validation.ArchiveRoot;
+            var vam = settingsSection.Validation.Vam?.Root;
+            var own = ownContent.Current;
+            IReadOnlyList<CodeUse> UsesElsewhere(IndexRecord record, IReadOnlyList<string> files)
+            {
+                var uses = CodeStripAnalyzer.UsesInOtherPackages(record, index, files).ToList();
+                if (record.PackageId is not { } id)
+                    return uses;
+                foreach (var file in own.WithReferences.Where(f => f.References.Any(r =>
+                             VarManager.Core.Shared.PackageReference.TryParse(r, out var parsed, out _) && string.Equals(parsed.PackageId, id, StringComparison.OrdinalIgnoreCase))))
+                {
+                    try
+                    {
+                        var where = string.IsNullOrEmpty(vam) ? file.Path : Path.GetRelativePath(vam, file.Path).Replace('\\', '/');
+                        uses.AddRange(CodeStripAnalyzer.UsesInText(File.ReadAllText(file.Path), id, files, where));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // A file that can't be read now isn't named; the strip doesn't depend on it.
+                    }
+                }
+                return uses;
+            }
+            var plans = await Task.Run(() => records.Select(r =>
+            {
+                var record = index.ByPath(r.Path) ?? r;
+                return codeStripper.Plan(record, index, root, user.ActiveStrip(record.FullName), files => UsesElsewhere(record, files));
+            }).ToList());
+            return CodeStripPlanner.Notice(plans, CodeStripPlanner.StageAll(queue, plans));
+        }
         // The "Can be de-bloated" badge (D14-8): every installed look, checked in the background after
         // start and each Refresh. It doesn't wait for the gate: the cache saves one at a time on its own.
         IReadOnlyDictionary<string, int> bundledOriginals = new Dictionary<string, int>();
@@ -452,6 +489,7 @@ public partial class App : Application
             section.BundledOriginals = record => bundledOriginals.TryGetValue(record.Path, out var count) ? count : 0;
             section.RestoreOriginalStager = StageRestoreOriginalAsync;
             section.Stripper = strip;
+            section.CodeStripStager = StageCodeStripAsync;
         }
         looksSection.OpenInLibrary = librarySection.Open;
         librarySection.Load(library.Current);
@@ -460,7 +498,7 @@ public partial class App : Application
         var missingSection = new MissingSectionViewModel(librarySection.Open, StageRestoreAsync, StageBulkStripAsync);
         missingSection.Load(library.Current);
         // Security scan (U1-4): the results the scan stored in the index; flagged packages open in the Library.
-        var securitySection = new SecuritySectionViewModel(librarySection.Open);
+        var securitySection = new SecuritySectionViewModel(librarySection.Open, StageCodeStripAsync);
         securitySection.Load(library.Current);
 
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.

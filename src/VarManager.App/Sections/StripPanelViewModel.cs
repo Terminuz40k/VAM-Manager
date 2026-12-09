@@ -55,13 +55,32 @@ public sealed class StripHistoryViewModel : ObservableObject
 
     public bool IsStripped => Active is not null;
 
-    /// <summary>"Stripped 04-11-2026 22:10 · 2 dependencies removed from meta.json".</summary>
-    public string? StrippedText => Active is null
-        ? null
-        : $"Stripped {Active.StrippedAt.LocalDateTime:g} · {(Active.Dependencies.Count == 1 ? "1 dependency" : $"{Active.Dependencies.Count:N0} dependencies")} removed from meta.json";
+    /// <summary>
+    /// "Stripped 04-11-2026 22:10 · 2 dependencies removed from meta.json", or with flagged code
+    /// (U1-5) "… · 3 plugin files removed".
+    /// </summary>
+    public string? StrippedText
+    {
+        get
+        {
+            if (Active is null)
+                return null;
+            var parts = new List<string> { $"Stripped {Active.StrippedAt.LocalDateTime:g}" };
+            if (Active.Dependencies.Count > 0 || RemovedCode.Count == 0)
+                parts.Add($"{(Active.Dependencies.Count == 1 ? "1 dependency" : $"{Active.Dependencies.Count:N0} dependencies")} removed from meta.json");
+            if (RemovedCode.Count > 0)
+                parts.Add($"{(RemovedCode.Count == 1 ? "1 plugin file" : $"{RemovedCode.Count:N0} plugin files")} removed (flagged code)");
+            return string.Join(" · ", parts);
+        }
+    }
 
     /// <summary>Each removed dependency, with the meta.json block in its tooltip.</summary>
     public IReadOnlyList<StrippedDependency> Removed => Active?.Dependencies ?? [];
+
+    /// <summary>The plugin files Strip flagged code removed (U1-5); empty for a dependency strip.</summary>
+    public IReadOnlyList<string> RemovedCode => Active?.CodeFiles ?? [];
+
+    public bool HasRemovedCode => RemovedCode.Count > 0;
 
     /// <summary>"The archive keeps the original: Archive\Kestrel\Kestrel.Hana.1.var".</summary>
     public string? OriginalText => Active is null ? null : $"The archive keeps the original: {Active.ArchiveCopy}";
