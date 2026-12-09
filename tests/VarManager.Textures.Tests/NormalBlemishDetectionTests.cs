@@ -14,7 +14,8 @@ namespace VarManager.Textures.Tests;
 /// DirectX convention), with bumps and pits painted at known places. The unpainted map is the
 /// control; creases, broad shape, a flat map and the island edge must not fire.
 /// </summary>
-public class NormalBlemishDetectionTests(Xunit.Abstractions.ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class NormalBlemishDetectionTests(Xunit.Abstractions.ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NormalBlemishDetectionTests>>
 {
     private const int Size = 1024;
 

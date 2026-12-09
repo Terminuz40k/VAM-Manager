@@ -84,7 +84,8 @@ internal static class RealNormals
 /// </para>
 /// With VM_REVIEW set, the sheets go to out/review/T7-2/ (or VM_REVIEW_OUT/T7-2).
 /// </summary>
-public class NormalBlemishRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class NormalBlemishRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NormalBlemishRealFileTests>>
 {
     private const int Resolution = 4096;
 
@@ -97,7 +98,7 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
 
     private static readonly string[] Tiles = ["face", "torso", "limbs"];
 
-    private static readonly Lazy<(UvMapSource Source, RegionMaskGenerator Generator)> Mesh = new(() =>
+    private static readonly ClassCache<(UvMapSource Source, RegionMaskGenerator Generator)> Mesh = new(() =>
     {
         var source = new UvMapSource(
             FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/."),
@@ -138,7 +139,7 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output)
         public required BlemishDetection DiffuseDetection { get; init; }
     }
 
-    private static readonly Dictionary<string, TileSetup> SetupCache = [];
+    private static readonly CacheDictionary<string, TileSetup> SetupCache = [];
 
     private static TileSetup Setup(string tile)
     {
