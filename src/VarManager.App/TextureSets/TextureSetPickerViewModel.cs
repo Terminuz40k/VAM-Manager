@@ -144,8 +144,9 @@ public sealed class TextureSetPickerViewModel : ObservableObject
         Items.Clear();
         foreach (var item in shown)
             Items.Add(item);
-        if (selected is not null && !Items.Contains(selected))
-            Selected = null;
+        // A list bound to Selected drops its selection while the items are replaced (T9-1: starring a
+        // set deselected the pick); put it back when the set is still shown.
+        Selected = selected is not null && Items.Contains(selected) ? selected : null;
     }
 
     private bool Matches(TextureSetItemViewModel item)

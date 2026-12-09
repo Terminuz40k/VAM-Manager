@@ -79,6 +79,20 @@
       "regions": [ [ { "group": [ "Toenails" ] } ] ]
     },
     {
+      "name": "normal_features",
+      "tiles": [ "face", "torso", "limbs" ],
+      "about": "Normal-map blemish exclusion (T7-2), added to the diffuse exclusions: shape that is all curvature on a normal map. Lid folds a little past the eye margin, the nose wings (alar crease), the philtrum and lip line, ear folds, the navel, the nail folds.",
+      "feather": 0.2,
+      "regions": [
+        [ { "near": "eye", "radius": 0.9 } ],
+        [ { "group": [ "Nostrils" ], "grow": 0.8 } ],
+        [ { "group": [ "Lips" ], "grow": 0.6 } ],
+        [ { "group": [ "Ears" ], "grow": 0.3 } ],
+        [ { "near": "navel", "radius": 1.2 } ],
+        [ { "group": [ "Fingernails", "Toenails" ], "grow": 0.3 } ]
+      ]
+    },
+    {
       "name": "genital_mucosa",
       "tiles": [ "genitals" ],
       "about": "Tone stats exclusion: inner genital surfaces.",

@@ -1,0 +1,245 @@
+using System.IO;
+using System.ComponentModel;
+using System.Windows.Media;
+using VarManager.App.Shell;
+using VarManager.App.TextureSets;
+using VarManager.Core.TextureSets;
+using VarManager.Core.User;
+using VarManager.Textures.Daz;
+using VarManager.Textures.Jobs;
+
+namespace VarManager.App.TextureStudio;
+
+/// <summary>
+/// Where the Texture Studio's jobs write and cache (T9-1): all in app data. Outputs go under the
+/// staging folder (<see cref="TextureOutputRoots"/>, texture rule 2); caches are rebuildable.
+/// </summary>
+public sealed class TextureStudioPaths
+{
+    /// <summary>The studio's folder inside the staging folder.</summary>
+    public const string StudioFolderName = "studio";
+
+    /// <summary>The cache folder's name inside VarManagerData (UV maps, masks, correspondences; safe to delete).</summary>
+    public const string CacheFolderName = "TextureCache";
+
+    public TextureStudioPaths(TextureOutputRoots roots, string cacheFolder)
+    {
+        Roots = roots;
+        CacheFolder = Path.GetFullPath(cacheFolder);
+    }
+
+    /// <summary>The paths for a VarManagerData folder.</summary>
+    public static TextureStudioPaths ForDataFolder(string dataDirectory) =>
+        new(TextureOutputRoots.ForDataFolder(dataDirectory), Path.Combine(dataDirectory, CacheFolderName));
+
+    public TextureOutputRoots Roots { get; }
+
+    /// <summary><c>TextureStaging\studio</c>: each tab's jobs write into a subfolder named after the tab.</summary>
+    public string StudioFolder => Path.Combine(Roots.Staging, StudioFolderName);
+
+    /// <summary>Where Save puts job files: <c>TextureStaging\studio\jobs</c>.</summary>
+    public string JobsFolder => Path.Combine(StudioFolder, "jobs");
+
+    public string CacheFolder { get; }
+}
+
+/// <summary>
+/// Where the Texture Studio does work that may read the disk (the texture set catalog, a skin folder,
+/// the job checks, review sheets): <see cref="Background"/> runs it on the thread pool so the UI never
+/// waits; <see cref="Inline"/> runs it at once, for tests that step through the screen.
+/// </summary>
+public class StudioWork
+{
+    public static readonly StudioWork Background = new();
+
+    public static readonly StudioWork Inline = new InlineWork();
+
+    public virtual Task<T> Run<T>(Func<T> work) => Task.Run(work);
+
+    private sealed class InlineWork : StudioWork
+    {
+        public override Task<T> Run<T>(Func<T> work)
+        {
+            try
+            {
+                return Task.FromResult(work());
+            }
+            catch (Exception e)
+            {
+                return Task.FromException<T>(e);
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The Texture Studio screen (T9-1, docs/phase2/SPEC.md): a look picker, a body set picker (favorites
+/// first, from the T8-1 texture set index) and the tabs Body swap, Cleanup, Brows and Convert. Each tab
+/// builds a job.json from the pickers and its options; the jobs are the Phase 2 job types, so the UI
+/// only builds job files (SPEC 2). Running them with progress and history is T9-4.
+/// </summary>
+public sealed class TextureStudioSectionViewModel : SectionViewModel
+{
+    public const string SectionKey = "texture-studio";
+
+    private readonly Func<IReadOnlyList<TextureSetEntry>> _buildCatalog;
+    private IReadOnlyList<TextureSetEntry> _sets = [];
+    private bool _stale = true;
+    private DazLibraryScan? _dazScan;
+    private StudioTabViewModel _selectedTab;
+    private int _loadVersion;
+    private bool _isLoading;
+
+    /// <param name="buildCatalog">The texture sets now (<see cref="TextureSetCatalog.Build"/> over the index and your own content).</param>
+    /// <param name="pickFolder">Opens a folder dialog (Convert's skin folder); null in tests.</param>
+    /// <param name="work">Where disk work runs; <see cref="StudioWork.Background"/> when null.</param>
+    public TextureStudioSectionViewModel(
+        Func<IReadOnlyList<TextureSetEntry>> buildCatalog,
+        UserStore user,
+        Func<TextureSetEntry, CancellationToken, Task<ImageSource?>> loadThumbnail,
+        TextureStudioPaths paths,
+        Func<string?, string?>? pickFolder = null,
+        StudioWork? work = null)
+        : base(SectionKey, "Texture Studio", "")
+    {
+        _buildCatalog = buildCatalog;
+        Work = work ?? StudioWork.Background;
+        Paths = paths;
+        // A look is the character whose face is kept: a preset or a scene's Person. A body set can be any set.
+        Looks = new TextureSetPickerViewModel(() => _sets.Where(s => s.Kind != TextureSetKind.Folder).ToList(), user, loadThumbnail);
+        BodySets = new TextureSetPickerViewModel(() => _sets, user, loadThumbnail);
+        Looks.PropertyChanged += OnPickerChanged;
+        BodySets.PropertyChanged += OnPickerChanged;
+
+        BodySwap = new BodySwapTabViewModel(this);
+        Cleanup = new CleanupTabViewModel(this);
+        Brows = new BrowsTabViewModel(this);
+        Convert = new ConvertTabViewModel(this, pickFolder);
+        Tabs = [BodySwap, Cleanup, Brows, Convert];
+        _selectedTab = BodySwap;
+        RefreshTabs();
+    }
+
+    public TextureStudioPaths Paths { get; }
+
+    /// <summary>Runs the catalog build and the tabs' disk work off the UI thread.</summary>
+    public StudioWork Work { get; }
+
+    /// <summary>True while the texture sets are being built.</summary>
+    public bool IsLoading
+    {
+        get => _isLoading;
+        private set => SetProperty(ref _isLoading, value);
+    }
+
+    /// <summary>The look to work on: presets and scenes with skin textures.</summary>
+    public TextureSetPickerViewModel Looks { get; }
+
+    /// <summary>The set to take the body from (Body swap): every texture set, favorites first.</summary>
+    public TextureSetPickerViewModel BodySets { get; }
+
+    public TextureSetEntry? Look => Looks.Selected?.Entry;
+
+    public TextureSetEntry? BodySet => BodySets.Selected?.Entry;
+
+    public BodySwapTabViewModel BodySwap { get; }
+
+    public CleanupTabViewModel Cleanup { get; }
+
+    public BrowsTabViewModel Brows { get; }
+
+    public ConvertTabViewModel Convert { get; }
+
+    public IReadOnlyList<StudioTabViewModel> Tabs { get; }
+
+    public StudioTabViewModel SelectedTab
+    {
+        get => _selectedTab;
+        set
+        {
+            if (value is not null && SetProperty(ref _selectedTab, value))
+            {
+                OnPropertyChanged(nameof(ShowsBodySet));
+                OnPropertyChanged(nameof(ShowsPickers));
+                value.Refresh();
+            }
+        }
+    }
+
+    /// <summary>The body set picker matters only to Body swap.</summary>
+    public bool ShowsBodySet => _selectedTab == BodySwap;
+
+    /// <summary>Convert reads a folder of DAZ skin files, not the library's sets.</summary>
+    public bool ShowsPickers => _selectedTab != Convert;
+
+    /// <summary>What the last DAZ library scan found (Settings runs it); null before the first scan ends.</summary>
+    public DazLibraryScan? DazScan => _dazScan;
+
+    /// <summary>Takes a new DAZ scan (from Settings) and rebuilds the tabs' jobs.</summary>
+    public void SetDazScan(DazLibraryScan? scan)
+    {
+        _dazScan = scan;
+        OnPropertyChanged(nameof(DazScan));
+        Convert.OnDazScanChanged();
+        RefreshTabs();
+    }
+
+    /// <summary>The library changed (a refresh): the sets are built again the next time the screen shows.</summary>
+    public void Invalidate()
+    {
+        _stale = true;
+        if (IsSelected)
+            _ = ReloadAsync();
+    }
+
+    public override void OnActivated()
+    {
+        if (_stale)
+            _ = ReloadAsync();
+        else
+            RefreshTabs();
+    }
+
+    /// <summary>
+    /// Builds the texture sets again off the UI thread (<see cref="Work"/>), then reloads both pickers,
+    /// keeping their selections. A reload started later wins over one still running.
+    /// </summary>
+    public async Task ReloadAsync()
+    {
+        _stale = false;
+        var version = ++_loadVersion;
+        IsLoading = true;
+        IReadOnlyList<TextureSetEntry> sets;
+        try
+        {
+            sets = await Work.Run(_buildCatalog);
+        }
+        catch
+        {
+            _stale = true;
+            throw;
+        }
+        finally
+        {
+            if (version == _loadVersion)
+                IsLoading = false;
+        }
+        if (version != _loadVersion)
+            return;
+        _sets = sets;
+        Looks.Reload();
+        BodySets.Reload();
+        RefreshTabs();
+    }
+
+    private void OnPickerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(TextureSetPickerViewModel.Selected))
+            return;
+        OnPropertyChanged(sender == Looks ? nameof(Look) : nameof(BodySet));
+        RefreshTabs();
+    }
+
+    /// <summary>Only the tab on screen is built again; another is when it is selected (<see cref="SelectedTab"/>).</summary>
+    private void RefreshTabs() => _selectedTab.Refresh();
+}

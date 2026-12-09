@@ -9,6 +9,7 @@ using VarManager.Core.Index;
 using VarManager.Core.Security;
 using VarManager.Core.Settings;
 using VarManager.Core.Shared;
+using VarManager.Core.Sorting;
 using VarManager.Core.Strip;
 using VarManager.Core.User;
 
@@ -149,6 +150,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             OnPropertyChanged(nameof(DeleteButtonText));
             OnPropertyChanged(nameof(KeepButtonText));
             OnPropertyChanged(nameof(StripCodeButtonText));
+            OnPropertyChanged(nameof(SortButtonText));
             OnPropertyChanged(nameof(HideButtonText));
             OnPropertyChanged(nameof(MoveBackButtonText));
             OnPropertyChanged(nameof(SelectedCreator));
@@ -567,9 +569,13 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 row.IsDisabled = !row.IsInstalled && _user.Disabled(row.Record.FullName) is not null;
                 row.BundleAccepted = _user.BundleAccepted(id);
                 row.IsHidden = _user.IsHidden(id);
+                // D16-1: a reclassification shows at once; the files move only on the next sort.
+                row.Type = TypeOf(row.Record, row.Look);
                 ApplyNote(row);
             }
         }
+        if (Detail is PackageDetailViewModel { Row: { } shownRow } && shownRow.Record.PackageId is { } shownId && changed.Contains(shownId))
+            UpdateSortText(shownRow);
         // D16-2: an open note editor that has no unsaved text shows the note as it is now.
         if (Detail is PackageDetailViewModel { NoteEditor: { } paneNote })
             paneNote.Refresh();
@@ -742,6 +748,124 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     public Task StripCodeSelectedAsync() =>
         CanStripCode ? StageRecordsAsync(CodeStripStager!, CodeStrippable.Select(r => r.Record).ToList()) : Task.CompletedTask;
+
+    /// <summary>
+    /// Stages Sort into folders (D16-1) for the given packages under the given Pending group, and says
+    /// what happened. Set by the app.
+    /// </summary>
+    public Func<IReadOnlyList<IndexRecord>, string, Task<string>>? SortStager
+    {
+        get => _sortStager;
+        set
+        {
+            _sortStager = value;
+            OnPropertyChanged(nameof(CanSortIntoFolders));
+        }
+    }
+
+    private Func<IReadOnlyList<IndexRecord>, string, Task<string>>? _sortStager;
+
+    /// <summary>Where a sort would put one package, for the detail pane (D16-1). Set by the app.</summary>
+    public Func<IndexRecord, SortPreview>? SortPreviewer { get; set; }
+
+    /// <summary>Sort into folders is offered: the app set a stager.</summary>
+    public bool CanSortIntoFolders => _sortStager is not null;
+
+    private ICommand? _sortCommand;
+    private ICommand? _sortFolderCommand;
+    private ICommand? _setTypeCommand;
+
+    /// <summary>D16-1: stages moving the selected installed and archived packages into their type and creator folders.</summary>
+    public ICommand SortCommand => _sortCommand ??= new RelayCommand(() => _ = SortSelectedAsync(), () => CanSortSelection);
+
+    /// <summary>D16-1: stages sorting every package in the folder chosen in the folder view.</summary>
+    public ICommand SortFolderCommand => _sortFolderCommand ??= new RelayCommand(() => _ = SortFolderAsync(), () => CanSortFolder);
+
+    /// <summary>D16-1: reclassifies the selection; the parameter is a type id, or null to let the rule decide. Moves nothing.</summary>
+    public ICommand SetTypeCommand => _setTypeCommand ??= new RelayCommand(p => SetType(p as string), _ => CanMark);
+
+    private IEnumerable<PackageRowViewModel> Sortable =>
+        Selection.SelectedItems.Where(r => r.Record.Location is PackageLocation.AddonPackages or PackageLocation.Archive);
+
+    public bool CanSortSelection => SortStager is not null && !_isStaging && Sortable.Any();
+
+    public bool CanSortFolder => SortStager is not null && !_isStaging && IsFolderFiltered;
+
+    /// <summary>"Sort into folders" or "Sort 3 into folders".</summary>
+    public string SortButtonText
+    {
+        get
+        {
+            var n = Sortable.Count();
+            return n <= 1 ? "Sort into folders" : $"Sort {n:N0} into folders";
+        }
+    }
+
+    /// <summary>"Sort this folder (12)": the packages in the folder chosen in the folder view.</summary>
+    public string SortFolderText => IsFolderFiltered ? $"Sort folder {SelectedFolderLabel} into folders" : "Sort folder into folders";
+
+    private string SelectedFolderLabel => string.IsNullOrEmpty(_state.SelectedFolder) ? "AddonPackages" : _state.SelectedFolder!;
+
+    /// <summary>The types to reclassify to, then "Detect automatically".</summary>
+    public IReadOnlyList<MenuCommandItem> TypeChoices =>
+        _typeChoices ??= PackageTypes.Current.Types.Select(t => new MenuCommandItem(t.Label, SetTypeCommand, t.Id))
+            .Append(new MenuCommandItem("Detect automatically", SetTypeCommand, null))
+            .ToList();
+
+    private IReadOnlyList<MenuCommandItem>? _typeChoices;
+
+    public Task SortSelectedAsync()
+    {
+        if (!CanSortSelection)
+            return Task.CompletedTask;
+        var records = Sortable.Select(r => r.Record).ToList();
+        return StageRecordsAsync(r => SortStager!(r, $"Sort into folders · {Plural(records.Count, "selected package")}"), records);
+    }
+
+    public Task SortFolderAsync()
+    {
+        if (!CanSortFolder)
+            return Task.CompletedTask;
+        var records = _all.Where(InSelectedFolder).Select(r => r.Record).ToList();
+        var label = $"Sort into folders · folder {SelectedFolderLabel}";
+        return StageRecordsAsync(r => SortStager!(r, label), records);
+    }
+
+    private static string Plural(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n:N0} {noun}s";
+
+    private void SetType(string? typeId)
+    {
+        if (CanMark)
+            Mark(ids => _user!.SetSortType(ids, typeId));
+    }
+
+    /// <summary>The type of a record: the rule's, with the user's look choice and type choice.</summary>
+    private PackageTypeInfo TypeOf(IndexRecord record, LookVerdict? look) =>
+        PackageTypeInfo.Of(record, look?.IsLook == true, _user?.SortType(record.PackageId));
+
+    /// <summary>Works out where a sort would put the package shown in the detail pane.</summary>
+    private void UpdateSortText(PackageRowViewModel row)
+    {
+        if (SortPreviewer is not { } preview)
+            return;
+        SortPreview where;
+        try
+        {
+            where = preview(row.Record);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            row.SortText = null;
+            return;
+        }
+        row.SortText = where switch
+        {
+            { Folder: null } => $"Not sorted: {where.Reason}",
+            { InPlace: true } => $"Already sorted, in {where.Folder}",
+            { Reason: { } conflict } => $"Sort would put it in {where.Folder}, but {conflict}",
+            _ => $"Sort puts it in {where.Folder}",
+        };
+    }
 
     /// <summary>What an installed look bundles and where the originals are, for its detail pane (D14-7). Set by the app.</summary>
     public Func<IndexRecord, Task<VarManager.Core.Debloat.BundleReport>>? Bundles { get; set; }
@@ -1332,6 +1456,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 return;
             _state.FolderView = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SortFolderText));
             ApplyFilter();
         }
     }
@@ -1555,6 +1680,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 if (_user is not null)
                     row.IsDisabled = !row.IsInstalled && _user.Disabled(record.FullName) is not null;
                 row.IsHidden = _user?.IsHidden(record.PackageId) ?? false;
+                row.Type = TypeOf(record, look);
                 ApplyNote(row);
                 _all.Add(row);
             }
@@ -1635,6 +1761,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (Selection.Count == 1 && Detail is PackageDetailViewModel shown && shown.Row == Selection.SelectedItems[0])
             return;
         var leaving = (Detail as PackageDetailViewModel)?.NoteEditor;
+        if (Selection.Count == 1)
+            UpdateSortText(Selection.SelectedItems[0]);
         Detail = Selection.Count switch
         {
             0 => null,
@@ -1865,6 +1993,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         {
             _state.SelectedFolder = null;
             OnPropertyChanged(nameof(SelectedFolder));
+            OnPropertyChanged(nameof(SortFolderText));
         }
         var selected = _state.SelectedFolder is null ? all : nodes[_state.SelectedFolder];
         selected.MarkSelected();
@@ -1888,6 +2017,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return;
         _state.SelectedFolder = node.Path;
         OnPropertyChanged(nameof(SelectedFolder));
+        OnPropertyChanged(nameof(SortFolderText));
         ApplyFilter();
     }
 

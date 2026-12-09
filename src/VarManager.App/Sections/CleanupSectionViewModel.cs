@@ -203,6 +203,45 @@ public sealed class CleanupSectionViewModel : SectionViewModel
 
     public bool HasNotice => _notice is not null;
 
+    private Func<Task<string>>? _sortLibrary;
+    private ICommand? _sortLibraryCommand;
+
+    /// <summary>
+    /// D16-1: stages sorting the whole library into folders (installed packages into
+    /// AddonPackages\Type\Creator, archived ones into Archive\Creator) and says what happened. Set by the app.
+    /// </summary>
+    public Func<Task<string>>? SortLibraryStager
+    {
+        get => _sortLibrary;
+        set
+        {
+            _sortLibrary = value;
+            OnPropertyChanged(nameof(CanSortLibrary));
+        }
+    }
+
+    /// <summary>Sort into folders is offered here.</summary>
+    public bool CanSortLibrary => _sortLibrary is not null;
+
+    public ICommand SortLibraryCommand => _sortLibraryCommand ??= new RelayCommand(() => _ = SortLibraryAsync(), () => _sortLibrary is not null && !_isStaging);
+
+    public async Task SortLibraryAsync()
+    {
+        if (_sortLibrary is null || _isStaging)
+            return;
+        _isStaging = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            Notice = await _sortLibrary();
+        }
+        finally
+        {
+            _isStaging = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
     /// <summary>Something the lists depend on changed: work them out again now if shown, else when next opened.</summary>
     public void Invalidate()
     {

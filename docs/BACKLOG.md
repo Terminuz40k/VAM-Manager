@@ -1179,13 +1179,15 @@ User decision: sorting only runs when the user starts it. The AddonPackages root
 Type comes from what the app already detects: Looks, Hair, Clothing, Morphs, Textures, Scenes, Plugins, Other. A package holding several types gets one by a documented priority rule. The user can reclassify any package from the detail pane or context menu, singly or for a selection; the choice is stored in `user.json` keyed by `Creator.Package` (like the look override). Creator folders match existing ones case-insensitively. VaM scans AddonPackages recursively and references don't include folders, so moving doesn't break references.
 
 Acceptance criteria:
-- [ ] Started only by the user: for a selection, a folder, or the whole library
-- [ ] Staged through Pending, with a dry run listing every move as from → to; blocked while VaM runs
-- [ ] Never overwrites: a same-named file at the destination is reported as a conflict
-- [ ] Reclassify changes the type shown in the app at once; the files move only on the next sort
-- [ ] The detail pane shows the detected type, any override, and where a sort would put the package
-- [ ] The type list and priority rule are a data file, unit-tested on fixtures
-- [ ] Tags, favorites, ratings and notes stay attached after the move
+- [x] Started only by the user: for a selection, a folder, or the whole library
+- [x] Staged through Pending, with a dry run listing every move as from → to; blocked while VaM runs
+- [x] Never overwrites: a same-named file at the destination is reported as a conflict
+- [x] Reclassify changes the type shown in the app at once; the files move only on the next sort
+- [x] The detail pane shows the detected type, any override, and where a sort would put the package
+- [x] The type list and priority rule are a data file, unit-tested on fixtures
+- [x] Tags, favorites, ratings and notes stay attached after the move
+
+Built (D16-1): the types and their priority are in `src/VarManager.Core/Sorting/PackageTypes.json`: a package gets the first type whose facts hold, in the order Looks, Scenes, Plugins, Hair, Clothing, Morphs, Textures, Other (a look bundles everything else; a scene often bundles plugins and assets; hair and clothing often bring their own morphs and textures). Looks uses the Looks verdict with the user's look choice; Plugins uses the security scan's code files. Started from the Library's right-click menu (**Sort into folders** for the selection, **Sort folder … into folders** for the folder chosen in the folder view), the detail pane, and Cleanup (**Sort whole library into folders**). Each move is one `Sort` entry with a `move` step, grouped on the Pending screen by what was sorted. Type and creator folders that exist are used whatever their case. A selection sorts the file each row shows (the installed one, else the archive copy); the whole library sorts every installed and archived file. Left where they are: re-uploads in `_reuploads`, archive copies a strip log points at (a stripped package is deleted against that path, D11-3), files in the inbox or the Keep folder, and files whose name isn't `Creator.Package.Version.var`. **Set type** stores the choice as `sortType` (a type id) per package in `user.json`, left out when there is none, so no schema change; an id this version doesn't know is kept but not used. The file safety layer now lets a `.var` be renamed into another folder of the same archive (same drive, same file name, never into or out of `_reuploads`); every other move in the archive stays blocked. Undo (D18-1) moves a sort back the same way: inside AddonPackages, or inside the archive under the same rules, so the archive keeps one copy. Going back to 0.9.7 ignores `sortType` and keeps it when it saves; 0.9.6 and older drop it when they save `user.json`.
 
 #### D16-2 Notes on packages
 
@@ -1258,10 +1260,12 @@ Acceptance criteria:
 One button that reverses what an Apply changed, using the action log and the archive copies. Undo is itself staged as a Pending group with a dry run. The Log screen offers Undo for each earlier Apply too, newest first.
 
 Acceptance criteria:
-- [ ] Moves are moved back, archived packages restored, repacked packages restored from their archive original, files in To be deleted moved back
-- [ ] An entry whose file changed since the Apply is skipped and reported, never forced
-- [ ] Undo is offered only for steps that can be reversed; the rest are listed as such
-- [ ] Tags, notes and overrides aren't touched
+- [x] Moves are moved back, archived packages restored, repacked packages restored from their archive original, files in To be deleted moved back
+- [x] An entry whose file changed since the Apply is skipped and reported, never forced
+- [x] Undo is offered only for steps that can be reversed; the rest are listed as such
+- [x] Tags, notes and overrides aren't touched
+
+Built (D18-1): **Undo this Apply** under the results on Pending, and on the Log screen an Applies list (newest first) with a preview of the chosen one's undo (undone, can't be undone, changed since) plus **Undo this Apply** and **Undo last Apply**. The undo is staged as one Pending group ("Undo Apply of …"), with the usual dry run, VaM check and action log. Action log lines gain optional `applyId`, `entryId`, `entryAction`, `entryTitle`, `archiveCopy` and `modifiedUtc`; pending steps gain optional `expectedSha256` (Apply skips the entry when the file's SHA-256 no longer matches). No schema bump. Reversals: a move is moved back (out of the archive it is copied back, the archive keeps it), except a move into AddonPackages from anywhere but To be deleted or Keep (an inbox import or switch), which would take a package out of AddonPackages and is listed as not reversible, holding back its whole entry; a delete against the archive is reversed by copying the archive copy back; a copy out of the archive (Restore, Keep) is deleted against that archive copy; a repack gets its archive original back (RestoreOriginal, so the strip log marks it restored); an extracted file goes to the Recycle Bin. Not reversible, listed: the Recycle Bin, copies into the archive, a restore of an original, a deleted stripped package (its archive copy is the original: use Restore). Every file is checked against the log (size, modified time when logged, SHA-256), nothing is overwritten, and one changed file holds back its whole entry. Lines written by 0.9.7 and earlier have no Apply id: they are grouped by time (a gap over 5 minutes or a dry run starts a new group; the Log says this may include more than one Apply), checked without the modified time, and older lines that are part of a change of several steps (a path taken away and filled again, as in an inbox switch) are listed as not reversible. An older repack line finds its archive original through the strip log, else the one archive copy of that version; with several (re-uploads) it isn't undone. The undo group name carries the Apply id, so two Applies in the same second can both be staged.
 
 #### D18-2 Duplicate morphs and startup load report
 

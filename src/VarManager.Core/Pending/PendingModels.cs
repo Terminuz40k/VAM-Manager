@@ -45,6 +45,13 @@ public sealed record PendingStep
     /// <summary>For <see cref="PendingStepKind.Extract"/>: the file inside the package, as "Custom/Atom/...".</summary>
     public string? Entry { get; init; }
 
+    /// <summary>
+    /// When set (an undo, D18-1), Apply skips the entry unless the source still has this SHA-256: the
+    /// file the earlier Apply left, never a later one. Left out of pending.json when null.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedSha256 { get; init; }
+
     public long? SourceSize { get; init; }
 
     public DateTime? SourceModifiedUtc { get; init; }
@@ -70,6 +77,9 @@ public sealed record PendingStep
     /// <summary>True when the step takes the source away (it is gone from its place afterwards).</summary>
     public bool RemovesSource => Kind is PendingStepKind.Move or PendingStepKind.Delete or PendingStepKind.Recycle;
 }
+
+/// <summary>One entry to add with <see cref="PendingQueue.StageMany"/>: the arguments of <see cref="PendingQueue.Stage"/>.</summary>
+public sealed record PendingStaging(string Action, string Title, IReadOnlyList<PendingStep> Steps, IReadOnlyList<string>? Warnings = null, string? Group = null);
 
 /// <summary>
 /// One user-facing change, for example "Archive Kestrel.Hana.3": a group name for the Pending
@@ -142,6 +152,9 @@ public sealed record QueueRunReport(
     bool BlockedByVam = false,
     bool Cancelled = false)
 {
+    /// <summary>The id the run's action log lines carry (D18-1), so the Apply can be undone.</summary>
+    public Guid ApplyId { get; init; }
+
     public int Copies => Count(FileOpKind.Copy) + Count(FileOpKind.Move);
 
     public int DeletionsBackedByArchive => Count(FileOpKind.Delete);

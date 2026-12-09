@@ -90,6 +90,50 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         HasOwnNote = Note is not null && versionOnly;
     }
 
+    private VarManager.Core.Sorting.PackageTypeInfo? _type;
+    private string? _sortText;
+
+    /// <summary>The package's type for Sort into folders (D16-1): detected, or the user's choice; null when not known.</summary>
+    public VarManager.Core.Sorting.PackageTypeInfo? Type
+    {
+        get => _type;
+        set
+        {
+            if (!SetProperty(ref _type, value))
+                return;
+            OnPropertyChanged(nameof(TypeText));
+            OnPropertyChanged(nameof(TypeDetail));
+            OnPropertyChanged(nameof(HasType));
+        }
+    }
+
+    public bool HasType => _type is not null;
+
+    /// <summary>"Hair", for the list.</summary>
+    public string TypeText => _type?.Type.Label ?? "";
+
+    /// <summary>"Hair (detected)" or "Clothing (your choice; detected: Hair)", for the detail pane.</summary>
+    public string TypeDetail => _type switch
+    {
+        null => "",
+        { Chosen: { } chosen } t when !ReferenceEquals(chosen, t.Detected) => $"{chosen.Label} (your choice; detected: {t.Detected.Label})",
+        { Chosen: { } chosen } => $"{chosen.Label} (your choice, same as detected)",
+        { } t => $"{t.Detected.Label} (detected)",
+    };
+
+    /// <summary>Where Sort into folders would put the file: "Sort puts it in AddonPackages\Hair\Kestrel"; null when not worked out.</summary>
+    public string? SortText
+    {
+        get => _sortText;
+        set
+        {
+            if (SetProperty(ref _sortText, value))
+                OnPropertyChanged(nameof(HasSortText));
+        }
+    }
+
+    public bool HasSortText => _sortText is not null;
+
     public IndexRecord Record { get; }
 
     public string Path => Record.Path;
