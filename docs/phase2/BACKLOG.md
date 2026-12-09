@@ -375,7 +375,7 @@ Acceptance criteria:
 DoG candidates on L and a*, exclusions, candidate list output (SPEC 8.2).
 
 Acceptance criteria:
-- Candidate sheet on samples; false positives on features under 10% after exclusions
+- [x] Candidate sheet on samples; false positives on features under 10% after exclusions
 
 ### T7-2 Normal blemish detection
 
