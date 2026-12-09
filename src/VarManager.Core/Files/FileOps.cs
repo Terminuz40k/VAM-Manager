@@ -310,24 +310,8 @@ public sealed class FileOps : IFileOps
         return !string.IsNullOrEmpty(archive) && PathRules.IsSameOrInside(path, archive);
     }
 
-    /// <summary>
-    /// Sort into folders (D16-1) inside the archive: a whole .var renamed into another folder of the
-    /// same archive, on the same drive, so its bytes never change and it never leaves the archive.
-    /// Re-uploads stay in _reuploads, and nothing moves into it.
-    /// </summary>
-    private bool IsArchiveSort(string src, string dst) =>
-        IsInArchive(dst)
-        && PathRules.SameVolume(src, dst)
-        && string.Equals(Path.GetExtension(src), ".var", StringComparison.OrdinalIgnoreCase)
-        && string.Equals(Path.GetFileName(src), Path.GetFileName(dst), StringComparison.Ordinal)
-        && !InReuploads(src) && !InReuploads(dst);
-
-    private bool InReuploads(string path)
-    {
-        var relative = Path.GetRelativePath(Path.GetFullPath(_locations().ArchiveRoot!), path);
-        return relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            .Any(s => string.Equals(s, Index.IndexRecord.ReuploadsFolder, StringComparison.OrdinalIgnoreCase));
-    }
+    /// <summary>Sort into folders (D16-1) inside the archive, or its undo: see <see cref="PathRules.IsArchiveSortMove"/>.</summary>
+    private bool IsArchiveSort(string src, string dst) => PathRules.IsArchiveSortMove(src, dst, _locations().ArchiveRoot);
 
     private string? BlockedByVam(FileOpOptions options, params string[] paths)
     {

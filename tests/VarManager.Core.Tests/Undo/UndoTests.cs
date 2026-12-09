@@ -90,6 +90,68 @@ public class UndoTests : IDisposable
     }
 
     [Fact]
+    public void An_archive_sort_move_is_moved_back_leaving_one_copy()
+    {
+        var original = Write(Path.Combine(_archive, "misc"), "Kestrel.Hana.1.var", "hana");
+        var sorted = Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var");
+        Applied(("Sort", "Sort Kestrel.Hana.1", [PendingStep.Move(original, sorted)]));
+        Assert.False(File.Exists(original));
+
+        var plan = UndoLast();
+
+        Assert.Empty(plan.NotReversible);
+        var step = Assert.Single(Assert.Single(plan.Entries).Steps);
+        Assert.Equal(PendingStepKind.Move, step.Kind);
+        StageAndApply(plan);
+        Assert.Equal("hana", File.ReadAllText(original));
+        Assert.False(File.Exists(sorted));
+        Assert.Equal([original], Directory.GetFiles(_archive, "*.var", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void An_AddonPackages_sort_move_is_moved_back()
+    {
+        var original = Write(_addon, "Kestrel.Bob.1.var", "bob");
+        var sorted = Path.Combine(_addon, "Hair", "Kestrel", "Kestrel.Bob.1.var");
+        Applied(("Sort", "Sort Kestrel.Bob.1", [PendingStep.Move(original, sorted)]));
+
+        var plan = UndoLast();
+
+        Assert.Empty(plan.NotReversible);
+        Assert.Equal(PendingStepKind.Move, Assert.Single(Assert.Single(plan.Entries).Steps).Kind);
+        StageAndApply(plan);
+        Assert.Equal("bob", File.ReadAllText(original));
+        Assert.False(File.Exists(sorted));
+    }
+
+    [Theory]
+    [InlineData("into reuploads")]
+    [InlineData("other name")]
+    [InlineData("case changed")]
+    [InlineData("not a package")]
+    public void A_move_inside_the_archive_that_breaks_the_sort_rules_is_not_reversed(string kind)
+    {
+        // Such a move never passes the file safety layer; a log line for one is not undone, neither by a
+        // move nor by a copy that would leave two copies in the archive.
+        var (source, moved) = kind switch
+        {
+            "into reuploads" => (Path.Combine(_archive, "Kestrel", "_reuploads", "2026-01-02", "Kestrel.Hana.1.var"), Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var")),
+            "other name" => (Path.Combine(_archive, "misc", "Kestrel.Hana.2.var"), Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var")),
+            "case changed" => (Path.Combine(_archive, "misc", "kestrel.hana.1.var"), Path.Combine(_archive, "Kestrel", "Kestrel.Hana.1.var")),
+            _ => (Path.Combine(_archive, "misc", "notes.txt"), Path.Combine(_archive, "Kestrel", "notes.txt")),
+        };
+        Write(Path.GetDirectoryName(moved)!, Path.GetFileName(moved), "hana");
+        _log.Append(Legacy(DateTimeOffset.Now, FileOpKind.Move, source, moved, "hana") with { ModifiedUtc = File.GetLastWriteTimeUtc(moved) });
+        var archiveBefore = Snapshot(_archive);
+
+        var plan = UndoLast();
+
+        Assert.Empty(plan.Entries);
+        Assert.Contains("append-only", Assert.Single(plan.NotReversible).Text);
+        Assert.Equal(archiveBefore, Snapshot(_archive));
+    }
+
+    [Fact]
     public void An_archived_package_is_restored_to_its_folder_and_the_archive_is_untouched()
     {
         var file = Write(Path.Combine(_addon, "Looks"), "Kestrel.Hana.1.var", "hana");

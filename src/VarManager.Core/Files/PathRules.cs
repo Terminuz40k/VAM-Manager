@@ -13,4 +13,26 @@ public static class PathRules
 
     public static bool SameVolume(string a, string b) =>
         string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The one move allowed inside the archive (D16-1, user decision): a whole .var renamed into another
+    /// folder of the same archive, on the same drive, with its file name unchanged (case included), never
+    /// into or out of <c>_reuploads</c>. Its bytes never change and it never leaves the archive. Undo
+    /// moves it back under the same rule.
+    /// </summary>
+    public static bool IsArchiveSortMove(string source, string destination, string? archiveRoot) =>
+        !string.IsNullOrEmpty(archiveRoot)
+        && IsSameOrInside(source, archiveRoot)
+        && IsSameOrInside(destination, archiveRoot)
+        && SameVolume(source, destination)
+        && string.Equals(Path.GetExtension(source), ".var", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(Path.GetFileName(source), Path.GetFileName(destination), StringComparison.Ordinal)
+        && !InReuploads(source, archiveRoot) && !InReuploads(destination, archiveRoot);
+
+    private static bool InReuploads(string path, string archiveRoot)
+    {
+        var relative = Path.GetRelativePath(Path.GetFullPath(archiveRoot), Path.GetFullPath(path));
+        return relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(s => string.Equals(s, Index.IndexRecord.ReuploadsFolder, StringComparison.OrdinalIgnoreCase));
+    }
 }
