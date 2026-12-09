@@ -1078,7 +1078,7 @@ Acceptance criteria:
 
 ## Additions (user requests, 2026-12-08)
 
-Four buckets added after Phase 1 shipped. They don't block Phase 2. Order and timing:
+Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:
 
 | Bucket | Jira epic | When |
 | --- | --- | --- |
@@ -1086,6 +1086,7 @@ Four buckets added after Phase 1 shipped. They don't block Phase 2. Order and ti
 | D16 Library sorting and notes | VM-213 | Any time |
 | D17 Package Builder | VM-216 | After Phase 2, or alongside it when an agent is free |
 | D18 Library health and safety | VM-222 | Any time. D18-3 after D18-2; D18-5 after U1-4 and D18-2 |
+| U2 UI refresh from the Figma concept | VM-236 | Any time. U2-1 first, then one screen at a time |
 
 Not planned (user decision, 2026-12-08): profiles that switch sets of packages in and out of AddonPackages. They need either a lot of file moving or folder links, and the user has tried links and doesn't want them.
 
@@ -1297,3 +1298,101 @@ Acceptance criteria:
 - [ ] A clothing package used by 14 looks and scenes shows 14, with each one listed
 - [ ] Counts follow `.latest`, `minN` and exact references the same way as the dependency graph
 - [ ] Counts update after a refresh
+
+### U2: UI refresh from the Figma concept
+
+Improve the existing WPF screens using the Figma Make concept as a visual reference (link in Jira, VM-236). Not a port: the concept is a React app in WebView2 and none of its code is used. Take layout, hierarchy and colour ideas only, built with WPF and no third-party UI libraries.
+
+User decisions (2026-12-09):
+- **Dark only.** This replaces the "follow Windows light/dark" rule in CLAUDE.md; U2-1 updates that rule when it's built. The user may restyle later, so every colour, size, radius and font lives in one theme file.
+- **The name stays "Var Manager".** The concept's name is not used.
+- **Summary cards** on the Library screen, clickable as filters.
+
+Not taken from the concept:
+- paging: the list stays virtualized for 10,000 packages;
+- collections as labels only: Archive and Keep keep moving real files;
+- downloaded web fonts: use Segoe UI Variable and Cascadia Mono, which ship with Windows.
+
+Order: U2-1 first, then one screen at a time. The concept's sidebar is built in U1-1 and U1-2.
+
+#### U2-1 Dark theme in one theme file
+
+Switch the app to dark only, with the concept's palette:
+- charcoal backgrounds: #111315 for the window, #15171A for the sidebar, #181A1D for panels, #2B2E32 for lines;
+- light text: #F1F0EF, muted #AEB0B5;
+- one orange accent, #FA9257;
+- status colours: green for healthy, amber for needs review.
+
+All colours, spacing, corner radius and text sizes go in one resource dictionary that every screen uses; no screen writes a colour directly. Fonts: Segoe UI Variable for text, Cascadia Mono for sizes, versions and counts.
+
+Acceptance criteria:
+- [ ] The app is dark whatever the Windows setting
+- [ ] Every screen and dialog uses the theme file; a search for hex colours outside it finds none
+- [ ] Changing the accent in the theme file changes it everywhere (manual check, noted in the PR)
+- [ ] Text meets readable contrast on the dark backgrounds
+- [ ] CLAUDE.md's tech stack line says dark only, with the theme file's path
+- [ ] Screenshots of each screen before and after in the PR
+
+#### U2-2 Page headers and summary cards
+
+Each main screen gets a header: a small label, the screen title, a one-line description, and its main buttons at top right. For the Library these are Refresh and Open Inbox.
+
+The Library screen gets four summary cards under the header, each with an icon and a short caption: Total packages, Library size, Healthy, Needs review. Clicking a card filters the list. Needs review shows packages with missing dependencies, unreadable files or other flagged problems; it uses the D18-5 health check once that exists. After U2-1.
+
+Acceptance criteria:
+- [ ] Card numbers match the index and update after Refresh
+- [ ] Clicking Needs review filters the list; clicking Total packages clears the filter
+- [ ] Cards collapse to two per row on a narrow window
+- [ ] The header doesn't push the list off a 1080p screen
+
+#### U2-3 List rows, tiles and type badges
+
+Restyle list mode and grid tiles after the concept:
+- **List rows:**
+  - the thumbnail, then the package name with "creator · v3" underneath;
+  - the type as a colour-coded badge (look, texture, scene, clothing, morph, preset, other);
+  - the size in Cascadia Mono, and the location in its colour;
+  - the selected row has an orange bar on the left.
+- **Grid tiles:** the same type badge and location under the image, and an orange border on the selected tile.
+- The type colours live in the theme file.
+
+Keep everything that exists: virtualization, checkboxes and selection rules, sorting, column widths, and the status badges (archived, kept, bloat, note, preset). After U2-1.
+
+Acceptance criteria:
+- [ ] Still scrolls smoothly with 10,000 packages in both modes
+- [ ] Existing badges and checkboxes still work and still fit
+- [ ] Selection still carries over between grid and list
+
+#### U2-4 Detail pane with tabs
+
+The detail pane gets a header and tabs, so it stops growing into one long scroll:
+- At the top: a large preview with an enlarge button, then the title, "by creator" and the type badge.
+- A health line: green "All dependencies resolved", or amber with the problem.
+- Tabs:
+  - **Overview:** package id, version, size, licence, location, tags, rating, note, presets.
+  - **Dependencies,** with a count: what the package depends on, and what uses it.
+  - **Contents:** the contents summary and the bundled content.
+- The action buttons stay visible under the header.
+
+Multi-selection keeps its current summary view. After U2-1.
+
+Acceptance criteria:
+- [ ] Everything the pane shows today is reachable in one of the tabs
+- [ ] The last chosen tab is remembered
+- [ ] Clicking a dependency or used-by entry still navigates to it
+- [ ] Works in Library, Looks, Assets and Inbox
+
+#### U2-5 Status filter, Ctrl+K and drag-and-drop
+
+Small additions from the concept:
+- A Healthy / Needs review dropdown next to the search box.
+- Ctrl+K focuses search, and Ctrl+F still works. The search box shows the shortcut.
+- Dropping .var files onto the window copies them into the Inbox folder and opens the Inbox. The files go through the normal Inbox flow; nothing is installed directly.
+- Notices appear as a small toast at the bottom right. The staged notice keeps its Apply button (R1-17).
+
+After U2-1.
+
+Acceptance criteria:
+- [ ] The status filter combines with search and the other filters
+- [ ] Dropping non-.var files is ignored with a short message
+- [ ] Dropping when no Inbox folder is set asks for one in Settings
