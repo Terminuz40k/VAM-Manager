@@ -327,6 +327,17 @@ As built (T4-3, job `brow-flow`, library `BrowFlow`; every value below is a job 
 
 Sliders: density, length, thickness, strength, fidelity (template ↔ measured), the two optional layers, seed.
 
+As built (T4-4, job `brow-remove` with `mode: generate`, library `BrowStrands`; every value below is a job parameter):
+
+- **One job:** generation runs after the removal of 9.2 in the same job, so "remove only" (9.2) is the other mode. The flow is computed as `brow-flow` does (all its parameters apply); the strands go into the T4-2 edit mask only (the brow mask grown by 12 px × s), so every texel outside it keeps the cleaned map's bytes. Writes `<normal>_brows`; with `debug` also `<normal>_nobrow` and `face_brow_strands` (the height, 16-bit, normalized). The report gets a `strands` block: the seed, the texel size, the parameters and per brow the roots asked for, drawn and clipped, and the mean drawn and target length in mm.
+- **Roots:** variable-radius Poisson-disk sampling (dart throwing, at most 30 tries per root): a root is drawn with weight D^γ (`densityGamma` 1.2) inside the mask and `rootFeatherDensity` (0.3) × the mask's mean weight, falling to 0, in the ring of `rootFeatherPx` (4 px × s) outside it; two roots keep `poissonSpacing` (0.5) × the local mean spacing apart. Count = `density` (0.75 roots per mm²) × the brow's area on the mesh, plus the ring's share. Roots only where the flow is defined and the hair keeps clear of the edit's edge.
+- **Paths:** RK2 midpoint, `stepPx` 0.5 tile px, L ~ U(`lengthMinMm` 6, `lengthMaxMm` 10) mm through the median texel size of 9.1; per strand a constant turn U(±`angleJitter` 8°) and a bend U(±`bend` 10°) spread evenly over the length. A path stops where the flow is undefined or where its hair would come within half its width + 1.5 px of the edit's edge, and is then tapered over the length it got ("clipped" in the report).
+- **Profile:** w0 = max(`widthMm` 0.08 mm, `minWidthPx` 1 tile px), tip `tipTaper` 0.3; h = h0 · taper · r0 · sqrt(1 − (d/r)²) in texels, h0 ~ U(`heightMin` 0.8, `heightMax` 1). Flat ends at the root and the tip (no round caps).
+- **Render:** `supersample` 2 (max blend), box downsample; the downsampled coverage is kept as the hook for the diffuse strand layer (step 7, T4-5).
+- **Strength:** default 2 (`strength`), seen on the review sheets: the hairs are one texel wide at 4096 on the sample faces (texel about 0.09 mm), and at 1 they tilt the normal only about 6°. At 2 the relief reaches about 30° inside the brow and single hairs are clear in the relit zoom; 3 starts to alias. T4-6 tunes it with the user.
+- **Determinism:** one `Random` seeded with the job's seed, drawn in a fixed order (left brow, then right; roots, then per strand length, jitter, bend, height). Same job file, same bytes.
+- Checked on the five sample faces with the pseudo normal maps of the T4-2 review (the samples hold no face normal maps): review sheets in `out/review/T4-4/`.
+
 ### 9.5 Checks
 
 - The relit preview shows individual strands following the brow flow.

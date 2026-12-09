@@ -23,7 +23,7 @@ namespace VarManager.Textures.Tests;
 /// </summary>
 public class BrowRemovalReview(ITestOutputHelper output)
 {
-    private static readonly string Cache = Path.Combine(Path.GetTempPath(), "vmtex-t4-2-cache");
+    internal static readonly string Cache = Path.Combine(Path.GetTempPath(), "vmtex-t4-2-cache");
 
     public static IEnumerable<object[]> Faces()
     {
@@ -34,7 +34,7 @@ public class BrowRemovalReview(ITestOutputHelper output)
         yield return ["converted-v4", "converted/V4_*"];
     }
 
-    private sealed class Setup
+    internal sealed class Setup
     {
         public required UvMapSource Source { get; init; }
         public required RegionMaskGenerator Generator { get; init; }
@@ -46,7 +46,7 @@ public class BrowRemovalReview(ITestOutputHelper output)
 
     private static readonly Dictionary<int, Setup> Setups = [];
 
-    private static Setup For(int resolution)
+    internal static Setup For(int resolution)
     {
         lock (Setups)
         {
@@ -75,7 +75,7 @@ public class BrowRemovalReview(ITestOutputHelper output)
             .FirstOrDefault();
     }
 
-    private static string FacePath(string where)
+    internal static string FacePath(string where)
     {
         var root = Samples.Root ?? throw new Xunit.Sdk.XunitException("samples/ not found.");
         var parts = where.Split('/');

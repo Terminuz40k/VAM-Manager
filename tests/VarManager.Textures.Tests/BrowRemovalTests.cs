@@ -357,7 +357,7 @@ public class BrowRemovalTests(ITestOutputHelper output)
             var e = Assert.Throws<JobException>(() => JobRunner.Run(Job(temp, parameters), temp.Path));
             Assert.Contains(expected, e.Message);
         }
-        Refused("isn't built yet", ("mode", "generate"));
+        Refused("density", ("mode", "generate"), ("density", -1));
         Refused("not \"sideways\"", ("mode", "sideways"));
         Refused("one per image", ("roles", "diffuse"));
         Refused("isn't a role", ("roles", "diffuse,bump"));

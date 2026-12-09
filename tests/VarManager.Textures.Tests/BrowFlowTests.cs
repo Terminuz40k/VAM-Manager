@@ -486,7 +486,7 @@ public class BrowFlowTests(ITestOutputHelper output)
         }
         """;
 
-    private static (string Figure, string UvSet, string Rules, string Diffuse) FaceFiles(TempDir temp)
+    internal static (string Figure, string UvSet, string Rules, string Diffuse) FaceFiles(TempDir temp)
     {
         var (figure, uv) = SyntheticBody.Json();
         figure = figure.Replace("\"Torso\", \"Nipples\", \"Sclera\", \"Ears\"", "\"Face\", \"Lips\", \"Sclera\", \"Nostrils\"", StringComparison.Ordinal);
