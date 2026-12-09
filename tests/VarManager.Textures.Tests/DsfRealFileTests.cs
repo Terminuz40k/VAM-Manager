@@ -9,7 +9,8 @@ namespace VarManager.Textures.Tests;
 /// samples/ is absent, and fails when samples/ is there but its file is missing. Geograft kits that
 /// ship as .rar are expected extracted under samples/kits/.
 /// </summary>
-public class DsfRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class DsfRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<DsfRealFileTests>>
 {
     private const string G2FUvSets = "Genesis 2/Female/UV Sets/";
 

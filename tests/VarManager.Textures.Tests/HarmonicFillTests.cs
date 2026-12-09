@@ -6,7 +6,8 @@ using Xunit.Abstractions;
 
 namespace VarManager.Textures.Tests;
 
-public class HarmonicFillTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class HarmonicFillTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<HarmonicFillTests>>
 {
     // --- accuracy -----------------------------------------------------------------------------
 

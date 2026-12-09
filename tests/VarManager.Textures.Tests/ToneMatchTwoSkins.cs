@@ -121,7 +121,8 @@ internal sealed class TwoSampleSkinsFactAttribute : FactAttribute
 /// sigmas from the median in L or chroma (areolas and odd spots); plain means and percentiles, not
 /// the job's trimmed means. Per-texel ΔE means nothing here: A and B are different textures.
 /// </summary>
-public class ToneMatchTwoSkins(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class ToneMatchTwoSkins(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<ToneMatchTwoSkins>>
 {
     private const int Shrink = 2; // 2048, to keep the run short
     private static readonly double[] Percentiles = [0.05, 0.25, 0.50, 0.75, 0.95];
