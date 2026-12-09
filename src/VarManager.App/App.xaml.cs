@@ -393,32 +393,39 @@ public partial class App : Application
         {
             var index = library.Current;
             var root = settingsSection.Validation.ArchiveRoot;
+            var vam = settingsSection.Validation.Vam?.Root;
+            var own = ownContent.Current;
             var settings = _settings!.Strip;
             var plans = await Task.Run(() => offers.Select(offer =>
             {
-                CodeStripPlan? code = offer.Code ? codeStripper.Plan(offer.Package, index, root) : null;
+                // The same search for uses as Strip flagged code: other packages and your own files.
+                CodeStripPlan? code = offer.Code
+                    ? codeStripper.Plan(offer.Package, index, root, user.ActiveStrip(offer.Package.FullName),
+                        files => CodeStripAnalyzer.UsesElsewhere(offer.Package, index, own.WithReferences, vam, files))
+                    : null;
                 if (offer.Dependencies.Count == 0)
-                    return ((StripPlan?)null, code);
+                    return ((StripPlan?)null, code, (string?)null);
                 try
                 {
                     var graph = new DependencyGraph(index);
                     StripPlan plan;
                     using (var zip = System.IO.Compression.ZipFile.OpenRead(offer.Package.Path))
                         plan = stripper.Plan(offer.Package, StripAnalyzer.Analyze(zip, reference => graph.Resolve(reference) is null), offer.Dependencies, index, root, settings);
-                    return (code is null ? plan : CodeStripPlanner.Combine(plan, code), (CodeStripPlan?)null);
+                    if (code is null)
+                        return (plan, (CodeStripPlan?)null, (string?)null);
+                    // The code part that can't be staged is skipped, and the notice says why.
+                    var skipped = plan.CanStage && !code.CanStage ? CodeStripPlanner.SkippedCode(code) : null;
+                    return (CodeStripPlanner.Combine(plan, code), (CodeStripPlan?)null, skipped);
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
                 {
-                    return (new StripPlan(offer.Package, offer.Dependencies, null, null, false, null, [], $"The package couldn't be read: {ex.Message}"), (CodeStripPlan?)null);
+                    return (new StripPlan(offer.Package, offer.Dependencies, null, null, false, null, [], $"The package couldn't be read: {ex.Message}"), (CodeStripPlan?)null, (string?)null);
                 }
             }).ToList());
             var staged = plans.Count(p => p.Item1 is { } plan ? StripPlanner.Stage(queue, plan) : p.Item2 is { } code && CodeStripPlanner.Stage(queue, code));
             var refused = plans.Select(p => p.Item1 is { } plan ? (plan.Package, plan.CanStage, plan.Problem) : (p.Item2!.Package, p.Item2.CanStage, p.Item2.Problem))
                 .Where(p => !p.CanStage).ToList();
-            var parts = new List<string> { staged == 1 ? "Staged 1 strip to redo" : $"Staged {staged:N0} strips to redo" };
-            if (refused.Count > 0)
-                parts.Add($"{refused.Count:N0} not staged: {refused[0].Package.FullName}: {refused[0].Problem}");
-            return string.Join(" · ", parts);
+            return CodeStripPlanner.RedoNotice(staged, refused.Select(r => $"{r.Package.FullName}: {r.Problem}").ToList(), plans.Select(p => p.Item3).OfType<string>().ToList());
         }
         // Strip flagged code (U1-5): the files the security scan flagged, out of installed packages, the
         // originals archived first. Scenes and presets that load them are named: in the package, in other
@@ -429,30 +436,11 @@ public partial class App : Application
             var root = settingsSection.Validation.ArchiveRoot;
             var vam = settingsSection.Validation.Vam?.Root;
             var own = ownContent.Current;
-            IReadOnlyList<CodeUse> UsesElsewhere(IndexRecord record, IReadOnlyList<string> files)
-            {
-                var uses = CodeStripAnalyzer.UsesInOtherPackages(record, index, files).ToList();
-                if (record.PackageId is not { } id)
-                    return uses;
-                foreach (var file in own.WithReferences.Where(f => f.References.Any(r =>
-                             VarManager.Core.Shared.PackageReference.TryParse(r, out var parsed, out _) && string.Equals(parsed.PackageId, id, StringComparison.OrdinalIgnoreCase))))
-                {
-                    try
-                    {
-                        var where = string.IsNullOrEmpty(vam) ? file.Path : Path.GetRelativePath(vam, file.Path).Replace('\\', '/');
-                        uses.AddRange(CodeStripAnalyzer.UsesInText(File.ReadAllText(file.Path), id, files, where));
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        // A file that can't be read now isn't named; the strip doesn't depend on it.
-                    }
-                }
-                return uses;
-            }
             var plans = await Task.Run(() => records.Select(r =>
             {
                 var record = index.ByPath(r.Path) ?? r;
-                return codeStripper.Plan(record, index, root, user.ActiveStrip(record.FullName), files => UsesElsewhere(record, files));
+                return codeStripper.Plan(record, index, root, user.ActiveStrip(record.FullName),
+                    files => CodeStripAnalyzer.UsesElsewhere(record, index, own.WithReferences, vam, files));
             }).ToList());
             return CodeStripPlanner.Notice(plans, CodeStripPlanner.StageAll(queue, plans));
         }

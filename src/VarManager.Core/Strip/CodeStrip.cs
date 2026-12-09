@@ -171,6 +171,36 @@ public static class CodeStripAnalyzer
         return uses;
     }
 
+    /// <summary>
+    /// The uses of the removed files in your own loose scenes and presets: the own-content files that
+    /// reference <paramref name="package"/>'s id, read again for the exact paths. Named relative to
+    /// the VaM folder when it is known. A file that can't be read now is skipped.
+    /// </summary>
+    public static IReadOnlyList<CodeUse> UsesInOwnFiles(IndexRecord package, IEnumerable<OwnContent.OwnContentFile> ownFiles, string? vamRoot, IReadOnlyCollection<string> removed)
+    {
+        if (package.PackageId is not { } id || removed.Count == 0)
+            return [];
+        var uses = new List<CodeUse>();
+        foreach (var file in ownFiles.Where(f => f.References.Any(r =>
+                     PackageReference.TryParse(r, out var parsed, out _) && string.Equals(parsed.PackageId, id, StringComparison.OrdinalIgnoreCase))))
+        {
+            try
+            {
+                var where = string.IsNullOrEmpty(vamRoot) ? file.Path : Path.GetRelativePath(vamRoot, file.Path).Replace('\\', '/');
+                uses.AddRange(UsesInText(File.ReadAllText(file.Path), id, removed, where));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not readable now: not named; the strip doesn't depend on it.
+            }
+        }
+        return uses;
+    }
+
+    /// <summary>Every use outside the package: other installed packages that depend on it, and your own files.</summary>
+    public static IReadOnlyList<CodeUse> UsesElsewhere(IndexRecord package, PackageIndex index, IEnumerable<OwnContent.OwnContentFile> ownFiles, string? vamRoot, IReadOnlyCollection<string> removed) =>
+        [.. UsesInOtherPackages(package, index, removed), .. UsesInOwnFiles(package, ownFiles, vamRoot, removed)];
+
     /// <summary>The path appears as a whole path: after SELF:/ (or another ":/"), a quote, a space or the start, and not continued.</summary>
     internal static bool MentionsPath(string text, string path)
     {
@@ -334,15 +364,36 @@ public sealed class CodeStripPlanner
     /// A dependency strip that also removes the flagged code (U1-5), for redoing both on a new version
     /// as one repack: two separate repacks of the same file would conflict in the queue.
     /// </summary>
+    /// <remarks>When the code part can't be staged, the dependencies still are, with a warning saying why the code wasn't stripped.</remarks>
     public static StripPlan Combine(StripPlan dependencies, CodeStripPlan code)
     {
-        if (!dependencies.CanStage || !code.CanStage)
+        if (!dependencies.CanStage)
             return dependencies;
+        if (!code.CanStage)
+            return dependencies with { Warnings = [.. dependencies.Warnings, SkippedCode(code)] };
         return dependencies with
         {
             Spec = dependencies.Spec! with { RemoveEntries = [.. code.Files], RemovedFileUses = code.Spec!.RemovedFileUses },
             Warnings = [.. dependencies.Warnings, .. code.Warnings],
         };
+    }
+
+    /// <summary>"The flagged plugin code of Synth.Tool.2 wasn't stripped: …", for a redo whose code part can't be staged.</summary>
+    public static string SkippedCode(CodeStripPlan code) =>
+        $"The flagged plugin code of {code.Package.FullName} wasn't stripped: {code.Problem} Only the dependencies are.";
+
+    /// <summary>
+    /// The notice after redoing strips (D11-3, U1-5): "Staged 2 strips to redo · 1 not staged: … ·
+    /// flagged code skipped: …". <paramref name="skippedCode"/> are the redos that went ahead with
+    /// the dependencies only, each saying why the code wasn't stripped.
+    /// </summary>
+    public static string RedoNotice(int staged, IReadOnlyList<string> refused, IReadOnlyList<string> skippedCode)
+    {
+        var parts = new List<string> { staged == 1 ? "Staged 1 strip to redo" : $"Staged {staged:N0} strips to redo" };
+        if (refused.Count > 0)
+            parts.Add($"{refused.Count:N0} not staged: {refused[0]}");
+        parts.AddRange(skippedCode);
+        return string.Join(" · ", parts);
     }
 
     /// <summary>Stages the plan unless the package is queued for a code strip already; returns whether it was staged.</summary>

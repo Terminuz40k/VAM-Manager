@@ -459,6 +459,55 @@ public class CodeStripTests : IDisposable
         Assert.Contains("fromAFutureVersion", File.ReadAllText(Path.Combine(_data, "user.json")));
     }
 
+    [Fact]
+    public async Task Your_own_scenes_and_presets_that_load_a_removed_file_are_named()
+    {
+        var tool = Tool();
+        var vam = Path.GetDirectoryName(_addon)!;
+        var mine = Path.Combine(vam, "Saves", "scene", "Mine.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(mine)!);
+        File.WriteAllText(mine, Scene($"Synth.Tool.latest:/{Folder}/Tool.cslist"));
+        var unrelated = Path.Combine(vam, "Saves", "scene", "Other.json");
+        File.WriteAllText(unrelated, Scene("Synth.Tool.latest:/Custom/Scripts/Synth/Other.cs"));
+        var own = new[]
+        {
+            new VarManager.Core.OwnContent.OwnContentFile { Path = mine, References = ["Synth.Tool.latest"] },
+            new VarManager.Core.OwnContent.OwnContentFile { Path = unrelated, References = ["Synth.Tool.latest"] },
+            new VarManager.Core.OwnContent.OwnContentFile { Path = Path.Combine(vam, "gone.json"), References = ["Synth.Tool.latest"] },
+        };
+        var index = await Index();
+        var record = index.ByPath(tool)!;
+
+        var plan = new CodeStripPlanner().Plan(record, index, _archive, null, files => CodeStripAnalyzer.UsesElsewhere(record, index, own, vam, files));
+
+        Assert.Contains("Saves/scene/Mine.json", plan.Scenes);
+        Assert.DoesNotContain("Saves/scene/Other.json", plan.Scenes);
+        Assert.Contains(plan.Warnings, w => w.Contains("Saves/scene/Mine.json"));
+    }
+
+    [Fact]
+    public async Task A_redo_whose_code_part_can_t_be_staged_strips_the_dependencies_and_says_why_not_the_code()
+    {
+        var two = new VarBuilder("Synth", "Tool", 2).DependsOn("Missing.Skin.1").AddPlugin("Hello", VarBuilder.HarmlessPlugin).Build(_addon);
+        var index = await Index();
+        var record = index.ByPath(two)!;
+        IReadOnlyList<StripCandidate> candidates;
+        using (var zip = ZipFile.OpenRead(two))
+            candidates = StripAnalyzer.Analyze(zip, _ => true);
+        var deps = new StripPlanner().Plan(record, candidates, ["Missing.Skin.1"], index, _archive, new StripSettings());
+        var code = new CodeStripPlanner().Plan(record, index, _archive);
+        Assert.False(code.CanStage);
+
+        var combined = CodeStripPlanner.Combine(deps, code);
+
+        Assert.True(combined.CanStage);
+        Assert.Empty(combined.Spec!.RemoveEntries);
+        var skipped = CodeStripPlanner.SkippedCode(code);
+        Assert.Equal("The flagged plugin code of Synth.Tool.2 wasn't stripped: The security scan flagged nothing in it. Only the dependencies are.", skipped);
+        Assert.Contains(skipped, combined.Warnings);
+        Assert.Equal($"Staged 1 strip to redo · {skipped}", CodeStripPlanner.RedoNotice(1, [], [skipped]));
+    }
+
     private sealed class NotRunning : IVamProcessDetector
     {
         public bool IsVamRunning() => false;
