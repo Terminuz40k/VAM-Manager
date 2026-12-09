@@ -198,6 +198,36 @@ public class ToneSeamCheckTests : IDisposable
     }
 
     [Fact]
+    public void Control_a_local_step_over_a_quarter_of_the_seam_fails_the_check()
+    {
+        // The reviewer's case: 2 L lighter on the torso side over a quarter of the seam (the bottom
+        // quarter of the island, v 0.1 to 0.3). Its mean over the whole seam stays under 0.5, so a
+        // mean-only check would let it through; the 90th percentile of the per-sample increase doesn't.
+        var body = Build();
+        var torso = Skin(body.Torso, 9, new Lab(65, 12, 16));
+        var limbs = Skin(body.Limbs, 10, new Lab(65, 12, 16));
+        var lighter = Lighter(torso, body.Torso, 2);
+        var local = torso.Clone();
+        var firstRow = (int)((1 - 0.3) * Size);
+        for (var i = firstRow * Size; i < Size * Size; i++)
+        {
+            for (var c = 0; c < 3; c++)
+                local[c][i] = lighter[c][i];
+        }
+        var result = Check(body, torso, limbs, local, limbs).Results().Single(r => r.Name == "torso|limbs");
+        // The mean alone would pass: the step is diluted over the other three quarters.
+        Assert.True(result.Added is > 0 and <= ToneSeamCheck.MaxAdded, $"mean added {result.Added:0.000}");
+        Assert.True(result.AddedP90 > ToneSeamCheck.MaxLocalAdded, $"P90 added {result.AddedP90:0.000}");
+        Assert.False(result.Passed);
+        Assert.Contains(result.Failures, f => f.Contains("P90"));
+        Assert.Contains("WORSE", result.Describe());
+
+        // The same step over the whole seam fails on the mean as well.
+        var whole = Check(body, torso, limbs, lighter, limbs).Results().Single(r => r.Name == "torso|limbs");
+        Assert.Contains(whole.Failures, f => f.StartsWith("the mean"));
+    }
+
+    [Fact]
     public void An_existing_step_that_shrinks_is_better_not_worse()
     {
         var body = Build();
@@ -340,6 +370,10 @@ public class ToneSeamCheckTests : IDisposable
         Assert.Contains(": ok", run.Log);
         Assert.Contains("torso|genitals: not measured: the job has no genitals tile", run.Log);
         Assert.Contains("mode global: passed", run.Log);
+        Assert.Contains("tone-match: asked mode global, written mode global;", run.Log);
+        Assert.Equal("global", run.Report["requestedMode"]!.GetValue<string>());
+        Assert.True(seam["addedP90"]!.GetValue<double>() <= ToneSeamCheck.MaxLocalAdded);
+        Assert.Empty(seam["failures"]!.AsArray());
     }
 
     [Fact]
@@ -365,7 +399,9 @@ public class ToneSeamCheckTests : IDisposable
         Assert.Equal("global", spatial.Report["mode"]!.GetValue<string>());
         Assert.Null(spatial.Report["mix"]);
         Assert.True(spatial.Log.Contains("mode spatial: FAILED"), spatial.Log);
-        Assert.Contains("WORSE by more than 0.5", spatial.Log);
+        Assert.Contains("WORSE: the mean is worse by", spatial.Log);
+        Assert.Contains("tone-match: asked mode spatial, written mode global;", spatial.Log);
+        Assert.Equal("spatial", spatial.Report["requestedMode"]!.GetValue<string>());
         Assert.Contains("mode global: passed", spatial.Log);
         Assert.Contains("the output is mode global instead", spatial.Log);
 

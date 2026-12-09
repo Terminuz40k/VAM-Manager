@@ -23,21 +23,48 @@ public sealed record ToneSeamPart(string Label, int Samples, double MeanBefore, 
 /// </summary>
 /// <param name="Name">The seam name, <c>torso|limbs</c> or <c>torso|genitals</c>.</param>
 /// <param name="NotMeasured">Null when measured; otherwise why not (a tile missing from the job, no UV data).</param>
-public sealed record ToneSeamResult(string Name, int Samples, double MeanBefore, double MeanAfter, IReadOnlyList<ToneSeamPart> Parts, string? NotMeasured)
+/// <param name="AddedP90">The 90th percentile over the samples of the per-sample increase (after − before, both smoothed along the seam).</param>
+public sealed record ToneSeamResult(string Name, int Samples, double MeanBefore, double MeanAfter, IReadOnlyList<ToneSeamPart> Parts, string? NotMeasured, double AddedP90 = double.NaN)
 {
     public bool Measured => NotMeasured is null;
 
     /// <summary>After − before over all samples of the name: positive when the seam got worse.</summary>
     public double Added => MeanAfter - MeanBefore;
 
-    /// <summary>True when not measured, or the output is worse than the new set by at most <see cref="ToneSeamCheck.MaxAdded"/>.</summary>
-    public bool Passed => !Measured || Added <= ToneSeamCheck.MaxAdded;
+    /// <summary>
+    /// Why the seam fails, empty when it passes (or isn't measured). Three gates, so a local step
+    /// can't hide in the mean over a long seam: the name's mean increase, each part's mean increase
+    /// (both at most <see cref="ToneSeamCheck.MaxAdded"/>), and the 90th percentile of the per-sample
+    /// increase (at most <see cref="ToneSeamCheck.MaxLocalAdded"/>).
+    /// </summary>
+    public IReadOnlyList<string> Failures
+    {
+        get
+        {
+            var failures = new List<string>();
+            if (!Measured)
+                return failures;
+            var limit = ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture);
+            if (Added > ToneSeamCheck.MaxAdded)
+                failures.Add(Invariant($"the mean is worse by {Added:0.000} (more than {limit})"));
+            foreach (var part in Parts.Where(p => p.Added > ToneSeamCheck.MaxAdded))
+                failures.Add(Invariant($"{part.Label} is worse by {part.Added:0.000} (more than {limit})"));
+            if (AddedP90 > ToneSeamCheck.MaxLocalAdded)
+                failures.Add(Invariant($"a tenth of the seam is worse by {AddedP90:0.000} or more (P90; more than {ToneSeamCheck.MaxLocalAdded:0.00})"));
+            return failures;
+        }
+    }
+
+    /// <summary>True when not measured, or every gate of <see cref="Failures"/> passes.</summary>
+    public bool Passed => Failures.Count == 0;
 
     /// <summary>One line for the job log.</summary>
     public string Describe() => Measured
-        ? string.Create(CultureInfo.InvariantCulture,
-            $"{Name}: new set dE {MeanBefore:0.00}, output dE {MeanAfter:0.00} ({Added:+0.000;-0.000;+0.000}) over {Samples} samples: {(Passed ? "ok" : "WORSE by more than " + ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture))}")
+        ? Invariant($"{Name}: new set dE {MeanBefore:0.00}, output dE {MeanAfter:0.00} ({Added:+0.000;-0.000;+0.000}, P90 of the per-sample increase {AddedP90:+0.000;-0.000;+0.000}) over {Samples} samples: ") +
+          (Passed ? "ok" : "WORSE: " + string.Join("; ", Failures))
         : $"{Name}: not measured: {NotMeasured}";
+
+    private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>
@@ -62,6 +89,12 @@ public sealed class ToneSeamCheck
 {
     /// <summary>The largest increase of a seam's mean ΔE the output may have over the new set (SPEC 6.3).</summary>
     public const double MaxAdded = 0.5;
+
+    /// <summary>
+    /// The largest 90th percentile of the per-sample increase (after − before, smoothed along the
+    /// seam): a step over a tenth of the seam or more, which the means over a long seam would dilute.
+    /// </summary>
+    public const double MaxLocalAdded = 0.75;
 
     /// <summary>The seams checked, by seam table name (<c>seam-names.json</c>).</summary>
     public static readonly IReadOnlyList<string> SeamNames = ["torso|limbs", "torso|genitals"];
@@ -153,6 +186,7 @@ public sealed class ToneSeamCheck
                 continue;
             }
             var parts = new List<ToneSeamPart>();
+            var increases = new List<double>();
             double sumBefore = 0, sumAfter = 0;
             var count = 0;
             foreach (var seam in seams)
@@ -171,6 +205,7 @@ public sealed class ToneSeamCheck
                         continue;
                     partBefore += before;
                     partAfter += after;
+                    increases.Add(after - before);
                     n++;
                 }
                 if (n == 0)
@@ -182,9 +217,19 @@ public sealed class ToneSeamCheck
             }
             results.Add(count == 0
                 ? NotMeasured(name, $"no {name} seam sample could be measured")
-                : new ToneSeamResult(name, count, sumBefore / count, sumAfter / count, parts, null));
+                : new ToneSeamResult(name, count, sumBefore / count, sumAfter / count, parts, null, Percentile(increases, 0.9)));
         }
         return results;
+    }
+
+    /// <summary>The <paramref name="q"/> quantile (linear between ranks).</summary>
+    private static double Percentile(List<double> values, double q)
+    {
+        values.Sort();
+        var position = q * (values.Count - 1);
+        var low = (int)Math.Floor(position);
+        var high = Math.Min(values.Count - 1, low + 1);
+        return values[low] + (position - low) * (values[high] - values[low]);
     }
 
     /// <summary>The mean of each value and its <paramref name="radius"/> neighbours on either side (fewer at the ends), skipping non-finite ones.</summary>

@@ -333,8 +333,8 @@ Job `tone-match` with `mode: spatial` / `mix` (`ToneSpatial` in `src/VarManager.
 Measure dE across torso|limbs and torso|genitals before and after (SPEC 6.3).
 
 Acceptance criteria:
-- [x] Output never worse than the new set by more than dE 0.5 on those seams (the job measures torso|limbs and torso|genitals in the new set and the output and falls back when worse: spatial/mix to global, then global with the spread scales capped at 1, then writes nothing; `seamCheck: warn` is an explicit opt-out. On the two-skin pair at 2048, torso|limbs: global +0.09 and −0.12; spatial +0.66 and +0.50, so it fell back to global. Control: the darker skin with its limbs tile 2 L lighter fails, 0.45 → 2.01. torso|genitals isn't measured while the genitals tile has no UV data (O7); measured on a synthetic graft)
-- [x] Check result printed in the job log (`tone-log_<hash>.txt`, plus `seamCheck` in the report)
+- [x] Output never worse than the new set by more than dE 0.5 on those seams (the job measures torso|limbs and torso|genitals in the new set and the output, gates the seam's mean and each part's mean at 0.5 and the 90th percentile of the per-sample increase at 0.75, and falls back when worse: spatial/mix to global, then global with the spread scales capped at 1, then writes nothing; `seamCheck: warn` is an explicit opt-out. On the two-skin pair at 2048, torso|limbs: global +0.09 and −0.12 (P90 +0.21, +0.03); spatial +0.66 and +0.50 (shoulder parts up to +1.05, P90 +1.41), so it fell back to global. Controls: the darker skin with its limbs tile 2 L lighter fails, 0.45 → 2.01; a synthetic 2 L step over a quarter of the seam fails on P90 (0.96) though its mean adds only 0.17. torso|genitals isn't measured while the genitals tile has no UV data (O7); measured on a synthetic graft)
+- [x] Check result printed in the job log (`tone-log_<hash>.txt`, which says what was asked and what was written and is written even when every attempt fails; plus `seamCheck` and `requestedMode` in the report)
 
 Job `tone-match` (`ToneSeamCheck` in `src/VarManager.Textures/Tone/`). Follow-up, not built: a seam-aware spatial base, so the spatial mode keeps through the check.
 

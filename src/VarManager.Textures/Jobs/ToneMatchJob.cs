@@ -48,9 +48,10 @@ namespace VarManager.Textures.Jobs;
 /// </list>
 /// <para>Seam check (SPEC 6.3): with the UV set, the mean ΔE across the <c>torso|limbs</c> and
 /// <c>torso|genitals</c> seams is measured in the new set and in the output (<see cref="ToneSeamCheck"/>).
-/// When the output is worse than the new set by more than ΔE 0.5 on either, the job falls back: a
+/// When the output is worse than the new set (mean or any part by more than ΔE 0.5, or the 90th
+/// percentile of the per-sample increase above 0.75) on either, the job falls back: a
 /// spatial or mixed run to the global mode, then the global mode with the spread scales capped at 1.
-/// When that fails too, nothing is written. The result goes into the job log and the report's
+/// When that fails too, only the job log is written. The result goes into the job log and the report's
 /// <c>seamCheck</c>. torso|genitals isn't measured while the genitals tile has no UV data (O7).
 /// Parameter <c>seamCheck</c>: <c>fallback</c> (default, as above) or <c>warn</c> (write the output as
 /// asked and put a warning in the log and the report: an explicit opt-out, for review or for a seam
@@ -237,23 +238,26 @@ public sealed class ToneMatchJob : IJobHandler
                 break;
             }
         }
+        var requested = attempts[0];
         if (produced is null)
         {
+            // Only the log is written (no image, no report): it says what was tried and why it failed.
+            WriteLog(null);
             throw new JobException($"{TypeName}: every attempt makes an inter-tile seam worse than the new set by more than dE {ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture)} " +
                 $"(SPEC 6.3), so nothing was written. {string.Join(" ", tried.Select(t => $"{t.Attempt.Describe()}: {string.Join("; ", t.Seams.Where(s => s.Measured).Select(s => s.Describe()))}."))} " +
-                "Try a lower strength.");
+                "Try a lower strength. The job log (tone-log) has the details.");
         }
         var final = produced.Attempt;
         var warned = !produced.Seams.All(s => s.Passed);
         if (warned)
         {
-            notes.Add($"WARNING (seamCheck warn): {string.Join(" and ", produced.Seams.Where(s => !s.Passed).Select(s => s.Name))} is worse than the new set by more than " +
-                $"dE {ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture)} (SPEC 6.3); written as asked. The default, seamCheck fallback, would not have written this.");
+            notes.Add($"WARNING (seamCheck warn): {string.Join(" and ", produced.Seams.Where(s => !s.Passed).Select(s => s.Name))} is worse than the new set " +
+                $"({string.Join("; ", produced.Seams.SelectMany(s => s.Failures))}, SPEC 6.3); written as asked. The default, seamCheck fallback, would not have written this.");
         }
         if (tried.Count > 1)
         {
             notes.Add($"Seam check (SPEC 6.3): {tried[0].Attempt.Describe()} made {string.Join(" and ", tried[0].Seams.Where(s => !s.Passed).Select(s => s.Name))} worse " +
-                $"than the new set by more than dE {ToneSeamCheck.MaxAdded.ToString("0.0", CultureInfo.InvariantCulture)}; the output is {final.Describe()} instead.");
+                $"than the new set ({string.Join("; ", tried[0].Seams.SelectMany(s => s.Failures))}); the output is {final.Describe()} instead.");
         }
 
         var finalMix = final.Mix;
@@ -261,6 +265,7 @@ public sealed class ToneMatchJob : IJobHandler
         {
             ["schemaVersion"] = 1,
             ["mode"] = ModeName(finalMix),
+            ["requestedMode"] = ModeName(requested.Mix),
             ["abTransfer"] = abMode,
             ["strength"] = transformOptions.Strength,
             ["tiles"] = produced.TileRecords,
@@ -306,27 +311,35 @@ public sealed class ToneMatchJob : IJobHandler
             }).ToArray()),
         };
 
-        var log = new StringBuilder();
-        log.AppendLine(Invariant($"tone-match: {final.Describe()}, strength {transformOptions.Strength}, abTransfer {abMode}, tiles {string.Join(",", tiles)}"));
-        log.AppendLine(Invariant($"mean dE to the original: new set {ColorSpace.DeltaE76(statsN.MeanLab, statsO.MeanLab):0.00}, output {ColorSpace.DeltaE76(produced.Stats.MeanLab, statsO.MeanLab):0.00}"));
-        log.AppendLine(Invariant($"seam check (SPEC 6.3; mean dE76 across the seam, {seamDepth} texel(s) deep on each side after the first, averaged over {seamWindow} samples either way along it; the output may be worse than the new set by at most {ToneSeamCheck.MaxAdded:0.0}):"));
-        foreach (var (attempt, seams) in tried)
-        {
-            log.AppendLine($"  {attempt.Describe()}: {(seams.All(s => s.Passed) ? "passed" : warned ? "FAILED (written anyway: seamCheck warn)" : "FAILED")}");
-            foreach (var seam in seams)
-            {
-                log.AppendLine("    " + seam.Describe());
-                foreach (var part in seam.Parts)
-                    log.AppendLine(Invariant($"      {part.Label}: {part.MeanBefore:0.00} -> {part.MeanAfter:0.00} ({part.Added:+0.00;-0.00;+0.00}), {part.Samples} samples"));
-            }
-        }
-        foreach (var note in notes.Distinct())
-            log.AppendLine("note: " + note);
-
         foreach (var (name, bytes) in produced.Pending)
             context.Output.Write(name, ".png", bytes);
         context.Output.Write("tone-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
-        context.Output.Write("tone-log", ".txt", new UTF8Encoding(false).GetBytes(log.ToString().Replace("\r\n", "\n")));
+        WriteLog(produced);
+
+        // The job log: what was asked, what was written, and every attempt's seam check (SPEC 6.3).
+        void WriteLog(Produced? written)
+        {
+            var warnedHere = written is not null && !written.Seams.All(s => s.Passed);
+            var log = new StringBuilder();
+            var outcome = written is null ? "nothing written: every attempt failed the seam check" : $"written {written.Attempt.Describe()}";
+            log.AppendLine(Invariant($"tone-match: asked {requested.Describe()}, {outcome}; strength {transformOptions.Strength}, abTransfer {abMode}, tiles {string.Join(",", tiles)}"));
+            if (written is not null)
+                log.AppendLine(Invariant($"mean dE to the original: new set {ColorSpace.DeltaE76(statsN.MeanLab, statsO.MeanLab):0.00}, output {ColorSpace.DeltaE76(written.Stats.MeanLab, statsO.MeanLab):0.00}"));
+            log.AppendLine(Invariant($"seam check (SPEC 6.3; mean dE76 across the seam, {seamDepth} texel(s) deep on each side after the first, averaged over {seamWindow} samples either way along it; the output may be worse than the new set by at most {ToneSeamCheck.MaxAdded:0.0} on the seam's mean and on each part's, and by at most {ToneSeamCheck.MaxLocalAdded:0.00} at the 90th percentile of the samples):"));
+            foreach (var (attempt, seams) in tried)
+            {
+                log.AppendLine($"  {attempt.Describe()}: {(seams.All(s => s.Passed) ? "passed" : warnedHere ? "FAILED (written anyway: seamCheck warn)" : "FAILED")}");
+                foreach (var seam in seams)
+                {
+                    log.AppendLine("    " + seam.Describe());
+                    foreach (var part in seam.Parts)
+                        log.AppendLine(Invariant($"      {part.Label}: {part.MeanBefore:0.00} -> {part.MeanAfter:0.00} ({part.Added:+0.000;-0.000;+0.000}), {part.Samples} samples"));
+                }
+            }
+            foreach (var note in notes.Distinct())
+                log.AppendLine("note: " + note);
+            context.Output.Write("tone-log", ".txt", new UTF8Encoding(false).GetBytes(log.ToString().Replace("\r\n", "\n")));
+        }
 
         // One transform for every texel of every tile; nails kept; islands re-padded. Outputs are
         // encoded here and written only once every tile, the result statistics and the seam check
@@ -440,7 +453,9 @@ public sealed class ToneMatchJob : IJobHandler
             ["meanBefore"] = Round(s.MeanBefore),
             ["meanAfter"] = Round(s.MeanAfter),
             ["added"] = Round(s.Added),
+            ["addedP90"] = Round(s.AddedP90),
             ["passed"] = s.Passed,
+            ["failures"] = new JsonArray(s.Failures.Select(f => (JsonNode)f).ToArray()),
             ["parts"] = new JsonArray(s.Parts.Select(p => (JsonNode)new JsonObject
             {
                 ["label"] = p.Label,

@@ -134,6 +134,8 @@ public class ToneSeamCheckRealFileTests(ITestOutputHelper output)
                 var genitals = check["seams"]!.AsArray().Single(s => s!["name"]!.GetValue<string>() == "torso|genitals")!;
                 Assert.Contains("job has no genitals tile", genitals["notMeasured"]!.GetValue<string>());
                 Assert.Contains("torso|limbs: new set dE", log);
+                Assert.Contains($"tone-match: asked mode {(mode == "global" ? "global" : "spatial")}, written mode ", log);
+                Assert.Equal(mode == "global" ? "global" : "spatial", report["requestedMode"]!.GetValue<string>());
                 Assert.Contains("torso|genitals: not measured", log);
 
                 // Independent of the job: the check recomputed from the written PNGs.
@@ -200,7 +202,7 @@ public class ToneSeamCheckRealFileTests(ITestOutputHelper output)
         var log = File.ReadAllText(run.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-log_")).Path);
         output.WriteLine(log.TrimEnd());
         Assert.Contains("torso|genitals: not measured: the genitals tile has no UV data yet (open check O7)", log);
-        Assert.Matches(@"torso\|limbs: new set dE [\d.]+, output dE [\d.]+ \([+-][\d.]+\) over \d+ samples: ok", log);
+        Assert.Matches(@"torso\|limbs: new set dE [\d.]+, output dE [\d.]+ \([+-][\d.]+, P90 of the per-sample increase [+-][\d.]+\) over \d+ samples: ok", log);
     }
 
     /// <summary>Per run: each torso|limbs part's strip, the new set above the output (torso band over limbs band in each).</summary>
