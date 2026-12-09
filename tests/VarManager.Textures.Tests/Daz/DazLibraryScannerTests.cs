@@ -19,7 +19,49 @@ public class DazLibraryScannerTests : IDisposable
         Assert.Contains("Victoria 4 for Genesis 2 Female (DAZ 16559)", scan.Route("v4")!.MissingProducts);
         Assert.Contains("G2F character UVs", scan.Route("v4")!.MissingRoutes);
         Assert.Empty(scan.G2fUvSets);
-        Assert.Contains("Genesis 9: missing Genesis 8 Female Starter Essentials (free); Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834); the Genesis 3 and Genesis 8 route", scan.Summary());
+        Assert.Contains("Genesis 9: missing Genesis 8 Female Starter Essentials (free); Genesis 9 UVs for Genesis 8 and 8.1 Female (Cayman, DAZ 91834); the Genesis 3 and Genesis 8 files", scan.Summary());
+    }
+
+    [Fact]
+    public void A_DAZ_files_folder_with_a_data_folder_is_scanned_inside_and_outside_it_each_file_once()
+    {
+        // The app's DAZ files folder: its own folders at the top, plus a whole data folder copied in.
+        Touch("Genesis 2/Female/Genesis2Female.dsf");
+        Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf");
+        Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Victoria 4/Victoria 4.dsf");
+
+        var scan = DazLibraryScanner.Scan([_temp.Path], wholeRoots: [_temp.Path]);
+
+        Assert.Equal(3, scan.DsfCount);
+        Assert.True(scan.Route("g2f")!.Available);
+        Assert.True(scan.Route("v4")!.Available);
+        Assert.Equal(_temp.File("Genesis 2/Female/Genesis2Female.dsf").Replace('/', '\\'), scan.Route("g2f")!.Files[0].FoundAt);
+        Assert.Equal(2, scan.G2fUvSets.Count);
+    }
+
+    [Fact]
+    public void A_library_with_a_data_folder_is_scanned_only_inside_it()
+    {
+        // A real library's People and Props trees are huge: with a data folder, only data is looked at.
+        Touch("People/Genesis 2/Female/Genesis2Female.dsf");
+        Touch("data/DAZ 3D/Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf");
+
+        var scan = DazLibraryScanner.Scan(_temp.Path);
+
+        Assert.Equal(1, scan.DsfCount);
+        Assert.Null(scan.Route("g2f")!.Files[0].FoundAt);
+        Assert.NotNull(scan.Route("g2f")!.Files[1].FoundAt);
+    }
+
+    [Fact]
+    public void Only_a_folder_named_DAZ_files_with_its_README_is_a_DAZ_files_folder()
+    {
+        var root = DazDropFolder.Ensure(_temp.Path);
+        Assert.True(DazDropFolder.IsDropFolder(root));
+        Assert.True(DazDropFolder.IsDropFolder(root + Path.DirectorySeparatorChar));
+        Assert.False(DazDropFolder.IsDropFolder(_temp.Path));
+        File.Delete(Path.Combine(root, DazDropFolder.ReadmeName));
+        Assert.False(DazDropFolder.IsDropFolder(root));
     }
 
     [Fact]
@@ -164,6 +206,27 @@ public class DazLibraryScannerTests : IDisposable
         var readme = File.ReadAllText(Path.Combine(root, "README.txt"));
         Assert.Contains(@"Genesis 2\Female\Genesis2Female.dsf", readme);
         Assert.Contains("Victoria 4 for Genesis 2 Female (DAZ 16559)", readme);
+        Assert.Contains(@"in your DAZ library: data\DAZ 3D\Genesis 8\Female 8_1\UV Sets\DAZ 3D\Base\", readme);
+    }
+
+    [Fact]
+    public void A_library_folder_is_read_for_display_and_never_used_to_match()
+    {
+        var routes = DazLibraryScanner.ParseRoutes("""
+            { "schemaVersion": 1, "routes": [ { "id": "r", "name": "R", "files": [
+              { "path": "Female 8_1/x.dsf", "product": "P", "library": "data\\Vendor\\Genesis 8\\Female 8_1\\" },
+              { "path": "Genesis 2/y.dsf", "product": "P" } ] } ] }
+            """);
+        Assert.Equal(@"data\Vendor\Genesis 8\Female 8_1\", routes[0].Files[0].Library);
+        Assert.Null(routes[0].Files[1].Library);
+
+        // Found by its path suffix in another layout than the library folder names.
+        Touch("data/Elsewhere/Female 8_1/x.dsf");
+        var scan = DazLibraryScanner.Scan(_temp.Path, routes);
+        Assert.NotNull(scan.Route("r")!.Files[0].FoundAt);
+
+        Assert.Equal(@"data\DAZ 3D\Genesis 8\Female 8_1\UV Sets\DAZ 3D\Base\",
+            DazLibraryScanner.Routes.Single(r => r.Id == "g81").Files.Single(f => f.Path.EndsWith("Base 8.1 Female.dsf", StringComparison.Ordinal)).Library);
     }
 
     [Fact]

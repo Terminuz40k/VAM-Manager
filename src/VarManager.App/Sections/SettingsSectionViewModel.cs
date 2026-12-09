@@ -22,6 +22,7 @@ public sealed class SettingsSectionViewModel : SectionViewModel
     private bool _dazScanStarted;
     private DazLibraryScan? _dazScan;
     private string? _dazScanError;
+    private bool _isDazScanning;
     private CancellationTokenSource? _dazScanCts;
     private RelayCommand? _rescanDazCommand;
 
@@ -93,6 +94,16 @@ public sealed class SettingsSectionViewModel : SectionViewModel
         get => _dazScan;
         private set => SetProperty(ref _dazScan, value);
     }
+
+    /// <summary>True while a DAZ scan runs (T9-1a: Texture Studio's Check again is off meanwhile).</summary>
+    public bool IsDazScanning
+    {
+        get => _isDazScanning;
+        private set => SetProperty(ref _isDazScanning, value);
+    }
+
+    /// <summary>Why the last DAZ scan failed or is incomplete, or null.</summary>
+    public string? DazScanError => _dazScanError;
 
     /// <summary>The DAZ library scan running now, or the last one; completed when there is none.</summary>
     public Task DazScanTask { get; private set; } = Task.CompletedTask;
@@ -192,8 +203,11 @@ public sealed class SettingsSectionViewModel : SectionViewModel
         _dazScanCts = new CancellationTokenSource();
         _dazScanStarted = true;
         _dazScannedPath = path;
+        // Scanning first, so a listener sees "scanning" before the old scan is cleared.
+        IsDazScanning = true;
         DazScan = null;
         _dazScanError = null;
+        OnPropertyChanged(nameof(DazScanError));
         SetDazNote();
 
         DazScanTask = ScanDazAsync(path, _dazScanCts);
@@ -224,7 +238,9 @@ public sealed class SettingsSectionViewModel : SectionViewModel
                 List<string> roots = Directory.Exists(drop) ? [drop] : [];
                 if (path is not null)
                     roots.Add(path);
-                return (DazLibraryScanner.Scan(roots, ct: cts.Token), dropError);
+                // The DAZ files folder is scanned whole (its own folders and a data folder copied in);
+                // a library only inside its data folder.
+                return (DazLibraryScanner.Scan(roots, ct: cts.Token, wholeRoots: [drop]), dropError);
             }, cts.Token);
         }
         catch (OperationCanceledException)
@@ -240,8 +256,11 @@ public sealed class SettingsSectionViewModel : SectionViewModel
         // A newer scan started while this one ran: it reports.
         if (cts != _dazScanCts)
             return;
-        DazScan = scan;
         _dazScanError = error;
+        OnPropertyChanged(nameof(DazScanError));
+        DazScan = scan;
+        // Set last, so a listener reading the scan and the error on this change sees both.
+        IsDazScanning = false;
         SetDazNote();
     }
 
