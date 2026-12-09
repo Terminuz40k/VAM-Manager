@@ -6,10 +6,15 @@ using VarManager.App.Mvvm;
 using VarManager.App.Shell;
 using VarManager.Core.Files;
 using VarManager.Core.Logging;
+using VarManager.Core.Undo;
 
 namespace VarManager.App.Sections;
 
-/// <summary>The action log, newest first, filterable by action. Reloaded every time the section opens.</summary>
+/// <summary>
+/// The action log, newest first, filterable by action. Reloaded every time the section opens. Above
+/// it, the earlier Applies, newest first: choosing one previews its undo (what can be undone, what
+/// can't, what changed since), and Undo stages it in Pending (D18-1).
+/// </summary>
 public sealed class LogSectionViewModel : SectionViewModel
 {
     public const string SectionKey = "log";
@@ -21,11 +26,28 @@ public sealed class LogSectionViewModel : SectionViewModel
     private LogFilter _selectedFilter;
     private string _summary = "";
     private bool _isLoading;
+    private readonly Func<AppliedRun, Task<UndoPlan>>? _planUndo;
+    private readonly Func<UndoPlan, string>? _stageUndo;
+    private readonly RelayCommand _undoCommand;
+    private readonly RelayCommand _undoLastCommand;
+    private IReadOnlyList<AppliedRunViewModel> _applies = [];
+    private AppliedRunViewModel? _selectedApply;
+    private UndoPreviewViewModel? _preview;
+    private string? _undoNotice;
+    private bool _isUndoing;
+    private int _previewVersion;
 
-    public LogSectionViewModel(Func<ActionLogReadResult> read)
+    /// <param name="planUndo">Plans the undo of an Apply off the UI thread (reads and hashes files); null hides undo.</param>
+    /// <param name="stageUndo">Stages a plan in the pending queue and returns the notice to show.</param>
+    public LogSectionViewModel(Func<ActionLogReadResult> read, Func<AppliedRun, Task<UndoPlan>>? planUndo = null, Func<UndoPlan, string>? stageUndo = null)
         : base(SectionKey, "Log", "")
     {
         _read = read;
+        _planUndo = planUndo;
+        _stageUndo = stageUndo;
+        _undoCommand = new RelayCommand(() => _ = UndoAsync(SelectedApply), () => CanUndo && SelectedApply is not null && _preview?.Plan.CanUndo != false);
+        _undoLastCommand = new RelayCommand(() => _ = UndoAsync(Applies.FirstOrDefault()), () => CanUndo && Applies.Count > 0);
+        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         Filters =
         [
             new LogFilter("All actions", null),
@@ -40,6 +62,121 @@ public sealed class LogSectionViewModel : SectionViewModel
     public ObservableCollection<LogRowViewModel> Rows { get; } = [];
 
     public ICommand RefreshCommand { get; }
+
+    /// <summary>Undo is available (the app passed the planner) and nothing is being staged right now.</summary>
+    public bool CanUndo => HasUndo && !_isUndoing;
+
+    public bool HasUndo => _planUndo is not null && _stageUndo is not null;
+
+    /// <summary>Every earlier Apply that changed files, newest first.</summary>
+    public IReadOnlyList<AppliedRunViewModel> Applies
+    {
+        get => _applies;
+        private set
+        {
+            if (!SetProperty(ref _applies, value))
+                return;
+            OnPropertyChanged(nameof(HasApplies));
+            OnPropertyChanged(nameof(ShowApplies));
+        }
+    }
+
+    public bool HasApplies => _applies.Count > 0;
+
+    /// <summary>The Applies panel shows when undo is available and there is an Apply to undo.</summary>
+    public bool ShowApplies => HasUndo && HasApplies;
+
+    /// <summary>The Apply whose undo is previewed; choosing one plans its undo.</summary>
+    public AppliedRunViewModel? SelectedApply
+    {
+        get => _selectedApply;
+        set
+        {
+            if (SetProperty(ref _selectedApply, value))
+                _ = PreviewAsync(value);
+        }
+    }
+
+    /// <summary>What undoing the selected Apply would do; null while it is planned or nothing is selected.</summary>
+    public UndoPreviewViewModel? Preview
+    {
+        get => _preview;
+        private set
+        {
+            if (!SetProperty(ref _preview, value))
+                return;
+            OnPropertyChanged(nameof(HasPreview));
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool HasPreview => _preview is not null;
+
+    /// <summary>"Staged the undo of 3 changes: \u2026", after Undo; with Open Pending next to it.</summary>
+    public string? UndoNotice
+    {
+        get => _undoNotice;
+        private set
+        {
+            if (SetProperty(ref _undoNotice, value))
+                OnPropertyChanged(nameof(HasUndoNotice));
+        }
+    }
+
+    public bool HasUndoNotice => _undoNotice is not null;
+
+    /// <summary>Stages the undo of the selected Apply.</summary>
+    public ICommand UndoCommand => _undoCommand;
+
+    /// <summary>Stages the undo of the newest Apply.</summary>
+    public ICommand UndoLastCommand => _undoLastCommand;
+
+    public ICommand OpenPendingCommand { get; }
+
+    /// <summary>Plans the undo of <paramref name="apply"/> again (the disk may have changed since the preview) and stages it.</summary>
+    public async Task UndoAsync(AppliedRunViewModel? apply)
+    {
+        if (apply is null || !CanUndo)
+            return;
+        _isUndoing = true;
+        RelayCommand.RaiseCanExecuteChanged();
+        try
+        {
+            var plan = await _planUndo!(apply.Run);
+            UndoNotice = _stageUndo!(plan);
+            if (ReferenceEquals(apply, SelectedApply))
+                Preview = new UndoPreviewViewModel(plan);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            UndoNotice = $"The undo couldn't be planned: {ex.Message}";
+        }
+        finally
+        {
+            _isUndoing = false;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private async Task PreviewAsync(AppliedRunViewModel? apply)
+    {
+        var version = ++_previewVersion;
+        Preview = null;
+        if (apply is null || _planUndo is null)
+            return;
+        UndoPreviewViewModel preview;
+        try
+        {
+            preview = new UndoPreviewViewModel(await _planUndo(apply.Run));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            preview = UndoPreviewViewModel.Failed(apply.Run, ex.Message);
+        }
+        // A later choice wins over a slower earlier one.
+        if (version == _previewVersion)
+            Preview = preview;
+    }
 
     public LogFilter SelectedFilter
     {
@@ -78,6 +215,9 @@ public sealed class LogSectionViewModel : SectionViewModel
                 .ToList();
             _unreadable = result.UnreadableLines;
             _loadError = null;
+            var selected = SelectedApply?.Run.Key;
+            Applies = ApplyHistory.From(result.Entries).Select(r => new AppliedRunViewModel(r)).ToList();
+            SelectedApply = Applies.FirstOrDefault(a => a.Run.Key == selected);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -118,6 +258,75 @@ public sealed class LogSectionViewModel : SectionViewModel
 
     private static string Count(int n, string one, string many) =>
         $"{n.ToString("N0", CultureInfo.CurrentCulture)} {(n == 1 ? one : many)}";
+}
+
+/// <summary>One earlier Apply in the list above the log.</summary>
+public sealed class AppliedRunViewModel
+{
+    public AppliedRunViewModel(AppliedRun run)
+    {
+        Run = run;
+    }
+
+    public AppliedRun Run { get; }
+
+    public string Time => Run.Started.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture);
+
+    /// <summary>"Disable \u00d73, Delete \u00b7 4 changes".</summary>
+    public string Summary => $"{Run.Describe()} \u00b7 {PendingSectionViewModel.Count(Run.EntryCount, "change", "changes")}";
+
+    /// <summary>For lines written before Applies had an id: grouped by time, best effort.</summary>
+    public string? Note => Run.Legacy ? "Older log: grouped by time" : null;
+
+    public override string ToString() => $"{Time} {Summary}";
+}
+
+/// <summary>The undo of one Apply as the Log screen previews it: what is undone, what can't be, what is skipped.</summary>
+public sealed class UndoPreviewViewModel
+{
+    public UndoPreviewViewModel(UndoPlan plan, string? error = null)
+    {
+        Plan = plan;
+        Error = error;
+        Undone = plan.Entries.SelectMany(e => e.Lines).Select(l => l.Text).ToList();
+        NotReversible = plan.NotReversible.Select(l => l.Text).ToList();
+        Skipped = plan.Skipped.Select(l => l.Text).ToList();
+    }
+
+    public static UndoPreviewViewModel Failed(AppliedRun run, string message) =>
+        new(new UndoPlan(run, [], [], []), $"The undo couldn't be planned: {message}");
+
+    public UndoPlan Plan { get; }
+
+    public string? Error { get; }
+
+    public IReadOnlyList<string> Undone { get; }
+
+    public IReadOnlyList<string> NotReversible { get; }
+
+    public IReadOnlyList<string> Skipped { get; }
+
+    public bool HasUndone => Undone.Count > 0;
+
+    public bool HasNotReversible => NotReversible.Count > 0;
+
+    public bool HasSkipped => Skipped.Count > 0;
+
+    /// <summary>"3 steps can be undone \u00b7 1 can't be \u00b7 1 changed since the Apply, skipped".</summary>
+    public string Summary
+    {
+        get
+        {
+            if (Error is not null)
+                return Error;
+            var parts = new List<string> { Undone.Count > 0 ? $"{PendingSectionViewModel.Count(Undone.Count, "step", "steps")} can be undone" : "Nothing can be undone" };
+            if (NotReversible.Count > 0)
+                parts.Add($"{NotReversible.Count:N0} can't be");
+            if (Skipped.Count > 0)
+                parts.Add($"{Skipped.Count:N0} changed since the Apply, skipped");
+            return string.Join(" \u00b7 ", parts);
+        }
+    }
 }
 
 public sealed record LogFilter(string Name, FileOpKind? Kind)

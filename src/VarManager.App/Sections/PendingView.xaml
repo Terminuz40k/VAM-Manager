@@ -115,6 +115,15 @@
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         </DockPanel>
                         <TextBlock Margin="0,4,0,0" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                        <StackPanel Margin="0,10,0,0" Orientation="Horizontal"
+                                    Visibility="{Binding DataContext.CanUndoLastRun, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                            <Button Padding="12,5" Content="Undo this Apply"
+                                    ToolTip="Stages what reverses this Apply as a new group below, with a dry run. Nothing changes until you apply it."
+                                    Command="{Binding DataContext.UndoLastApplyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="640"
+                                       Text="{Binding DataContext.UndoNotice, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
                         <Button Margin="0,10,0,0" Padding="12,5" HorizontalAlignment="Left" Content="Apply anyway while VaM is running"
                                 Command="{Binding DataContext.ApplyAnywayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 Visibility="{Binding BlockedByVam, Converter={StaticResource BoolToVisibility}}" />

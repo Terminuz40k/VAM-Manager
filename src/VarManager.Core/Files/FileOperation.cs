@@ -29,10 +29,22 @@ public enum FileOpOutcome
 /// <summary>Per-call switches. The pending queue passes these through on Dry-run and Apply.</summary>
 public sealed record FileOpOptions(bool DryRun = false, bool AllowWhileVamRunning = false)
 {
+    /// <summary>
+    /// The Apply and pending entry the operation runs for, written to the action log so an Apply can be
+    /// undone (D18-1). Null outside the queue; file operations themselves ignore it.
+    /// </summary>
+    public ApplyContext? Context { get; init; }
+
     public static FileOpOptions Default { get; } = new();
 
     public static FileOpOptions DryRunOnly { get; } = new(DryRun: true);
 }
+
+/// <summary>
+/// Which Apply (one run of the queue) and which pending entry a file operation belongs to (D18-1).
+/// <paramref name="ArchiveCopy"/> is the step's archive original, for a repack or a restore.
+/// </summary>
+public sealed record ApplyContext(Guid ApplyId, Guid EntryId, string Action, string Title, string? ArchiveCopy = null);
 
 /// <summary>What happened to one file operation: enough for the action log and the review lists.</summary>
 public sealed record FileOpResult(
