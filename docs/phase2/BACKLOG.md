@@ -386,8 +386,8 @@ Acceptance criteria:
 Curvature blobs, cross-reference with diffuse candidates, source tags (SPEC 8.3).
 
 Acceptance criteria:
-- Moles present only in the normal map are found on the samples
-- Each candidate tagged diffuse/normal/both
+- [x] Moles present only in the normal map are found on the samples
+- [x] Each candidate tagged diffuse/normal/both
 
 ### T7-3 Pubic hair detection
 

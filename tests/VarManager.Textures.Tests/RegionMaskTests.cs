@@ -33,9 +33,9 @@ public class RegionMaskTests
     public void DefaultRules_LoadAndCoverTheSpecMasks()
     {
         var rules = MaskRuleSet.Default;
-        Assert.Equal(["areola", "pubic_search"], rules.NamesFor("torso"));
-        Assert.Equal(["brow_search_L", "brow_search_R", "face_features", "lips"], rules.NamesFor("face"));
-        Assert.Equal(["fingernails", "toenails"], rules.NamesFor("limbs"));
+        Assert.Equal(["areola", "pubic_search", "normal_features"], rules.NamesFor("torso"));
+        Assert.Equal(["brow_search_L", "brow_search_R", "face_features", "lips", "normal_features"], rules.NamesFor("face"));
+        Assert.Equal(["fingernails", "toenails", "normal_features"], rules.NamesFor("limbs"));
         Assert.Contains("genital_mucosa", rules.NamesFor("genitals"));
         Assert.NotNull(rules.Find("genital_mucosa", out _).Skip);
         Assert.Same(rules.Find("brow_search", out _), rules.Find("brow_search_R", out var side));
