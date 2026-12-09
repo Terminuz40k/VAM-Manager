@@ -16,10 +16,7 @@
   "items": [
     { "id": "package-builder", "title": "Package Builder", "group": "var-management", "phase": "Additions", "backlog": "D17", "glyph": "E7B8", "enabled": false },
 
-    { "id": "texture-body-swap", "title": "Body swap", "group": "texture-studio", "phase": "Phase 2", "backlog": "T6, T9", "glyph": "E8AB", "enabled": false },
-    { "id": "texture-cleanup", "title": "Skin cleanup", "group": "texture-studio", "phase": "Phase 2", "backlog": "T7, T9", "glyph": "E75C", "enabled": false },
-    { "id": "texture-brows", "title": "Brows", "group": "texture-studio", "phase": "Phase 2", "backlog": "T4, T9", "glyph": "E70F", "enabled": false },
-    { "id": "texture-convert", "title": "Convert", "group": "texture-studio", "phase": "Phase 2", "backlog": "T11, T9", "glyph": "E895", "enabled": false },
+    { "id": "texture-studio", "title": "Texture Studio", "group": "texture-studio", "phase": "Phase 2", "backlog": "T9", "glyph": "E790", "enabled": true },
     { "id": "texture-convert-to-daz", "title": "Convert to DAZ", "group": "texture-studio", "phase": "Phase 3", "backlog": "T12", "glyph": "E72A", "enabled": false },
 
     { "id": "morph-import", "title": "Import to VaM", "group": "morph-studio", "phase": "Phase 3", "backlog": "M1", "glyph": "E896", "enabled": false },

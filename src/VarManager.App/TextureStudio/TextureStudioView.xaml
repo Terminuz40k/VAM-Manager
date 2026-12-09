@@ -1,0 +1,293 @@
+<UserControl x:Class="VarManager.App.TextureStudio.TextureStudioView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+             xmlns:sets="clr-namespace:VarManager.App.TextureSets"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance studio:TextureStudioSectionViewModel}">
+    <UserControl.Resources>
+        <!-- Headings inside the screen: smaller than the section title. -->
+        <Style x:Key="StudioHeading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+
+        <!-- One texture set in a picker: thumbnail or initials, name, where it is from, zones and size, star. -->
+        <DataTemplate x:Key="SetItemTemplate" DataType="{x:Type sets:TextureSetItemViewModel}">
+            <DockPanel Margin="0,3" ToolTip="{Binding Key}">
+                <Border DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,10,0" CornerRadius="4" ClipToBounds="True"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                    <Grid>
+                        <TextBlock Text="{Binding Thumbnail.Initials}" FontSize="16" FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                        <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" />
+                    </Grid>
+                </Border>
+                <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="6,2" MinWidth="0" VerticalAlignment="Center"
+                        Background="Transparent" BorderThickness="0"
+                        Command="{Binding ToggleFavoriteCommand}" ToolTip="Favorite: favorites are listed first"
+                        AutomationProperties.Name="{Binding Label, StringFormat=Favorite {0}}">
+                    <TextBlock x:Name="Star" Style="{StaticResource IconText}" FontSize="14" Text="&#xE734;"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </Button>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="{Binding Origin}" FontSize="12" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}" />
+                    <TextBlock FontSize="12" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}">
+                        <Run Text="{Binding ZonesText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding ResolutionText, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                    <Setter TargetName="Star" Property="Text" Value="&#xE735;" />
+                    <Setter TargetName="Star" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A choice (step, tile, operation) as a toggle; the view model keeps exactly one selected. -->
+        <DataTemplate x:Key="ChoiceTemplate" DataType="{x:Type studio:StudioChoice}">
+            <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,8" Padding="12,5"
+                         Content="{Binding Label}" ToolTip="{Binding ToolTip}" IsChecked="{Binding IsSelected}"
+                         AutomationProperties.Name="{Binding Label}" />
+        </DataTemplate>
+        <ItemsPanelTemplate x:Key="WrapItems">
+            <WrapPanel />
+        </ItemsPanelTemplate>
+
+        <!-- What every tab shows on top: what it does and whether its DAZ files are there. -->
+        <DataTemplate x:Key="TabHeaderTemplate" DataType="{x:Type studio:StudioTabViewModel}">
+            <StackPanel>
+                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <Border Margin="0,0,0,12" Padding="12,8" CornerRadius="6" BorderThickness="1"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <DockPanel>
+                        <TextBlock x:Name="RouteIcon" DockPanel.Dock="Left" Margin="0,1,10,0" Style="{StaticResource IconText}" FontSize="16"
+                                   Text="&#xE7BA;" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                        <StackPanel>
+                            <TextBlock Text="Route" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding RouteText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                       AutomationProperties.AutomationId="RouteText" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsRouteAvailable}" Value="True">
+                    <Setter TargetName="RouteIcon" Property="Text" Value="&#xE73E;" />
+                    <Setter TargetName="RouteIcon" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- What every tab shows below its options: the source assignment, the job and the review sheet. -->
+        <DataTemplate x:Key="TabBodyTemplate" DataType="{x:Type studio:StudioTabViewModel}">
+            <StackPanel>
+                <StackPanel>
+                    <TextBlock Text="Sources" Style="{StaticResource StudioHeading}" Margin="0,4,0,6" />
+                    <ItemsControl ItemsSource="{Binding Sources}" Focusable="False" AutomationProperties.Name="Sources">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type studio:StudioSourceRow}">
+                                <Grid Margin="0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Role}" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Role}" />
+                                    <TextBlock x:Name="Value" Grid.Column="1" Text="{Binding Value}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                        <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Margin="0,10,0,0" Text="{Binding ProblemsText}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                               AutomationProperties.AutomationId="Problems"
+                               Visibility="{Binding HasProblems, Converter={StaticResource BoolToVisibility}}" />
+
+                    <DockPanel Margin="0,14,0,6">
+                        <Button DockPanel.Dock="Right" Padding="12,5" Content="Save job.json" Command="{Binding SaveJobCommand}"
+                                ToolTip="Saves the job in the staging folder, to run with vmtex until running it here comes (T9-4)." />
+                        <TextBlock Text="Job" Style="{StaticResource StudioHeading}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBox Text="{Binding JobJson, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                             TextWrapping="NoWrap" MinHeight="80" MaxHeight="280" AcceptsReturn="True"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             AutomationProperties.Name="Job file" AutomationProperties.AutomationId="JobJson"
+                             Visibility="{Binding CanBuild, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="The job is built once everything above is there." Style="{StaticResource SecondaryText}"
+                               Visibility="{Binding CanBuild, Converter={StaticResource InverseBoolToVisibility}}" />
+                    <TextBlock Margin="0,6,0,0" Text="{Binding Notice}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                </StackPanel>
+
+                <StackPanel Margin="0,16,0,0">
+                    <TextBlock Text="Review sheet" Style="{StaticResource StudioHeading}" Margin="0,4,0,6" />
+                    <Border CornerRadius="6" BorderThickness="1" MinHeight="180"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <Grid>
+                            <Image Source="{Binding ReviewSheet}" Stretch="Uniform" StretchDirection="DownOnly" Margin="6" ToolTip="{Binding ReviewSheetPath}"
+                                   Visibility="{Binding HasReviewSheet, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                                       Text="{Binding ReviewSheetText}" Style="{StaticResource SecondaryText}"
+                                       Visibility="{Binding HasReviewSheet, Converter={StaticResource InverseBoolToVisibility}}" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type studio:BodySwapTabViewModel}">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
+                <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <StackPanel Visibility="{Binding IsToneStep, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                    <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left">
+                        <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Strength" />
+                        <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding Strength, StringFormat=0.00}" />
+                        <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding Strength}"
+                                AutomationProperties.Name="Strength"
+                                ToolTip="0 leaves the new body as it is; 1 matches the look's skin tone fully." />
+                    </DockPanel>
+                </StackPanel>
+                <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left"
+                           Visibility="{Binding IsSeamStep, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Face share" />
+                    <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding FaceShare, StringFormat=0.00}" />
+                    <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding FaceShare}"
+                            AutomationProperties.Name="Face share"
+                            ToolTip="How much of the colour step the face takes; the torso takes the rest." />
+                </DockPanel>
+                <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type studio:CleanupTabViewModel}">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
+                <ItemsControl ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type studio:BrowsTabViewModel}">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
+                <ItemsControl ItemsSource="{Binding Operations}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type studio:ConvertTabViewModel}">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
+                <Grid Margin="0,0,0,8" MaxWidth="760" HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Skin folder" />
+                    <TextBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,8" Text="{Binding SourceFolder, UpdateSourceTrigger=LostFocus}"
+                             AutomationProperties.Name="Skin folder" AutomationProperties.AutomationId="SkinFolder" />
+                    <Button Grid.Row="0" Grid.Column="2" Margin="8,0,0,8" Padding="12,5" Content="Browse…" Command="{Binding BrowseCommand}" />
+
+                    <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Made for" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,0,0,8" MinWidth="260" HorizontalAlignment="Left"
+                              ItemsSource="{Binding Routes}" SelectedItem="{Binding SelectedRoute}" DisplayMemberPath="Label"
+                              AutomationProperties.Name="Route" />
+
+                    <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="UV set"
+                               Visibility="{Binding NeedsUvSet, Converter={StaticResource BoolToVisibility}}" />
+                    <ComboBox Grid.Row="2" Grid.Column="1" Margin="0,0,0,8" MinWidth="260" HorizontalAlignment="Left"
+                              ItemsSource="{Binding UvSets}" SelectedItem="{Binding SelectedUvSet}" DisplayMemberPath="Name"
+                              AutomationProperties.Name="UV set"
+                              Visibility="{Binding NeedsUvSet, Converter={StaticResource BoolToVisibility}}" />
+
+                    <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Tile size" />
+                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <ComboBox MinWidth="110" ItemsSource="{x:Static studio:ConvertTabViewModel.Resolutions}" SelectedItem="{Binding Resolution}"
+                                  ItemStringFormat="{}{0} px" AutomationProperties.Name="Tile size" />
+                        <TextBlock Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource SecondaryText}">
+                            <Run Text="Output name:" /> <Run Text="{Binding OutputName, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
+                <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Pickers: the look, and the body set for Body swap. Hidden for Convert, which reads a folder. -->
+        <Grid Grid.Column="0" Width="300" Margin="0,0,16,0" Visibility="{Binding ShowsPickers, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Margin="0,0,0,6" Style="{StaticResource StudioHeading}">
+                <Run Text="Look" /><Run Text="{Binding Looks.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="12" />
+            </TextBlock>
+            <TextBox Grid.Row="1" Margin="0,0,0,6" Text="{Binding Looks.Filter, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Filter by name, package, character or zones" AutomationProperties.Name="Filter looks" />
+            <ListBox Grid.Row="2" ItemsSource="{Binding Looks.Items}" SelectedItem="{Binding Looks.Selected}"
+                     ItemTemplate="{StaticResource SetItemTemplate}" HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
+                     AutomationProperties.Name="Looks" AutomationProperties.AutomationId="LookPicker" />
+
+            <TextBlock Grid.Row="3" Margin="0,14,0,6" Style="{StaticResource StudioHeading}"
+                       Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}">
+                <Run Text="Body set" /><Run Text="{Binding BodySets.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="12" />
+            </TextBlock>
+            <TextBox Grid.Row="4" Margin="0,0,0,6" Text="{Binding BodySets.Filter, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Filter by name, package, character or zones" AutomationProperties.Name="Filter body sets"
+                     Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}" />
+            <ListBox Grid.Row="5" ItemsSource="{Binding BodySets.Items}" SelectedItem="{Binding BodySets.Selected}"
+                     ItemTemplate="{StaticResource SetItemTemplate}" HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
+                     AutomationProperties.Name="Body sets" AutomationProperties.AutomationId="BodySetPicker"
+                     Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
+
+        <TabControl Grid.Column="1" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" AutomationProperties.Name="Texture Studio tools">
+            <TabControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type studio:StudioTabViewModel}">
+                    <TextBlock Text="{Binding Title}" />
+                </DataTemplate>
+            </TabControl.ItemTemplate>
+            <TabControl.ContentTemplate>
+                <DataTemplate>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,12,12,12">
+                        <ContentPresenter Content="{Binding}" />
+                    </ScrollViewer>
+                </DataTemplate>
+            </TabControl.ContentTemplate>
+        </TabControl>
+    </Grid>
+</UserControl>

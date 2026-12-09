@@ -4,6 +4,7 @@ using System.Windows;
 using Microsoft.Win32;
 using VarManager.App.Sections;
 using VarManager.App.Shell;
+using VarManager.App.TextureStudio;
 using VarManager.App.Thumbnails;
 using VarManager.Core;
 using VarManager.Core.Archive;
@@ -20,6 +21,7 @@ using VarManager.Core.OwnContent;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
 using VarManager.Core.Strip;
+using VarManager.Core.TextureSets;
 using VarManager.Core.Thumbnails;
 using VarManager.Core.User;
 
@@ -705,13 +707,30 @@ public partial class App : Application
             PluginRequests = pluginRequests,
         };
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() => _ = pluginRequests.ReloadAsync());
+
+        // Texture Studio (T9-1): pickers over the texture set index (T8-1), jobs into the staging folder.
+        var studioSection = new TextureStudioSectionViewModel(
+            () => TextureSetCatalog.Build(library.Current, ownContent.Current, settingsSection.Validation.Vam?.Root),
+            user,
+            (set, ct) => thumbnailLoader.LoadTextureSetAsync(set, ThumbnailDecodeWidth, ct),
+            TextureStudioPaths.ForDataFolder(dataDirectory),
+            PickFolder);
+        studioSection.SetDazScan(settingsSection.DazScan);
+        settingsSection.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SettingsSectionViewModel.DazScan))
+                studioSection.SetDazScan(settingsSection.DazScan);
+        };
+        library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
+        ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
+
         // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes.
         var quickApply = new QuickApplyViewModel(queue, pendingSection);
         foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection })
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,

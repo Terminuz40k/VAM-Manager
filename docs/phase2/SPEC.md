@@ -408,6 +408,16 @@ All sheets go to `out/review/<job or item>/` as PNGs.
 
 Sheet labels are drawn with WPF text (Segoe UI), so a sheet is byte-identical only on the same machine with the same fonts. Sheets are for people to look at, not texture outputs: they are the one exception to texture rule 5's byte-identical rule, and no test compares sheet bytes across machines. Texture outputs never contain text.
 
+As built (T9-1, Texture Studio screen, `src/VarManager.App/TextureStudio/`):
+
+- One sidebar entry, **Texture Studio** (`texture-studio`), replaces the four planned entries Body swap, Cleanup, Brows and Convert; the screen holds them as tabs. Convert to DAZ stays a planned entry (Phase 3).
+- A **Look** picker (presets and scenes) and a **Body set** picker (every set, folders included) on the left, both `TextureSetPickerViewModel` over `TextureSetCatalog` (T8-1), favorites first. The body set picker shows only on Body swap; Convert hides both and takes a source folder.
+- Each tab shows route availability (the G2F figure and UV set .dsf from the DAZ library scan, or the converter routes for Convert), the source assignment (one row per input, missing ones marked), the problems that stop a job, the job.json it builds, and the newest review sheet in its output folder.
+- Jobs per tab: Body swap builds `tone-match` (global or spatial) or `neck-seam` (diffuse, plus specular and gloss when both sets have them); tiles only one set has are skipped. Cleanup builds `blemish-detect` for face, torso or limbs. Brows builds `brow-detect`, `brow-flow` or `brow-remove` (remove only, or remove and regrow). Convert builds `convert` from `RouteRegistry` and `SourceMapAssigner`, with resolution, name, the DAZ library roots, and the UV set for G2F.
+- Outputs go to `VarManagerData\TextureStaging\studio\<tab>\`, the converter cache to `VarManagerData\TextureCache\`. "Save job.json" writes the job to `TextureStaging\studio\jobs\<tab>_<hash>.json`.
+- The view models check each job with `JobRunner.Check` (type, output folder under the roots, unknown parameters, inputs resolve), the same checks `JobRunner.Run` makes before a handler runs.
+- **Not yet:** running jobs from the screen, chaining tone into seam and history (T9-4); mask view and candidate list (T9-2); before/after previews (T9-3); manual overrides of the converter's assignment.
+
 ## 12. Integration with Phase 1 (filled in by T0-1/T0-2)
 
 Filled in by T0-1 from the Phase 1 code at version 0.9.5. Rows marked T0-2 come from real presets.
