@@ -224,10 +224,11 @@ When you do:
 - A change to a shared contract goes in its own small PR first.
 - Worktrees have no `samples/`: set `VM_SAMPLES` to the main checkout's `samples` folder, and report any test that skipped.
 - Timing limits in tests (for example the 4K harmonic fill) are only asserted with `VM_PERF=1` on an idle machine; a normal run only logs the time.
-- **Test runs and memory.** Parallel agents never run the full test suite at the same time. Several full runs at once have used more than 30 GB of RAM.
+- **Test runs and memory.** No two agents run the full test suite at the same time. Several full runs at once have used more than 30 GB of RAM.
   - While building or reviewing, each agent runs only the tests for its own item, with `dotnet test --filter`, and only the test projects its item touches.
-  - One full run happens before merging, and only one at a time.
-  - When an agent finishes or stops, it closes its test processes: no `testhost` or `dotnet test` of its own is left running.
+  - The coordinating agent does one full run of a PR before merging it, one PR at a time.
+  - When an agent finishes or stops, it closes its test processes: no `testhost` or `dotnet test` of its own is left running. This also applies when working alone.
+  - Test classes that load real samples or build images of 2048 px or more go in the `Large images` test collection and release their caches after the class (see `tests/VarManager.Textures.Tests/LargeImages.cs`).
 - Build each item and run its tests. Have a separate agent that didn't write the code review each PR.
 - If many items are already In Review, help clear those before starting new ones.
 
