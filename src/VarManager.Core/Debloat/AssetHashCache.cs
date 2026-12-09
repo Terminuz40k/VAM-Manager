@@ -98,6 +98,69 @@ public sealed class AssetHashCache
     }
 
     /// <summary>
+    /// The SHA-256 of several entries of one package (D18-2), opening the zip once for those not
+    /// cached. Entries the package doesn't hold are left out of the result.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> HashMany(IndexRecord package, IEnumerable<string> entryPaths, CancellationToken cancellationToken = default)
+    {
+        // The zip is opened at most once: for the entry list when it isn't cached, and for the hashes.
+        ZipArchive? zip = null;
+        try
+        {
+            var record = Cached(package);
+            if (record is null)
+            {
+                zip = ZipFile.OpenRead(package.Path);
+                record = Record(package, zip);
+            }
+            return HashMany(package, record, entryPaths, ref zip, cancellationToken);
+        }
+        finally
+        {
+            zip?.Dispose();
+        }
+    }
+
+    private Dictionary<string, string> HashMany(IndexRecord package, AssetHashRecord record, IEnumerable<string> entryPaths, ref ZipArchive? zip, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var missing = new List<AssetEntry>();
+        lock (_gate)
+        {
+            var byPath = record.Entries.GroupBy(e => e.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            foreach (var path in entryPaths.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!byPath.TryGetValue(path, out var entry))
+                    continue;
+                if (entry.Sha256 is { } known)
+                    result[entry.Path] = known;
+                else
+                    missing.Add(entry);
+            }
+        }
+        if (missing.Count == 0)
+            return result;
+        zip ??= ZipFile.OpenRead(package.Path);
+        foreach (var entry in missing)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var zipEntry = zip.GetEntry(entry.Path);
+            if (zipEntry is null)
+                continue;
+            string hash;
+            using (var stream = zipEntry.Open())
+                hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            lock (_gate)
+            {
+                entry.Sha256 = hash;
+                _dirty = true;
+            }
+            result[entry.Path] = hash;
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Writes assethashes.json if anything new was learned. A failed save only costs rehashing later.
     /// Safe to call from several checks at once (D14-8): one save runs at a time.
     /// </summary>
@@ -129,12 +192,23 @@ public sealed class AssetHashCache
 
     private AssetHashRecord Record(IndexRecord package)
     {
-        lock (_gate)
-        {
-            if (_records.TryGetValue(package.Path, out var known) && known.PackageSize == package.Size && known.PackageModifiedUtc == package.ModifiedUtc)
-                return known;
-        }
+        if (Cached(package) is { } known)
+            return known;
         using var zip = ZipFile.OpenRead(package.Path);
+        return Record(package, zip);
+    }
+
+    private AssetHashRecord? Cached(IndexRecord package)
+    {
+        lock (_gate)
+            return _records.TryGetValue(package.Path, out var known) && known.PackageSize == package.Size && known.PackageModifiedUtc == package.ModifiedUtc
+                ? known
+                : null;
+    }
+
+    /// <summary>Reads the record from a zip the caller has open already.</summary>
+    private AssetHashRecord Record(IndexRecord package, ZipArchive zip)
+    {
         var record = new AssetHashRecord
         {
             PackagePath = package.Path,

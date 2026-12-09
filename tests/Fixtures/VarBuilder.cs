@@ -44,6 +44,7 @@ public sealed class VarBuilder
     private bool _brokenZip;
     private string? _description;
     private string? _rawMeta;
+    private string? _preloadMorphs;
 
     public VarBuilder(string creator, string package, int version)
     {
@@ -72,6 +73,13 @@ public sealed class VarBuilder
     public VarBuilder WithDescription(string description)
     {
         _description = description;
+        return this;
+    }
+
+    /// <summary>Sets "customOptions" › "preloadMorphs" in meta.json, as VaM's package builder writes it ("true" or "false").</summary>
+    public VarBuilder WithPreloadMorphs(bool preload)
+    {
+        _preloadMorphs = preload ? "true" : "false";
         return this;
     }
 
@@ -342,7 +350,9 @@ public sealed class VarBuilder
         ["programVersion"] = "1.22.0.3",
         ["contentList"] = new JsonArray(_entries.Select(e => (JsonNode?)JsonValue.Create(e.Path)).ToArray()),
         ["dependencies"] = _dependencies.DeepClone(),
-        ["customOptions"] = new JsonObject { ["disableMorphPreload"] = "true" },
+        ["customOptions"] = _preloadMorphs is null
+            ? new JsonObject { ["disableMorphPreload"] = "true" }
+            : new JsonObject { ["disableMorphPreload"] = "true", ["preloadMorphs"] = _preloadMorphs },
         ["hadReferenceIssues"] = "false",
         ["referenceIssues"] = new JsonArray(),
     };

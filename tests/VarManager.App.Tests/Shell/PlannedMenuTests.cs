@@ -17,7 +17,7 @@ public class PlannedMenuTests
     [
         LibrarySectionViewModel.SectionKey, LibrarySectionViewModel.LooksSectionKey, AssetsSectionViewModel.SectionKey,
         InboxSectionViewModel.SectionKey, CleanupSectionViewModel.SectionKey, ReportSectionViewModel.SectionKey,
-        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, TextureStudioSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
+        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, DuplicateMorphsSectionViewModel.SectionKey, TextureStudioSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
         SettingsSectionViewModel.SectionKey,
     ];
 
@@ -93,8 +93,8 @@ public class PlannedMenuTests
         Assert.Equal(["Import to VaM", "Export to DAZ"], shell.Groups[2].Planned.Select(p => p.Title));
         Assert.Equal(["Strip dependencies", "Bulk strip", "De-bloat", "Extract", "Health check"],
             shell.Groups[3].Planned.Select(p => p.Title));
-        // U1-4 shipped: the real Security scan screen heads Tools in place of its planned entry.
-        Assert.Equal(["security-scan", "strip-dependencies", "bulk-strip", "debloat", "extract", "health-check"],
+        // U1-4 shipped: the real Security scan screen heads Tools in place of its planned entry; D18-2 added Duplicate morphs.
+        Assert.Equal(["security-scan", "strip-dependencies", "bulk-strip", "debloat", "duplicate-morphs", "extract", "health-check"],
             shell.Groups[3].Entries.Select(e => e is SectionViewModel s ? s.Key : ((PlannedMenuEntryViewModel)e).Key));
 
         var varManagement = shell.Groups[0];
