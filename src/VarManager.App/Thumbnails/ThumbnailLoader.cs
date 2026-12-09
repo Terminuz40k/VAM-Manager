@@ -49,6 +49,9 @@ public sealed class ThumbnailLoader
     /// <summary>Width of the images cached for texture previews (T8-1); tiles decode them smaller.</summary>
     public const int TexturePreviewWidth = 256;
 
+    /// <summary>A texture bigger than this isn't decoded for a preview (it would be buffered whole); the tile shows its placeholder.</summary>
+    public const long MaxPreviewBytes = 64L * 1024 * 1024;
+
     /// <summary>
     /// A texture set's thumbnail (T8-1): the preset or scene's own .jpg when it has one, else a small
     /// image made from one of its maps (a diffuse map first), cached in the thumbs folder for packages.
@@ -91,9 +94,14 @@ public sealed class ThumbnailLoader
 
         var map = set.PreviewMap;
         if (map?.Package is { } holder && map.Entry is { } entry)
-            return _cache.GetRendered(holder, entry, RenderPreview).ImagePath;
+            return _cache.GetRendered(holder, entry, RenderPreview, MaxPreviewBytes).ImagePath;
         // A loose texture is decoded straight from its file (at the tile's width).
-        return map?.Package is null && map?.Input is { } file && File.Exists(file) ? file : null;
+        if (map?.Package is null && map?.Input is { } file)
+        {
+            var info = new FileInfo(file);
+            return info.Exists && info.Length <= MaxPreviewBytes ? file : null;
+        }
+        return null;
     }
 
     /// <summary>Decodes a texture at <see cref="TexturePreviewWidth"/> and writes it as a JPEG; false when it can't be decoded.</summary>
@@ -101,9 +109,18 @@ public sealed class ThumbnailLoader
     {
         try
         {
-            // Zip entry streams can't seek; WPF's decoders want to.
+            if (source.CanSeek && source.Length > MaxPreviewBytes)
+                return false;
+            // Zip entry streams can't seek; WPF's decoders want to. Never buffer more than the cap.
             using var buffer = new MemoryStream();
-            source.CopyTo(buffer);
+            var chunk = new byte[81920];
+            int n;
+            while ((n = source.Read(chunk, 0, chunk.Length)) > 0)
+            {
+                if (buffer.Length + n > MaxPreviewBytes)
+                    return false;
+                buffer.Write(chunk, 0, n);
+            }
             buffer.Position = 0;
             var image = new BitmapImage();
             image.BeginInit();

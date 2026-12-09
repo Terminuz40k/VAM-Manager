@@ -191,7 +191,8 @@ public sealed class LibraryScanner
 
     /// <summary>
     /// Adds the texture sets to a record indexed before T8-1. A file that can't be read now (locked)
-    /// keeps its record as it was and is tried again at the next refresh.
+    /// keeps its record as it was and is tried again at the next refresh. Any other failure marks it
+    /// checked with no sets, so one bad file can neither stop a refresh nor be retried forever.
     /// </summary>
     private IndexRecord CheckTextures(IndexRecord record)
     {
@@ -200,9 +201,14 @@ public sealed class LibraryScanner
             var found = _checkTextures(record.Path);
             return record with { Content = record.Content! with { TextureSets = found.Sets, TextureImages = found.Images } };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return record;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            System.Diagnostics.Trace.WriteLine($"Texture sets of {record.Path} couldn't be read: {ex.Message}");
+            return record with { Content = record.Content! with { TextureSets = [], TextureImages = [] } };
         }
     }
 

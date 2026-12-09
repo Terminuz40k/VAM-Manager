@@ -134,6 +134,8 @@ public class TextureSetPickerTests : IDisposable
         Assert.Equal(ThumbnailLoader.TexturePreviewWidth, frame.PixelWidth);
         Assert.Equal(ThumbnailLoader.TexturePreviewWidth / 2, frame.PixelHeight);
         Assert.False(ThumbnailLoader.RenderPreview(new MemoryStream(Images.JpegHeader(64, 64)), new MemoryStream()));
+        // Over the cap: not buffered, not decoded.
+        Assert.False(ThumbnailLoader.RenderPreview(new MemoryStream(new byte[ThumbnailLoader.MaxPreviewBytes + 1]), new MemoryStream()));
     }
 
     [Fact]

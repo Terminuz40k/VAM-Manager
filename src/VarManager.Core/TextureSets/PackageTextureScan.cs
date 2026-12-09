@@ -128,7 +128,7 @@ public sealed class PackageTextureScan
             using var stream = entry.Open();
             SceneScanner.Count(stream, null, Collector);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or InvalidOperationException)
         {
             // Keep what was complete before the error.
         }
@@ -145,7 +145,16 @@ public sealed class PackageTextureScan
                 maps.Add(new TextureSlotPath(zone, map, value));
         }
         maps.Sort((a, b) => TextureSlots.Order(a.Zone, a.Map).CompareTo(TextureSlots.Order(b.Zone, b.Map)));
-        return new TextureSetFound { Source = source, Atom = found.Atom, Character = found.Character, Maps = maps };
+        // A legacy preset (Saves/Person/*.json) holds its Person as an atom, but it is a preset: no atom.
+        var atom = IsLegacyPreset(source) ? null : found.Atom;
+        return new TextureSetFound { Source = source, Atom = atom, Character = found.Character, Maps = maps };
+    }
+
+    /// <summary>A legacy look preset under Saves/Person, as an entry or a loose file's full path.</summary>
+    public static bool IsLegacyPreset(string source)
+    {
+        var path = "/" + source.Replace('\\', '/').TrimStart('/');
+        return path.Contains("/Saves/Person/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static (int? W, int? H) ReadSize(ZipArchiveEntry entry)
@@ -155,8 +164,9 @@ public sealed class PackageTextureScan
             using var stream = entry.Open();
             return ImageHeader.TryRead(stream, out var w, out var h, entry.Name) ? (w, h) : (null, null);
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Any broken image: no size, and the scan goes on.
             return (null, null);
         }
     }

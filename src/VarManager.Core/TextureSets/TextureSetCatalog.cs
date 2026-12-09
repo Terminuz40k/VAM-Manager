@@ -177,10 +177,10 @@ public static class TextureSetCatalog
                 }
                 // A bare name next to the preset (SELF:/ means nothing outside a package).
                 var relative = slot.Path.StartsWith("SELF:/", StringComparison.OrdinalIgnoreCase) ? slot.Path[6..] : slot.Path;
-                var file = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(set.Source)!, relative.Replace('/', Path.DirectorySeparatorChar)));
-                var image = context.LooseImage(file);
+                var file = TryFullPath(Path.GetDirectoryName(set.Source)!, relative);
+                var image = file is null ? null : context.LooseImage(file);
                 if (image is not null)
-                    referencedFolders.Add(Path.GetDirectoryName(file)!);
+                    referencedFolders.Add(Path.GetDirectoryName(file!)!);
                 maps.Add(new TextureSetMap(slot.Zone, slot.Map, slot.Path, image?.Path, null, null, image?.Width, image?.Height));
             }
             var source = context.LooseKeyPath(set.Source);
@@ -226,9 +226,13 @@ public static class TextureSetCatalog
         Maps = maps,
     };
 
+    /// <summary>A folder no preset points at needs at least this many skin maps to count as a set.</summary>
+    public const int MinFolderMaps = 2;
+
     /// <summary>
     /// The skin maps among a folder's images, by file name. When two images claim the same slot, one
     /// whose name says the map ("TorsoD") beats one that doesn't ("Torso"); then the first by name.
+    /// Fewer than <see cref="MinFolderMaps"/> maps give none: a lone image is more likely an overlay.
     /// </summary>
     public static IReadOnlyList<(string Zone, string Map, string Path, int? Width, int? Height)> FolderMaps(IEnumerable<(string Path, int? Width, int? Height)> images)
     {
@@ -242,6 +246,8 @@ public static class TextureSetCatalog
                 continue;
             chosen[(zone, map)] = (path, w, h, named);
         }
+        if (chosen.Count < MinFolderMaps)
+            return [];
         return chosen.OrderBy(c => TextureSlots.Order(c.Key.Item1, c.Key.Item2))
             .Select(c => (c.Key.Item1, c.Key.Item2, c.Value.Path, c.Value.W, c.Value.H))
             .ToList();
@@ -272,6 +278,21 @@ public static class TextureSetCatalog
     }
 
     private static string Input(IndexRecord record, string entry) => record.Path + ":/" + entry;
+
+    /// <summary>A slot path under a folder as a full path; null when the slot holds characters no path can (it then stays unresolved).</summary>
+    private static string? TryFullPath(string folder, string relative)
+    {
+        try
+        {
+            if (relative.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                return null;
+            return Path.GetFullPath(Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar)));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
 
     private static string Folder(string entry)
     {
@@ -326,8 +347,8 @@ public static class TextureSetCatalog
             }
             if (TexturePaths.IsVamRelative(slot.Path) && _vamRoot is not null)
             {
-                var file = Path.GetFullPath(Path.Combine(_vamRoot, slot.Path.Trim().Replace('/', Path.DirectorySeparatorChar)));
-                var image = LooseImage(file);
+                var file = TryFullPath(_vamRoot, slot.Path.Trim());
+                var image = file is null ? null : LooseImage(file);
                 return new TextureSetMap(slot.Zone, slot.Map, slot.Path, image?.Path, null, null, image?.Width, image?.Height);
             }
             return new TextureSetMap(slot.Zone, slot.Map, slot.Path, null, null, null, slot.Width, slot.Height);

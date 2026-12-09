@@ -42,7 +42,7 @@ public class TextureNamingTests
     [InlineData("Sample_Face02_NORM2.png", "face", "normal", true)]
     [InlineData("SampleName2G_torso.jpg", "torso", "gloss", true)]
     [InlineData("limbs specular.jpg", "limbs", "specular", true)]
-    [InlineData("Body_decal.png", "torso", "decal", true)]
+    [InlineData("Body_N.png", "torso", "normal", true)]
     [InlineData("Torso.png", "torso", "diffuse", false)]
     [InlineData("Sample 2_face - Copy.jpg", "face", "diffuse", false)]
     public void File_names_give_zone_and_map(string name, string zone, string map, bool named)
@@ -60,8 +60,29 @@ public class TextureNamingTests
     [InlineData("MouthD.jpg")]
     [InlineData("face_torso.jpg")]
     [InlineData("general.png")]
+    [InlineData("Body_decal.png")]
+    [InlineData("face decals.png")]
+    [InlineData("Brows_face.png")]
+    [InlineData("eyebrows face N.png")]
+    [InlineData("Lashes_face.png")]
+    [InlineData("lips face.png")]
+    [InlineData("Nipples torso.png")]
+    [InlineData("Bodysuit_D.png")]
+    [InlineData("Body suit D.png")]
+    [InlineData("torso clothing.png")]
+    [InlineData("Body dress D.png")]
+    [InlineData("latex body N.png")]
     public void Unclear_names_and_overlays_give_nothing(string name)
     {
         Assert.False(TextureFileNames.TryClassify(name, out _, out _, out _));
+    }
+
+    [Fact]
+    public void A_folder_needs_two_skin_maps_to_be_a_set()
+    {
+        Assert.Empty(TextureSetCatalog.FolderMaps([("x/faceD.png", 8, 8)]));
+        Assert.Empty(TextureSetCatalog.FolderMaps([("x/faceD.png", 8, 8), ("x/makeup face.png", 8, 8), ("x/random.png", 8, 8)]));
+        Assert.Equal(2, TextureSetCatalog.FolderMaps([("x/faceD.png", 8, 8), ("x/faceN.png", 8, 8)]).Count);
+        Assert.Equal(2, TextureSetCatalog.FolderMaps([("x/torsoN.png", 8, 8), ("x/limbsN.png", 8, 8)]).Count);
     }
 }

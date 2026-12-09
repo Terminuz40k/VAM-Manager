@@ -58,6 +58,47 @@ public class ImageHeaderTests
         Assert.Equal((true, 300, 200), Read(bmp));
     }
 
+    [Theory]
+    [InlineData(int.MinValue, 100)]
+    [InlineData(100, int.MinValue)]
+    [InlineData(-5, 100)]
+    [InlineData(0, 100)]
+    public void A_hostile_BMP_gives_no_size_and_never_throws(int width, int height)
+    {
+        var bmp = new byte[54];
+        bmp[0] = (byte)'B';
+        bmp[1] = (byte)'M';
+        BitConverter.GetBytes(width).CopyTo(bmp, 18);
+        BitConverter.GetBytes(height).CopyTo(bmp, 22);
+
+        Assert.False(Read(bmp).Ok);
+    }
+
+    [Fact]
+    public void A_JPEG_of_endless_fill_bytes_stops_at_the_scan_limit()
+    {
+        var data = new byte[ImageHeader.MaxJpegScan + 100_000];
+        Array.Fill(data, (byte)0xFF);
+        data[1] = 0xD8;
+        using var stream = new MemoryStream(data);
+
+        Assert.False(ImageHeader.TryRead(stream, out _, out _));
+        Assert.True(stream.Position <= ImageHeader.MaxJpegScan + 8192, $"read {stream.Position} bytes");
+    }
+
+    [Fact]
+    public void A_stream_that_fails_gives_no_size()
+    {
+        Assert.False(ImageHeader.TryRead(new FailingStream(), out _, out _));
+    }
+
+    private sealed class FailingStream : MemoryStream
+    {
+        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("broken");
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("broken");
+    }
+
     [Fact]
     public void A_TGA_is_only_read_when_its_name_says_so()
     {

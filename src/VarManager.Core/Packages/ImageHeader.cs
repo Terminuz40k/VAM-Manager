@@ -36,7 +36,10 @@ public static class ImageHeader
             {
                 // BITMAPINFOHEADER from offset 14: size (4), width (4), height (4, negative when top-down).
                 width = LittleEndian32(head[18..]);
-                height = Math.Abs(LittleEndian32(head[22..]));
+                height = LittleEndian32(head[22..]);
+                if (height == int.MinValue)
+                    return false;
+                height = Math.Abs(height);
                 return Valid(width, height);
             }
             if (n >= 18 && fileName?.EndsWith(".tga", StringComparison.OrdinalIgnoreCase) == true && LooksLikeTga(head))
@@ -47,8 +50,9 @@ public static class ImageHeader
             }
             return false;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Never throws on a broken or hostile file: no size.
             width = height = 0;
             return false;
         }
@@ -70,8 +74,8 @@ public static class ImageHeader
             int marker;
             do
                 marker = reader.Next();
-            while (marker == 0xFF);
-            if (marker < 0)
+            while (marker == 0xFF && reader.Position < MaxJpegScan);
+            if (marker < 0 || marker == 0xFF)
                 return false;
             // Markers without a length: TEM, RST0-7, SOI, EOI.
             if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD9))

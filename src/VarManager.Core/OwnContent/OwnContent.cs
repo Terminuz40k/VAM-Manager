@@ -176,7 +176,7 @@ public static class OwnContentScanner
                 if (ImageHeader.TryRead(stream, out var w, out var h, info.Name))
                     (width, height) = (w, h);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Size unknown; read again when the file changes.
             }
@@ -224,7 +224,7 @@ public static class OwnContentScanner
             using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
             SceneScanner.Count(stream, null, collector);
         }
-        catch (System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
         {
             // Keep the sets read whole before the error.
         }

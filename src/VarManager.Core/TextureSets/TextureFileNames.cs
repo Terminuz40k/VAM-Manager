@@ -41,8 +41,21 @@ public static class TextureFileNames
         ("color", TextureSlots.Diffuse),
     ];
 
-    /// <summary>Words that mark an overlay or another part, never a skin map: "makeup", "eyes", "nails".</summary>
-    private static readonly string[] Overlays = ["makeup", "eyeshadow", "lipstick", "eyes", "eye", "iris", "sclera", "mouth", "teeth", "nails", "pubes", "pubic", "hair", "tattoo"];
+    /// <summary>
+    /// Words that mark an overlay, another part or clothing, never a skin map: "makeup", "eyes", "nails",
+    /// "decal". A word starting with one counts too ("decals", "clothing").
+    /// </summary>
+    private static readonly string[] Overlays =
+    [
+        "makeup", "eyeshadow", "lipstick", "eyes", "eye", "iris", "sclera", "mouth", "teeth", "nails", "pubes", "pubic", "hair", "tattoo",
+        "brows", "eyebrows", "lashes", "lips", "nipples", "suit", "cloth", "decal",
+    ];
+
+    /// <summary>Clothing words: with one of these in the name, "body" means a garment, not the torso.</summary>
+    private static readonly string[] Clothing =
+    [
+        "dress", "shirt", "top", "bra", "panties", "pants", "skirt", "bikini", "stocking", "stockings", "latex", "leotard", "lingerie", "outfit", "jacket", "shorts",
+    ];
 
     /// <summary>The zone and map of a skin texture file name, or false when the name doesn't say clearly.</summary>
     public static bool TryClassify(string fileName, out string zone, out string map, out bool mapNamed)
@@ -51,8 +64,9 @@ public static class TextureFileNames
         mapNamed = false;
         var stem = System.IO.Path.GetFileNameWithoutExtension(fileName);
         var words = Words(stem);
-        if (words.Count == 0 || words.Any(w => Overlays.Contains(w.Text)))
+        if (words.Count == 0 || words.Any(w => Overlays.Any(o => w.Text.StartsWith(o, StringComparison.Ordinal))))
             return false;
+        var clothing = words.Any(w => Clothing.Contains(w.Text));
 
         // The zone: a word equal to a zone word, or starting with one followed by a map letter ("faced" from "FaceD").
         int zoneAt = -1;
@@ -61,6 +75,8 @@ public static class TextureFileNames
         {
             foreach (var (word, z) in ZoneWords)
             {
+                if (word == "body" && clothing)
+                    continue;
                 var text = words[i].Text;
                 if (text == word || (text.StartsWith(word, StringComparison.Ordinal) && IsMapSuffix(text[word.Length..])))
                 {

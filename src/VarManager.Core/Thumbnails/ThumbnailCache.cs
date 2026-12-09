@@ -81,9 +81,10 @@ public sealed class ThumbnailCache
     /// A small image made from <paramref name="entry"/> (a texture, T8-1) by <paramref name="render"/>,
     /// which gets the entry's stream and the cache file's stream, writes a JPEG and returns false when
     /// the image can't be decoded (it must not throw for that). Cached like package thumbnails, and
-    /// pruned with them. Blocking file I/O: call it off the UI thread.
+    /// pruned with them. An entry bigger than <paramref name="maxBytes"/> isn't rendered and gives no
+    /// image. Blocking file I/O: call it off the UI thread.
     /// </summary>
-    public ThumbnailResult GetRendered(IndexRecord record, string entry, Func<Stream, Stream, bool> render)
+    public ThumbnailResult GetRendered(IndexRecord record, string entry, Func<Stream, Stream, bool> render, long maxBytes = long.MaxValue)
     {
         var name = entry.Replace('\\', '/').TrimStart('/');
         var item = RenderPrefix + name;
@@ -99,7 +100,7 @@ public sealed class ThumbnailCache
             var source = zip.Entries.FirstOrDefault(e => Matches(e.FullName, name));
             System.IO.Directory.CreateDirectory(_directory);
             var rendered = false;
-            if (source is not null)
+            if (source is not null && source.Length <= maxBytes)
             {
                 using var input = source.Open();
                 using var file = File.Create(temp);

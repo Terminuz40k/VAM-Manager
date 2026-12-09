@@ -68,8 +68,8 @@ public sealed class TextureSlotCollector
                     _pending = Pending.Character;
                 else if (EndsWithUrl(ref reader))
                 {
-                    var key = reader.GetString()!;
-                    if (TextureSlots.TryParseKey(key, out _, out _))
+                    var key = TryGetString(ref reader);
+                    if (key is not null && TextureSlots.TryParseKey(key, out _, out _))
                     {
                         _slotKey = key;
                         _pending = Pending.Slot;
@@ -81,7 +81,12 @@ public sealed class TextureSlotCollector
                 if (_pending != Pending.None && _stack.Count > 0)
                 {
                     var frame = _stack[^1];
-                    var value = reader.GetString()!;
+                    var value = TryGetString(ref reader);
+                    if (value is null)
+                    {
+                        _pending = Pending.None;
+                        break;
+                    }
                     switch (_pending)
                     {
                         case Pending.Id:
@@ -175,9 +180,22 @@ public sealed class TextureSlotCollector
     private static bool EndsWithUrl(ref Utf8JsonReader reader)
     {
         if (reader.ValueIsEscaped)
-            return reader.GetString()!.EndsWith("Url", StringComparison.Ordinal);
+            return TryGetString(ref reader)?.EndsWith("Url", StringComparison.Ordinal) == true;
         var span = reader.ValueSpan;
         return span.Length > 3 && span[^3] == (byte)'U' && span[^2] == (byte)'r' && span[^1] == (byte)'l';
+    }
+
+    /// <summary>The string, or null when it isn't valid UTF-8 (a hand-edited file with a Latin-1 byte): that value is skipped.</summary>
+    private static string? TryGetString(ref Utf8JsonReader reader)
+    {
+        try
+        {
+            return reader.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private sealed class Frame(bool isObject, int depth)

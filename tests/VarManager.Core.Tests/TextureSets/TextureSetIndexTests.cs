@@ -117,7 +117,10 @@ public class TextureSetIndexTests : IDisposable
 
         Assert.Equal(["Custom/Atom/Person/Skin/Velvet/Preset_Tan.vap", "Saves/Person/appearance/Old.json"], sets.Select(s => s.Source).Order(StringComparer.Ordinal));
         Assert.Equal("torso", Assert.Single(sets.Single(s => s.Source.EndsWith(".vap")).Maps).Zone);
-        Assert.Equal("Person", sets.Single(s => s.Source.EndsWith(".json")).Atom);
+        // A legacy preset is a preset: no atom, a preset key and label.
+        Assert.Null(sets.Single(s => s.Source.EndsWith(".json")).Atom);
+        var legacy = Catalog(Scan()).Single(e => e.Source.EndsWith(".json"));
+        Assert.Equal((TextureSetKind.Preset, "Old", "Velvet.Noor:/Saves/Person/appearance/Old.json"), (legacy.Kind, legacy.Label, legacy.Key));
     }
 
     [Fact]
@@ -221,6 +224,96 @@ public class TextureSetIndexTests : IDisposable
         Assert.Equal("Custom/Atom/Person/Appearance/Kestrel/Preset_Skin.vap", Assert.Single(record.Content!.TextureSets!).Source);
     }
 
+    /// <summary>A scene whose atom id holds a Latin-1 byte (not valid UTF-8), as hand-edited files do.</summary>
+    private static byte[] Latin1Scene()
+    {
+        var text = System.Text.Encoding.UTF8.GetBytes(
+            """{ "atoms" : [ { "id" : "Ren#", "type" : "Person", "storables" : [ { "id" : "textures", "faceDiffuseUrl" : "SELF:/f.jpg" } ] }, """ +
+            """{ "id" : "Person", "type" : "Person", "storables" : [ { "id" : "textures", "torsoDiffuseUrl" : "SELF:/t.jpg" } ] } ] }""");
+        var at = Array.IndexOf(text, (byte)'#');
+        text[at] = 0xE9; // 'é' in Latin-1
+        return text;
+    }
+
+    [Fact]
+    public void A_scene_with_a_Latin1_byte_still_scans_as_readable()
+    {
+        var path = new VarBuilder("Moss", "Odd", 1).AddFile("Saves/scene/Odd.json", Latin1Scene()).Build(_addon);
+
+        var record = Scan().ByPath(path)!;
+
+        Assert.False(record.Unreadable, record.Reason);
+        Assert.Equal("Saves/scene/Odd.json", Assert.Single(record.Content!.Scenes).Path);
+        Assert.NotNull(record.Content.TextureSets);
+    }
+
+    [Fact]
+    public void The_one_time_texture_pass_completes_over_a_Latin1_scene()
+    {
+        var path = new VarBuilder("Moss", "Odd", 1).AddFile("Saves/scene/Odd.json", Latin1Scene()).Build(_addon);
+        SkinPackage("Kestrel", "Hana", 1).Build(_addon);
+        var first = Scan();
+        var old = new PackageIndex(first.Records.Select(r => r with { Content = r.Content! with { TextureSets = null, TextureImages = null } }));
+
+        var result = new LibraryScanner().Refresh(old, Locations);
+
+        Assert.False(result.Cancelled);
+        Assert.Equal(2, result.TexturesChecked);
+        Assert.All(result.Index!.Records, r => Assert.False(r.NeedsTextureCheck));
+        Assert.NotNull(result.Index.ByPath(path)!.Content!.TextureSets);
+    }
+
+    [Fact]
+    public void A_texture_check_that_crashes_marks_the_file_checked_and_the_refresh_goes_on()
+    {
+        SkinPackage("Kestrel", "Hana", 1).Build(_addon);
+        var first = Scan();
+        var old = new PackageIndex(first.Records.Select(r => r with { Content = r.Content! with { TextureSets = null } }));
+        var crashing = new LibraryScanner(checkTextures: _ => throw new InvalidOperationException("bad data"));
+
+        var result = crashing.Refresh(old, Locations);
+
+        var record = Assert.Single(result.Index!.Records);
+        Assert.False(record.NeedsTextureCheck);
+        Assert.Empty(record.Content!.TextureSets!);
+        // Checked: the next refresh doesn't try again.
+        Assert.Equal(0, crashing.Refresh(result.Index, Locations).TexturesChecked);
+    }
+
+    [Fact]
+    public void A_hostile_BMP_texture_never_stops_the_scan()
+    {
+        var bmp = new byte[54];
+        bmp[0] = (byte)'B';
+        bmp[1] = (byte)'M';
+        BitConverter.GetBytes(16).CopyTo(bmp, 18);
+        BitConverter.GetBytes(int.MinValue).CopyTo(bmp, 22);
+        var path = new VarBuilder("Moss", "Bmp", 1).AddFile("Custom/Atom/Person/Textures/Moss/faceD.bmp", bmp).Build(_addon);
+        var loose = Directory.CreateDirectory(Path.Combine(_vam, "Custom", "Atom", "Person", "Textures", "Me")).FullName;
+        File.WriteAllBytes(Path.Combine(loose, "faceD.bmp"), bmp);
+
+        var record = Scan().ByPath(path)!;
+        var images = OwnContentScanner.RefreshTextureImages([], loose);
+
+        Assert.False(record.Unreadable, record.Reason);
+        Assert.Null(Assert.Single(record.Content!.TextureImages!).Width);
+        Assert.Null(Assert.Single(images).Width);
+    }
+
+    [Fact]
+    public void A_slot_path_with_a_bad_character_is_left_unresolved()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_vam, "Custom", "Atom", "Person", "Appearance", "Me")).FullName;
+        File.WriteAllText(Path.Combine(folder, "Bad.vap"),
+            """{ "storables" : [ { "id" : "textures", "faceDiffuseUrl" : "fa\u0000ce.jpg", "torsoDiffuseUrl" : "Custom/Atom/Person/Textures/t\u0000.jpg" } ] }""");
+        var own = OwnContentScanner.Refresh(new OwnContentIndex(), [Path.Combine(_vam, "Custom")]);
+
+        var entry = Assert.Single(Catalog(new PackageIndex(), own));
+
+        Assert.Equal(2, entry.Maps.Count);
+        Assert.All(entry.Maps, m => Assert.Null(m.Input));
+    }
+
     [Fact]
     public void The_sets_are_kept_in_index_json()
     {
@@ -318,6 +411,7 @@ public class TextureSetIndexTests : IDisposable
         Directory.CreateDirectory(Path.Combine(textures, "Me", "Spare"));
         File.WriteAllBytes(Path.Combine(textures, "Me", "Look", "faceD.png"), Images.Png(128, 128));
         File.WriteAllBytes(Path.Combine(textures, "Me", "Spare", "torsoN.jpg"), Images.JpegHeader(256, 256));
+        File.WriteAllBytes(Path.Combine(textures, "Me", "Spare", "limbsN.jpg"), Images.JpegHeader(256, 256));
         var presetFolder = Directory.CreateDirectory(Path.Combine(_vam, "Custom", "Atom", "Person", "Appearance", "Me")).FullName;
         File.WriteAllText(Path.Combine(presetFolder, "Look.vap"),
             """{ "storables" : [ { "id" : "textures", "faceDiffuseUrl" : "Custom/Atom/Person/Textures/Me/Look/faceD.png", "torsoDiffuseUrl" : "Moss.Base.latest:/Custom/Atom/Person/Textures/Moss/Skin/torsoD.jpg" } ] }""");

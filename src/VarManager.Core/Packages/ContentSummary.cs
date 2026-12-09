@@ -178,7 +178,7 @@ public static class ContentSummarizer
             var counts = SceneScanner.Count(stream, uses, textures);
             return new SceneInfo(path, counts.Persons, counts.Props);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or InvalidOperationException)
         {
             return new SceneInfo(path, null);
         }
@@ -192,7 +192,7 @@ public static class ContentSummarizer
             using var stream = entry.Open();
             SceneScanner.Count(stream, uses, textures);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or InvalidOperationException)
         {
             // The rest of the package still counts.
         }

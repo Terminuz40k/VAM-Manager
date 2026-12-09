@@ -66,6 +66,18 @@ public class ThumbnailCacheTests : IDisposable
     }
 
     [Fact]
+    public void A_texture_over_the_size_cap_isnt_rendered()
+    {
+        var path = new VarBuilder("Me", "Skin", 1).AddTextureImage("S", "faceD.png", 64, 64).Build(_addon);
+        var renders = 0;
+
+        var result = _cache.GetRendered(Record(path), "Custom/Atom/Person/Textures/Me/S/faceD.png", (_, _) => { renders++; return true; }, maxBytes: 10);
+
+        Assert.Null(result.ImagePath);
+        Assert.Equal(0, renders);
+    }
+
+    [Fact]
     public void A_texture_that_cant_be_rendered_is_remembered_as_no_image()
     {
         var path = new VarBuilder("Me", "Skin", 1).AddTexture("broken").Build(_addon);
