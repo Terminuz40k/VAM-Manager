@@ -27,7 +27,8 @@ namespace VarManager.Textures.Tests.Converter;
 /// </list>
 /// Numbers only; asserts never depend on file names. Review sheets with VM_REVIEW set.
 /// </summary>
-public class OtherMapTypesRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class OtherMapTypesRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<OtherMapTypesRealFileTests>>
 {
     private const int Resolution = 2048;
 

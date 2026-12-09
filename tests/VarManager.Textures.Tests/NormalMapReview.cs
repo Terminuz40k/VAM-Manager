@@ -10,7 +10,8 @@ namespace VarManager.Textures.Tests;
 /// writes sheets to out/review/T1-3/. Only when samples/ is present and VM_REVIEW is set, so normal
 /// test runs never write files.
 /// </summary>
-public class NormalMapReview(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class NormalMapReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NormalMapReview>>
 {
     private const int Tile = 512;
 

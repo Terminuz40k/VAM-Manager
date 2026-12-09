@@ -18,7 +18,8 @@ namespace VarManager.Textures.Tests.Converter;
 /// samples/converted. Skipped without samples/; with samples/ but a file missing, the test fails
 /// and says which. Asserts on numbers only, never on file names.
 /// </summary>
-public class ConvertRealFileTests(ITestOutputHelper output) : IDisposable
+[Collection(LargeImages.Name)]
+public class ConvertRealFileTests(ITestOutputHelper output) : IDisposable, IClassFixture<ReleaseAfterClass<ConvertRealFileTests>>
 {
     private readonly TempDir _temp = new();
 

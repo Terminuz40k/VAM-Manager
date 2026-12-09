@@ -53,3 +53,19 @@ If the original CSV was imported, update Jira to match: create D0-6, D0-7, D2-6,
 - `docs/phase3/README.md`: the Phase 3 outline (M1 and M2 Morph Studio, T12 skins to G8.1 and G9), each epic with a first prototype item.
 - `CLAUDE.md`: names Phase 3, points to the additions, replaces the one-item-at-a-time rule, and adds "Parallel agents": ask the user before running agents in parallel, at most 3, each branched from main with its dependencies merged, no stacked PRs, and a separate agent reviews each PR.
 - `.gitignore`: ignores `.claude/worktrees/`.
+
+## 2026-12-09: U2 UI refresh, review-first cleanup, Waiting on me
+
+- `docs/BACKLOG.md`: new bucket U2 UI refresh from the Figma concept (VM-236, items U2-1 to U2-5, VM-237 to VM-241) in the Additions section.
+- `docs/phase2/BACKLOG.md`:
+  - T9-2 (VM-195) now covers reviewing detected spots before running, a protect brush and a fix brush, click-to-toggle, and choices remembered per look.
+  - T7-4 (VM-190) gains a protect mask, candidates that can be switched off by id, and a "detect only" run.
+  - New T10-4 areola resize (VM-242), marked FUTURE: don't start.
+- `CLAUDE.md`: "Waiting on me" rule. Move an issue there whenever it needs the user (a verify-in-VaM check, a user gate, files only the user has, or a decision), carry on with other work, and write the Jira comment for a non-developer: purpose, exact steps, pass and fail, and whether it can be skipped.
+
+User decisions (2026-12-09):
+- **Package profiles:** dropped.
+- **AI skin generation inside the app:** dropped.
+- **AI upscaling:** not an app feature. At most a manual step the user does before conversion.
+- **Detection is a suggestion:** cleanup never changes a detected spot the user hasn't seen. The user can untick it or protect it (T9-2, T7-4).
+- **UI:** dark only (U2). The "follow Windows light/dark" tech stack rule in CLAUDE.md changes when U2-1 (VM-237) is built, not before.

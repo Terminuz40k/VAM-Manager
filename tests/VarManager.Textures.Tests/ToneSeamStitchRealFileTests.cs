@@ -20,7 +20,8 @@ namespace VarManager.Textures.Tests;
 /// control, steps at the shoulders. Skins are named only "sample skin n". With VM_REVIEW=1 the sheets
 /// go to out/review/T5-4/ (or VM_REVIEW_OUT/T5-4).
 /// </summary>
-public class ToneSeamStitchRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class ToneSeamStitchRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<ToneSeamStitchRealFileTests>>
 {
     private const int Shrink = 2;
 
