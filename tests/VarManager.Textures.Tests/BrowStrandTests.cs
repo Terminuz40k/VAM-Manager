@@ -656,7 +656,35 @@ public class BrowStrandTests(ITestOutputHelper output)
                 p => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))));
         foreach (var (name, hash) in hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal))
             output.WriteLine($"        [\"{name}\"] = \"{hash}\",");
+        // DIAGNOSTIC (temporary): decoded pixels and the job's input, to tell encoder bytes from pixel differences.
+        foreach (var path in result.Files.Select(f => f.Path).Where(p => p.EndsWith(".png", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+            output.WriteLine($"DIAG {Diag(path)}");
+        output.WriteLine($"DIAG input diffuse {Diag(temp.File(Path.Combine("textures", "face.png")))}");
+        output.WriteLine($"DIAG input normal {Diag(temp.File(Path.Combine("textures", "face_N.png")))}");
         Assert.Equal(T44Golden.OrderBy(kv => kv.Key, StringComparer.Ordinal), hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal));
+    }
+
+    private static string Diag(string path)
+    {
+        var loaded = ImageIO.Load(path);
+        var max = loaded.BitDepth == 16 ? 65535 : 255;
+        var bytes = new List<byte>();
+        var stats = new List<string>();
+        for (var c = 0; c < loaded.Image.Channels; c++)
+        {
+            long sum = 0, sq = 0;
+            foreach (var v in loaded.Image[c])
+            {
+                var q = (int)MathF.Round(v * max);
+                sum += q;
+                sq += (long)q * q;
+                bytes.AddRange(BitConverter.GetBytes(q));
+            }
+            stats.Add($"c{c} sum {sum} sq {sq}");
+        }
+        var decoded = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.ToArray()))[..16];
+        var file = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))[..16];
+        return $"{Path.GetFileName(path)} depth {loaded.BitDepth} file {file} decoded {decoded} {string.Join("; ", stats)}";
     }
 
     [Fact]
