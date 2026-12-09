@@ -84,7 +84,8 @@ public sealed class BrowStrandResult
 
     /// <summary>
     /// Share of each texel of <see cref="Region"/> the hairs cover (0 .. 1, filtered like the height).
-    /// Not used here; it is the hook for the diffuse strand layer (SPEC 9.4 step 7, T4-5).
+    /// The diffuse strand layer (SPEC 9.4 step 7, <see cref="BrowStrandLayers.Darken"/>) darkens by it;
+    /// <see cref="BrowStrandLayers.MixDiffuseDetail(BrowStrandResult, PlanarImage, float[], (int X, int Y, int Width, int Height), float[], BrowStrandOptions, Func{int, int, bool}?)"/> mixes it like the height.
     /// </summary>
     public float[] Coverage { get; }
 

@@ -23,7 +23,7 @@ namespace VarManager.Textures.Tests;
 /// </summary>
 public class BrowFlowTests(ITestOutputHelper output)
 {
-    private const int Resolution = 2048;
+    internal const int Resolution = 2048;
 
     private const float HeadX = SyntheticBody.EyeX - 1.3f, TailX = SyntheticBody.EyeX + 1.3f;
 
@@ -42,11 +42,11 @@ public class BrowFlowTests(ITestOutputHelper output)
     private static MaskRuleSet Rules() =>
         MaskRuleSet.Load(new MemoryStream(Encoding.UTF8.GetBytes(SyntheticBody.Rules)), "synthetic-rules.json", ["body"]);
 
-    private sealed record Scene(UvTileMaps Maps, float[] Left, float[] Right, float[] Exclude);
+    internal sealed record Scene(UvTileMaps Maps, float[] Left, float[] Right, float[] Exclude);
 
     private static readonly Dictionary<bool, Scene> Scenes = [];
 
-    private static Scene Build(bool mirrorLayout)
+    internal static Scene Build(bool mirrorLayout)
     {
         lock (Scenes)
         {
@@ -98,7 +98,7 @@ public class BrowFlowTests(ITestOutputHelper output)
         return circles ? (-dy, dx) : (dx, dy);
     }
 
-    private static PlanarImage Paint(UvTileMaps maps, bool circles = false, bool strands = true, float amplitude = StrandAmplitude)
+    internal static PlanarImage Paint(UvTileMaps maps, bool circles = false, bool strands = true, float amplitude = StrandAmplitude)
     {
         var centers = Centers(maps);
         var plane = new float[maps.TexelCount];
@@ -146,7 +146,7 @@ public class BrowFlowTests(ITestOutputHelper output)
         return (float)Color.ColorSpace.LinearToSrgb(f * f * f);
     }
 
-    private static BrowDetection Detect(Scene scene, PlanarImage image)
+    internal static BrowDetection Detect(Scene scene, PlanarImage image)
     {
         var detection = BrowDetector.Detect(image, scene.Maps, scene.Left, scene.Right, null, scene.Exclude);
         Assert.All(detection.Brows, b => Assert.True(b.Found, b.NotFound));
