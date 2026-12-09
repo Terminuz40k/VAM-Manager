@@ -44,7 +44,8 @@ public static class DazDropFolder
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private static string FolderOf(string pattern)
+    /// <summary>The folder (relative, with the OS separator) a required file's path pattern goes in: the pattern without its file name.</summary>
+    public static string FolderOf(string pattern)
     {
         var parts = pattern.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         return string.Join(Path.DirectorySeparatorChar, parts[..^1]);

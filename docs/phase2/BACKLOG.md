@@ -478,6 +478,21 @@ Acceptance criteria:
 
 As built: one sidebar entry, Texture Studio, with the four tabs; the pickers are T8-1's `TextureSetPickerViewModel`. Each tab's job passes `JobRunner.Check` in the view model tests, and the non-convert jobs run end to end on the real G2F figure when `samples/` is present. Running jobs from the screen is T9-4 (SPEC 11, as built).
 
+### T9-1a DAZ files: which are needed and where to put them
+
+User feedback (2026-12-09, build 0.9.8): it must be clearer which DAZ files Texture Studio needs and where they go. Each tab's Route card becomes a DAZ files card.
+
+Acceptance criteria:
+- [x] Each tab lists every DAZ file it needs, one row per file, found or missing. Convert lists the chosen route with the routes it builds on (Victoria 4 adds the G2F files). A `*` pattern (Cayman's `gg_*.dsf`) is one row with a readable name ("gg_….dsf, any file whose name starts with gg_")
+- [x] A missing file shows its file name, the DAZ product it comes with, where it sits in a DAZ library (`data\DAZ 3D\...` or `data\Cayman\...`, from its path pattern) and the full folder under `VarManagerData\DAZ files\` to put it in
+- [x] "Open DAZ files folder" (and "Open folder" on each missing file) opens the folder in Explorer, creating the folders and README first (`DazDropFolder.Ensure`, off the UI thread); "Check again" reruns Settings' DAZ scan without going to Settings
+- [x] A found file shows where it was found (the DAZ files folder or the DAZ library) as a short path, with the full path in a tooltip
+- [x] Plain words, no route ids; a line says why the files are needed and that they are the user's licensed DAZ content, so the app can't include them
+- [x] When everything is found the card is one line, "All DAZ files found", with Show files to unfold the list
+- [x] View model tests (`DazFilesPanelTests`): missing and found rows, Convert with its dependencies, the folder paths, Check again and Open folder
+
+As built: `DazFilesViewModel` on every tab (`StudioTabViewModel.DazFiles`), rows from `StudioDaz.Rows`. A pattern that doesn't start at a top folder (Genesis 8.1's `Female 8_1\...`) shows `data\DAZ 3D\…\Female 8_1\...` for the part it doesn't name. `DazDropFolder.FolderOf` is now public so the card names exactly the folders `Ensure` makes.
+
 ### T9-2 Mask view and brush
 
 Tile view with zoom, mask overlay, brush and eraser, candidate list with toggles, donor-region brush. Paint over a generated region mask (add, subtract, replace) and a Mirror button that copies the mask to the other side of the body (SPEC 4.3).
