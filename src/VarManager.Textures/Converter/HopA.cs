@@ -72,6 +72,12 @@ public static class HopA
         Array.Fill(v, float.NaN);
         Array.Fill(distance, float.NaN);
         var positions = target.TrianglePositions;
+        // T11-6a: the exact derivative, solved per texel within its own triangles (see
+        // TileCorrespondence.Jacobian). An ordinary polygon's is constant per tile triangle.
+        var jacobian = new Half[4L * n];
+        Array.Fill(jacobian, Half.NaN);
+        var figureJ = FigureJacobians(target, sourceUv);
+        var axes = FrameTransform.TriangleAxes(target);
 
         Parallel.For(0, resolution, y =>
         {
@@ -91,6 +97,8 @@ public static class HopA
                     map[i] = m;
                     u[i] = w0 * sourceUv[o] + w1 * sourceUv[o + 2] + w2 * sourceUv[o + 4];
                     v[i] = w0 * sourceUv[o + 1] + w1 * sourceUv[o + 3] + w2 * sourceUv[o + 5];
+                    for (var k = 0; k < 4; k++)
+                        jacobian[4L * i + k] = (Half)figureJ[4 * t + k];
                     continue;
                 }
 
@@ -105,6 +113,21 @@ public static class HopA
                 u[i] = (float)(b0 * graftUv[go] + b1 * graftUv[go + 2] + b2 * graftUv[go + 4]);
                 v[i] = (float)(b0 * graftUv[go + 1] + b1 * graftUv[go + 3] + b2 * graftUv[go + 5]);
                 distance[i] = (float)d;
+                // The projection's derivative: the target's 3D axes moved on the graft triangle's
+                // plane, in its UVs (continued over its edges, where the true projection folds).
+                var a = 9 * t;
+                if (axes[a + 6] == 0 && axes[a + 7] == 0 && axes[a + 8] == 0)
+                    continue;
+                if (surface.PlaneWeights(g, axes[a], axes[a + 1], axes[a + 2], out var cu1, out var cu2)
+                    && surface.PlaneWeights(g, axes[a + 3], axes[a + 4], axes[a + 5], out var cv1, out var cv2))
+                {
+                    double f1u = graftUv[go + 2] - graftUv[go], f1v = graftUv[go + 3] - graftUv[go + 1];
+                    double f2u = graftUv[go + 4] - graftUv[go], f2v = graftUv[go + 5] - graftUv[go + 1];
+                    jacobian[4L * i] = (Half)(f1u * cu1 + f2u * cu2);
+                    jacobian[4L * i + 1] = (Half)(f1v * cu1 + f2v * cu2);
+                    jacobian[4L * i + 2] = (Half)(f1u * cv1 + f2u * cv2);
+                    jacobian[4L * i + 3] = (Half)(f1v * cv1 + f2v * cv2);
+                }
             }
         });
 
@@ -124,7 +147,36 @@ public static class HopA
                 $"Route {source.RouteId}, tile {tile.Name}: graft projection p99 is {stats.P99Cm:0.000} cm, over the {GraftProjectionStats.P99LimitCm} cm limit. The kit files are wrong or modified for this figure.");
 
         return new TileCorrespondence(source.RouteId, tile.Name, resolution, maps, map, u, v,
-            grafts.Select(gr => gr.Name).ToArray(), graft, unmapped, stats);
+            grafts.Select(gr => gr.Name).ToArray(), graft, unmapped, stats, jacobian);
+    }
+
+    /// <summary>
+    /// Per tile triangle, the derivative of its source UVs by its target UVs (source edges times the
+    /// inverse of the target edges), as (∂u/∂u', ∂v/∂u', ∂u/∂v', ∂v/∂v'); NaN for a triangle
+    /// degenerate in the target layout.
+    /// </summary>
+    internal static float[] FigureJacobians(UvTileMaps target, float[] sourceUv)
+    {
+        var result = new float[4 * target.TriangleCount];
+        var uv = target.TriangleUv;
+        for (var t = 0; t < target.TriangleCount; t++)
+        {
+            int o = 6 * t;
+            double du1 = uv[o + 2] - uv[o], dv1 = uv[o + 3] - uv[o + 1], du2 = uv[o + 4] - uv[o], dv2 = uv[o + 5] - uv[o + 1];
+            double su1 = sourceUv[o + 2] - sourceUv[o], sv1 = sourceUv[o + 3] - sourceUv[o + 1];
+            double su2 = sourceUv[o + 4] - sourceUv[o], sv2 = sourceUv[o + 5] - sourceUv[o + 1];
+            var det = du1 * dv2 - du2 * dv1;
+            if (Math.Abs(det) < 1e-14)
+            {
+                result.AsSpan(4 * t, 4).Fill(float.NaN);
+                continue;
+            }
+            result[4 * t] = (float)((su1 * dv2 - su2 * dv1) / det);
+            result[4 * t + 1] = (float)((sv1 * dv2 - sv2 * dv1) / det);
+            result[4 * t + 2] = (float)((su2 * du1 - su1 * du2) / det);
+            result[4 * t + 3] = (float)((sv2 * du1 - sv1 * du2) / det);
+        }
+        return result;
     }
 
     private static sbyte MapIndex(string? map, string[] maps) =>

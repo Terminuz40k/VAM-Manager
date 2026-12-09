@@ -183,14 +183,20 @@ public static class MapSampler
     }
 
     /// <summary>
-    /// Adds a bump map's slopes in the target layout to <paramref name="slopes"/> (SPEC 15.7). The
-    /// height's gradient is taken in each source map's own layout, differenced only between texels
+    /// Adds a bump map's slopes in the target layout to <paramref name="slopes"/> (SPEC 15.7).
+    /// Where the route's source islands know their 3D corners (hop A routes, T11-6a), the height's
+    /// gradient is measured on the surface in the source layout (<see cref="SurfaceGradient"/>, world
+    /// space), read bicubically at the texel's source UV and taken into the target's tangent frame:
+    /// no derivative of the correspondence is involved, so a fold (a derivative that jumps between
+    /// neighbouring texels) can't make a speck. Otherwise (hop B routes, whose source mesh isn't the
+    /// target's shape) the height's gradient is taken in each source map's own layout, differenced only between texels
     /// of the same source UV island (<see cref="SourceGradient"/>), so a source seam or the padding
     /// is never differenced across; it is read bicubically at the texel's source UV, so the relief
     /// lands exactly where the diffuse's features do. The surface gradient then comes from solving
     /// it against the source's u and v axes on the surface: the target triangle's 3D axes through
-    /// the inverse of the correspondence's derivative (never taken across a source seam of more
-    /// than <see cref="SeamJumpTexels"/> source texels).
+    /// the inverse of the correspondence's one-texel derivative (never taken across a source seam of
+    /// more than <see cref="SeamJumpTexels"/> source texels; measured, the solved derivative fits the
+    /// source-layout gradient's own blur at triangle edges worse).
     /// Where those axes are ill-conditioned (<see cref="MinAxisSine"/>) the solve is damped; with
     /// no usable axes at the texel, a nearby texel's (<see cref="AxisSearchRadius"/>); failing that,
     /// the resampled height differenced between joined target neighbours, from 3D texel steps.
@@ -213,22 +219,32 @@ public static class MapSampler
         // The height's gradient in each source map's own layout, differenced only between texels
         // inside that map's islands (one-sided at an island edge), never into the padding; the
         // gradient itself is then padded, so a bicubic read at an island edge sees no false step.
+        // Where the islands know their 3D corners (T11-6a), the relief is measured on the surface
+        // itself instead (SurfaceGradient), and the UV gradient is only the fallback.
         var gradients = new PlanarImage?[bumps.Count];
+        var surface = new PlanarImage?[bumps.Count];
         for (var k = 0; k < bumps.Count; k++)
         {
             if (bumps[k] is { } image && imageOf.Contains(k))
-                gradients[k] = SourceGradient(image, islands.Labels(k, image.Width, image.Height));
+            {
+                var labels = islands.Labels(k, image.Width, image.Height);
+                surface[k] = islands.SurfacePoints(k, image.Width, image.Height) is { } points ? SurfaceGradient(image, labels, points) : null;
+                gradients[k] = surface[k] is null ? SourceGradient(image, labels) : null;
+            }
         }
 
         var height = new float[map.Length];
         var has = new bool[map.Length];
         var gu = new float[map.Length];
         var gv = new float[map.Length];
+        var world = new float[3 * map.Length];
+        var onSurface = new bool[map.Length];
         var rows = new int[n];
         Parallel.For(0, n, y =>
         {
             Span<float> rgb = stackalloc float[3];
             Span<float> g = stackalloc float[2];
+            Span<float> w = stackalloc float[3];
             for (int i = y * n, end = i + n; i < end; i++)
             {
                 var m = map[i];
@@ -244,9 +260,18 @@ public static class MapSampler
                 for (var ch = 0; ch < channels; ch++)
                     sum += rgb[ch];
                 height[i] = sum / channels;
-                Bicubic.SampleUv(gradients[k]!, (double)c.U[i] - tu, (double)c.V[i] - tv, g);
-                gu[i] = g[0];
-                gv[i] = g[1];
+                if (surface[k] is { } sg)
+                {
+                    Bicubic.SampleUv(sg, (double)c.U[i] - tu, (double)c.V[i] - tv, w);
+                    (world[3 * i], world[3 * i + 1], world[3 * i + 2]) = (w[0], w[1], w[2]);
+                    onSurface[i] = true;
+                }
+                else
+                {
+                    Bicubic.SampleUv(gradients[k]!, (double)c.U[i] - tu, (double)c.V[i] - tv, g);
+                    gu[i] = g[0];
+                    gv[i] = g[1];
+                }
                 has[i] = true;
                 rows[y]++;
             }
@@ -276,6 +301,21 @@ public static class MapSampler
                     continue;
                 var image = bumps[imageOf[map[i]]]!;
                 double jumpU = SeamJumpTexels / image.Width, jumpV = SeamJumpTexels / image.Height;
+
+                // The surface way (T11-6a), where the source islands know their 3D corners: the
+                // relief's gradient measured on the surface where it was painted (height units per
+                // cm, world space), read like the height and taken into the target's tangent frame.
+                // It needs no derivative of the correspondence, so neither a source layout that is
+                // ill-conditioned on the surface nor a jump of the derivative at a triangle edge
+                // (a fold, where the source-layout gradient mixes two triangles) can amplify it.
+                if (onSurface[i])
+                {
+                    var o3 = 3 * i;
+                    double wx = world[o3], wy = world[o3 + 1], wz = world[o3 + 2];
+                    p[i] += (float)(strengthMm / 10.0 * (wx * tx + wy * ty + wz * tz));
+                    q[i] += (float)(strengthMm / 10.0 * (wx * bx + wy * by + wz * bz));
+                    continue;
+                }
 
                 // Two ways to the surface gradient. From the source (preferred): the height's
                 // gradient in the source layout (differenced within its UV island, read above)
@@ -342,7 +382,7 @@ public static class MapSampler
                     var j = yy * n + xx;
                     if (j != at && (map[j] != map[at] || graft[j] != graft[at] || island[j] != island[at] || triangle[j] < 0))
                         return false;
-                    if (!FrameTransform.SourceSteps(c, map, xx, yy, out var ax, out var ay, out var bx2, out var by2, out _, jumpU, jumpV)
+                    if (!FrameTransform.SourceSteps(c, map, xx, yy, out var ax, out var ay, out var bx2, out var by2, out _, jumpU, jumpV, solved: false)
                         || !FrameTransform.SourceAxes(axes, 9 * triangle[j], n, ax, ay, bx2, by2, axisU, axisV))
                         return false;
                     // Rows of M: the source u and v axes in (T, B), mm per source UV unit; M·g = h.
@@ -405,6 +445,88 @@ public static class MapSampler
             }
         });
         return rows.Sum();
+    }
+
+    /// <summary>
+    /// The surface gradient of a bump image's height (mean of up to three channels) in world space,
+    /// height units per cm (T11-6a): per texel a triangle covers, the gradient in its triangle's
+    /// tangent plane that best fits the height differences to its 8 neighbours on the same UV island
+    /// (<paramref name="labels"/>) against the 3D steps to them (<paramref name="points"/>, from
+    /// <see cref="SourceIslands.SurfacePoints"/>). Each texel's height belongs to the point it shows,
+    /// so the fit holds across the layout's triangle edges however the layout is stretched there.
+    /// Where the neighbours span the plane poorly (a layout collapsed on the surface) the fit is
+    /// damped like the UV way (<see cref="MinAxisSine"/>, <see cref="DampingShare"/>). The rest is
+    /// push-pull filled, so a bicubic read at an island edge sees no false step.
+    /// </summary>
+    internal static PlanarImage SurfaceGradient(PlanarImage image, int[] labels, float[][] points)
+    {
+        int w = image.Width, h = image.Height;
+        var channels = Math.Min(3, image.Channels);
+        var height = new float[w * h];
+        for (var i = 0; i < height.Length; i++)
+        {
+            float sum = 0;
+            for (var ch = 0; ch < channels; ch++)
+                sum += image[ch][i];
+            height[i] = sum / channels;
+        }
+        var gradient = new PlanarImage(w, h, 3);
+        var known = new bool[w * h];
+        float[] px = points[0], py = points[1], pz = points[2], nx = points[3], ny = points[4], nz = points[5];
+        Parallel.For(0, h, y =>
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = y * w + x;
+                var label = labels[i];
+                if (label < 0 || float.IsNaN(px[i]))
+                    continue;
+                // An orthonormal tangent basis (t1, t2) of the texel's triangle.
+                double fx = nx[i], fy = ny[i], fz = nz[i];
+                double ax = Math.Abs(fx) < 0.9 ? 1 : 0, ay = ax == 1 ? 0 : 1;
+                double t1x = ay * fz, t1y = -ax * fz, t1z = ax * fy - ay * fx;
+                var l = Math.Sqrt(t1x * t1x + t1y * t1y + t1z * t1z);
+                (t1x, t1y, t1z) = (t1x / l, t1y / l, t1z / l);
+                double t2x = fy * t1z - fz * t1y, t2y = fz * t1x - fx * t1z, t2z = fx * t1y - fy * t1x;
+                double a11 = 0, a12 = 0, a22 = 0, r1 = 0, r2 = 0;
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        int xx = x + dx, yy = y + dy;
+                        if ((dx == 0 && dy == 0) || xx < 0 || yy < 0 || xx >= w || yy >= h)
+                            continue;
+                        var j = yy * w + xx;
+                        if (labels[j] != label || float.IsNaN(px[j]))
+                            continue;
+                        double ex = (double)px[j] - px[i], ey = (double)py[j] - py[i], ez = (double)pz[j] - pz[i];
+                        double s1 = ex * t1x + ey * t1y + ez * t1z, s2 = ex * t2x + ey * t2y + ez * t2z;
+                        double dh = (double)height[j] - height[i];
+                        a11 += s1 * s1;
+                        a12 += s1 * s2;
+                        a22 += s2 * s2;
+                        r1 += s1 * dh;
+                        r2 += s2 * dh;
+                    }
+                }
+                double mean = (a11 + a22) / 2, spread = Math.Sqrt((a11 - a22) * (a11 - a22) / 4 + a12 * a12);
+                double l1 = mean + spread, l2 = mean - spread;
+                if (!(l1 > 0) || !double.IsFinite(l1))
+                    continue;
+                // Exact where the neighbours span the plane; damped (Tikhonov) where they don't.
+                var tau = l2 >= MinAxisSine * MinAxisSine * l1 ? 0 : DampingShare * MinAxisSine * MinAxisSine * l1;
+                double b11 = a11 + tau, b22 = a22 + tau, det = b11 * b22 - a12 * a12;
+                if (!(det > 0))
+                    continue;
+                double g1 = (b22 * r1 - a12 * r2) / det, g2 = (b11 * r2 - a12 * r1) / det;
+                gradient[0][i] = (float)(g1 * t1x + g2 * t2x);
+                gradient[1][i] = (float)(g1 * t1y + g2 * t2y);
+                gradient[2][i] = (float)(g1 * t1z + g2 * t2z);
+                known[i] = true;
+            }
+        });
+        PushPull.Fill(gradient, known);
+        return gradient;
     }
 
     /// <summary>

@@ -302,6 +302,26 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
         {
             var tm = tile.Maps;
             var n = Resolution;
+            // T11-6a: the correspondence's solved derivative agrees with one-texel differences
+            // wherever both neighbours lie in the texel's own (figure) triangle.
+            var jErrors = new List<double>();
+            var c = tile.Correspondence;
+            for (var y = 1; y < n - 1; y++)
+            {
+                for (var x = 1; x < n - 1; x++)
+                {
+                    var i = y * n + x;
+                    var t = tm.Triangle[i];
+                    if (t < 0 || c.Map[i] < 0 || c.Graft[i] >= 0 || tm.Triangle[i + 1] != t || tm.Triangle[i - n] != t
+                        || !c.TryGetSteps(i, out var ax, out var ay, out var bx, out var by))
+                        continue;
+                    jErrors.Add(n * Math.Max(Math.Max(Math.Abs(ax - (c.U[i + 1] - c.U[i])), Math.Abs(ay - (c.V[i + 1] - c.V[i]))),
+                        Math.Max(Math.Abs(bx - (c.U[i - n] - c.U[i])), Math.Abs(by - (c.V[i - n] - c.V[i])))));
+                }
+            }
+            var jLine = string.Create(CultureInfo.InvariantCulture, $"{route} {tile.Name}: solved derivative vs one-texel differences inside a triangle, {jErrors.Count} texels, max {jErrors.DefaultIfEmpty().Max():0.0000} source UV per target UV");
+            output.WriteLine(jLine);
+            Assert.True(jErrors.Count > 100_000 && jErrors.Max() < 0.01, jLine);
             var edge = TriangleRaster.Dilate(tile.Map.Select(m => m < 0).ToArray(), n, n, 2);
             // Per texel against the reference, away from island edges and from texels that read
             // where the source layout overlaps itself (no image can hold the relief there, see
@@ -329,9 +349,10 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output)
                     Assert.True(st.Mean < 0.5, $"{route} {tile.Name} {variant}: {st}");
                     Assert.True(st.P99 < 3, $"{route} {tile.Name} {variant}: {st}");
                     // Sparkles: texels more than 30° off would show as single bright or dark specks.
-                    // At most 20 per tile (measured: turned 0, bump up to 12 on the G3 face tile, in
-                    // small clusters where the correspondence itself folds; see SPEC 15.7 as built).
-                    Assert.True(st.Over30 <= 20, $"{route} {tile.Name} {variant}: {st}");
+                    // At most 5 per tile (T11-6a; measured 0 on every tile for both paths. Before the
+                    // bump path measured the relief on the source surface, up to 12 on the G3 face
+                    // tile, in small clusters where the correspondence's derivative folds).
+                    Assert.True(st.Over30 <= 5, $"{route} {tile.Name} {variant}: {st}");
                 }
             }
 

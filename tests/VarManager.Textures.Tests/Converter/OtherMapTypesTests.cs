@@ -319,6 +319,57 @@ public class OtherMapTypesTests : IDisposable
         Assert.Equal(0, torso[0][centre], 2);
     }
 
+    /// <summary>
+    /// T11-6a: two triangles of one flat surface whose layouts differ wildly (one squashed to a
+    /// fifth of its height, the other stretched), so the layout's derivative jumps across their
+    /// shared edge, a fold. The relief measured on the surface is exact on both sides and on the
+    /// texels whose neighbours straddle the edge.
+    /// </summary>
+    [Fact]
+    public void Bump_relief_measured_on_the_surface_is_exact_across_a_fold_of_the_layout()
+    {
+        const int size = 96;
+        float[] uv = [0.1f, 0.1f, 0.9f, 0.1f, 0.1f, 0.26f, 0.9f, 0.1f, 0.9f, 0.9f, 0.1f, 0.26f];
+        float[] positions = [0, 0, 0, 10, 0, 0, 0, 10, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0];
+        var islands = new SourceIslands("test", ["face"], [uv], positions: [positions]);
+        var points = islands.SurfacePoints(0, size, size)!;
+        // A linear relief: 0.02 per cm along x, 0.01 along y.
+        var image = new PlanarImage(size, size, 1);
+        for (var i = 0; i < size * size; i++)
+            image[0][i] = float.IsNaN(points[0][i]) ? 0 : 0.3f + 0.02f * points[0][i] + 0.01f * points[1][i];
+        var labels = islands.Labels(0, size, size);
+        var gradient = MapSampler.SurfaceGradient(image, labels, points);
+
+        var checkedTexels = 0;
+        var nearEdge = 0;
+        for (var y = 1; y < size - 1; y++)
+        {
+            for (var x = 1; x < size - 1; x++)
+            {
+                var i = y * size + x;
+                if (labels[i] < 0)
+                    continue;
+                var full = true;
+                for (var dy = -1; dy <= 1 && full; dy++)
+                {
+                    for (var dx = -1; dx <= 1 && full; dx++)
+                        full = labels[i + dy * size + dx] >= 0;
+                }
+                if (!full)
+                    continue;
+                checkedTexels++;
+                // Texels by the shared edge, where the plain UV gradient mixes the two triangles.
+                if (Math.Abs(points[0][i] + points[1][i] - 10) < 1)
+                    nearEdge++;
+                Assert.Equal(0.02, gradient[0][i], 4);
+                Assert.Equal(0.01, gradient[1][i], 4);
+                Assert.Equal(0, gradient[2][i], 4);
+            }
+        }
+        Assert.True(checkedTexels > 1500 && nearEdge > 50, $"{checkedTexels} texels checked, {nearEdge} by the fold");
+        Assert.Null(new SourceIslands("test", ["face"], [uv]).SurfacePoints(0, size, size));
+    }
+
     [Fact]
     public void Specular_gloss_and_roughness_are_sampled_like_the_diffuse_and_must_cover_every_map()
     {
