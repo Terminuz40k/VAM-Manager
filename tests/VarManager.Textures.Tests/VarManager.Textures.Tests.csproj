@@ -5,7 +5,15 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
+    <!-- R1-21: the real-sample tests churn through GBs of 4096 px float images. Blocking gen-2
+         collections plus GC conserve-memory (below) keep the heap near the live data instead of
+         letting garbage pile up: one real-sample class went from 11 GB to 3 GB. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

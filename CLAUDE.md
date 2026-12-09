@@ -191,7 +191,14 @@ Extract the `.rar` kits into a git-ignored folder (for example `samples/kits/`),
 - Work in order: the next item is the first unfinished one in the current phase's backlog, unless the user names another.
 - One backlog item per branch/PR, each in its own worktree when items run side by side.
 - Put the Jira key first so Jira links the branch, commits and PR to the issue. Branch: `VM-<n>-<item-id>-<short-slug>`, for example `VM-14-D2-3-incremental-scan`. Commit messages and the PR title start with `VM-<n>`. If you don't know the key for an item, ask the user rather than guessing.
-- Jira board flow: To Do → In Progress → In Review (PR open) → Waiting on me → Done. "Waiting on me" means the user has to act: a **verify in VaM** item, or a question you stopped on. If you have Jira access, move the issue as you go; otherwise tell the user which status it should be in.
+- Jira board flow: To Do → In Progress → In Review (PR open) → Waiting on me → Done. If you have Jira access, move the issue as you go; otherwise tell the user which status it should be in.
+- **Waiting on me.** Move an issue to Waiting on me whenever it needs the user: a **verify in VaM** check, a USER GATE, files only the user can provide, or a decision you stopped on. Then carry on with other work. Add a Jira comment written for a non-developer:
+  - what the check is for;
+  - the exact steps: files, folders, commands, and what to click;
+  - what pass and fail look like;
+  - whether it can be skipped.
+
+  Don't use criterion names or open-question codes such as O3 on their own; say in plain words what they mean.
 - When an item is done, tick its acceptance criteria in `docs/BACKLOG.md` in the same PR.
 - Core logic needs unit tests built on fixture packages. UI items need a short manual test note in the PR.
 - Every PR description lists which acceptance criteria are met and anything deferred.
@@ -217,7 +224,12 @@ When you do:
 - A change to a shared contract goes in its own small PR first.
 - Worktrees have no `samples/`: set `VM_SAMPLES` to the main checkout's `samples` folder, and report any test that skipped.
 - Timing limits in tests (for example the 4K harmonic fill) are only asserted with `VM_PERF=1` on an idle machine; a normal run only logs the time.
-- Build and run the tests for each. Have a separate agent that didn't write the code review each PR.
+- **Test runs and memory.** No two agents run the full test suite at the same time. Several full runs at once have used more than 30 GB of RAM.
+  - While building or reviewing, each agent runs only the tests for its own item, with `dotnet test --filter`, and only the test projects its item touches.
+  - The coordinating agent does one full run of a PR before merging it, one PR at a time.
+  - When an agent finishes or stops, it closes its test processes: no `testhost` or `dotnet test` of its own is left running. This also applies when working alone.
+  - Test classes that load real samples or build images of 2048 px or more go in the `Large images` test collection and release their caches after the class (see `tests/VarManager.Textures.Tests/LargeImages.cs`).
+- Build each item and run its tests. Have a separate agent that didn't write the code review each PR.
 - If many items are already In Review, help clear those before starting new ones.
 
 Afterwards, tell the user what is done, what failed, and what they need to check themselves.

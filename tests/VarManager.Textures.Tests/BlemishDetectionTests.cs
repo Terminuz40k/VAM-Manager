@@ -13,7 +13,8 @@ namespace VarManager.Textures.Tests;
 /// the same skin unpainted as the control; lines, large patches, faint spots, exclusions and the
 /// island edge as things that must not be found.
 /// </summary>
-public class BlemishDetectionTests(Xunit.Abstractions.ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BlemishDetectionTests(Xunit.Abstractions.ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BlemishDetectionTests>>
 {
     private void Dump(BlemishDetection d)
     {

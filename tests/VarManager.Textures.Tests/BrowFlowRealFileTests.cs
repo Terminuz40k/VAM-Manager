@@ -17,7 +17,8 @@ namespace VarManager.Textures.Tests;
 /// With VM_REVIEW set, <see cref="WriteReviewSheets"/> writes sheets to out/review/T4-3/ (or
 /// VM_REVIEW_OUT/T4-3).
 /// </summary>
-public class BrowFlowRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BrowFlowRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowFlowRealFileTests>>
 {
     private const int Resolution = 4096;
 
@@ -31,7 +32,7 @@ public class BrowFlowRealFileTests(ITestOutputHelper output)
         public required float[] Exclude { get; init; }
     }
 
-    private static readonly Lazy<Setup> Shared = new(() =>
+    private static readonly ClassCache<Setup> Shared = new(() =>
     {
         var source = new UvMapSource(
             FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/."),
@@ -90,7 +91,7 @@ public class BrowFlowRealFileTests(ITestOutputHelper output)
 
     private sealed record Run(PlanarImage Diffuse, BrowDetection Detection, BrowFlowField Field);
 
-    private static readonly Dictionary<string, Run> Runs = [];
+    private static readonly CacheDictionary<string, Run> Runs = [];
 
     private static Run Flow(string where)
     {

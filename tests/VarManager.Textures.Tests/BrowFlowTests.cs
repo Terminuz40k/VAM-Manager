@@ -21,7 +21,8 @@ namespace VarManager.Textures.Tests;
 /// texture has no direction it is the template. Controls: fidelity 0 (template only) misses the
 /// painted field, and turning the painted strands by 90° turns the flow with them.
 /// </summary>
-public class BrowFlowTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class BrowFlowTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<BrowFlowTests>>
 {
     internal const int Resolution = 2048;
 
@@ -44,7 +45,7 @@ public class BrowFlowTests(ITestOutputHelper output)
 
     internal sealed record Scene(UvTileMaps Maps, float[] Left, float[] Right, float[] Exclude);
 
-    private static readonly Dictionary<bool, Scene> Scenes = [];
+    private static readonly CacheDictionary<bool, Scene> Scenes = [];
 
     internal static Scene Build(bool mirrorLayout)
     {

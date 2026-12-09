@@ -416,9 +416,17 @@ Acceptance criteria:
 
 vmtex clean: candidates plus user masks, fill policies per task, all maps of the tile set, seam fix-up, sheets.
 
+User decision (2026-12-09): automatic detection is a suggestion and is never applied blindly. For the clean command this means:
+- `vmtex clean` takes a **protect mask** as well as the user's fix masks. Protected texels are copied bit-identical on every map, whatever detection, fix masks or region masks say.
+- Detected candidates can be switched off by id in job.json (unticked in the UI, T9-2).
+- A **detect only** run writes the candidate list and an overlay sheet without changing anything, so the UI can show the spots for review first.
+
 Acceptance criteria:
 - One command cleans diffuse, normal, specular and gloss consistently
 - Relit preview shows no bald-but-bumpy areas
+- Texels under the protect mask are bit-identical on every map, whatever detection, fix masks or region masks say (test)
+- A candidate switched off by id in job.json leaves its texels bit-identical on every map (test)
+- A detect-only run writes the candidate list and overlay sheet and no maps
 
 ### T7-5 Cleanup user gate
 
@@ -462,9 +470,20 @@ Acceptance criteria:
 
 Tile view with zoom, mask overlay, brush and eraser, candidate list with toggles, donor-region brush. Paint over a generated region mask (add, subtract, replace) and a Mirror button that copies the mask to the other side of the body (SPEC 4.3).
 
+User decision (2026-12-09): automatic detection is only a suggestion. Detection can pick up nipples, small tattoos or beauty marks the user wants to keep, so nothing found automatically is changed before the user has seen it:
+- **Review before running:** every detected spot is shown on the tile as an outline, colour-coded by what found it (diffuse, normal, both), and listed with a checkbox. The user unticks what should stay, then runs.
+- **Fix brush:** paint extra areas to clean, such as a scar or a spot detection missed.
+- **Protect brush:** paint areas that must never change, such as tattoos and beauty marks. Protected areas beat everything: detection, the fix brush and generated region masks.
+- **Click to toggle:** clicking a detected spot on the tile ticks or unticks it, faster than the list for many spots.
+- **Remembered per look:** unticked spots and the fix and protect masks are saved with the look's job, so re-running after a package update keeps the choices.
+
 Acceptance criteria:
 - Brush masks save into the job and reload
 - Mirror copies a painted mask to the other side of the body
+- A detected spot that is unticked, or covered by the protect brush, is bit-identical in the output on every map (test)
+- The protect mask wins over detection, the fix brush and generated region masks (test)
+- Clicking a spot on the tile toggles it, and the list follows
+- Choices reload with the look's job, and a re-run with the same job gives the same output
 
 ### T9-3 Previews
 
@@ -496,3 +515,28 @@ Replace falloff-based seam correction with a Poisson membrane if T6 shows artifa
 
 Acceptance criteria:
 - Only built if T6-4 feedback asks for it
+
+### T10-4 Resize areolas on a skin texture (future)
+
+**FUTURE: don't start.** User decision (2026-12-09): core features come first. Pick this up only when the user asks for it.
+
+Resize the areola on a skin texture while keeping natural skin around it.
+
+Method:
+- **Outline and centre:** the areola outline comes from the generated region masks (T2-6) and can be adjusted with the mask brush (T9-2). The centre comes from the 3D nipple position.
+- **Scaling:** frequency separation. Scale only the colour layer around the centre, with a soft transition ring, and keep the original fine skin detail around it.
+- **Shrinking:** the uncovered ring is filled with nearby skin (T3 fill).
+- **Enlarging:** areola colour goes over the existing skin detail.
+- **Other maps:** normal, specular and gloss maps follow the same change, so lighting matches the new size.
+- **Sides:** both sides together, or each side separately.
+- **Settings:** size (%), roundness (oval), edge softness, and a before/after preview.
+
+Not included: nipple size. The nipple is mesh shape in VaM (morphs), so a texture-only change would misalign with the 3D bump. At most, the texture follows a nipple morph the user has already set.
+
+Depends on T2-6 region masks, T3-2 PatchMatch fill, T3-3 multi-map sync and T9-2 mask brush.
+
+Acceptance criteria (draft):
+- Texels outside the dilated areola area are bit-identical on every map
+- At 80% and 120% size the relit preview shows no ring or seam at the edge
+- Mirror symmetry: both sides change by the same amount unless set separately
+- USER GATE: a resized look checked in VaM

@@ -18,7 +18,8 @@ namespace VarManager.Textures.Tests;
 /// job log must carry the check. Skins are named only "sample skin n". With VM_REVIEW=1 the seam
 /// strips go to out/review/T5-3/ (or VM_REVIEW_OUT/T5-3).
 /// </summary>
-public class ToneSeamCheckRealFileTests(ITestOutputHelper output)
+[Collection(LargeImages.Name)]
+public class ToneSeamCheckRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<ToneSeamCheckRealFileTests>>
 {
     private const int Shrink = 2;
 
