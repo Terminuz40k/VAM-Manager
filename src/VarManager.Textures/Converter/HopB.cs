@@ -72,6 +72,14 @@ public static class HopB
         Array.Fill(map, (sbyte)-1);
         Array.Fill(u, float.NaN);
         Array.Fill(v, float.NaN);
+        // T11-6a: the composed derivative, hop B's triangle's times hop A's (chain rule).
+        var jacobianA = hopA.Jacobian;
+        Half[]? jacobian = null;
+        if (jacobianA is not null)
+        {
+            jacobian = new Half[4L * n];
+            Array.Fill(jacobian, Half.NaN);
+        }
         var graftOffset = hopA.Grafts.Count;
         if (graftOffset + lookup.Grafts.Count > sbyte.MaxValue)
             throw new InvalidDataException("Too many grafts for one correspondence.");
@@ -113,6 +121,15 @@ public static class HopB
                 map[i] = hit.Map;
                 u[i] = hit.U;
                 v[i] = hit.V;
+                if (jacobian is not null && lookup.Derivative(hit.Triangle, out var b00, out var b01, out var b10, out var b11))
+                {
+                    var o = 4L * i;
+                    double a0 = (double)jacobianA![o], a1 = (double)jacobianA[o + 1], c0 = (double)jacobianA[o + 2], c1 = (double)jacobianA[o + 3];
+                    jacobian[o] = (Half)(b00 * a0 + b01 * a1);
+                    jacobian[o + 1] = (Half)(b10 * a0 + b11 * a1);
+                    jacobian[o + 2] = (Half)(b00 * c0 + b01 * c1);
+                    jacobian[o + 3] = (Half)(b10 * c0 + b11 * c1);
+                }
             }
         });
 
@@ -120,7 +137,7 @@ public static class HopB
         stats = new HopBStats(rowInside.Sum() + rowNear.Sum() + missed, rowInside.Sum(), rowNear.Sum(), rowGap.Max(), missed, unpainted);
         log?.Invoke($"hop B {lookup.RouteId} {hopA.Tile} {res}: {stats}; {watch.ElapsedMilliseconds} ms");
         return new TileCorrespondence(lookup.RouteId, hopA.Tile, res, lookup.Maps, map, u, v,
-            hopA.Grafts.Concat(lookup.Grafts).ToArray(), graft, hopA.UnmappedTexels + missed + unpainted, hopA.Projection);
+            hopA.Grafts.Concat(lookup.Grafts).ToArray(), graft, hopA.UnmappedTexels + missed + unpainted, hopA.Projection, jacobian);
     }
 
     /// <summary>

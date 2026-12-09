@@ -164,6 +164,29 @@ internal sealed class GraftSurface
     }
 
     /// <summary>
+    /// The barycentric change (of corners 1 and 2) per 3D vector <c>(wx, wy, wz)</c> moved on
+    /// triangle <paramref name="t"/>'s plane: the vector projected into the plane and expressed in
+    /// the triangle's edges. The derivative of a closest-point projection inside the triangle,
+    /// continued as the plane's own over its edges and corners (where the true projection stops
+    /// moving: a fold). False for a degenerate triangle.
+    /// </summary>
+    internal bool PlaneWeights(int t, double wx, double wy, double wz, out double c1, out double c2)
+    {
+        var o = 9 * t;
+        double abx = _p[o + 3] - _p[o], aby = _p[o + 4] - _p[o + 1], abz = _p[o + 5] - _p[o + 2];
+        double acx = _p[o + 6] - _p[o], acy = _p[o + 7] - _p[o + 1], acz = _p[o + 8] - _p[o + 2];
+        double g11 = abx * abx + aby * aby + abz * abz, g12 = abx * acx + aby * acy + abz * acz, g22 = acx * acx + acy * acy + acz * acz;
+        var det = g11 * g22 - g12 * g12;
+        c1 = c2 = 0;
+        if (!(det > 1e-12 * g11 * g22))
+            return false;
+        double r1 = abx * wx + aby * wy + abz * wz, r2 = acx * wx + acy * wy + acz * wz;
+        c1 = (g22 * r1 - g12 * r2) / det;
+        c2 = (g11 * r2 - g12 * r1) / det;
+        return true;
+    }
+
+    /// <summary>
     /// Squared distance from p to triangle t and the closest point's barycentric weights
     /// (Ericson, Real-Time Collision Detection 5.1.5): exact, including edges and corners.
     /// </summary>

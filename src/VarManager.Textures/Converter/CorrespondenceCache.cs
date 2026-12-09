@@ -18,14 +18,18 @@ namespace VarManager.Textures.Converter;
 /// The same approach as <see cref="UvMapCache"/>: the full key is stored inside and checked on load
 /// (a hash collision or an old format is a miss, never wrong data), a damaged file is rebuilt, and
 /// saves go through a temp file that then replaces the old one. A file holds the per-texel map and
-/// graft bytes, then u, v only for texels that read a source, deflate-compressed.
+/// graft bytes, then u, v only for texels that read a source, then (format 3) a flag and the
+/// derivative's 4 half-precision values for the same texels, deflate-compressed.
 /// </remarks>
 public sealed class CorrespondenceCache
 {
-    /// <summary>Bump when the file layout or the meaning of any stored value changes.</summary>
-    private const int FormatVersion = 2;
+    /// <summary>
+    /// Bump when the file layout or the meaning of any stored value changes.
+    /// 3 (T11-6a): the per-texel derivative (<see cref="TileCorrespondence.Jacobian"/>) follows u, v.
+    /// </summary>
+    private const int FormatVersion = 3;
 
-    private static readonly byte[] Magic = "VMCORR02"u8.ToArray();
+    private static readonly byte[] Magic = "VMCORR03"u8.ToArray();
 
     private readonly Action<string>? _log;
 
@@ -138,12 +142,21 @@ public sealed class CorrespondenceCache
                 if (components is not null)
                     writer.BaseStream.Write(MemoryMarshal.AsBytes(components.AsSpan()));
             }
+            // 3D corners per triangle (−1 count: none; islands v3).
+            for (var m = 0; m < built.Maps.Count; m++)
+            {
+                var positions = built.Positions(m);
+                writer.Write(positions?.Length ?? -1);
+                writer.Flush();
+                if (positions is not null)
+                    writer.BaseStream.Write(MemoryMarshal.AsBytes(positions.AsSpan()));
+            }
         });
         _log?.Invoke($"source islands cache miss: route {routeId} built and saved ({Path.GetFileName(path)})");
         return built;
     }
 
-    private static readonly byte[] IslandMagic = "VMISLE02"u8.ToArray();
+    private static readonly byte[] IslandMagic = "VMISLE03"u8.ToArray();
 
     private static SourceIslands? ReadIslands(BinaryReader reader)
     {
@@ -172,8 +185,22 @@ public sealed class CorrespondenceCache
             components[m] = new int[count];
             reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(components[m].AsSpan()));
         }
+        float[][]? positions = new float[maps.Length][];
+        for (var m = 0; m < maps.Length; m++)
+        {
+            var count = reader.ReadInt32();
+            if (count == -1)
+            {
+                positions = null;
+                continue;
+            }
+            if (count != triangles[m].Length / 6 * 9 || positions is null)
+                return null;
+            positions[m] = new float[count];
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(positions[m].AsSpan()));
+        }
         // The constructor refuses non-finite values (InvalidDataException): a miss, never bad data.
-        return new SourceIslands(route, maps, triangles, components);
+        return new SourceIslands(route, maps, triangles, components, positions);
     }
 
     internal string PathFor(HopASource source, VamTile tile, int resolution, out string key)
@@ -250,6 +277,22 @@ public sealed class CorrespondenceCache
         var packedV = new float[mapped];
         reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedU.AsSpan()));
         reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedV.AsSpan()));
+        Half[]? jacobian = null;
+        if (reader.ReadBoolean())
+        {
+            var packedJ = new Half[4L * mapped];
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(packedJ.AsSpan()));
+            jacobian = new Half[4L * n];
+            Array.Fill(jacobian, Half.NaN);
+            for (long i = 0, j = 0; i < n; i++)
+            {
+                if (map[i] >= 0)
+                {
+                    packedJ.AsSpan((int)(4 * j), 4).CopyTo(jacobian.AsSpan((int)(4 * i), 4));
+                    j++;
+                }
+            }
+        }
         var u = new float[n];
         var v = new float[n];
         for (int i = 0, j = 0; i < n; i++)
@@ -264,7 +307,7 @@ public sealed class CorrespondenceCache
                 u[i] = v[i] = float.NaN;
             }
         }
-        return new TileCorrespondence(route, tile, resolution, maps, map, u, v, grafts, graft, unmapped, stats);
+        return new TileCorrespondence(route, tile, resolution, maps, map, u, v, grafts, graft, unmapped, stats, jacobian);
     }
 
     /// <summary>
@@ -334,6 +377,21 @@ public sealed class CorrespondenceCache
             }
             writer.BaseStream.Write(MemoryMarshal.AsBytes(packedU.AsSpan()));
             writer.BaseStream.Write(MemoryMarshal.AsBytes(packedV.AsSpan()));
+            writer.Write(c.Jacobian is not null);
+            if (c.Jacobian is { } jacobian)
+            {
+                writer.Flush();
+                var packedJ = new Half[4L * mapped];
+                for (long i = 0, j = 0; i < c.TexelCount; i++)
+                {
+                    if (c.Map[i] >= 0)
+                    {
+                        jacobian.AsSpan((int)(4 * i), 4).CopyTo(packedJ.AsSpan((int)(4 * j), 4));
+                        j++;
+                    }
+                }
+                writer.BaseStream.Write(MemoryMarshal.AsBytes(packedJ.AsSpan()));
+            }
         });
 
     /// <summary>Writes a cache file through a temp file (see <see cref="TryLoad{T}"/> for the layout).</summary>

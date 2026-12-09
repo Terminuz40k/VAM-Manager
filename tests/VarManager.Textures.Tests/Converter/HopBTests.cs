@@ -383,6 +383,48 @@ public class HopBTests : IDisposable
         Assert.Contains("not Mesh", error.Message);
     }
 
+    /// <summary>
+    /// T11-6a: the composed derivative is hop B's triangle's derivative times hop A's (chain rule),
+    /// checked against both written out by hand, with no symmetry that would hide a transposition.
+    /// </summary>
+    [Fact]
+    public void Compose_chains_the_solved_derivatives_of_both_hops()
+    {
+        // Hop B: target = (0.1 + 0.3u + 0.2v, 0.2 + 0.05u + 0.4v) on two triangles covering tile 1001.
+        static (float U, float V) Target(double u, double v) => ((float)(0.1 + 0.3 * u + 0.2 * v), (float)(0.2 + 0.05 * u + 0.4 * v));
+        double[] corners = [0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1];
+        var target = new float[12];
+        for (var k = 0; k < 6; k++)
+            (target[2 * k], target[2 * k + 1]) = Target(corners[2 * k], corners[2 * k + 1]);
+        var lookup = new HopBLookup("b", "a", ["t"], [], corners, target, [0, 0], [-1, -1], new Dictionary<string, int> { ["m"] = 0 });
+        Assert.True(lookup.Derivative(1, out var j00, out var j01, out var j10, out var j11));
+        Assert.Equal(0.3, j00, 6);
+        Assert.Equal(0.2, j01, 6);
+        Assert.Equal(0.05, j10, 6);
+        Assert.Equal(0.4, j11, 6);
+
+        // Hop A: every texel at (0.3, 0.6) with the derivative (∂u/∂u', ∂v/∂u', ∂u/∂v', ∂v/∂v') = (0.5, 0.3, 0.1, 0.7).
+        const int n = 4;
+        var jacobian = new Half[4 * n * n];
+        for (var i = 0; i < n * n; i++)
+            (jacobian[4 * i], jacobian[4 * i + 1], jacobian[4 * i + 2], jacobian[4 * i + 3]) = ((Half)0.5, (Half)0.3, (Half)0.1, (Half)0.7);
+        var hopA = new TileCorrespondence("a", "face", n, ["m"], new sbyte[n * n], Enumerable.Repeat(0.3f, n * n).ToArray(),
+            Enumerable.Repeat(0.6f, n * n).ToArray(), [], Enumerable.Repeat((sbyte)-1, n * n).ToArray(), 0, GraftProjectionStats.None, jacobian);
+        var c = HopB.Compose(hopA, lookup);
+
+        // B · A: along u' (0.3·0.5 + 0.2·0.3, 0.05·0.5 + 0.4·0.3), along v' (0.3·0.1 + 0.2·0.7, 0.05·0.1 + 0.4·0.7).
+        for (var i = 0; i < n * n; i++)
+        {
+            Assert.True(c.TryGetSteps(i, out var ax, out var ay, out var bx, out var by));
+            Assert.Equal(0.21, ax * n, 3);
+            Assert.Equal(0.145, ay * n, 3);
+            Assert.Equal(0.17, bx * n, 3);
+            Assert.Equal(0.285, by * n, 3);
+        }
+        // Without hop A's derivative there is none to compose.
+        Assert.Null(HopB.Compose(new TileCorrespondence("a", "face", n, ["m"], new sbyte[n * n], hopA.U, hopA.V, [], hopA.Graft, 0, GraftProjectionStats.None), lookup).Jacobian);
+    }
+
     [Fact]
     public void Lookup_refuses_bad_input()
     {
