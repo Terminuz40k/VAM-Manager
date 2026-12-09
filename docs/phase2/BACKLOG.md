@@ -429,10 +429,10 @@ As built: sets live in `IndexContent.TextureSets` and `TextureImages` (index.jso
 Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with hash names, write the textured preset via the Phase 1 preset writer, store job.json alongside. Per the T0-1 decision, outputs are written to a staging folder and reach VaM through the pending changes queue; the preset text comes from PresetTransform (SPEC 10, 12).
 
 Acceptance criteria:
-- Preset loads in VaM with the new textures (user check)
-- Re-running the job.json reproduces the files
-- The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
-- The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
+- [ ] Preset loads in VaM with the new textures (user check)
+- [x] Re-running the job.json reproduces the files
+- [x] The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
+- [x] The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
 
 ## T9 Texture Studio UI
 
