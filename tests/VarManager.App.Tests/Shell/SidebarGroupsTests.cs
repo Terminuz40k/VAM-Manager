@@ -48,7 +48,7 @@ public class SidebarGroupsTests
     [Fact]
     public void Groups_with_no_built_screen_are_hidden_and_appear_in_order_once_they_have_one()
     {
-        var shell = Create(new UiState(), "security-scan", "library", "texture-body-swap", "settings");
+        var shell = Create(new UiState(), "security-scan", "library", "texture-studio", "settings");
 
         Assert.Equal([SidebarLayout.VarManagement, SidebarLayout.TextureStudio, SidebarLayout.Tools], shell.Groups.Select(g => g.Key));
     }

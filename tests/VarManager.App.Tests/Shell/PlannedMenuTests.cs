@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text;
 using VarManager.App.Sections;
 using VarManager.App.Shell;
+using VarManager.App.TextureStudio;
 using VarManager.Core.Settings;
 
 namespace VarManager.App.Tests.Shell;
@@ -16,7 +17,7 @@ public class PlannedMenuTests
     [
         LibrarySectionViewModel.SectionKey, LibrarySectionViewModel.LooksSectionKey, AssetsSectionViewModel.SectionKey,
         InboxSectionViewModel.SectionKey, CleanupSectionViewModel.SectionKey, ReportSectionViewModel.SectionKey,
-        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
+        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, TextureStudioSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
         SettingsSectionViewModel.SectionKey,
     ];
 
@@ -85,7 +86,10 @@ public class PlannedMenuTests
 
         Assert.Equal([SidebarLayout.VarManagement, SidebarLayout.TextureStudio, SidebarLayout.MorphStudio, SidebarLayout.Tools],
             shell.Groups.Select(g => g.Key));
-        Assert.Equal(["Body swap", "Skin cleanup", "Brows", "Convert", "Convert to DAZ"], shell.Groups[1].Planned.Select(p => p.Title));
+        // T9-1 shipped: one Texture Studio screen (its tabs are body swap, cleanup, brows and convert) heads the group.
+        Assert.Equal(["Convert to DAZ"], shell.Groups[1].Planned.Select(p => p.Title));
+        Assert.Equal(["texture-studio", "texture-convert-to-daz"],
+            shell.Groups[1].Entries.Select(e => e is SectionViewModel s ? s.Key : ((PlannedMenuEntryViewModel)e).Key));
         Assert.Equal(["Import to VaM", "Export to DAZ"], shell.Groups[2].Planned.Select(p => p.Title));
         Assert.Equal(["Strip dependencies", "Bulk strip", "De-bloat", "Extract", "Health check"],
             shell.Groups[3].Planned.Select(p => p.Title));
@@ -101,13 +105,13 @@ public class PlannedMenuTests
     [Fact]
     public void Planned_entries_can_not_be_opened()
     {
-        var shell = Create(new UiState { LastSection = "texture-brows" }, PlannedMenu.Load(), AppSections);
+        var shell = Create(new UiState { LastSection = "texture-convert-to-daz" }, PlannedMenu.Load(), AppSections);
 
         // Not a section: the shell can't select it, and a remembered key falls back to the default.
         Assert.Equal("looks", shell.SelectedSection.Key);
-        Assert.DoesNotContain(shell.TopSections, s => s.Key.StartsWith("texture-", StringComparison.Ordinal));
+        Assert.DoesNotContain(shell.TopSections, s => s.Key == "texture-convert-to-daz");
         Assert.All(shell.Groups.SelectMany(g => g.Planned), p => Assert.False(p.CanOpen));
-        Assert.Empty(shell.Groups[1].Sections);
+        Assert.Equal(["texture-studio"], shell.Groups[1].Sections.Select(s => s.Key));
     }
 
     [Fact]
@@ -115,7 +119,7 @@ public class PlannedMenuTests
     {
         var entries = Create(new UiState(), PlannedMenu.Load(), AppSections).Groups.SelectMany(g => g.Planned).ToList();
 
-        Assert.Equal("Planned · Phase 2", entries.Single(p => p.Title == "Brows").ToolTip);
+        Assert.Equal("Planned · Phase 3", entries.Single(p => p.Title == "Convert to DAZ").ToolTip);
         Assert.Equal("Planned · Phase 3", entries.Single(p => p.Title == "Export to DAZ").ToolTip);
         Assert.Equal("Planned · Additions", entries.Single(p => p.Title == "Health check").ToolTip);
         Assert.StartsWith("Planned · Additions\n", entries.Single(p => p.Title == "Bulk strip").ToolTip);
@@ -124,19 +128,19 @@ public class PlannedMenuTests
     [Fact]
     public void Enabling_a_planned_feature_shows_its_section_in_place_of_the_greyed_entry()
     {
-        var keys = AppSections.Append("texture-brows").ToArray();
+        var keys = AppSections.Append("texture-convert-to-daz").ToArray();
 
-        var waiting = Create(new UiState(), [Item("texture-body-swap", SidebarLayout.TextureStudio), Item("texture-brows", SidebarLayout.TextureStudio)], keys);
-        Assert.Equal(["texture-body-swap", "texture-brows"], waiting.Groups[1].Planned.Select(p => p.Key));
-        Assert.DoesNotContain(waiting.TopSections, s => s.Key == "texture-brows");
+        var waiting = Create(new UiState(), [Item("texture-convert-to-daz", SidebarLayout.TextureStudio)], keys);
+        Assert.Equal(["texture-convert-to-daz"], waiting.Groups[1].Planned.Select(p => p.Key));
+        Assert.DoesNotContain(waiting.TopSections, s => s.Key == "texture-convert-to-daz");
 
-        var shipped = Create(new UiState(), [Item("texture-body-swap", SidebarLayout.TextureStudio), Item("texture-brows", SidebarLayout.TextureStudio, enabled: true)], keys);
+        var shipped = Create(new UiState(), [Item("texture-convert-to-daz", SidebarLayout.TextureStudio, enabled: true)], keys);
         var group = shipped.Groups[1];
-        Assert.Equal(["texture-body-swap"], group.Planned.Select(p => p.Key));
-        Assert.Equal(["texture-brows"], group.Sections.Select(s => s.Key));
+        Assert.Empty(group.Planned);
+        Assert.Equal(["texture-studio", "texture-convert-to-daz"], group.Sections.Select(s => s.Key));
         Assert.IsAssignableFrom<SectionViewModel>(group.Entries[1]);
-        shipped.TopSections.Single(s => s.Key == "texture-brows").IsSelected = true;
-        Assert.Equal("texture-brows", shipped.SelectedSection.Key);
+        shipped.TopSections.Single(s => s.Key == "texture-convert-to-daz").IsSelected = true;
+        Assert.Equal("texture-convert-to-daz", shipped.SelectedSection.Key);
     }
 
     [Fact]

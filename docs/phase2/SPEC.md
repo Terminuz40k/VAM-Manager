@@ -408,6 +408,17 @@ All sheets go to `out/review/<job or item>/` as PNGs.
 
 Sheet labels are drawn with WPF text (Segoe UI), so a sheet is byte-identical only on the same machine with the same fonts. Sheets are for people to look at, not texture outputs: they are the one exception to texture rule 5's byte-identical rule, and no test compares sheet bytes across machines. Texture outputs never contain text.
 
+As built (T9-1, Texture Studio screen, `src/VarManager.App/TextureStudio/`):
+
+- One sidebar entry, **Texture Studio** (`texture-studio`), replaces the four planned entries Body swap, Cleanup, Brows and Convert; the screen holds them as tabs. Convert to DAZ stays a planned entry (Phase 3).
+- A **Look** picker (presets and scenes) and a **Body set** picker (every set, folders included) on the left, both `TextureSetPickerViewModel` over `TextureSetCatalog` (T8-1), favorites first. The body set picker shows only on Body swap; Convert hides both and takes a source folder.
+- Each tab shows route availability (the G2F figure and UV set .dsf from the DAZ library scan, or the converter routes for Convert), the source assignment (one row per input, missing ones marked), the problems that stop a job, the job.json it builds, and the newest review sheet in that job's output folder (so never a sheet of another look, set or option).
+- Jobs per tab: Body swap builds `tone-match` (global or spatial) or `neck-seam` (diffuse, plus specular and gloss when both sets have them); tiles only one set has are skipped. Cleanup builds `blemish-detect` for face, torso or limbs. Brows builds `brow-detect`, `brow-flow` or `brow-remove` (remove only, or remove and regrow). Convert builds `convert` from `RouteRegistry` and `SourceMapAssigner`, with resolution, name, the DAZ library roots, and the UV set for G2F.
+- Outputs go to `VarManagerData\TextureStaging\studio\<tab>\<job hash>\`, where the hash is the first 8 hex digits of the SHA-256 of the job's text without its output folder: one folder per job (inputs and parameters). The converter cache goes to `VarManagerData\TextureCache\`. "Save job.json" writes the job to `TextureStaging\studio\jobs\<tab>_<hash>.json`.
+- Every time a tab builds its job, the job goes through `TextureOutputRoots.Check` (the output folder is under the output roots, texture rule 2) and `JobRunner.Check`, the checks `JobRunner.Run` makes before a handler starts: a known type, only the handler's parameter names, every input there, and an output folder that is not in an input's folder or a .var (texture rule 1). A job that fails either is shown as a problem with the checker's message; no job.json is shown and Save is off. Checks inside a handler (input counts, parameter ranges) run only when the job runs (T9-4).
+- Off the UI thread: the texture set catalog is built with `Task.Run` when the screen opens after a library change, and each tab's build (reading a skin folder for Convert, the checks above, finding the review sheet) runs on the thread pool; the tab's choices are taken on the UI thread first, and a newer build wins over one still running. Only the tab on screen is built when a pick or the DAZ scan changes; the others are built when selected.
+- **Not yet:** running jobs from the screen, chaining tone into seam and history (T9-4); mask view and candidate list (T9-2); before/after previews (T9-3); manual overrides of the converter's assignment.
+
 ## 12. Integration with Phase 1 (filled in by T0-1/T0-2)
 
 Filled in by T0-1 from the Phase 1 code at version 0.9.5. Rows marked T0-2 come from real presets.

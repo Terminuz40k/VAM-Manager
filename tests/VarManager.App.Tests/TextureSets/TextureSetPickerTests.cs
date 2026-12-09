@@ -94,6 +94,23 @@ public class TextureSetPickerTests : IDisposable
     }
 
     [Fact]
+    public void Starring_keeps_the_pick_when_the_list_drops_it_while_the_items_are_replaced()
+    {
+        var picker = Picker();
+        picker.Selected = picker.Items.Single(i => i.Label == "Hana");
+        // What a ListBox bound to Selected does when its items are cleared (T9-1, seen in the sandbox).
+        picker.Items.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+                picker.Selected = null;
+        };
+
+        picker.Items.Single(i => i.Label == "Tan").ToggleFavoriteCommand.Execute(null);
+
+        Assert.Equal("Hana", picker.Selected?.Label);
+    }
+
+    [Fact]
     public void A_favorite_changed_elsewhere_updates_the_list()
     {
         var picker = Picker();
