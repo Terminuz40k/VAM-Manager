@@ -31,8 +31,37 @@ public sealed record ActionLogEntry
 
     public string? Message { get; init; }
 
-    public static ActionLogEntry From(FileOpResult result, DateTimeOffset timestamp) => new()
+    // D18-1, all optional: lines written before (and file operations outside an Apply) don't have them.
+
+    /// <summary>The Apply (one run of the pending queue) this line belongs to.</summary>
+    public Guid? ApplyId { get; init; }
+
+    /// <summary>The pending entry this line belongs to.</summary>
+    public Guid? EntryId { get; init; }
+
+    /// <summary>The pending entry's action, as stored ("Disable", "Strip dependencies", ...).</summary>
+    public string? EntryAction { get; init; }
+
+    /// <summary>The pending entry's title ("Disable Kestrel.Hana.3").</summary>
+    public string? EntryTitle { get; init; }
+
+    /// <summary>For a repack or a restore: the archive original the step was checked against.</summary>
+    public string? ArchiveCopy { get; init; }
+
+    /// <summary>
+    /// The modified time (UTC) of the file the operation left: the destination of a copy, move or
+    /// extract, the replaced file of a repack. Undo checks it with size and SHA-256.
+    /// </summary>
+    public DateTime? ModifiedUtc { get; init; }
+
+    public static ActionLogEntry From(FileOpResult result, DateTimeOffset timestamp, ApplyContext? context = null, DateTime? modifiedUtc = null) => new()
     {
+        ApplyId = context?.ApplyId,
+        EntryId = context?.EntryId,
+        EntryAction = context?.Action,
+        EntryTitle = context?.Title,
+        ArchiveCopy = context?.ArchiveCopy,
+        ModifiedUtc = modifiedUtc,
         Timestamp = timestamp,
         Action = result.Kind,
         Result = result.Outcome,
