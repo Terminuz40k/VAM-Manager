@@ -274,7 +274,7 @@ public class GeneratedLookTests : IDisposable
         Assert.Equal(Program.ExitRefused, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam, "--out", Path.Combine(VamCustom, "Atom", "Person", "Textures")]));
         Assert.False(Directory.Exists(VamCustom));
 
-        Assert.Equal(0, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam, "--stage"]));
+        Assert.Equal(0, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam, "--stage", "--force"]));
         var pending = new PendingQueue(_data, new FileOps(() => new FileOpsLocations(null, null), new NotRunning(), new NoRecycleBin()), new NotRunning(), () => new QueueLocations(null, null, null));
         var entry = Assert.Single(pending.Entries);
         Assert.Equal(GeneratedLookStager.Action, entry.Action);
@@ -350,6 +350,12 @@ public class GeneratedLookTests : IDisposable
     [InlineData("creator", "..")]
     [InlineData("look", "a/b")]
     [InlineData("look", "")]
+    [InlineData("look", "CON")]
+    [InlineData("creator", "nul.txt")]
+    [InlineData("look", "Com1")]
+    [InlineData("look", "lpt9.vap")]
+    [InlineData("creator", "AUX ")]
+    [InlineData("look", "1234567890123456789012345678901234567890X")] // 41 characters
     public void Bad_names_are_refused(string parameter, string value)
     {
         var job = LookJobFile();
@@ -380,6 +386,204 @@ public class GeneratedLookTests : IDisposable
         var registry = new JobRegistry().Register(new SubfolderProbe());
 
         Assert.ThrowsAny<JobException>(() => _roots.Run(job, _temp.Path, registry));
+    }
+
+    [Theory]
+    [InlineData("Console")]
+    [InlineData("CONNOR")]
+    [InlineData("Com10")]
+    [InlineData("1234567890123456789012345678901234567890")] // 40 characters
+    public void Names_that_only_look_like_reserved_ones_are_fine(string name) =>
+        Assert.Equal(name, LookNames.Check(name, "look"));
+
+    // --- stager safety ---------------------------------------------------------------------------
+
+    [Fact]
+    public void A_different_file_at_a_VaM_destination_is_refused_and_nothing_is_staged()
+    {
+        var result = _service.Generate(LookJobFile(), _temp.Path);
+        var map = LookFiles(result).Keys.First(k => k.EndsWith(".png"));
+        var destination = Path.Combine(_vam, map);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.WriteAllBytes(destination, [1, 2, 3]);
+
+        var ex = Assert.Throws<JobRefusedException>(() => _service.Stage(result));
+
+        Assert.Contains("different content", ex.Message);
+        Assert.Empty(_queue.Entries);
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(destination));
+    }
+
+    [Theory]
+    [InlineData("Custom/Atom/Person/Textures/Other/x.png")] // elsewhere in VaM's Custom folder
+    [InlineData("Custom/Atom/Person/Morphs/VarManager/Tester/x.vmi")]
+    [InlineData("Saves/scene/x.json")]
+    [InlineData("Custom/Atom/Person/Textures/VarManager")] // the root itself, not a file under it
+    [InlineData("../outside/Custom/Atom/Person/Textures/VarManager/Tester/Look/x.png")] // outside the run's folder
+    public void A_forged_run_file_outside_the_look_folders_is_refused(string relative)
+    {
+        var output = Path.Combine(_roots.Staging, "forged");
+        var file = Path.GetFullPath(Path.Combine(output, relative.Replace('/', Path.DirectorySeparatorChar)));
+        var forged = new JobResult(new JobFile { Type = LookJob.TypeName }, output, [new JobOutputFile(file, true)]);
+
+        var ex = Assert.Throws<JobRefusedException>(() => _service.Stage(forged));
+
+        Assert.Contains("generated looks only go to", ex.Message);
+        Assert.Empty(_queue.Entries);
+    }
+
+    [Fact]
+    public void A_VaM_path_of_260_characters_or_more_is_refused()
+    {
+        var result = _service.Generate(LookJobFile(), _temp.Path);
+        var longest = LookFiles(result).Keys.Max(k => k.Length);
+        var deepVam = Path.Combine(_temp.Path, new string('v', Math.Max(1, 262 - longest - _temp.Path.Length - 2)));
+
+        var ex = Assert.Throws<JobRefusedException>(() => GeneratedLookStager.Stage(_queue, result, deepVam, _roots));
+
+        Assert.Contains("characters", ex.Message);
+        Assert.Contains("shorter", ex.Message);
+        Assert.Empty(_queue.Entries);
+    }
+
+    // --- maps and presets -------------------------------------------------------------------------
+
+    [Fact]
+    public void A_JPEG_map_becomes_a_PNG_with_the_decoded_pixels()
+    {
+        var result = _service.Generate(LookJobFile(), _temp.Path);
+        var png = LookFiles(result).Single(f => Path.GetFileName(f.Key).StartsWith("limbsDiffuse_")).Value;
+        var bytes = File.ReadAllBytes(png);
+
+        Assert.True(bytes.AsSpan().StartsWith(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }));
+        var written = ImageIO.Load(png).Image;
+        var decoded = ImageIO.Load(Path.Combine(_work, "limbs_D.jpg")).Image;
+        Assert.Equal((decoded.Width, decoded.Height, decoded.Channels), (written.Width, written.Height, written.Channels));
+        for (var c = 0; c < decoded.Channels; c++)
+            Assert.Equal(decoded[c], written[c]);
+    }
+
+    [Fact]
+    public void SELF_references_outside_the_textures_storable_of_a_package_preset_are_rewritten()
+    {
+        var preset = new JsonObject
+        {
+            ["setUnlistedParamsToDefault"] = "true",
+            ["storables"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["id"] = "geometry",
+                    ["hair"] = new JsonArray { new JsonObject { ["id"] = "SELF:/Custom/Hair/Female/Kestrel/Bob/Bob.vam", ["internalId"] = "Bob" } },
+                },
+                new JsonObject { ["id"] = "Kestrel:BobMaterial", ["customTexture_MainTex"] = "SELF:/Custom/Hair/Female/Kestrel/Bob/bob.png" },
+            },
+        };
+        new VarBuilder("Kestrel", "Bob", 4)
+            .AddFile("Custom/Atom/Person/Appearance/Kestrel/Preset_Bob.vap", preset.ToJsonString())
+            .Build(Path.Combine(_vam, "AddonPackages"));
+        var job = LookJob.Create("Kestrel.Bob.latest:/Custom/Atom/Person/Appearance/Kestrel/Preset_Bob.vap", Creator, LookName,
+            [new("torsoDiffuse", Path.Combine(_work, "torso_D.png"))]);
+
+        var text = File.ReadAllText(_service.Generate(job, _temp.Path).Files.Single(f => f.Path.EndsWith(".vap")).Path);
+
+        Assert.DoesNotContain("SELF:/", text);
+        Assert.Contains("\"Kestrel.Bob.4:/Custom/Hair/Female/Kestrel/Bob/Bob.vam\"", text);
+        Assert.Contains("\"Kestrel.Bob.4:/Custom/Hair/Female/Kestrel/Bob/bob.png\"", text);
+    }
+
+    // --- loose presets and scenes with relative texture paths ------------------------------------------
+
+    [Fact]
+    public void A_loose_scene_in_VaM_gets_VaM_relative_texture_paths_and_reruns_identically()
+    {
+        var folder = Path.Combine(_vam, "Saves", "scene", "Mine");
+        Directory.CreateDirectory(folder);
+        var scene = Path.Combine(folder, "Look.json");
+        File.WriteAllText(scene, """{ "atoms" : [ { "id" : "Person", "type" : "Person", "storables" : [ { "id" : "textures", "faceDiffuseUrl" : "tex/faceD.png", "torsoSpecularUrl" : "../../../Custom/Atom/Person/Textures/Mine/torsoS.png", "genitalsDiffuseUrl" : "Custom/Atom/Person/Textures/Mine/g.png" } ] } ] }""");
+
+        var first = _service.Generate(LookJobFile(scene), _temp.Path);
+
+        var slots = Textures(File.ReadAllText(first.Files.Single(f => Path.GetFileName(f.Path).StartsWith("Preset_")).Path));
+        Assert.Equal("Saves/scene/Mine/tex/faceD.png", slots["faceDiffuseUrl"]);
+        Assert.Equal("Custom/Atom/Person/Textures/Mine/torsoS.png", slots["torsoSpecularUrl"]);
+        Assert.Equal("Custom/Atom/Person/Textures/Mine/g.png", slots["genitalsDiffuseUrl"]); // already VaM-relative: kept
+
+        // The kept job uses the resolved preset, not the scene, and no atom; running it again changes nothing.
+        var keptPath = first.Files.Single(f => Path.GetFileName(f.Path).StartsWith("job_") && f.Path.Contains("Textures")).Path;
+        var kept = JobFile.Load(keptPath);
+        Assert.Matches("^source_[0-9a-f]{6}\\.vap$", kept.Inputs[0]);
+        Assert.False(kept.Parameters.ContainsKey("atom"));
+        kept.Output = Path.Combine(_roots.Staging, "rerun-loose");
+        var again = LookFiles(_service.Generate(kept, Path.GetDirectoryName(keptPath)!));
+        var before = LookFiles(first);
+        Assert.Equal(before.Keys.Order(StringComparer.Ordinal), again.Keys.Order(StringComparer.Ordinal));
+        foreach (var key in before.Keys)
+            Assert.Equal(File.ReadAllBytes(before[key]), File.ReadAllBytes(again[key]));
+    }
+
+    [Fact]
+    public void A_loose_relative_texture_outside_the_VaM_folder_is_refused()
+    {
+        var folder = Path.Combine(_vam, "Custom", "Atom", "Person", "Appearance", "Mine");
+        Directory.CreateDirectory(folder);
+        var preset = Path.Combine(folder, "Preset_Mine.vap");
+        File.WriteAllText(preset, """{ "storables" : [ { "id" : "textures", "faceDiffuseUrl" : "../../../../../../elsewhere/faceD.png" } ] }""");
+        var job = LookJobFile(preset);
+        job.Parameters.Remove("atom");
+
+        var ex = Assert.Throws<JobException>(() => _service.Generate(job, _temp.Path));
+        Assert.Contains("isn't under the VaM folder", ex.Message);
+    }
+
+    [Fact]
+    public void A_loose_file_with_relative_textures_outside_any_VaM_folder_is_refused()
+    {
+        var preset = Path.Combine(_work, "Preset_Loose.vap");
+        File.WriteAllText(preset, """{ "storables" : [ { "id" : "textures", "torsoDiffuseUrl" : "torsoD.jpg" } ] }""");
+        var job = LookJobFile(preset);
+        job.Parameters.Remove("atom");
+
+        var ex = Assert.Throws<JobException>(() => _service.Generate(job, _temp.Path));
+        Assert.Contains("isn't inside a VaM folder", ex.Message);
+    }
+
+    // --- vmtex look safety ---------------------------------------------------------------------------
+
+    [Fact]
+    public void Vmtex_look_stage_refuses_while_Var_Manager_runs_unless_forced()
+    {
+        var jobPath = _temp.File("look-running.json");
+        LookJobFile().Save(jobPath);
+        var original = Program.IsVarManagerRunning;
+        try
+        {
+            Program.IsVarManagerRunning = () => true;
+            Assert.Equal(Program.ExitRefused, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam, "--stage"]));
+            Assert.False(Directory.Exists(_roots.Staging)); // refused before anything ran
+            Assert.False(File.Exists(Path.Combine(_data, PendingQueue.FileName)));
+
+            Assert.Equal(0, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam])); // no --stage: no queue to protect
+            Assert.Equal(0, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam, "--stage", "--force"]));
+            Assert.True(File.Exists(Path.Combine(_data, PendingQueue.FileName)));
+        }
+        finally
+        {
+            Program.IsVarManagerRunning = original;
+        }
+    }
+
+    [Fact]
+    public void Vmtex_look_has_no_development_root_unless_one_is_named()
+    {
+        var jobPath = _temp.File("look-dev.json");
+        LookJobFile().Save(jobPath);
+        var devOut = _temp.File("devout");
+
+        Assert.Equal(Program.ExitRefused, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam, "--out", Path.Combine(devOut, "look")]));
+        Assert.False(Directory.Exists(devOut));
+        Assert.Equal(0, Program.Main(["look", jobPath, "--data", _data, "--vam", _vam, "--out", Path.Combine(devOut, "look"), "--dev-out", devOut]));
+        Assert.True(Directory.Exists(Path.Combine(devOut, "look")));
     }
 
     // --- helpers ------------------------------------------------------------------------------

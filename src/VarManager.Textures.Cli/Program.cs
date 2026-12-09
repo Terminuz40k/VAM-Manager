@@ -71,13 +71,13 @@ public static partial class Program
           vmtex sheet uv <image> <uv.json> [--out <folder>] ...
                      write a review sheet PNG (default folder out/review/sheet); params: convention,
                      cell, elevation, maxDeltaE, maxAngle; regions only in a job file
-          vmtex look <job.json> --data <VarManagerData> [--stage] [--vam <VaM folder>] [--packages <folder>]
+          vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
                      --param slots=torsoDiffuse,..) into the staging folder (default <data>\TextureStaging\looks\
-                     <creator>\<look>; --out must be under it or under --dev-out, default .\out); --stage stages
-                     the copies into VaM in <data>\pending.json (close Var Manager first). VaM folder and
-                     AddonPackages come from <data>\settings.json unless given
+                     <creator>\<look>; --out must be under it, or under --dev-out when given); --stage stages the
+                     copies into VaM in <data>\pending.json, refused while Var Manager runs (--force overrides).
+                     VaM folder and AddonPackages come from <data>\settings.json unless given
 
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
@@ -499,7 +499,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--stage" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--stage", "--force" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

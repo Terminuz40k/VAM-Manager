@@ -13,10 +13,34 @@ namespace VarManager.Textures.Cli;
 /// </summary>
 public static partial class Program
 {
+    /// <summary>The Var Manager app's process name (VarManager.exe).</summary>
+    public const string VarManagerProcessName = "VarManager";
+
+    /// <summary>
+    /// Whether the Var Manager app is running. It keeps pending.json in memory and saves over it, so
+    /// staging from vmtex then would be lost. Settable so tests don't depend on the machine.
+    /// </summary>
+    public static Func<bool> IsVarManagerRunning { get; set; } = () =>
+    {
+        var processes = System.Diagnostics.Process.GetProcessesByName(VarManagerProcessName);
+        try
+        {
+            return processes.Length > 0;
+        }
+        finally
+        {
+            foreach (var p in processes)
+                p.Dispose();
+        }
+    };
+
     private static int Look(Options options)
     {
         var data = options.FullPath("--data") ?? throw new JobException("vmtex look needs --data <VarManagerData folder>.");
-        var roots = TextureOutputRoots.ForDataFolder(data, options.FullPath("--dev-out") ?? Path.GetFullPath("out"));
+        if (options.Has("--stage") && !options.Has("--force") && IsVarManagerRunning())
+            throw new JobRefusedException("Var Manager is running: close it first, or it will overwrite the pending changes vmtex stages (--force stages anyway).");
+        // out/ counts as an output root only when named: no folder becomes one just by being the current one.
+        var roots = TextureOutputRoots.ForDataFolder(data, options.FullPath("--dev-out"));
         var vam = options.FullPath("--vam") ?? new SettingsStore(data).Load().Value.Folders.VamRoot;
 
         var jobPath = options.Positional[0];

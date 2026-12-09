@@ -99,15 +99,20 @@ public sealed class LookJob : IJobHandler
         var source = context.Inputs[0];
         var sourceBytes = ReadAll(source);
         var package = PackageFullName(source);
-        var preset = BaseAppearance(source, sourceBytes, package, context.Parameters.GetString("atom", null));
+        var preset = BaseAppearance(source, sourceBytes, package, context.Parameters.GetString("atom", null), out var resolvedLoose);
+        var dropAtom = false;
         if (source.IsPackage)
         {
             stored.Add((Reference(source), Path.GetFileName(source.VarPath), Sha(sourceBytes)));
         }
         else
         {
-            var copy = textures.Write("source", Extension(source), sourceBytes);
-            stored.Add((Path.GetFileName(copy.Path), null, Sha(sourceBytes)));
+            // A loose file whose relative texture paths were made VaM-relative is kept as the preset it
+            // became, so running the kept job again needs neither its old folder nor the atom.
+            var keptBytes = resolvedLoose ? new UTF8Encoding(false).GetBytes(JsonLite.Write(preset)) : sourceBytes;
+            var copy = textures.Write("source", resolvedLoose ? ".vap" : Extension(source), keptBytes);
+            stored.Add((Path.GetFileName(copy.Path), null, Sha(keptBytes)));
+            dropAtom = resolvedLoose;
         }
 
         // The maps: copied into the look's folder, or referenced in their package.
@@ -134,16 +139,21 @@ public sealed class LookJob : IJobHandler
 
         SetTextures(preset, assigned);
         presets.Write("Preset_" + look, ".vap", new UTF8Encoding(false).GetBytes(JsonLite.Write(preset)));
-        textures.Write("job", ".json", StoredJob(context.Job, stored));
+        textures.Write("job", ".json", StoredJob(context.Job, stored, dropAtom));
     }
 
     /// <summary>
     /// The job file kept with the look: the same type, parameters and seed, inputs that need no
     /// absolute path, and no output or packages folder.
     /// </summary>
-    private static byte[] StoredJob(JobFile job, List<(string Input, string? Package, string Sha256)> inputs)
+    private static byte[] StoredJob(JobFile job, List<(string Input, string? Package, string Sha256)> inputs, bool dropAtom)
     {
         var copy = job.Clone();
+        if (dropAtom)
+        {
+            foreach (var key in copy.Parameters.Select(p => p.Key).Where(k => k.Equals("atom", StringComparison.OrdinalIgnoreCase)).ToList())
+                copy.Parameters.Remove(key);
+        }
         copy.Inputs = inputs.Select(i => i.Input).ToList();
         copy.ResolvedInputs = inputs.Select(i => new ResolvedInput { Input = i.Input, Package = i.Package, Sha256 = i.Sha256 }).ToList();
         var node = JsonNode.Parse(copy.ToJson())!.AsObject();
@@ -185,8 +195,9 @@ public sealed class LookJob : IJobHandler
     }
 
     /// <summary>The input's appearance as a preset object (JsonLite's dictionaries), with SELF:/ and relative texture paths made absolute references.</summary>
-    private static Dictionary<string, object> BaseAppearance(JobInput source, byte[] bytes, string? package, string? atom)
+    private static Dictionary<string, object> BaseAppearance(JobInput source, byte[] bytes, string? package, string? atom, out bool resolvedLoose)
     {
+        resolvedLoose = false;
         var text = new UTF8Encoding(false).GetString(bytes).TrimStart('﻿');
         var extension = Extension(source);
         string presetText;
@@ -242,7 +253,54 @@ public sealed class LookJob : IJobHandler
                     existing[key] = package + ":/" + local;
             }
         }
+        else if (!source.IsPackage && TexturesStorable(preset, create: false) is { } loose)
+        {
+            resolvedLoose = ResolveLoose(loose, source.FilePath!);
+        }
         return preset;
+    }
+
+    /// <summary>
+    /// A loose preset or scene's texture paths relative to its own folder, made VaM-relative
+    /// (<c>Saves/scene/torsoD.jpg</c>). The VaM folder is the one the file lies in (under its Custom or
+    /// Saves folder, with an AddonPackages folder next to them); a path that can't be resolved inside it
+    /// is refused. True when a path was changed.
+    /// </summary>
+    private static bool ResolveLoose(Dictionary<string, object> textures, string file)
+    {
+        var relative = textures.Keys.Where(k => TextureSlots.TryParseKey(k, out _, out _)
+                && textures[k] is string p && p.Length > 0 && !p.StartsWith("SELF:/", StringComparison.OrdinalIgnoreCase)
+                && TexturePaths.LocalEntry(p, "x") is not null)
+            .ToList();
+        if (relative.Count == 0)
+            return false;
+        var vam = VamFolderOf(file)
+            ?? throw new JobException($"look: \"{file}\" names textures relative to its folder ({textures[relative[0]]}), and it isn't inside a VaM folder's Custom or Saves folder, so they can't be found. Use a preset saved in VaM, or one from a package.");
+        var folder = Path.GetDirectoryName(file)!;
+        foreach (var key in relative)
+        {
+            var value = (string)textures[key];
+            var full = Path.GetFullPath(Path.Combine(folder, value.Replace('/', Path.DirectorySeparatorChar)));
+            var vamRelative = Path.GetRelativePath(vam, full).Replace('\\', '/');
+            if (Path.IsPathRooted(vamRelative) || vamRelative.StartsWith("../", StringComparison.Ordinal) || vamRelative == ".."
+                || !(vamRelative.StartsWith("Custom/", StringComparison.OrdinalIgnoreCase) || vamRelative.StartsWith("Saves/", StringComparison.OrdinalIgnoreCase)))
+                throw new JobException($"look: the texture \"{value}\" ({key}) of \"{file}\" isn't under the VaM folder's Custom or Saves folder, so VaM can't load it from a preset elsewhere.");
+            textures[key] = vamRelative;
+        }
+        return true;
+    }
+
+    /// <summary>The deepest folder above <paramref name="file"/> that holds it under Custom/ or Saves/ and has an AddonPackages folder: VaM's.</summary>
+    private static string? VamFolderOf(string file)
+    {
+        for (var dir = Path.GetDirectoryName(Path.GetFullPath(file)); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+        {
+            var rel = Path.GetRelativePath(dir, file).Replace('\\', '/');
+            if ((rel.StartsWith("Custom/", StringComparison.OrdinalIgnoreCase) || rel.StartsWith("Saves/", StringComparison.OrdinalIgnoreCase))
+                && Directory.Exists(Path.Combine(dir, "AddonPackages")))
+                return dir;
+        }
+        return null;
     }
 
     private static void SetTextures(Dictionary<string, object> preset, List<(string Slot, string Path)> assigned)

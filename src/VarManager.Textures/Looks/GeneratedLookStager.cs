@@ -38,15 +38,20 @@ public static class GeneratedLookStager
             throw new JobRefusedException($"Won't stage from \"{result.OutputFolder}\": it isn't under the output roots (texture rule 2).");
         var vam = Path.GetFullPath(vamRoot);
 
-        var files = new List<(string Source, string Relative)>();
+        var files = new List<(string Source, string Relative, string Destination)>();
         foreach (var file in result.Files.Select(f => Path.GetFullPath(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var relative = Path.GetRelativePath(result.OutputFolder, file).Replace('\\', '/');
             if (!relative.Contains('/'))
                 continue; // the runner's job copy at the top of the output folder
-            if (!IsLookPath(relative))
-                throw new JobRefusedException($"Won't stage \"{relative}\": generated looks only go to {LookJob.TexturesRoot}/ and {LookJob.AppearanceRoot}/.");
-            files.Add((file, relative));
+            // One check on where the file would land, after resolving ".." and the like: inside one of
+            // the two VarManager folders of VaM, never elsewhere in VaM or outside it.
+            var destination = Path.GetFullPath(Path.Combine(vam, relative));
+            if (!IsInsideLookRoot(destination, vam))
+                throw new JobRefusedException($"Won't stage \"{relative}\": generated looks only go to {LookJob.TexturesRoot}/ and {LookJob.AppearanceRoot}/ in the VaM folder.");
+            if (destination.Length >= MaxPath)
+                throw new JobRefusedException($"Won't stage \"{destination}\": the path is {destination.Length} characters, and Windows and VaM need it under {MaxPath}. Use a shorter creator or look name.");
+            files.Add((file, relative, destination));
         }
         if (files.Count == 0)
             throw new JobException("The run has no look files to stage.");
@@ -54,11 +59,8 @@ public static class GeneratedLookStager
         var steps = new List<PendingStep>();
         var staged = new List<string>();
         var installed = new List<string>();
-        foreach (var (source, relative) in files.OrderBy(f => f.Relative.StartsWith(LookJob.AppearanceRoot + "/", StringComparison.OrdinalIgnoreCase) ? 1 : 0))
+        foreach (var (source, relative, destination) in files.OrderBy(f => f.Relative.StartsWith(LookJob.AppearanceRoot + "/", StringComparison.OrdinalIgnoreCase) ? 1 : 0))
         {
-            var destination = Path.GetFullPath(Path.Combine(vam, relative));
-            if (!PathRules.IsSameOrInside(destination, Path.Combine(vam, "Custom")))
-                throw new JobRefusedException($"Won't stage \"{relative}\": it would land outside VaM's Custom folder.");
             if (File.Exists(destination))
             {
                 if (!string.Equals(FileHash.Sha256(destination), FileHash.Sha256(source), StringComparison.OrdinalIgnoreCase))
@@ -76,10 +78,13 @@ public static class GeneratedLookStager
         return new StagedLook(entry, staged, installed);
     }
 
-    private static bool IsLookPath(string relative) =>
-        (relative.StartsWith(LookJob.TexturesRoot + "/", StringComparison.OrdinalIgnoreCase)
-            || relative.StartsWith(LookJob.AppearanceRoot + "/", StringComparison.OrdinalIgnoreCase))
-        && !relative.Split('/').Any(s => s is "" or "." or "..");
+    /// <summary>Windows' classic path limit; VaM (Unity, .NET Framework) doesn't read longer paths.</summary>
+    public const int MaxPath = 260;
+
+    private static bool IsInsideLookRoot(string destination, string vam) =>
+        new[] { LookJob.TexturesRoot, LookJob.AppearanceRoot }
+            .Select(root => Path.GetFullPath(Path.Combine(vam, root.Replace('/', Path.DirectorySeparatorChar))))
+            .Any(root => PathRules.IsSameOrInside(destination, root) && !PathRules.IsSameOrInside(root, destination));
 
     /// <summary>"Creator / Look" from <c>Custom/Atom/Person/&lt;kind&gt;/VarManager/Creator/Look/file</c>.</summary>
     private static string Title(string relative)

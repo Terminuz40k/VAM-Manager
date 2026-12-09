@@ -72,14 +72,28 @@ public sealed class TextureOutputRoots
 /// <summary>Creator and look names, used as folder names: refused rather than silently changed.</summary>
 public static class LookNames
 {
+    /// <summary>The longest creator or look name: both appear twice in a staged path, so this keeps paths well short of 260 characters.</summary>
+    public const int MaxLength = 40;
+
+    private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
     public static string Check(string? name, string what)
     {
         var value = name?.Trim() ?? "";
         if (value.Length == 0)
             throw new JobException($"The {what} name is empty.");
-        if (value.Length > 80 || value is "." or ".." || value.EndsWith('.') || value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+        if (value.Length > MaxLength || value is "." or ".." || value.EndsWith('.') || value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || value.IndexOfAny(['/', '\\', ':']) >= 0 || value.EndsWith(".var", StringComparison.OrdinalIgnoreCase))
-            throw new JobException($"\"{value}\" can't be a {what} name: use letters, digits, spaces, '-' or '_' (at most 80 characters, no / \\ : * ? \" < > |).");
+            throw new JobException($"\"{value}\" can't be a {what} name: use letters, digits, spaces, '-' or '_' (at most {MaxLength} characters, no / \\ : * ? \" < > |).");
+        // Windows reserves device names, with or without an extension ("CON", "nul.txt").
+        var stem = value.Split('.')[0].TrimEnd();
+        if (Reserved.Contains(stem))
+            throw new JobException($"\"{value}\" can't be a {what} name: Windows reserves \"{stem}\" for a device.");
         return value;
     }
 }
