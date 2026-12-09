@@ -33,6 +33,28 @@ public sealed class Compatibility096Tests() : CompatibilitySince096Tests("0.9.6"
 /// <summary>R1-20: data files exactly as version 0.9.7 wrote them, kept in tests/Fixtures/Data/0.9.7.</summary>
 public sealed class Compatibility097Tests() : CompatibilitySince097Tests("0.9.7");
 
+/// <summary>R1-22: data files exactly as version 0.9.8 wrote them, kept in tests/Fixtures/Data/0.9.8.</summary>
+public sealed class Compatibility098Tests() : CompatibilitySince098Tests("0.9.8");
+
+/// <summary>The saved data of a version from 0.9.8 on: the 0.9.7 checks plus a sort type override (D16-1).</summary>
+public abstract class CompatibilitySince098Tests(string version) : CompatibilitySince097Tests(version)
+{
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        user.SetSortType(["Kestrel.Hana"], "Hair");
+    }
+
+    [Fact]
+    public void The_sort_type_override_from_0_9_8_loads()
+    {
+        var user = new UserStore(CopySaved());
+        user.Load();
+        Assert.Equal("Hair", user.SortType("Kestrel.Hana"));
+        Assert.Null(user.SortType("Velvet.Noor"));
+    }
+}
+
 /// <summary>The saved data of a version from 0.9.7 on: the 0.9.6 checks plus package notes (D16-2).</summary>
 public abstract class CompatibilitySince097Tests(string version) : CompatibilitySince096Tests(version)
 {
