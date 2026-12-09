@@ -158,18 +158,19 @@ public sealed class BlemishDetectJob : IJobHandler
     /// A normal map (values 0..1) as slopes at <paramref name="n"/> px; see <see cref="LoadSlopes"/>.
     /// The image is sanitized in place (NaN and infinity become a flat normal, values are clamped to
     /// 0..1), so no second copy of a large map is held; pass a copy to keep the original.
+    /// <paramref name="job"/> names the job in error messages.
     /// </summary>
-    public static (PlanarImage Slopes, string Resampled) SlopesAt(PlanarImage image, int n, NormalConvention convention)
+    public static (PlanarImage Slopes, string Resampled) SlopesAt(PlanarImage image, int n, NormalConvention convention, string job = TypeName)
     {
         if (image.Channels < 3)
-            throw new JobException($"{TypeName}: the normal map has {image.Channels} channel(s); a normal map has 3 or 4.");
+            throw new JobException($"{job}: the normal map has {image.Channels} channel(s); a normal map has 3 or 4.");
         if (image.Width != image.Height)
-            throw new JobException($"{TypeName}: the normal map is {image.Width}x{image.Height}; a tile is square.");
+            throw new JobException($"{job}: the normal map is {image.Width}x{image.Height}; a tile is square.");
         if (image.Width < MaskJobInputs.MinResolution)
-            throw new JobException($"{TypeName}: the normal map is {image.Width} px; a tile is at least {MaskJobInputs.MinResolution}.");
+            throw new JobException($"{job}: the normal map is {image.Width} px; a tile is at least {MaskJobInputs.MinResolution}.");
         if (image.Width > MaxResolution)
         {
-            throw new JobException($"{TypeName}: the normal map is {image.Width} px; this job takes normal maps up to {MaxResolution} px " +
+            throw new JobException($"{job}: the normal map is {image.Width} px; this job takes normal maps up to {MaxResolution} px " +
                 "(decoding a larger one holds several GB of float planes); scale it down first.");
         }
         for (var c = 0; c < 3; c++)
