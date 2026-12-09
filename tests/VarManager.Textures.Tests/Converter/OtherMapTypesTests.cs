@@ -336,7 +336,7 @@ public class OtherMapTypesTests : IDisposable
         // A linear relief: 0.02 per cm along x, 0.01 along y.
         var image = new PlanarImage(size, size, 1);
         for (var i = 0; i < size * size; i++)
-            image[0][i] = float.IsNaN(points[0][i]) ? 0 : 0.3f + 0.02f * points[0][i] + 0.01f * points[1][i];
+            image[0][i] = points.Triangle[i] < 0 ? 0 : 0.3f + 0.02f * points.X[i] + 0.01f * points.Y[i];
         var labels = islands.Labels(0, size, size);
         var gradient = MapSampler.SurfaceGradient(image, labels, points);
 
@@ -359,7 +359,7 @@ public class OtherMapTypesTests : IDisposable
                     continue;
                 checkedTexels++;
                 // Texels by the shared edge, where the plain UV gradient mixes the two triangles.
-                if (Math.Abs(points[0][i] + points[1][i] - 10) < 1)
+                if (Math.Abs(points.X[i] + points.Y[i] - 10) < 1)
                     nearEdge++;
                 Assert.Equal(0.02, gradient[0][i], 4);
                 Assert.Equal(0.01, gradient[1][i], 4);
@@ -368,6 +368,110 @@ public class OtherMapTypesTests : IDisposable
         }
         Assert.True(checkedTexels > 1500 && nearEdge > 50, $"{checkedTexels} texels checked, {nearEdge} by the fold");
         Assert.Null(new SourceIslands("test", ["face"], [uv]).SurfacePoints(0, size, size));
+    }
+
+    /// <summary>A linear relief on the surface points: 0.3 + 0.02 x + 0.01 y (per cm); 0 where no triangle is.</summary>
+    private static PlanarImage LinearRelief(SurfacePointMap points)
+    {
+        var image = new PlanarImage(points.Width, points.Height, 1);
+        for (var i = 0; i < image.PixelCount; i++)
+            image[0][i] = points.Triangle[i] < 0 ? 0 : 0.3f + 0.02f * points.X[i] + 0.01f * points.Y[i];
+        return image;
+    }
+
+    /// <summary>
+    /// T11-6a: two UV islands that meet along a line in the layout but lie 100 cm apart on the
+    /// surface. A texel by the line fits only its own island's neighbours, so its gradient stays
+    /// exact; a neighbour across the line would add a 100 cm step to the fit.
+    /// </summary>
+    [Fact]
+    public void Bump_relief_on_the_surface_never_fits_across_two_islands_that_meet_in_the_layout()
+    {
+        const int size = 80;
+        // Island A: u 0.1–0.5; island B: u 0.5–0.9, meeting at u = 0.5 (a texel boundary at 80).
+        float[] uv = [0.1f, 0.1f, 0.5f, 0.1f, 0.1f, 0.9f, 0.5f, 0.1f, 0.5f, 0.9f, 0.1f, 0.9f,
+            0.5f, 0.1f, 0.9f, 0.1f, 0.5f, 0.9f, 0.9f, 0.1f, 0.9f, 0.9f, 0.5f, 0.9f];
+        float[] positions = [0, 0, 0, 5, 0, 0, 0, 10, 0, 5, 0, 0, 5, 10, 0, 0, 10, 0,
+            105, 0, 0, 110, 0, 0, 105, 10, 0, 110, 0, 0, 110, 10, 0, 105, 10, 0];
+        var islands = new SourceIslands("test", ["face"], [uv], components: [[0, 0, 2, 2]], positions: [positions]);
+        var points = islands.SurfacePoints(0, size, size)!;
+        var labels = islands.Labels(0, size, size);
+        var gradient = MapSampler.SurfaceGradient(LinearRelief(points), labels, points);
+
+        var byTheLine = 0;
+        for (var y = 10; y < 70; y++)
+        {
+            foreach (var x in (ReadOnlySpan<int>)[39, 40])
+            {
+                var i = y * size + x;
+                Assert.Equal(0.02, gradient[0][i], 4);
+                Assert.Equal(0.01, gradient[1][i], 4);
+                byTheLine++;
+            }
+        }
+        Assert.Equal(120, byTheLine);
+        Assert.NotEqual(labels[40 * size + 39], labels[40 * size + 40]);
+    }
+
+    /// <summary>
+    /// T11-6a: a strip one texel tall has neighbours along it only (one at each end). The fit keeps
+    /// the relief along the strip (damped by under 1 %) and, with nothing across it to measure,
+    /// damps that part to 0 instead of making one up.
+    /// </summary>
+    [Fact]
+    public void Bump_relief_on_a_one_texel_strip_keeps_the_slope_along_it_and_damps_the_rest()
+    {
+        const int size = 64;
+        double v0 = 1 - 32.5 / size, half = 0.3 / size;
+        float lo = (float)(v0 - half), hi = (float)(v0 + half);
+        float[] uv = [0.1f, lo, 0.9f, lo, 0.1f, hi, 0.9f, lo, 0.9f, hi, 0.1f, hi];
+        // 10 cm along u, 0.1 cm across.
+        float[] positions = [0, 0, 0, 10, 0, 0, 0, 0.1f, 0, 10, 0, 0, 10, 0.1f, 0, 0, 0.1f, 0];
+        var islands = new SourceIslands("test", ["face"], [uv], positions: [positions]);
+        var points = islands.SurfacePoints(0, size, size)!;
+        var labels = islands.Labels(0, size, size);
+        var gradient = MapSampler.SurfaceGradient(LinearRelief(points), labels, points);
+
+        var row = Enumerable.Range(0, size).Where(x => points.Triangle[32 * size + x] >= 0).ToList();
+        Assert.True(row.Count > 40, $"{row.Count} texels in the strip");
+        Assert.All(Enumerable.Range(0, size * size).Where(i => i / size != 32), i => Assert.True(points.Triangle[i] < 0));
+        foreach (var x in (ReadOnlySpan<int>)[row[0], row[row.Count / 2], row[^1]])
+        {
+            var i = 32 * size + x;
+            Assert.InRange(gradient[0][i], 0.0198, 0.0200);
+            Assert.Equal(0, gradient[1][i], 5);
+            Assert.Equal(0, gradient[2][i], 5);
+        }
+    }
+
+    /// <summary>
+    /// T11-6a: a layout that overlaps itself, here one half mirrored onto the other as a skin
+    /// layout may do. Its texels show two surfaces, so they have no surface point (−2) and take
+    /// no part in a fit; the overlap, grown by the bicubic's reach, is where the bump path takes
+    /// the UV way instead. A third triangle beside it stays exact.
+    /// </summary>
+    [Fact]
+    public void A_mirrored_overlap_of_the_layout_has_no_surface_points_and_is_left_to_the_uv_way()
+    {
+        const int size = 64;
+        // Triangles 0 and 1: the same UV triangle, mirrored on the surface (x and −x). Triangle 2: beside them.
+        float[] uv = [0.1f, 0.1f, 0.5f, 0.1f, 0.1f, 0.9f, 0.1f, 0.1f, 0.5f, 0.1f, 0.1f, 0.9f, 0.55f, 0.1f, 0.9f, 0.1f, 0.55f, 0.9f];
+        float[] positions = [0, 0, 0, 5, 0, 0, 0, 10, 0, 0, 0, 0, -5, 0, 0, 0, 10, 0, 20, 0, 0, 25, 0, 0, 20, 10, 0];
+        var islands = new SourceIslands("test", ["face"], [uv], components: [[0, 0, 2]], positions: [positions]);
+        var points = islands.SurfacePoints(0, size, size)!;
+        var labels = islands.Labels(0, size, size);
+        var gradient = MapSampler.SurfaceGradient(LinearRelief(points), labels, points);
+
+        var inside = 20 * size + 10;   // u 0.16, v 0.68: inside both mirrored triangles
+        var beside = 32 * size + 40;   // u 0.64: inside triangle 2 only
+        Assert.Equal(-2, points.Triangle[inside]);
+        Assert.Equal(2, points.Triangle[beside]);
+        var overlapped = points.Overlapped(2);
+        Assert.True(overlapped[inside]);
+        Assert.False(overlapped[beside]);
+        Assert.Equal(0.02, gradient[0][beside], 4);
+        Assert.Equal(0.01, gradient[1][beside], 4);
+        Assert.True(points.Triangle.Count(t => t == -2) > 300);
     }
 
     [Fact]

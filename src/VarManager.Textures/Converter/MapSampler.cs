@@ -188,7 +188,8 @@ public static class MapSampler
     /// gradient is measured on the surface in the source layout (<see cref="SurfaceGradient"/>, world
     /// space), read bicubically at the texel's source UV and taken into the target's tangent frame:
     /// no derivative of the correspondence is involved, so a fold (a derivative that jumps between
-    /// neighbouring texels) can't make a speck. Otherwise (hop B routes, whose source mesh isn't the
+    /// neighbouring texels) can't make a speck. A read that reaches a source texel where the layout
+    /// overlaps itself (it shows two surfaces) takes the UV way below. Otherwise (hop B routes, whose source mesh isn't the
     /// target's shape) the height's gradient is taken in each source map's own layout, differenced only between texels
     /// of the same source UV island (<see cref="SourceGradient"/>), so a source seam or the padding
     /// is never differenced across; it is read bicubically at the texel's source UV, so the relief
@@ -221,23 +222,33 @@ public static class MapSampler
         // gradient itself is then padded, so a bicubic read at an island edge sees no false step.
         // Where the islands know their 3D corners (T11-6a), the relief is measured on the surface
         // itself instead (SurfaceGradient), and the UV gradient is only the fallback.
+        // Where the source layout overlaps itself the surface way can't tell which surface a texel
+        // shows, so a read that reaches such a texel (SurfacePointMap.Overlapped) takes the UV way.
         var gradients = new PlanarImage?[bumps.Count];
         var surface = new PlanarImage?[bumps.Count];
+        var overlapped = new bool[]?[bumps.Count];
         for (var k = 0; k < bumps.Count; k++)
         {
             if (bumps[k] is { } image && imageOf.Contains(k))
             {
                 var labels = islands.Labels(k, image.Width, image.Height);
-                surface[k] = islands.SurfacePoints(k, image.Width, image.Height) is { } points ? SurfaceGradient(image, labels, points) : null;
-                gradients[k] = surface[k] is null ? SourceGradient(image, labels) : null;
+                if (islands.SurfacePoints(k, image.Width, image.Height) is { } points)
+                {
+                    surface[k] = SurfaceGradient(image, labels, points);
+                    overlapped[k] = points.Overlapped(2); // the bicubic reads 2 texels either side
+                }
+                if (surface[k] is null || overlapped[k]!.Contains(true))
+                    gradients[k] = SourceGradient(image, labels);
             }
         }
 
         var height = new float[map.Length];
         var has = new bool[map.Length];
-        var gu = new float[map.Length];
-        var gv = new float[map.Length];
-        var world = new float[3 * map.Length];
+        var anyUv = gradients.Any(g => g is not null);
+        var anySurface = surface.Any(g => g is not null);
+        var gu = anyUv ? new float[map.Length] : [];
+        var gv = anyUv ? new float[map.Length] : [];
+        var world = anySurface ? new float[3 * map.Length] : [];
         var onSurface = new bool[map.Length];
         var rows = new int[n];
         Parallel.For(0, n, y =>
@@ -260,7 +271,7 @@ public static class MapSampler
                 for (var ch = 0; ch < channels; ch++)
                     sum += rgb[ch];
                 height[i] = sum / channels;
-                if (surface[k] is { } sg)
+                if (surface[k] is { } sg && !Blocked(overlapped[k]!, image.Width, image.Height, (double)c.U[i] - tu, (double)c.V[i] - tv))
                 {
                     Bicubic.SampleUv(sg, (double)c.U[i] - tu, (double)c.V[i] - tv, w);
                     (world[3 * i], world[3 * i + 1], world[3 * i + 2]) = (w[0], w[1], w[2]);
@@ -447,6 +458,14 @@ public static class MapSampler
         return rows.Sum();
     }
 
+    /// <summary>True where the source texel holding UV (u, v) is in <paramref name="mask"/>.</summary>
+    private static bool Blocked(bool[] mask, int width, int height, double u, double v)
+    {
+        var x = (int)Math.Floor(u * width);
+        var y = (int)Math.Floor((1 - v) * height);
+        return x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x];
+    }
+
     /// <summary>
     /// The surface gradient of a bump image's height (mean of up to three channels) in world space,
     /// height units per cm (T11-6a): per texel a triangle covers, the gradient in its triangle's
@@ -458,7 +477,7 @@ public static class MapSampler
     /// damped like the UV way (<see cref="MinAxisSine"/>, <see cref="DampingShare"/>). The rest is
     /// push-pull filled, so a bicubic read at an island edge sees no false step.
     /// </summary>
-    internal static PlanarImage SurfaceGradient(PlanarImage image, int[] labels, float[][] points)
+    internal static PlanarImage SurfaceGradient(PlanarImage image, int[] labels, SurfacePointMap points)
     {
         int w = image.Width, h = image.Height;
         var channels = Math.Min(3, image.Channels);
@@ -472,17 +491,17 @@ public static class MapSampler
         }
         var gradient = new PlanarImage(w, h, 3);
         var known = new bool[w * h];
-        float[] px = points[0], py = points[1], pz = points[2], nx = points[3], ny = points[4], nz = points[5];
+        float[] px = points.X, py = points.Y, pz = points.Z;
+        var triangleOf = points.Triangle;
         Parallel.For(0, h, y =>
         {
             for (var x = 0; x < w; x++)
             {
                 var i = y * w + x;
                 var label = labels[i];
-                if (label < 0 || float.IsNaN(px[i]))
+                if (label < 0 || triangleOf[i] < 0 || !points.Normal(triangleOf[i], out var fx, out var fy, out var fz))
                     continue;
                 // An orthonormal tangent basis (t1, t2) of the texel's triangle.
-                double fx = nx[i], fy = ny[i], fz = nz[i];
                 double ax = Math.Abs(fx) < 0.9 ? 1 : 0, ay = ax == 1 ? 0 : 1;
                 double t1x = ay * fz, t1y = -ax * fz, t1z = ax * fy - ay * fx;
                 var l = Math.Sqrt(t1x * t1x + t1y * t1y + t1z * t1z);
@@ -497,7 +516,7 @@ public static class MapSampler
                         if ((dx == 0 && dy == 0) || xx < 0 || yy < 0 || xx >= w || yy >= h)
                             continue;
                         var j = yy * w + xx;
-                        if (labels[j] != label || float.IsNaN(px[j]))
+                        if (labels[j] != label || triangleOf[j] < 0)
                             continue;
                         double ex = (double)px[j] - px[i], ey = (double)py[j] - py[i], ez = (double)pz[j] - pz[i];
                         double s1 = ex * t1x + ey * t1y + ez * t1z, s2 = ex * t2x + ey * t2y + ez * t2z;

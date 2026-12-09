@@ -75,46 +75,50 @@ public sealed class SourceIslands
 
     /// <summary>
     /// Per texel of a <paramref name="width"/> × <paramref name="height"/> image of map
-    /// <paramref name="map"/> that a triangle covers: the 3D point the texel centre shows and the
-    /// triangle's unit normal (planes 0–2 and 3–5; NaN where no triangle covers the texel). Null when
-    /// the islands have no <see cref="Positions"/>. Where triangles overlap in the layout, the last wins.
+    /// <paramref name="map"/>: the 3D point the texel centre shows and the triangle it lies in
+    /// (<see cref="SurfacePointMap"/>). Null when the islands have no <see cref="Positions"/>.
     /// </summary>
-    public float[][]? SurfacePoints(int map, int width, int height)
+    public SurfacePointMap? SurfacePoints(int map, int width, int height)
     {
         if (_positions?[map] is not { } positions)
             return null;
         var (tu, tv) = Offsets[map];
         var triangles = _triangles[map];
         var n = checked(width * height);
-        var planes = new float[6][];
-        for (var k = 0; k < 6; k++)
-        {
-            planes[k] = new float[n];
-            Array.Fill(planes[k], float.NaN);
-        }
+        float[] x = new float[n], y = new float[n], z = new float[n];
+        // During the raster: −1 nothing, t a texel inside triangle t, −3 − t a texel on its edge
+        // (where a neighbour shares it; the last one wins), −2 inside two triangles (an overlap).
+        var triangle = new int[n];
+        Array.Fill(triangle, -1);
         for (var t = 0; t < triangles.Length / 6; t++)
         {
             int o = 6 * t, q = 9 * t;
-            double e1x = positions[q + 3] - positions[q], e1y = positions[q + 4] - positions[q + 1], e1z = positions[q + 5] - positions[q + 2];
-            double e2x = positions[q + 6] - positions[q], e2y = positions[q + 7] - positions[q + 1], e2z = positions[q + 8] - positions[q + 2];
-            double nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
-            var nl = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-            if (!(nl > 1e-12))
-                continue;
-            float fx = (float)(nx / nl), fy = (float)(ny / nl), fz = (float)(nz / nl);
+            var tri = t;
             TriangleRaster.Rasterize(triangles[o] - tu, triangles[o + 1] - tv, triangles[o + 2] - tu, triangles[o + 3] - tv,
-                triangles[o + 4] - tu, triangles[o + 5] - tv, width, height, (x, y, w0, w1, w2) =>
+                triangles[o + 4] - tu, triangles[o + 5] - tv, width, height, (xx, yy, w0, w1, w2) =>
                 {
-                    var i = y * width + x;
-                    planes[0][i] = (float)(w0 * positions[q] + w1 * positions[q + 3] + w2 * positions[q + 6]);
-                    planes[1][i] = (float)(w0 * positions[q + 1] + w1 * positions[q + 4] + w2 * positions[q + 7]);
-                    planes[2][i] = (float)(w0 * positions[q + 2] + w1 * positions[q + 5] + w2 * positions[q + 8]);
-                    planes[3][i] = fx;
-                    planes[4][i] = fy;
-                    planes[5][i] = fz;
+                    var i = yy * width + xx;
+                    ref var at = ref triangle[i];
+                    var inside = w0 > SurfacePointMap.EdgeWeight && w1 > SurfacePointMap.EdgeWeight && w2 > SurfacePointMap.EdgeWeight;
+                    if (at == -2 || (!inside && at >= 0))
+                        return;
+                    if (inside && at >= 0 && at != tri)
+                    {
+                        at = -2;
+                        return;
+                    }
+                    at = inside ? tri : -3 - tri;
+                    x[i] = (float)(w0 * positions[q] + w1 * positions[q + 3] + w2 * positions[q + 6]);
+                    y[i] = (float)(w0 * positions[q + 1] + w1 * positions[q + 4] + w2 * positions[q + 7]);
+                    z[i] = (float)(w0 * positions[q + 2] + w1 * positions[q + 5] + w2 * positions[q + 8]);
                 });
         }
-        return planes;
+        for (var i = 0; i < n; i++)
+        {
+            if (triangle[i] <= -3)
+                triangle[i] = -3 - triangle[i];
+        }
+        return new SurfacePointMap(width, height, x, y, z, triangle, positions);
     }
 
     /// <summary>Per triangle of map <paramref name="map"/>: its island id, or null when the islands weren't built with them.</summary>
@@ -331,4 +335,64 @@ public sealed class SourceIslands
             }
         }
     }
+}
+
+/// <summary>
+/// The surface points of one source map's layout (<see cref="SourceIslands.SurfacePoints"/>): per
+/// texel the 3D point (cm) its centre shows and the triangle it lies in, or −1 where no triangle
+/// covers it and −2 where two triangles do (the layout overlaps itself there, as a mirrored half
+/// can, so the texel shows two surfaces and its point is unknown). Three float planes and one int
+/// plane at the image's size.
+/// </summary>
+public sealed class SurfacePointMap
+{
+    /// <summary>A texel counts as inside a triangle when every barycentric weight is above this (an edge texel is shared, never an overlap).</summary>
+    public const double EdgeWeight = 1e-3;
+
+    private readonly float[] _corners;
+
+    internal SurfacePointMap(int width, int height, float[] x, float[] y, float[] z, int[] triangle, float[] corners)
+    {
+        Width = width;
+        Height = height;
+        X = x;
+        Y = y;
+        Z = z;
+        Triangle = triangle;
+        _corners = corners;
+    }
+
+    public int Width { get; }
+
+    public int Height { get; }
+
+    public float[] X { get; }
+
+    public float[] Y { get; }
+
+    public float[] Z { get; }
+
+    /// <summary>Per texel: the triangle, −1 none, −2 overlapped.</summary>
+    public int[] Triangle { get; }
+
+    /// <summary>The unit normal of triangle <paramref name="t"/>; false when it is degenerate.</summary>
+    public bool Normal(int t, out double nx, out double ny, out double nz)
+    {
+        var q = 9 * t;
+        var p = _corners;
+        double e1x = p[q + 3] - p[q], e1y = p[q + 4] - p[q + 1], e1z = p[q + 5] - p[q + 2];
+        double e2x = p[q + 6] - p[q], e2y = p[q + 7] - p[q + 1], e2z = p[q + 8] - p[q + 2];
+        nx = e1y * e2z - e1z * e2y;
+        ny = e1z * e2x - e1x * e2z;
+        nz = e1x * e2y - e1y * e2x;
+        var l = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+        if (!(l > 1e-12))
+            return false;
+        (nx, ny, nz) = (nx / l, ny / l, nz / l);
+        return true;
+    }
+
+    /// <summary>The overlapped texels (<see cref="Triangle"/> −2), grown by <paramref name="grow"/> texels.</summary>
+    public bool[] Overlapped(int grow) =>
+        TriangleRaster.Dilate(Triangle.Select(t => t == -2).ToArray(), Width, Height, grow);
 }

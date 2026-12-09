@@ -201,7 +201,7 @@ Acceptance criteria:
 - [x] Bump-path texels over 30° are ≤ 5 per tile on the analytic relief test (the existing T11-6 test)
 - [x] The diffuse conversion parity tests are unchanged; no parity tolerance loosened
 
-Note, as built: the correspondence now carries its derivative solved per texel within its own triangles (hop A, composed through hop B; cache format 3), used by the normal-map turn. The bump path on hop A routes measures the relief on the source surface itself (each source texel's 3D point, a least-squares fit to its island neighbours) and needs no derivative of the correspondence; measured 0 texels over 30° on every G3 and V4 tile (before: 12, 5, 4 and 4). Hop B routes (G8.1, G9) keep the UV-gradient bump path: their source mesh is G8's shape, not the target's.
+Note, as built: the correspondence now carries its derivative solved per texel within its own triangles (hop A, composed through hop B; cache format 3), used by the normal-map turn on every route, so G8.1 and G9 normal maps turn slightly differently too. The bump path on hop A routes measures the relief on the source surface itself (each source texel's 3D point, a least-squares fit to its island neighbours) and needs no derivative of the correspondence; where the source layout overlaps itself it keeps the UV-gradient way; measured 0 texels over 30° on every G3 and V4 tile (before: 12, 5, 4 and 4). Hop B routes (G8.1, G9) keep the UV-gradient bump path: their source mesh is G8's shape, not the target's.
 
 ### T11-7 Fingernail fix for the G9 route
 

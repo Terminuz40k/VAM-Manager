@@ -305,21 +305,7 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output) : IClassFixtur
             var n = Resolution;
             // T11-6a: the correspondence's solved derivative agrees with one-texel differences
             // wherever both neighbours lie in the texel's own (figure) triangle.
-            var jErrors = new List<double>();
-            var c = tile.Correspondence;
-            for (var y = 1; y < n - 1; y++)
-            {
-                for (var x = 1; x < n - 1; x++)
-                {
-                    var i = y * n + x;
-                    var t = tm.Triangle[i];
-                    if (t < 0 || c.Map[i] < 0 || c.Graft[i] >= 0 || tm.Triangle[i + 1] != t || tm.Triangle[i - n] != t
-                        || !c.TryGetSteps(i, out var ax, out var ay, out var bx, out var by))
-                        continue;
-                    jErrors.Add(n * Math.Max(Math.Max(Math.Abs(ax - (c.U[i + 1] - c.U[i])), Math.Abs(ay - (c.V[i + 1] - c.V[i]))),
-                        Math.Max(Math.Abs(bx - (c.U[i - n] - c.U[i])), Math.Abs(by - (c.V[i - n] - c.V[i])))));
-                }
-            }
+            var jErrors = SolvedDerivativeErrors(tile.Correspondence, tm);
             var jLine = string.Create(CultureInfo.InvariantCulture, $"{route} {tile.Name}: solved derivative vs one-texel differences inside a triangle, {jErrors.Count} texels, max {jErrors.DefaultIfEmpty().Max():0.0000} source UV per target UV");
             output.WriteLine(jLine);
             Assert.True(jErrors.Count > 100_000 && jErrors.Max() < 0.01, jLine);
@@ -449,6 +435,66 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output) : IClassFixtur
 
         if (Environment.GetEnvironmentVariable("VM_REVIEW") is { Length: > 0 })
             WriteReliefSheets(route, results);
+    }
+
+    /// <summary>
+    /// Per texel whose +u and up neighbours lie in its own target triangle (figure texels only):
+    /// the largest difference between the correspondence's solved derivative and the one-texel
+    /// differences, in source UV per target UV. With <paramref name="smoothOnly"/>, only texels where
+    /// the forward and backward differences agree on both axes (within 0.002): the correspondence is
+    /// affine there, so no edge of a triangle the texel can't see (hop B's) runs between them.
+    /// </summary>
+    private static List<double> SolvedDerivativeErrors(TileCorrespondence c, UvTileMaps tm, bool smoothOnly = false)
+    {
+        var n = c.Resolution;
+        var errors = new List<double>();
+        for (var y = 1; y < n - 1; y++)
+        {
+            for (var x = 1; x < n - 1; x++)
+            {
+                var i = y * n + x;
+                var t = tm.Triangle[i];
+                if (t < 0 || c.Map[i] < 0 || c.Map[i + 1] != c.Map[i] || c.Map[i - n] != c.Map[i] || c.Graft[i] >= 0
+                    || tm.Triangle[i + 1] != t || tm.Triangle[i - n] != t || !c.TryGetSteps(i, out var ax, out var ay, out var bx, out var by))
+                    continue;
+                if (smoothOnly && (c.Map[i - 1] != c.Map[i] || c.Map[i + n] != c.Map[i]
+                    || n * Math.Max(Math.Max(Math.Abs(c.U[i + 1] - 2 * c.U[i] + c.U[i - 1]), Math.Abs(c.V[i + 1] - 2 * c.V[i] + c.V[i - 1])),
+                        Math.Max(Math.Abs(c.U[i - n] - 2 * c.U[i] + c.U[i + n]), Math.Abs(c.V[i - n] - 2 * c.V[i] + c.V[i + n]))) > 0.002))
+                    continue;
+                errors.Add(n * Math.Max(Math.Max(Math.Abs(ax - (c.U[i + 1] - c.U[i])), Math.Abs(ay - (c.V[i + 1] - c.V[i]))),
+                    Math.Max(Math.Abs(bx - (c.U[i - n] - c.U[i])), Math.Abs(by - (c.V[i - n] - c.V[i])))));
+            }
+        }
+        return errors;
+    }
+
+    /// <summary>
+    /// T11-6a on the two-hop G9 route: the composed derivative (hop B's triangle's times hop A's)
+    /// agrees with one-texel differences of the composed correspondence where it is affine. Hop B's
+    /// own triangle edges and seams run inside target triangles, where a one-texel difference
+    /// straddles them (measured with them: median 0.0002, p99 0.10 on the face), so those texels
+    /// are left out (<see cref="SolvedDerivativeErrors"/>).
+    /// </summary>
+    [SamplesFact]
+    public void The_composed_derivative_of_the_g9_route_matches_one_texel_differences()
+    {
+        var source = ConvertRealFileTests.Source("g9");
+        var cache = new CorrespondenceCache(CacheFolder);
+        var uvMaps = new UvMapCache(CacheFolder);
+        foreach (var tile in VamTileTable.Default.Tiles.Where(t => string.Equals(t.Mesh, VamTile.FigureMesh, StringComparison.OrdinalIgnoreCase)))
+        {
+            var c = source.Correspondence(tile, Resolution, cache, uvMaps);
+            Assert.NotNull(c.Jacobian);
+            var errors = SolvedDerivativeErrors(c, uvMaps.GetOrBuild(source.Target, tile, Resolution), smoothOnly: true);
+            errors.Sort();
+            double median = errors[errors.Count / 2], p99 = errors[(int)(0.99 * errors.Count)];
+            var off = errors.Count(e => e > 0.01);
+            var line = string.Create(CultureInfo.InvariantCulture, $"g9 {tile.Name}: {errors.Count} texels, median {median:0.0000}, p99 {p99:0.0000}, max {errors[^1]:0.0000} source UV per target UV, {off} over 0.01");
+            output.WriteLine(line);
+            // A transposed chain rule is off by about 0.1 nearly everywhere; a handful of texels
+            // straddle a hop B kink that the second difference doesn't see (a fold symmetric about them).
+            Assert.True(errors.Count > 100_000 && p99 < 0.005 && off < errors.Count / 1000, line);
+        }
     }
 
     /// <summary>Source texels of map <paramref name="m"/> covered by two or more triangles, grown by 2 texels (the bicubic's reach).</summary>
