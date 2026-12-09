@@ -248,7 +248,7 @@ public sealed class UndoPlanner
             return new(Expect(PendingStep.Move(moved, line.Source), line), $"Move {Name(moved)} back to {Folder(line.Source)} in the archive");
         }
         if (InArchive(moved, locations) && InArchive(line.Source, locations))
-            return Cannot($"{Name(moved)} was moved inside the archive in a way that can't be moved back. Archive copies stay: the archive is append-only.");
+            return Cannot($"{Name(moved)} was moved inside the archive in a way that can't be moved back. Archive copies stay: the archive is append-only.", holdsEntry: true);
 
         disk.Create(line.Source);
         if (InArchive(moved, locations))

@@ -124,6 +124,26 @@ public class UndoTests : IDisposable
         Assert.False(File.Exists(sorted));
     }
 
+    [Fact]
+    public void A_move_inside_the_archive_that_breaks_the_sort_rules_holds_back_the_rest_of_its_entry()
+    {
+        var installed = Path.Combine(_addon, "Kestrel.Bob.1.var");
+        var deleted = Write(_toBeDeleted, "Kestrel.Bob.1.var", "bob");
+        var moved = Write(Path.Combine(_archive, "Kestrel"), "Kestrel.Hana.1.var", "hana");
+        var applyId = Guid.NewGuid();
+        var entryId = Guid.NewGuid();
+        var when = DateTimeOffset.Now;
+        _log.Append(Legacy(when, FileOpKind.Move, installed, deleted, "bob") with { ApplyId = applyId, EntryId = entryId, EntryTitle = "Two steps", ModifiedUtc = File.GetLastWriteTimeUtc(deleted) });
+        _log.Append(Legacy(when, FileOpKind.Move, Path.Combine(_archive, "misc", "Kestrel.Hana.2.var"), moved, "hana") with { ApplyId = applyId, EntryId = entryId, EntryTitle = "Two steps", ModifiedUtc = File.GetLastWriteTimeUtc(moved) });
+
+        var plan = UndoLast();
+
+        Assert.Empty(plan.Entries);
+        Assert.Equal(2, plan.NotReversible.Count);
+        Assert.Contains(plan.NotReversible, l => l.Text.Contains("append-only"));
+        Assert.Contains(plan.NotReversible, l => l.Text.Contains("undone whole or not at all"));
+    }
+
     [Theory]
     [InlineData("into reuploads")]
     [InlineData("other name")]

@@ -406,12 +406,17 @@ public class PendingQueueTests : IDisposable
             new PendingStaging("Two steps", "e8", [PendingStep.Copy(A("e.var"), R("e.var")), PendingStep.Delete(A("e.var"), R("e.var"))]),
             new PendingStaging("Reads", "e9", [PendingStep.Copy(A("e.var"), Path.Combine(_temp.Path, "e.var"))]),
             new PendingStaging("Self only", "e10", [PendingStep.Copy(A("f.var"), R("f.var")), PendingStep.Delete(A("f.var"), R("f.var"))]),
+            // Deleting against an archive copy that a sort moves away: only the archive copy links them.
+            new PendingStaging("Disable", "e11", [PendingStep.Delete(A("g.var"), R(Path.Combine("misc", "g.var")))]),
+            new PendingStaging("Sort", "e12", [PendingStep.Move(R(Path.Combine("misc", "g.var")), R(Path.Combine("A", "g.var")))]),
         ]);
 
         var expected = PairwiseConflicts(queue.Entries);
         foreach (var entry in queue.Entries)
             Assert.Equal(expected.GetValueOrDefault(entry.Id), queue.ConflictFor(entry.Id));
-        Assert.Equal(9, expected.Count); // e0 to e4 and e6 to e9; e5 and e10 stand alone
+        Assert.Equal(11, expected.Count); // e0 to e4, e6 to e9, e11 and e12; e5 and e10 stand alone
+        Assert.NotNull(queue.ConflictFor(queue.Entries[11].Id));
+        Assert.NotNull(queue.ConflictFor(queue.Entries[12].Id));
     }
 
     /// <summary>The conflict rule as every pair was compared before the paths were indexed.</summary>
