@@ -516,6 +516,7 @@ public partial class App : Application
         foreach (var section in new[] { librarySection, looksSection })
         {
             section.GeneratedPresets = record => generatedPresets.Files(record);
+            section.OwnContent = () => ownContent.Current;
             section.DebloatStager = StageDebloatAsync;
             section.Bundles = BundlesAsync;
             section.Extractor = StageExtractAsync;
@@ -529,6 +530,7 @@ public partial class App : Application
             section.SortPreviewer = PreviewSort;
         }
         looksSection.OpenInLibrary = librarySection.Open;
+        looksSection.SelectInLibrary = librarySection.SelectPackages;
         librarySection.Load(library.Current);
         looksSection.Load(library.Current);
         _ = CheckBloatAsync();
@@ -584,7 +586,12 @@ public partial class App : Application
             cleanupSection.Invalidate();
             var found = new GeneratedPresets(ownContent.Current, settingsSection.Validation.Vam?.Root);
             if (found.SameAs(generatedPresets))
+            {
+                // Your own scenes and presets count as uses (D18-6): count again with what was just read.
+                librarySection.RecountUsedBy();
+                looksSection.RecountUsedBy();
                 return;
+            }
             generatedPresets = found;
             librarySection.Load(library.Current);
             looksSection.Load(library.Current);

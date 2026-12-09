@@ -202,6 +202,15 @@
                         </Border>
                     </StackPanel>
 
+                    <!-- D18-6: how many packages and own files use it, bottom right of the picture. -->
+                    <Border x:Name="UsedByBadge" Visibility="Collapsed" Margin="8" Padding="6,1" CornerRadius="4"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Background="{DynamicResource SystemFillColorNeutralBrush}"
+                            AutomationProperties.Name="{Binding UsedByBadgeText}">
+                        <TextBlock Style="{StaticResource BadgeText}" Text="{Binding UsedByBadgeText}"
+                                   Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                    </Border>
+
                     <CheckBox x:Name="Check" Margin="0,6,0,0" MinWidth="0" Padding="0" Focusable="False"
                               HorizontalAlignment="Right" VerticalAlignment="Top"
                               IsChecked="{Binding IsSelected, Mode=OneWay}"
@@ -282,6 +291,9 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding CanBeDebloated}" Value="True">
                     <Setter TargetName="BloatBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsUsed}" Value="True">
+                    <Setter TargetName="UsedByBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
                 <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Check" Property="Visibility" Value="Visible" />
@@ -766,6 +778,9 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
+                <!-- D18-6: how many packages and own files use it; the most used first on the first click. -->
+                <DataGridTextColumn Header="Used by" Binding="{Binding UsedByText}" SortMemberPath="usedby" Width="104" MinWidth="84"
+                                    ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTemplateColumn Header="Dependencies" SortMemberPath="dependencies" Width="*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">

@@ -66,13 +66,25 @@ public sealed class PackageDetailViewModel
             .Where(r => !direct.Contains(r))
             .Select(r => Link(r, null, graph, open))
             .ToList();
-        var users = graph.UsedBy(record);
-        UsedByCount = users.Count;
-        UsedBy = users
-            .OrderBy(r => r.FullName, StringComparer.OrdinalIgnoreCase)
+        // D18-6: who uses it, from the counts the Library made once for the whole index.
+        IncludesStored = actions?.UsedByIncludesStored ?? false;
+        var dependents = (actions?.Dependents ?? new DependentsIndex(new PackageIndex(), graph)).For(record, IncludesStored);
+        UsedByCount = dependents.Count;
+        UsedBy = dependents
+            .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .Take(MaxUsedBy)
-            .Select(r => new PackageLinkViewModel(r.FullName ?? System.IO.Path.GetFileName(r.Path), "", PackageLinkState.Installed, new RelayCommand(() => open(r))))
+            .Select(d => UserLink(d, open, actions))
             .ToList();
+        UsedByGroups = dependents
+            .GroupBy(d => d.Kind)
+            .Select(g => new UsedByGroupViewModel(
+                $"{GroupName(g.Key)} ({g.Count():N0})",
+                g.Take(MaxUsedBy).Select(d => UserLink(d, open, actions)).ToList(),
+                g.Count() > MaxUsedBy ? $"and {g.Count() - MaxUsedBy:N0} more" : null))
+            .ToList();
+        UsedByPackages = dependents.Where(d => d.Package is not null).Select(d => d.Package!).ToList();
+        if (actions is not null && UsedByPackages.Count > 0)
+            SelectUsersCommand = new RelayCommand(() => actions.SelectPackages(UsedByPackages));
         Versions = row.OtherVersions
             .Select(r => new PackageLinkViewModel(
                 r.Version is { } v ? $"v{v}" : System.IO.Path.GetFileName(r.Path),
@@ -171,7 +183,28 @@ public sealed class PackageDetailViewModel
     /// <summary>Missing packages needed further down the chain, not by this package directly.</summary>
     public IReadOnlyList<PackageLinkViewModel> IndirectMissing { get; }
 
+    /// <summary>Every user by name, packages and own files together (capped at <see cref="MaxUsedBy"/>).</summary>
     public IReadOnlyList<PackageLinkViewModel> UsedBy { get; }
+
+    /// <summary>The users split into looks, scenes, other packages and your own content (D18-6); empty groups left out.</summary>
+    public IReadOnlyList<UsedByGroupViewModel> UsedByGroups { get; }
+
+    /// <summary>The packages among the users, for "Select all".</summary>
+    public IReadOnlyList<IndexRecord> UsedByPackages { get; }
+
+    /// <summary>Selects the packages that use this one, so the usual actions apply to them; null without any.</summary>
+    public ICommand? SelectUsersCommand { get; }
+
+    public bool CanSelectUsers => SelectUsersCommand is not null;
+
+    /// <summary>"Select all 14": the own files among the users can't be selected.</summary>
+    public string SelectUsersText => UsedByPackages.Count == 1 ? "Select it" : $"Select all {UsedByPackages.Count:N0}";
+
+    /// <summary>The counts include archived and kept packages (the switch, kept by the Library).</summary>
+    public bool IncludesStored { get; }
+
+    /// <summary>The switch is shown with the Library behind the pane.</summary>
+    public bool HasUsedBySwitch => Actions is not null;
 
     /// <summary>"Dependencies · 2 missing", "Dependencies · none" and so on.</summary>
     public string DependenciesHeader
@@ -188,7 +221,8 @@ public sealed class PackageDetailViewModel
 
     public int UsedByCount { get; }
 
-    public string UsedByHeader => UsedByCount == 0 ? "Used by · nothing installed" : $"Used by · {UsedByCount:N0}";
+    public string UsedByHeader => UsedByCount > 0 ? $"Used by · {UsedByCount:N0}"
+        : IncludesStored ? "Used by · nothing" : "Used by · nothing installed";
 
     /// <summary>"and 1,234 more" when the list is cut short.</summary>
     public string? UsedByMore => UsedByCount > UsedBy.Count ? $"and {UsedByCount - UsedBy.Count:N0} more" : null;
@@ -275,6 +309,33 @@ public sealed class PackageDetailViewModel
         return new PackageLinkViewModel(reference, "Missing", PackageLinkState.Missing, null);
     }
 
+    private static PackageLinkViewModel UserLink(Dependent dependent, Action<IndexRecord> open, LibrarySectionViewModel? actions)
+    {
+        if (dependent.Package is { } package)
+        {
+            var status = package.Location switch
+            {
+                PackageLocation.Archive => "In archive",
+                PackageLocation.Keep => "In Keep folder",
+                PackageLocation.Inbox => "In inbox",
+                _ => "",
+            };
+            return new PackageLinkViewModel(dependent.Name, status,
+                package.Location == PackageLocation.AddonPackages ? PackageLinkState.Installed : PackageLinkState.Elsewhere,
+                new RelayCommand(() => open(package)));
+        }
+        // Your own file: clicking it shows it in Explorer.
+        return new PackageLinkViewModel(dependent.Name, "Your content", PackageLinkState.Installed, actions?.ShowFileCommand(dependent.File!));
+    }
+
+    private static string GroupName(DependentKind kind) => kind switch
+    {
+        DependentKind.Look => "Looks",
+        DependentKind.Scene => "Scenes",
+        DependentKind.Package => "Other packages",
+        _ => "Your own content",
+    };
+
     public static string? ContentsText(IndexContent? content)
     {
         if (content is null)
@@ -299,6 +360,17 @@ public sealed class PackageDetailViewModel
     }
 
     private static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n:N0} {many}";
+}
+
+/// <summary>One part of the used-by list (D18-6): "Looks (8)" and its entries.</summary>
+public sealed class UsedByGroupViewModel(string header, IReadOnlyList<PackageLinkViewModel> items, string? more)
+{
+    public string Header { get; } = header;
+
+    public IReadOnlyList<PackageLinkViewModel> Items { get; } = items;
+
+    /// <summary>"and 1,234 more" when the group is cut short.</summary>
+    public string? More { get; } = more;
 }
 
 /// <summary>The detail pane with several packages selected: how many, how big, and the shared actions.</summary>
