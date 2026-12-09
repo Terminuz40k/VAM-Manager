@@ -175,8 +175,10 @@ public sealed class SeamPlacement
 /// </remarks>
 public sealed class SeamSide
 {
-    private SeamSide(SeamPlacement placement, bool[] inSeamIsland, float[] distanceMm, int[] nearest, float[] fade, TexelRect region)
+    private SeamSide(SeamPlacement placement, bool[] inSeamIsland, float[] distanceMm, int[] nearest, float[] fade, TexelRect region, int[] nearestIslandTexel, float[] edgeDistance)
     {
+        EdgeDistance = edgeDistance;
+        NearestIslandTexel = nearestIslandTexel;
         Fade = fade;
         Placement = placement;
         InSeamIsland = inSeamIsland;
@@ -215,6 +217,12 @@ public sealed class SeamSide
 
     /// <summary>Per texel: the nearest sample (index into the sample list) within reach, or −1.</summary>
     public int[] NearestSample { get; }
+
+    /// <summary>Per island texel: the distance in texels (centre to centre) to the nearest gutter texel; 0 in the gutter.</summary>
+    public float[] EdgeDistance { get; }
+
+    /// <summary>Per texel: the nearest island texel (itself on an island; −1 when the tile has none).</summary>
+    public int[] NearestIslandTexel { get; }
 
     /// <summary>The island texels within reach, grown by the margin given at build time.</summary>
     public TexelRect Region { get; }
@@ -327,7 +335,8 @@ public sealed class SeamSide
             }
         }
         var region = x1 < 0 ? new TexelRect(0, 0, 0, 0) : Grow(x0, y0, x1, y1, margin, w, h);
-        return new SeamSide(placement, inSeamIsland, distance, nearest, fade, region);
+        var edge = DistanceTransform.Compute(Array.ConvertAll(maps.Island, id => id < 0), w, h).Distance;
+        return new SeamSide(placement, inSeamIsland, distance, nearest, fade, region, islands.Nearest, edge);
     }
 
     private static TexelRect Grow(int x0, int y0, int x1, int y1, int margin, int w, int h)

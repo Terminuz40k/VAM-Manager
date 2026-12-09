@@ -1,19 +1,21 @@
 using VarManager.Textures.Color;
 using VarManager.Textures.Filters;
 using VarManager.Textures.Imaging;
+using VarManager.Textures.Normals;
 using VarManager.Textures.Review;
 using VarManager.Textures.Uv;
 
 namespace VarManager.Textures.NeckSeam;
 
-/// <summary>The map types the neck seam leveling handles (SPEC 7.1). Normal maps are T6-2's.</summary>
+/// <summary>The map types the neck seam leveling handles (SPEC 7.1, and normal maps from 7.2).</summary>
 public static class SeamMapKind
 {
     public const string Diffuse = "diffuse";
     public const string Specular = "specular";
     public const string Gloss = "gloss";
+    public const string Normal = "normal";
 
-    public static readonly IReadOnlyList<string> All = [Diffuse, Specular, Gloss];
+    public static readonly IReadOnlyList<string> All = [Diffuse, Specular, Gloss, Normal];
 }
 
 /// <summary>One map type of the two tiles: the kept face tile's map and the new torso tile's map.</summary>
@@ -23,8 +25,15 @@ public sealed record SeamMapPair(string Kind, PlanarImage Face, PlanarImage Tors
 public sealed class LeveledMap
 {
     internal LeveledMap(string kind, PlanarImage face, PlanarImage torso, float[] faceBefore, float[] torsoBefore,
-        float[] faceAfter, float[] torsoAfter, float[] delta, int channels, float[] stepBefore, float[] stepAfter)
+        float[] faceAfter, float[] torsoAfter, float[] delta, int channels, float[] stepBefore, float[] stepAfter,
+        DetailStrength? faceDetailBefore, DetailStrength? torsoDetailBefore, DetailStrength? faceDetailAfter, DetailStrength? torsoDetailAfter,
+        float[][]? detailRatio)
     {
+        FaceDetailBefore = faceDetailBefore;
+        TorsoDetailBefore = torsoDetailBefore;
+        FaceDetailAfter = faceDetailAfter;
+        TorsoDetailAfter = torsoDetailAfter;
+        DetailRatio = detailRatio;
         Kind = kind;
         Face = face;
         Torso = torso;
@@ -44,7 +53,10 @@ public sealed class LeveledMap
 
     public PlanarImage Torso { get; }
 
-    /// <summary>The leveled channels: L, a, b for diffuse; R, G, B (or one grey plane) for specular and gloss.</summary>
+    /// <summary>
+    /// The leveled channels: L, a, b for diffuse; R, G, B (or one grey plane) for specular and gloss;
+    /// for normal maps the 3D tilt x, y, z (slopes through each tile's frame, see <see cref="SeamDetail"/>).
+    /// </summary>
     public int Channels { get; }
 
     /// <summary>Per sample and channel (k · Channels + c): band mean of the face base layer before; NaN where the band is empty.</summary>
@@ -61,20 +73,45 @@ public sealed class LeveledMap
 
     /// <summary>
     /// Per sample: the step across the seam measured from the texels (<see cref="SeamCheck"/>, ΔE76,
-    /// grey maps as R = G = B, depth <see cref="SeamCheck.DefaultDepth"/>), before leveling.
+    /// grey maps as R = G = B, depth <see cref="SeamCheck.DefaultDepth"/>), before leveling. For normal
+    /// maps the angle in degrees between the two sides' mean normals over the same depth.
     /// </summary>
     public float[] StepBefore { get; }
 
     /// <summary>The same after leveling.</summary>
     public float[] StepAfter { get; }
+
+    /// <summary>The face band's detail strength before detail leveling (SPEC 7.2); null when it was off.</summary>
+    public DetailStrength? FaceDetailBefore { get; }
+
+    public DetailStrength? TorsoDetailBefore { get; }
+
+    public DetailStrength? FaceDetailAfter { get; }
+
+    public DetailStrength? TorsoDetailAfter { get; }
+
+    /// <summary>
+    /// Per detail band (<see cref="NeckSeamLeveler.DetailBandSigmas"/>, finest first), per sample:
+    /// σ_torso / σ_face smoothed along the seam and capped, the gains came from (NaN where unknown); null when off.
+    /// </summary>
+    public float[][]? DetailRatio { get; }
+
+    /// <summary>Face detail RMS over torso detail RMS in the bands (the leveler's own split), over the samples given (all when null).</summary>
+    public double DetailRatioFaceOverTorso(bool after, bool[]? include = null)
+    {
+        var face = after ? FaceDetailAfter : FaceDetailBefore;
+        var torso = after ? TorsoDetailAfter : TorsoDetailBefore;
+        return face is null || torso is null ? double.NaN : face.Rms(include) / torso.Rms(include);
+    }
 }
 
 /// <summary>The result of <see cref="NeckSeamLeveler.Level"/>.</summary>
 public sealed class NeckSeamResult
 {
     internal NeckSeamResult(SeamTable table, int[] samples, bool[] measured, float[] positionsCm, SeamSide face, SeamSide torso,
-        IReadOnlyList<LeveledMap> maps, float smoothSigmaMm, float faceFalloffMm, float torsoFalloffMm)
+        IReadOnlyList<LeveledMap> maps, float smoothSigmaMm, float faceFalloffMm, float torsoFalloffMm, Normals.NormalConvention normalConvention)
     {
+        NormalConvention = normalConvention;
         FaceFalloffMm = faceFalloffMm;
         TorsoFalloffMm = torsoFalloffMm;
         Table = table;
@@ -88,6 +125,9 @@ public sealed class NeckSeamResult
     }
 
     public SeamTable Table { get; }
+
+    /// <summary>How the normal maps were decoded and encoded.</summary>
+    public Normals.NormalConvention NormalConvention { get; }
 
     /// <summary>The seam table samples leveled (every face|torso sample), in table order.</summary>
     public int[] Samples { get; }
@@ -203,8 +243,8 @@ public static class NeckSeamLeveler
                 throw new ArgumentException($"Two {pair.Kind} pairs.", nameof(maps));
             Check(pair.Face, face, "face", pair.Kind);
             Check(pair.Torso, torso, "torso", pair.Kind);
-            if (pair.Kind == SeamMapKind.Diffuse && (pair.Face.Channels < 3 || pair.Torso.Channels < 3))
-                throw new ArgumentException("The diffuse maps must be colour (RGB).", nameof(maps));
+            if (pair.Kind is SeamMapKind.Diffuse or SeamMapKind.Normal && (pair.Face.Channels < 3 || pair.Torso.Channels < 3))
+                throw new ArgumentException($"The {pair.Kind} maps must have 3 or 4 channels.", nameof(maps));
         }
 
         var (samples, measured) = SelectSamples(table);
@@ -232,35 +272,120 @@ public static class NeckSeamLeveler
         var torsoSide = SeamSide.Build(torsoPlacement, positions, options.FalloffPixels * torsoMm, margin, gutterReach);
         float faceFalloff = options.FalloffPixels * faceMm, torsoFalloff = options.FalloffPixels * torsoMm;
         float faceBand = options.BandPixels * faceMm, torsoBand = options.BandPixels * torsoMm;
+        float faceDetailBand = options.DetailBandPixels * faceMm, torsoDetailBand = options.DetailBandPixels * torsoMm;
         var depth = SeamCheck.DefaultDepth(face.Resolution);
 
+        var convention = options.NormalConvention;
         var results = new List<LeveledMap>();
         foreach (var pair in maps)
         {
-            var channels = LevelChannels(pair);
-            var faceWork = Work(pair.Face, faceSide.Region, pair.Kind, channels);
-            var torsoWork = Work(pair.Torso, torsoSide.Region, pair.Kind, channels);
-            var faceBefore = BandMeans(faceWork, faceSide, faceBand, baseSigma);
-            var torsoBefore = BandMeans(torsoWork, torsoSide, torsoBand, baseSigma);
-            var delta = Smooth(positions, faceBefore, torsoBefore, channels, sigmaMm);
+            var normal = pair.Kind == SeamMapKind.Normal;
+            var channels = normal ? 3 : LevelChannels(pair);
+            var faceIn = Prepare(pair.Face, faceSide, pair.Kind, channels, convention);
+            var torsoIn = Prepare(pair.Torso, torsoSide, pair.Kind, channels, convention);
+            var faceBefore = BandMeans(faceIn.Work, faceSide, faceBand, baseSigma);
+            var torsoBefore = BandMeans(torsoIn.Work, torsoSide, torsoBand, baseSigma);
 
-            var faceOut = Apply(pair.Face, faceWork, faceSide, delta, options.FaceShare, faceFalloff, pair.Kind, channels);
-            var torsoOut = Apply(pair.Torso, torsoWork, torsoSide, delta, -(1f - options.FaceShare), torsoFalloff, pair.Kind, channels);
+            // SPEC 7.2: detail strength in each band, smoothed along the seam like Δ; the face's detail
+            // takes r^β at the seam and the torso's r^−(1−β), r = σ_torso/σ_face, both fading to 1 at D.
+            // Done per frequency band (see DetailBandSigmas), so fine pores and coarser mottling each meet.
+            var bandSigmas = DetailBandSigmas(normal ? NormalSlopes.ShapeSigmaAt4096 : options.DetailSigmaPixels, s);
+            PlanarImage[]? faceBands = null, torsoBands = null;
+            DetailStrength? faceStrength = null, torsoStrength = null;
+            float[][]? ratios = null, faceGains = null, torsoGains = null;
+            if (options.LevelDetail)
+            {
+                faceBands = SeamDetail.Split(faceIn.DetailSource, faceSide, bandSigmas);
+                torsoBands = SeamDetail.Split(torsoIn.DetailSource, torsoSide, bandSigmas);
+                var faceBandStrength = faceBands.Select(b => SeamDetail.Band(SeamDetail.Energy(b, pair.Kind), faceSide, faceDetailBand)).ToList();
+                var torsoBandStrength = torsoBands.Select(b => SeamDetail.Band(SeamDetail.Energy(b, pair.Kind), torsoSide, torsoDetailBand)).ToList();
+                faceStrength = DetailStrength.Total(faceBandStrength);
+                torsoStrength = DetailStrength.Total(torsoBandStrength);
+                var cap = MathF.Log(options.MaxDetailGain);
+                ratios = new float[bandSigmas.Length][];
+                faceGains = new float[bandSigmas.Length][];
+                torsoGains = new float[bandSigmas.Length][];
+                for (var band = 0; band < bandSigmas.Length; band++)
+                {
+                    var faceSigma = SeamDetail.Smooth(positions, faceBandStrength[band], sigmaMm);
+                    var torsoSigma = SeamDetail.Smooth(positions, torsoBandStrength[band], sigmaMm);
+                    var logRatio = new float[samples.Length];
+                    for (var k = 0; k < samples.Length; k++)
+                        logRatio[k] = faceSigma[k] > 0 && torsoSigma[k] > 0 ? Math.Clamp(MathF.Log(torsoSigma[k] / faceSigma[k]), -cap, cap) : float.NaN;
+                    ratios[band] = logRatio.Select(MathF.Exp).ToArray();
+                    faceGains[band] = new float[samples.Length];
+                    torsoGains[band] = new float[samples.Length];
+                    for (var k = 0; k < samples.Length; k++)
+                        (faceGains[band][k], torsoGains[band][k]) = SplitGain(logRatio[k], options);
+                }
+            }
 
-            var faceAfter = BandMeans(Work(faceOut, faceSide.Region, pair.Kind, channels), faceSide, faceBand, baseSigma);
-            var torsoAfter = BandMeans(Work(torsoOut, torsoSide.Region, pair.Kind, channels), torsoSide, torsoBand, baseSigma);
-            var stepBefore = SeamCheck.DeltaE(facePlacement, pair.Face, torsoPlacement, pair.Torso, depth);
-            var stepAfter = SeamCheck.DeltaE(facePlacement, faceOut, torsoPlacement, torsoOut, depth);
-            results.Add(new LeveledMap(pair.Kind, faceOut, torsoOut, faceBefore, torsoBefore, faceAfter, torsoAfter, delta, channels, stepBefore, stepAfter));
+            // The bands overlap (Gaussian splits), so raising one band and lowering its neighbours partly
+            // cancels when the output is split again. A few fixed-point passes fix that: each pass measures
+            // every band's remaining ratio on the output and adds its log to the gains, which are then
+            // applied to the source again.
+            PlanarImage faceDetailed = pair.Face, torsoDetailed = pair.Torso;
+            List<DetailStrength>? faceAfterBands = null, torsoAfterBands = null;
+            for (var pass = 0; options.LevelDetail; pass++)
+            {
+                faceDetailed = Apply(pair.Face, faceIn, faceBands, options.DetailShare == 0f ? null : faceGains, faceSide, null,
+                    0f, faceFalloff, faceDetailBand, pair.Kind, channels, convention);
+                torsoDetailed = Apply(pair.Torso, torsoIn, torsoBands, options.DetailShare == 1f ? null : torsoGains, torsoSide, null,
+                    0f, torsoFalloff, torsoDetailBand, pair.Kind, channels, convention);
+                faceAfterBands = BandStrengths(Prepare(faceDetailed, faceSide, pair.Kind, channels, convention), faceSide, faceDetailBand, bandSigmas, pair.Kind);
+                torsoAfterBands = BandStrengths(Prepare(torsoDetailed, torsoSide, pair.Kind, channels, convention), torsoSide, torsoDetailBand, bandSigmas, pair.Kind);
+                if (pass == DetailRefinements)
+                    break;
+                var cap = MathF.Log(options.MaxDetailGain);
+                for (var band = 0; band < bandSigmas.Length; band++)
+                {
+                    var faceSigma = SeamDetail.Smooth(positions, faceAfterBands[band], sigmaMm);
+                    var torsoSigma = SeamDetail.Smooth(positions, torsoAfterBands[band], sigmaMm);
+                    for (var k = 0; k < samples.Length; k++)
+                    {
+                        if (!(faceSigma[k] > 0 && torsoSigma[k] > 0) || !float.IsFinite(faceGains![band][k]))
+                            continue;
+                        // The total log ratio the gains carry, plus what is still left, within the cap,
+                        // split again between the sides.
+                        var total = faceGains[band][k] - torsoGains![band][k] + MathF.Log(torsoSigma[k] / faceSigma[k]);
+                        (faceGains[band][k], torsoGains[band][k]) = SplitGain(Math.Clamp(total, -cap, cap), options);
+                    }
+                }
+            }
+
+            // Then the tone (SPEC 7.1; for normal maps the base tilt), with Δ measured on the detail-leveled
+            // maps: near an island's edge a band isn't zero-mean (a one-sided blur over a tone gradient), so
+            // scaling it shifts the edge's tone a little, and Δ taken from the source would miss that.
+            var faceMid = options.LevelDetail ? Prepare(faceDetailed, faceSide, pair.Kind, channels, convention) : faceIn;
+            var torsoMid = options.LevelDetail ? Prepare(torsoDetailed, torsoSide, pair.Kind, channels, convention) : torsoIn;
+            var delta = Smooth(positions, options.LevelDetail ? BandMeans(faceMid.Work, faceSide, faceBand, baseSigma) : faceBefore,
+                options.LevelDetail ? BandMeans(torsoMid.Work, torsoSide, torsoBand, baseSigma) : torsoBefore, channels, sigmaMm);
+            var faceOut = Apply(faceDetailed, faceMid, null, null, faceSide, delta, options.FaceShare, faceFalloff, faceDetailBand, pair.Kind, channels, convention);
+            var torsoOut = Apply(torsoDetailed, torsoMid, null, null, torsoSide, delta, -(1f - options.FaceShare), torsoFalloff, torsoDetailBand, pair.Kind, channels, convention);
+
+            var faceAfterPrep = Prepare(faceOut, faceSide, pair.Kind, channels, convention);
+            var torsoAfterPrep = Prepare(torsoOut, torsoSide, pair.Kind, channels, convention);
+            var faceAfter = BandMeans(faceAfterPrep.Work, faceSide, faceBand, baseSigma);
+            var torsoAfter = BandMeans(torsoAfterPrep.Work, torsoSide, torsoBand, baseSigma);
+            var faceStrengthAfter = faceAfterBands is null ? null : DetailStrength.Total(faceAfterBands);
+            var torsoStrengthAfter = torsoAfterBands is null ? null : DetailStrength.Total(torsoAfterBands);
+            var stepBefore = normal
+                ? SeamDetail.NormalStep(facePlacement, pair.Face, torsoPlacement, pair.Torso, depth, convention)
+                : SeamCheck.DeltaE(facePlacement, pair.Face, torsoPlacement, pair.Torso, depth);
+            var stepAfter = normal
+                ? SeamDetail.NormalStep(facePlacement, faceOut, torsoPlacement, torsoOut, depth, convention)
+                : SeamCheck.DeltaE(facePlacement, faceOut, torsoPlacement, torsoOut, depth);
+            results.Add(new LeveledMap(pair.Kind, faceOut, torsoOut, faceBefore, torsoBefore, faceAfter, torsoAfter, delta, channels, stepBefore, stepAfter,
+                faceStrength, torsoStrength, faceStrengthAfter, torsoStrengthAfter, ratios));
         }
-        return new NeckSeamResult(table, samples, measured, positions, faceSide, torsoSide, results, sigmaMm, faceFalloff, torsoFalloff);
+        return new NeckSeamResult(table, samples, measured, positions, faceSide, torsoSide, results, sigmaMm, faceFalloff, torsoFalloff, convention);
     }
 
     /// <summary>
     /// The other seams between the face and torso tiles (UV cuts inside a tile, and differently named
     /// cross-tile seams) where they come within the correction's reach: their step before and after,
-    /// from the actual partner texels (<see cref="SeamCheck"/>), for one leveled map. A good leveling
-    /// leaves them as they were.
+    /// from the actual partner texels (<see cref="SeamCheck"/>; for normal maps the angle between the
+    /// sides' mean normals in degrees), for one leveled map. A good leveling leaves them as they were.
     /// </summary>
     /// <param name="source">The maps as given, for the same kind.</param>
     /// <param name="depth">Texels averaged on each side; 1 = the partner texels themselves.</param>
@@ -284,8 +409,17 @@ public static class NeckSeamLeveler
                 string.Equals(tile, NeckSeamOptions.FaceTile, StringComparison.OrdinalIgnoreCase)
                     ? (result.Face.Maps, after ? leveled.Face : source.Face)
                     : (result.Torso.Maps, after ? leveled.Torso : source.Torso);
-            var before = SeamCheck.DeltaE(table, seam, near, t => Images(t, false), depth);
-            var after = SeamCheck.DeltaE(table, seam, near, t => Images(t, true), depth);
+            float[] Step(bool after)
+            {
+                if (source.Kind != SeamMapKind.Normal)
+                    return SeamCheck.DeltaE(table, seam, near, t => Images(t, after), depth);
+                var (mapsA, imageA) = Images(table.TileNames[seam.TileA], after);
+                var (mapsB, imageB) = Images(table.TileNames[seam.TileB], after);
+                return SeamDetail.NormalStep(SeamPlacement.Build(mapsA, table, near, sideA: true), imageA,
+                    SeamPlacement.Build(mapsB, table, near, sideA: false), imageB, depth, result.NormalConvention);
+            }
+            var before = Step(false);
+            var after = Step(true);
             double maxAdded = 0;
             for (var k = 0; k < before.Length; k++)
             {
@@ -296,6 +430,14 @@ public static class NeckSeamLeveler
         }
         return changes;
     }
+
+    /// <summary>
+    /// Per neck seam sample: the angle in degrees between the face side's and the torso side's mean
+    /// normal over the first <paramref name="depth"/> texels, each taken into 3D through its own
+    /// tile's frame (the normal maps' step, as <see cref="LeveledMap.StepBefore"/> gives it).
+    /// </summary>
+    public static float[] NormalStep(NeckSeamResult result, PlanarImage face, PlanarImage torso, int depth) =>
+        SeamDetail.NormalStep(result.Face.Placement, face, result.Torso.Placement, torso, depth, result.NormalConvention);
 
     /// <summary>How far (texels × s) painted-in gutter follows its edited island, fading out.</summary>
     public const float GutterPixels = 64f;
@@ -314,6 +456,25 @@ public static class NeckSeamLeveler
         pair.Kind == SeamMapKind.Diffuse ? 3 : Math.Min(Colour(pair.Face), Colour(pair.Torso));
 
     private static int Colour(PlanarImage image) => image.Channels >= 3 ? 3 : 1;
+
+    /// <summary>
+    /// One side's map over the region, ready to level: <c>Work</c> is what the base is leveled in (Lab
+    /// for diffuse, the stored channels for specular and gloss, the 3D tilt for normals) and
+    /// <c>DetailSource</c> what the detail is split from (the same, but the slopes for normals:
+    /// detail strength doesn't depend on the frame). <c>Slopes</c> is null except for normals.
+    /// </summary>
+    private readonly record struct Prepared(PlanarImage Work, PlanarImage DetailSource, PlanarImage? Slopes);
+
+    private static Prepared Prepare(PlanarImage image, SeamSide side, string kind, int channels, NormalConvention convention)
+    {
+        if (kind != SeamMapKind.Normal)
+        {
+            var work = Work(image, side.Region, kind, channels);
+            return new Prepared(work, work, null);
+        }
+        var slopes = SeamDetail.RegionSlopes(image, side.Region, convention);
+        return new Prepared(SeamDetail.Tilt(slopes, side), slopes, slopes);
+    }
 
     /// <summary>The region of the map in the space the leveling works in (Lab for diffuse).</summary>
     private static PlanarImage Work(PlanarImage image, TexelRect region, string kind, int channels)
@@ -415,35 +576,92 @@ public static class NeckSeamLeveler
 
     /// <summary>
     /// A copy of <paramref name="source"/> with <paramref name="share"/> · Δ · (1 − smoothstep(d / D))
-    /// added to every texel of the region within D (gutter texels by their nearest island texel), then
-    /// re-padded around the edit. Every other texel keeps its source value bit for bit.
+    /// added to every texel of the region within D (gutter texels by their nearest island texel), and
+    /// each detail band of island texels within D scaled by exp(log gain · w): w = 1 up to
+    /// <paramref name="holdMm"/> (the band the strength was measured in), then 1 − smoothstep down to 0 at D;
+    /// then re-padded around the edit. Every other texel keeps its source value bit for bit. Normal
+    /// maps take Δ (a 3D tilt) into each texel's own frame and are encoded as unit normals again.
     /// </summary>
-    private static PlanarImage Apply(PlanarImage source, PlanarImage work, SeamSide side, float[] delta, float share, float falloffMm,
-        string kind, int channels)
+    private static PlanarImage Apply(PlanarImage source, Prepared prepared, PlanarImage[]? bands, float[][]? logGains,
+        SeamSide side, float[]? delta, float share, float falloffMm, float holdMm, string kind, int channels, NormalConvention convention)
     {
         var result = source.Clone();
         var region = side.Region;
-        if (region.IsEmpty || share == 0f)
+        if (region.IsEmpty || (share == 0f && logGains is null))
             return result;
+        var bandCount = bands?.Length ?? 0;
+        var edgeTaper = Math.Max(1f, EdgeTaperPixels * side.Width / 4096f);
+        var work = prepared.Work;
+        var normal = kind == SeamMapKind.Normal;
+        var slopes = prepared.Slopes;
         int rw = region.Width, rh = region.Height, w = side.Width;
         var edited = new bool[rw * rh];
+        var island = side.Maps.Island;
         Parallel.For(0, rh, row =>
         {
             Span<float> value = stackalloc float[channels];
+            var detailChannels = normal ? 2 : channels;
+            Span<float> extra = stackalloc float[detailChannels];
             for (var col = 0; col < rw; col++)
             {
                 var i = (region.Y + row) * w + region.X + col;
                 var d = side.DistanceMm[i];
                 var k = side.NearestSample[i];
-                if (k < 0 || !(d < falloffMm) || float.IsNaN(delta[k * channels]))
+                if (k < 0 || !(d < falloffMm))
                     continue;
                 var x = d / falloffMm;
-                var weight = share * (1f - x * x * (3f - 2f * x)) * side.Fade[i];
-                if (weight == 0f)
-                    continue;
+                var fall = 1f - x * x * (3f - 2f * x);
+                // The detail gain holds its full value over the band its strength was measured in, then fades to 1 at D.
+                var xg = d <= holdMm ? 0f : (d - holdMm) / (falloffMm - holdMm);
+                var gainFall = 1f - xg * xg * (3f - 2f * xg);
+                // The first texels inside an island's edge take the gain gradually: maps often carry a rim or
+                // bleed there, and amplifying it would draw a line right at the seam.
+                var xe = Math.Clamp((side.EdgeDistance[i] - 0.5f) / edgeTaper, 0f, 1f);
+                gainFall *= xe * xe * (3f - 2f * xe);
+                var hasDelta = delta is not null && !float.IsNaN(delta[k * channels]);
+                var weight = hasDelta ? share * fall * side.Fade[i] : 0f;
                 var j = row * rw + col;
+                // Σ over bands of (gain − 1) · band, per detail channel (slopes for normals).
+                extra.Clear();
+                var anyGain = false;
+                if (logGains is not null && island[i] >= 0)
+                {
+                    for (var b = 0; b < bandCount; b++)
+                    {
+                        if (!float.IsFinite(logGains[b][k]))
+                            continue;
+                        var g = MathF.Exp(logGains[b][k] * gainFall) - 1f;
+                        if (g == 0f)
+                            continue;
+                        anyGain = true;
+                        for (var c = 0; c < detailChannels; c++)
+                            extra[c] += g * bands![b][c][j];
+                    }
+                }
+                if (weight == 0f && !anyGain)
+                    continue;
+                if (normal)
+                {
+                    float p = slopes![0][j] + extra[0], q = slopes[1][j] + extra[1];
+                    if (weight != 0f && SeamDetail.FrameTriangle(side, i) is var t and >= 0)
+                    {
+                        var (dp, dq) = SeamDetail.FromTilt(side.Maps, t, weight * delta![3 * k], weight * delta[3 * k + 1], weight * delta[3 * k + 2]);
+                        p += dp;
+                        q += dq;
+                    }
+                    var (nx, ny, nz) = NormalSlopes.ToVector(p, q);
+                    if (convention == NormalConvention.DirectX)
+                        ny = -ny;
+                    result[0][i] = 0.5f * (nx + 1f);
+                    result[1][i] = 0.5f * (ny + 1f);
+                    result[2][i] = 0.5f * (nz + 1f);
+                    edited[j] = true;
+                    continue;
+                }
                 for (var c = 0; c < channels; c++)
-                    value[c] = work[c][j] + weight * delta[k * channels + c];
+                {
+                    value[c] = work[c][j] + (hasDelta ? weight * delta![k * channels + c] : 0f) + extra[c];
+                }
                 if (kind == SeamMapKind.Diffuse)
                 {
                     var (r, g, b) = ColorSpace.LabToSrgb(new Lab(value[0], value[1], value[2]));
@@ -467,6 +685,74 @@ public static class NeckSeamLeveler
         Repad(result, side, edited);
         return result;
     }
+
+    /// <summary>
+    /// The detail bands' σ in texels, finest first: <paramref name="coarsest"/> × s divided by 3, 9, 27…
+    /// (steps of about 1.6 octaves) down to 0.45 × s, kept only where at least 0.5 texel and distinct.
+    /// Each band is leveled on its own, because two skins rarely differ by the same factor at every
+    /// scale: on the samples the finest pores differed most.
+    /// </summary>
+    /// <summary>
+    /// Splits a log ratio ln(σ_torso/σ_face) into the face's and the torso's log gains (their difference is
+    /// the ratio): β to the face, 1 − β to the torso, but no side raised by more than
+    /// <see cref="NeckSeamOptions.MaxDetailBoost"/>; the rest goes to the other side as attenuation.
+    /// With β 0 or 1 only one side changes, so the boost cap doesn't apply.
+    /// </summary>
+    internal static (float Face, float Torso) SplitGain(float logRatio, NeckSeamOptions options)
+    {
+        if (!float.IsFinite(logRatio))
+            return (float.NaN, float.NaN);
+        var face = options.DetailShare * logRatio;
+        var torso = -(1f - options.DetailShare) * logRatio;
+        if (options.DetailShare is > 0f and < 1f)
+        {
+            var boost = MathF.Log(options.MaxDetailBoost);
+            if (face > boost)
+            {
+                torso -= face - boost;
+                face = boost;
+            }
+            else if (torso > boost)
+            {
+                face -= torso - boost;
+                torso = boost;
+            }
+        }
+        return (face, torso);
+    }
+
+    public static float[] DetailBandSigmas(float coarsest, float s)
+    {
+        var sigmas = new List<float>();
+        for (var sigma = coarsest; sigma >= 0.45f; sigma /= 3f)
+        {
+            var texels = sigma * s;
+            if (texels >= 0.5f && (sigmas.Count == 0 || texels < sigmas[^1] - 1e-3f))
+                sigmas.Add(texels);
+        }
+        if (sigmas.Count == 0)
+            sigmas.Add(Math.Max(0.5f, coarsest * s));
+        sigmas.Reverse();
+        return sigmas.ToArray();
+    }
+
+    /// <summary>
+    /// Texels × s over which the detail gain comes in from an island's edge (smoothstep from the
+    /// edge texel's centre): the edge texel itself takes about a sixth of it.
+    /// </summary>
+    public const float EdgeTaperPixels = 2f;
+
+    /// <summary>Fixed-point passes after the first application of the detail gains (see <see cref="Level"/>).</summary>
+    public const int DetailRefinements = 2;
+
+    /// <summary>
+    /// Per band: the detail strength of a detail-leveled map over the detail band (before the tone
+    /// leveling, whose ramp over D a one-sided blur at an island's edge would read as detail).
+    /// </summary>
+    private static List<DetailStrength> BandStrengths(Prepared output, SeamSide side, float bandMm, float[] sigmas, string kind) =>
+        SeamDetail.Split(output.DetailSource, side, sigmas)
+            .Select(b => SeamDetail.Band(SeamDetail.Energy(b, kind), side, bandMm)).ToList();
+
 
     /// <summary>
     /// Pads the edited islands into the gutter (texture rule 4): the region is padded as a whole, and
