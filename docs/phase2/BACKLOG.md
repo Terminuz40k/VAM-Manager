@@ -390,7 +390,7 @@ Acceptance criteria:
 DoG candidates on L and a*, exclusions, candidate list output (SPEC 8.2).
 
 Acceptance criteria:
-- Candidate sheet on samples; false positives on features under 10% after exclusions
+- [x] Candidate sheet on samples; false positives on features under 10% after exclusions
 
 ### T7-2 Normal blemish detection
 
@@ -430,8 +430,10 @@ Acceptance criteria:
 Extend the package index to detect texture sets (zone -> map paths, resolution, UV set) in presets, scenes and Custom folders; favorites; thumbnails.
 
 Acceptance criteria:
-- Sets found in sample packages with correct zones
-- Favorites persist across rescans
+- [x] Sets found in sample packages with correct zones
+- [x] Favorites persist across rescans
+
+As built: sets live in `IndexContent.TextureSets` and `TextureImages` (index.json) and in owncontent.json for loose files; records from before are scanned once for them without a reread (`NeedsTextureCheck`). The UV set isn't in any file (O2): a set carries the `character` when the file names it. Favorites are `textureSetFavorites` in user.json, keyed version-independently (`TextureSetKey`). `TextureSetCatalog` and `TextureSetPickerViewModel` are what T9-1 uses.
 
 ### T8-2 Generated look output
 

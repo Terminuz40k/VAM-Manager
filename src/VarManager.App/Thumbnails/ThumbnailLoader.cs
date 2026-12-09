@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VarManager.Core.Index;
+using VarManager.Core.TextureSets;
 using VarManager.Core.Thumbnails;
 
 namespace VarManager.App.Thumbnails;
@@ -42,6 +43,100 @@ public sealed class ThumbnailLoader
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>Width of the images cached for texture previews (T8-1); tiles decode them smaller.</summary>
+    public const int TexturePreviewWidth = 256;
+
+    /// <summary>A texture bigger than this isn't decoded for a preview (it would be buffered whole); the tile shows its placeholder.</summary>
+    public const long MaxPreviewBytes = 64L * 1024 * 1024;
+
+    /// <summary>
+    /// A texture set's thumbnail (T8-1): the preset or scene's own .jpg when it has one, else a small
+    /// image made from one of its maps (a diffuse map first), cached in the thumbs folder for packages.
+    /// Null when there is nothing to show.
+    /// </summary>
+    public async Task<ImageSource?> LoadTextureSetAsync(TextureSetEntry set, int decodeWidth, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var path = TextureSetImagePath(set);
+                return path is null ? null : Decode(path, decodeWidth);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private string? TextureSetImagePath(TextureSetEntry set)
+    {
+        if (set.ThumbnailItem is { } item)
+        {
+            if (set.Package is { } package)
+            {
+                if (_cache.Get(package, item).ImagePath is { } own)
+                    return own;
+            }
+            else
+            {
+                var jpg = Path.ChangeExtension(item, ".jpg");
+                if (File.Exists(jpg))
+                    return jpg;
+            }
+        }
+
+        var map = set.PreviewMap;
+        if (map?.Package is { } holder && map.Entry is { } entry)
+            return _cache.GetRendered(holder, entry, RenderPreview, MaxPreviewBytes).ImagePath;
+        // A loose texture is decoded straight from its file (at the tile's width).
+        if (map?.Package is null && map?.Input is { } file)
+        {
+            var info = new FileInfo(file);
+            return info.Exists && info.Length <= MaxPreviewBytes ? file : null;
+        }
+        return null;
+    }
+
+    /// <summary>Decodes a texture at <see cref="TexturePreviewWidth"/> and writes it as a JPEG; false when it can't be decoded.</summary>
+    public static bool RenderPreview(Stream source, Stream target)
+    {
+        try
+        {
+            if (source.CanSeek && source.Length > MaxPreviewBytes)
+                return false;
+            // Zip entry streams can't seek; WPF's decoders want to. Never buffer more than the cap.
+            using var buffer = new MemoryStream();
+            var chunk = new byte[81920];
+            int n;
+            while ((n = source.Read(chunk, 0, chunk.Length)) > 0)
+            {
+                if (buffer.Length + n > MaxPreviewBytes)
+                    return false;
+                buffer.Write(chunk, 0, n);
+            }
+            buffer.Position = 0;
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = TexturePreviewWidth;
+            image.StreamSource = buffer;
+            image.EndInit();
+            image.Freeze();
+            var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            encoder.Save(target);
+            return true;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException or OverflowException)
+        {
+            return false;
         }
     }
 

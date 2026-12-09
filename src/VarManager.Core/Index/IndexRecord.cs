@@ -3,6 +3,7 @@ using VarManager.Core.Data;
 using VarManager.Core.Packages;
 using VarManager.Core.Security;
 using VarManager.Core.Shared;
+using VarManager.Core.TextureSets;
 
 namespace VarManager.Core.Index;
 
@@ -48,6 +49,16 @@ public sealed record IndexContent
     /// <summary>The hair and clothing items its scenes and presets use, as written there (D15-1); null in older records.</summary>
     public IReadOnlyList<string>? WearableUses { get; init; }
 
+    /// <summary>
+    /// The texture sets in its presets and scenes (T8-1). Null in records written before texture sets
+    /// were indexed: a refresh fills it in once without reading the rest of the package again
+    /// (see <see cref="IndexRecord.NeedsTextureCheck"/>); empty when the package has none.
+    /// </summary>
+    public IReadOnlyList<TextureSetFound>? TextureSets { get; init; }
+
+    /// <summary>The images under Custom/Atom/Person/Textures with their size (T8-1); null in older records, as <see cref="TextureSets"/>.</summary>
+    public IReadOnlyList<TextureImage>? TextureImages { get; init; }
+
     [JsonIgnore]
     public int PersonAtoms => Scenes.Sum(s => s.Persons ?? 0);
 
@@ -62,6 +73,8 @@ public sealed record IndexContent
         Morphs = c.Morphs,
         Textures = c.Textures,
         TotalSize = c.TotalSize,
+        TextureSets = c.TextureSets,
+        TextureImages = c.TextureImages,
     };
 }
 
@@ -125,6 +138,14 @@ public sealed record IndexRecord
     /// </summary>
     [JsonIgnore]
     public bool NeedsSecurityCheck => Security is null || Security.RulesVersion != SecurityRules.Current.Version;
+
+    /// <summary>
+    /// A readable package whose record predates the texture set index (T8-1). A refresh scans such an
+    /// unchanged file once for its texture sets: it reads only presets, scenes and image headers, and
+    /// keeps everything else in the record. Like <see cref="NeedsSecurityCheck"/>, not a reread.
+    /// </summary>
+    [JsonIgnore]
+    public bool NeedsTextureCheck => Content is not null && (Content.TextureSets is null || Content.TextureImages is null);
 
     /// <summary>
     /// An archived re-upload: a file under a <c>_reuploads</c> folder in the archive

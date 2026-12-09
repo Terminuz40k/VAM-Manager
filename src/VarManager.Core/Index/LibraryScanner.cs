@@ -4,6 +4,7 @@ using System.IO.Enumeration;
 using VarManager.Core.Packages;
 using VarManager.Core.Security;
 using VarManager.Core.Shared;
+using VarManager.Core.TextureSets;
 
 namespace VarManager.Core.Index;
 
@@ -39,7 +40,8 @@ public sealed record ScanResult(
     int Changed = 0,
     int Removed = 0,
     int Unchanged = 0,
-    int SecurityChecked = 0);
+    int SecurityChecked = 0,
+    int TexturesChecked = 0);
 
 /// <summary>
 /// Walks AddonPackages, the archive and the Keep folder recursively and the inbox's top level, and reads .var files
@@ -54,13 +56,16 @@ public sealed class LibraryScanner
 
     private readonly Func<string, VarReadResult> _read;
     private readonly Func<string, SecurityReport> _checkSecurity;
+    private readonly Func<string, PackageTextures> _checkTextures;
 
     /// <param name="read">Reads a package; tests count calls through it.</param>
     /// <param name="checkSecurity">The security scan alone (U1-4), for unchanged files that lack it.</param>
-    public LibraryScanner(Func<string, VarReadResult>? read = null, Func<string, SecurityReport>? checkSecurity = null)
+    /// <param name="checkTextures">The texture set scan alone (T8-1), for unchanged files indexed before it; throws when the file can't be read.</param>
+    public LibraryScanner(Func<string, VarReadResult>? read = null, Func<string, SecurityReport>? checkSecurity = null, Func<string, PackageTextures>? checkTextures = null)
     {
         _read = read ?? VarReader.Read;
         _checkSecurity = checkSecurity ?? (path => SecurityScanner.ScanFile(path));
+        _checkTextures = checkTextures ?? PackageTextureScan.ScanFile;
     }
 
     /// <summary>Finds every .var file, its location, size and mtime, in one pass over each folder.</summary>
@@ -90,7 +95,8 @@ public sealed class LibraryScanner
         var records = new ConcurrentBag<IndexRecord>();
         var toRead = new List<(FoundFile File, bool IsNew, string? KnownHash)>();
         // U1-4: unchanged files from before the security scan, or checked with older rules, are only
-        // checked for plugin code; everything else in their record stays as it is.
+        // checked for plugin code; everything else in their record stays as it is. T8-1: the same for
+        // files indexed before texture sets, which are only scanned for those.
         var toCheck = new List<IndexRecord>();
         var unchanged = 0;
 
@@ -101,7 +107,7 @@ public sealed class LibraryScanner
             if (same && !existing!.NeedsReread)
             {
                 var kept = existing.Location == file.Location ? existing : existing with { Location = file.Location };
-                if (kept.NeedsSecurityCheck)
+                if (kept.NeedsSecurityCheck || kept.NeedsTextureCheck)
                     toCheck.Add(kept);
                 else
                     records.Add(kept);
@@ -137,7 +143,11 @@ public sealed class LibraryScanner
                     else
                     {
                         var record = item.Check!;
-                        records.Add(record with { Security = _checkSecurity(record.Path) });
+                        if (record.NeedsSecurityCheck)
+                            record = record with { Security = _checkSecurity(record.Path) };
+                        if (record.NeedsTextureCheck)
+                            record = CheckTextures(record);
+                        records.Add(record);
                         path = record.Path;
                     }
                     var n = Interlocked.Increment(ref done);
@@ -175,7 +185,31 @@ public sealed class LibraryScanner
             Changed: toRead.Count(t => !t.IsNew),
             Removed: current.Records.Count(r => !seen.Contains(r.Path)),
             Unchanged: unchanged,
-            SecurityChecked: toCheck.Count);
+            SecurityChecked: toCheck.Count(r => r.NeedsSecurityCheck),
+            TexturesChecked: toCheck.Count(r => r.NeedsTextureCheck));
+    }
+
+    /// <summary>
+    /// Adds the texture sets to a record indexed before T8-1. A file that can't be read now (locked)
+    /// keeps its record as it was and is tried again at the next refresh. Any other failure marks it
+    /// checked with no sets, so one bad file can neither stop a refresh nor be retried forever.
+    /// </summary>
+    private IndexRecord CheckTextures(IndexRecord record)
+    {
+        try
+        {
+            var found = _checkTextures(record.Path);
+            return record with { Content = record.Content! with { TextureSets = found.Sets, TextureImages = found.Images } };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return record;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            System.Diagnostics.Trace.WriteLine($"Texture sets of {record.Path} couldn't be read: {ex.Message}");
+            return record with { Content = record.Content! with { TextureSets = [], TextureImages = [] } };
+        }
     }
 
     private static void Add(List<FoundFile> found, string? root, PackageLocation location, bool recurse)

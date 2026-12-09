@@ -42,6 +42,57 @@ public class ThumbnailCacheTests : IDisposable
     }
 
     [Fact]
+    public void A_texture_preview_is_rendered_once_and_cached_with_the_package()
+    {
+        var path = new VarBuilder("Me", "Skin", 1).AddTextureImage("S", "faceD.png", 8, 8).Build(_addon);
+        var record = Record(path);
+        var renders = 0;
+        bool Render(Stream source, Stream target)
+        {
+            renders++;
+            source.CopyTo(target);
+            return true;
+        }
+
+        var result = _cache.GetRendered(record, "Custom/Atom/Person/Textures/Me/S/faceD.png", Render);
+        var again = _cache.GetRendered(record, "/Custom/Atom/Person/Textures/Me/S/faceD.png", Render);
+
+        Assert.Equal(1, renders);
+        Assert.Equal(Images.Png(8, 8), File.ReadAllBytes(result.ImagePath!));
+        Assert.Equal(result.ImagePath, again.ImagePath);
+        // Its own key: the package's thumbnail isn't affected, and pruning keeps it with the package.
+        Assert.Null(_cache.TryGetCached(record));
+        Assert.Equal(0, _cache.Prune([record]));
+    }
+
+    [Fact]
+    public void A_texture_over_the_size_cap_isnt_rendered()
+    {
+        var path = new VarBuilder("Me", "Skin", 1).AddTextureImage("S", "faceD.png", 64, 64).Build(_addon);
+        var renders = 0;
+
+        var result = _cache.GetRendered(Record(path), "Custom/Atom/Person/Textures/Me/S/faceD.png", (_, _) => { renders++; return true; }, maxBytes: 10);
+
+        Assert.Null(result.ImagePath);
+        Assert.Equal(0, renders);
+    }
+
+    [Fact]
+    public void A_texture_that_cant_be_rendered_is_remembered_as_no_image()
+    {
+        var path = new VarBuilder("Me", "Skin", 1).AddTexture("broken").Build(_addon);
+        var record = Record(path);
+        var renders = 0;
+
+        Assert.Null(_cache.GetRendered(record, "Custom/Atom/Person/Textures/Me/broken.jpg", (_, _) => { renders++; return false; }).ImagePath);
+        Assert.Null(_cache.GetRendered(record, "Custom/Atom/Person/Textures/Me/broken.jpg", (_, _) => { renders++; return false; }).ImagePath);
+        Assert.Null(_cache.GetRendered(record, "Custom/Atom/Person/Textures/Me/missing.jpg", (_, _) => { renders++; return true; }).ImagePath);
+
+        Assert.Equal(1, renders);
+        Assert.DoesNotContain(Directory.GetFiles(_cache.Directory), f => f.EndsWith(".tmp", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_package_without_an_image_is_remembered_without_reopening_it()
     {
         var path = new VarBuilder("Me", "Hair", 1).AddHair("H").AddTexture("t").Build(_addon);
