@@ -1087,6 +1087,15 @@ Acceptance criteria:
 - [x] A default `dotnet test` of the Textures project, with the samples, peaks under 8 GB (measured 4.7 GB), with the same tests passing and the same review-only tests skipped; Core and App stay under 0.5 GB
 - [x] CLAUDE.md says parallel agents run only filtered tests, one full run at a time, and close their test processes
 
+#### R1-22 Version 0.9.8
+
+A build for the user to test before more is built (user request, 2026-12-09): the Texture Studio screen (T9-1), undo the last Apply (D18-1), sort into folders (D16-1), normal-map blemish detection (T7-2), neck-seam detail leveling (T6-2), the bump-speck fix (T11-6a) and the test memory fix (R1-21).
+
+Acceptance criteria:
+- [x] Version 0.9.8 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.8 writes them are saved in `tests/Fixtures/Data/0.9.8` and loaded by `Compatibility098Tests` (the 0.9.7 checks plus a sort type override); the 0.9 to 0.9.7 tests still pass
+- [x] The single-file exe is built
+
 ## Additions (user requests, 2026-12-08)
 
 Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:
