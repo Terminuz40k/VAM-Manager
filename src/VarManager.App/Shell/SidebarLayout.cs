@@ -43,7 +43,7 @@ public static class SidebarLayout
         new(MorphStudio, "Morph Studio",
             "morph-import", "morph-export"),
         new(Tools, "Tools",
-            "security-scan", "strip-dependencies", "bulk-strip", "debloat", "extract", "health-check"),
+            "security-scan", "strip-dependencies", "bulk-strip", "debloat", "duplicate-morphs", "extract", "health-check"),
     ];
 
     /// <summary>Shared screens at the bottom of the bar, in order.</summary>

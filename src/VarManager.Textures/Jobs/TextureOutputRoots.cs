@@ -60,12 +60,16 @@ public sealed class TextureOutputRoots
     }
 
     /// <summary>Runs a job after checking its output folder against the roots.</summary>
-    public JobResult Run(JobFile job, string baseFolder, JobRegistry? registry = null)
+    public JobResult Run(JobFile job, string baseFolder, JobRegistry? registry = null) =>
+        Run(job, baseFolder, registry, null, CancellationToken.None);
+
+    /// <summary>Runs a job with progress and cancel after checking its output folder against the roots (T9-4).</summary>
+    public JobResult Run(JobFile job, string baseFolder, JobRegistry? registry, IProgress<JobProgress>? progress, CancellationToken cancellation)
     {
         if (string.IsNullOrWhiteSpace(job.Output))
             throw new JobException("The job has no output folder.");
         Check(Path.GetFullPath(job.Output, baseFolder));
-        return JobRunner.Run(job, baseFolder, registry);
+        return JobRunner.Run(job, baseFolder, registry, progress, cancellation);
     }
 }
 

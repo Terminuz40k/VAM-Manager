@@ -36,6 +36,12 @@ public sealed record VarMeta
     public IReadOnlyList<string> AllDependencies { get; init; } = [];
 
     public bool HadReferenceIssues { get; init; }
+
+    /// <summary>
+    /// "customOptions" › "preloadMorphs" (D18-2): true when the package asks VaM to load its morphs at
+    /// every startup, false when it says not to, null when meta.json doesn't say. Not stored in the index.
+    /// </summary>
+    public bool? PreloadMorphs { get; init; }
 }
 
 public sealed record VarReadResult(
@@ -59,6 +65,9 @@ public sealed record VarReadResult(
 public static class VarReader
 {
     public const string MetaEntryName = "meta.json";
+
+    /// <summary>The meta.json custom option VaM's package builder writes for "Preload morphs" (D18-2).</summary>
+    public const string PreloadMorphsOption = "preloadMorphs";
 
     /// <summary>Nesting deeper than this in "dependencies" is ignored (real files go 3–5 deep).</summary>
     public const int MaxDependencyDepth = 32;
@@ -167,6 +176,9 @@ public static class VarReader
             DirectDependencies = direct,
             AllDependencies = all,
             HadReferenceIssues = Bool(root, "hadReferenceIssues"),
+            PreloadMorphs = TryGet(root, "customOptions", out var options) && options.ValueKind == JsonValueKind.Object && TryGet(options, PreloadMorphsOption, out _)
+                ? Bool(options, PreloadMorphsOption)
+                : null,
         };
     }
 

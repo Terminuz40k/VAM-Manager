@@ -130,6 +130,21 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
 
     protected override IReadOnlyList<string> ReviewSheetPatterns => ["*_review_*.png"];
 
+    /// <summary>Convert's history (T9-4) is per source folder: <c>folder:&lt;full path&gt;</c>.</summary>
+    protected override (string Key, string Label)? HistorySubject()
+    {
+        if (_sourceFolder.Length == 0)
+            return null;
+        try
+        {
+            return ("folder:" + Path.TrimEndingDirectorySeparator(Path.GetFullPath(_sourceFolder)), OutputName);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The DAZ scan changed: routes and UV sets again, keeping what was chosen.</summary>
     internal void OnDazScanChanged() => LoadRoutes();
 

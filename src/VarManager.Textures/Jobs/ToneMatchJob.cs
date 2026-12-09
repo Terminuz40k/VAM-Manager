@@ -183,6 +183,7 @@ public sealed class ToneMatchJob : IJobHandler
         var newMasks = new Dictionary<string, TileMasks>();
         for (var k = 0; k < tiles.Count; k++)
         {
+            context.Report($"Measuring the {tiles[k]} tone");
             var o = Load(inputs[k], tiles[k], "original");
             var om = masks.For(tiles[k], o.Image, notes);
             original.Add(o.Image, om.Stats);
@@ -236,6 +237,7 @@ public sealed class ToneMatchJob : IJobHandler
                 for (var j = 0; j < stitched.Count; j++)
                 {
                     var t = stitched[j];
+                    context.Report($"Stitching the {t} seams");
                     stitchIndex[t] = j;
                     var k = tiles.IndexOf(t);
                     var o = Load(inputs[k], t, "original");
@@ -277,6 +279,7 @@ public sealed class ToneMatchJob : IJobHandler
         var tried = new List<(Attempt Attempt, IReadOnlyList<ToneSeamResult> Seams)>();
         foreach (var attempt in attempts)
         {
+            context.Report(tried.Count == 0 ? "Matching the tone" : "Matching the tone again (seam check fallback)");
             var run = Produce(attempt);
             tried.Add((attempt, run.Seams));
             if (run.Seams.All(s => s.Passed) || seamCheckMode == "warn")
@@ -402,6 +405,7 @@ public sealed class ToneMatchJob : IJobHandler
             var check = new ToneSeamCheck(seamTable, tiles, seamDepth, noTable);
             for (var k = 0; k < tiles.Count; k++)
             {
+                context.Report($"Transferring the {tiles[k]} tone");
                 var input = inputs[tiles.Count + k];
                 var loaded = Load(input, tiles[k], "new set");
                 var tileMasks = masks.For(tiles[k], loaded.Image, notes);

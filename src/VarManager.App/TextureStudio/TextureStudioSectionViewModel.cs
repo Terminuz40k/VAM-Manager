@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.ComponentModel;
 using System.Windows.Media;
 using VarManager.App.Shell;
@@ -23,11 +23,13 @@ public sealed class TextureStudioPaths
     public const string CacheFolderName = "TextureCache";
 
     /// <param name="dataDirectory">The VarManagerData folder, for the DAZ files folder in it; null when there is none.</param>
-    public TextureStudioPaths(TextureOutputRoots roots, string cacheFolder, string? dataDirectory = null)
+    /// <param name="historyFile">The job history (T9-4); <c>studiohistory.json</c> next to the staging folder when null.</param>
+    public TextureStudioPaths(TextureOutputRoots roots, string cacheFolder, string? dataDirectory = null, string? historyFile = null)
     {
         Roots = roots;
         CacheFolder = Path.GetFullPath(cacheFolder);
         DataDirectory = dataDirectory is null ? null : Path.GetFullPath(dataDirectory);
+        HistoryFile = Path.GetFullPath(historyFile ?? Path.Combine(Path.GetDirectoryName(roots.Staging)!, StudioHistory.FileName));
     }
 
     /// <summary>The paths for a VarManagerData folder.</summary>
@@ -49,6 +51,9 @@ public sealed class TextureStudioPaths
     public string JobsFolder => Path.Combine(StudioFolder, "jobs");
 
     public string CacheFolder { get; }
+
+    /// <summary>The job history file (T9-4): <c>VarManagerData\studiohistory.json</c>.</summary>
+    public string HistoryFile { get; }
 }
 
 /// <summary>
@@ -84,7 +89,8 @@ public class StudioWork
 /// The Texture Studio screen (T9-1, docs/phase2/SPEC.md): a look picker, a body set picker (favorites
 /// first, from the T8-1 texture set index) and the tabs Body swap, Cleanup, Brows and Convert. Each tab
 /// builds a job.json from the pickers and its options; the jobs are the Phase 2 job types, so the UI
-/// only builds job files (SPEC 2). Running them with progress and history is T9-4.
+/// only builds job files (SPEC 2). Each tab runs its job here too, with progress, cancel and a
+/// history per look (T9-4, <see cref="StudioRunner"/>).
 /// </summary>
 public sealed class TextureStudioSectionViewModel : SectionViewModel
 {
@@ -105,6 +111,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <param name="work">Where disk work runs; <see cref="StudioWork.Background"/> when null.</param>
     /// <param name="checkDazAgain">Runs the DAZ scan again (Settings' scan, which hands its result to <see cref="SetDazScan"/>); null in tests.</param>
     /// <param name="openFolder">Opens a folder in Explorer; null in tests.</param>
+    /// <param name="registry">The job types runs use (T9-4); vmtex's own (<see cref="JobRegistry.CreateDefault"/>) when null.</param>
     public TextureStudioSectionViewModel(
         Func<IReadOnlyList<TextureSetEntry>> buildCatalog,
         UserStore user,
@@ -113,7 +120,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Func<string?, string?>? pickFolder = null,
         StudioWork? work = null,
         Action? checkDazAgain = null,
-        Action<string>? openFolder = null)
+        Action<string>? openFolder = null,
+        JobRegistry? registry = null)
         : base(SectionKey, "Texture Studio", "")
     {
         _buildCatalog = buildCatalog;
@@ -121,6 +129,12 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         _openFolder = openFolder;
         Work = work ?? StudioWork.Background;
         Paths = paths;
+        Runs = new StudioRunner(paths, registry);
+        if (openFolder is not null)
+            Runs.OpenFolder = openFolder;
+        // A run killed while writing a file leaves a .tmp; only those, only under the studio folder.
+        Runs.SweepTempFiles();
+        Runs.BusyChanged += (_, _) => OnPropertyChanged(nameof(IsIdle));
         // A look is the character whose face is kept: a preset or a scene's Person. A body set can be any set.
         Looks = new TextureSetPickerViewModel(() => _sets.Where(s => s.Kind != TextureSetKind.Folder).ToList(), user, loadThumbnail);
         BodySets = new TextureSetPickerViewModel(() => _sets, user, loadThumbnail);
@@ -137,6 +151,15 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     }
 
     public TextureStudioPaths Paths { get; }
+
+    /// <summary>Runs the tabs' jobs and keeps their history (T9-4).</summary>
+    public StudioRunner Runs { get; }
+
+    /// <summary>No job is running: the pickers and the tabs' options can change.</summary>
+    public bool IsIdle => !Runs.IsBusy;
+
+    /// <summary>The texture sets the pickers list now (for the history's newer-package check).</summary>
+    internal IReadOnlyList<TextureSetEntry> Sets => _sets;
 
     /// <summary>Runs the catalog build and the tabs' disk work off the UI thread.</summary>
     public StudioWork Work { get; }

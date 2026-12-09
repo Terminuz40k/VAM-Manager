@@ -26,6 +26,7 @@
     { "id": "strip-dependencies", "title": "Strip dependencies", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E8C6", "enabled": false, "note": "Works today from a package's detail pane." },
     { "id": "bulk-strip", "title": "Bulk strip", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E762", "enabled": false, "note": "Works today from Missing dependencies." },
     { "id": "debloat", "title": "De-bloat", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "EA86", "enabled": false, "note": "Works today from a look's detail pane or right-click menu." },
+    { "id": "duplicate-morphs", "title": "Duplicate morphs", "group": "tools", "phase": "Additions", "backlog": "D18-2", "glyph": "E8C8", "enabled": true },
     { "id": "extract", "title": "Extract", "group": "tools", "phase": "Additions", "backlog": "U1-1", "glyph": "E8B7", "enabled": false, "note": "Works today from a look's bundled content in the detail pane." },
     { "id": "health-check", "title": "Health check", "group": "tools", "phase": "Additions", "backlog": "D18-5", "glyph": "E95E", "enabled": false }
   ]

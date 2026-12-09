@@ -86,11 +86,11 @@ public sealed class StudioChoice : ObservableObject
 /// <summary>
 /// One tab of the Texture Studio (T9-1): Body swap, Cleanup, Brows or Convert. Each shows whether its
 /// route is available (the DAZ files it needs), which file goes in as what (source assignment), the job
-/// file it builds from the pickers and its own options, and the review sheet of its last run. Running
-/// jobs, progress and history are T9-4; until then <see cref="SaveJobCommand"/> saves the job.json for
-/// vmtex.
+/// file it builds from the pickers and its own options, and the review sheet of its last run. The job
+/// runs here with progress, cancel and history (T9-4, StudioTabViewModel.Run.cs);
+/// <see cref="SaveJobCommand"/> also saves the job.json for <c>vmtex run</c>.
 /// </summary>
-public abstract class StudioTabViewModel : ObservableObject
+public abstract partial class StudioTabViewModel : ObservableObject
 {
     private string _routeText = "";
     private bool _isRouteAvailable;
@@ -111,6 +111,7 @@ public abstract class StudioTabViewModel : ObservableObject
         Title = title;
         SaveJobCommand = new RelayCommand(SaveJob, () => _job is not null);
         DazFiles = new DazFilesViewModel(studio);
+        Studio.Runs.BusyChanged += (_, _) => OnPropertyChanged(nameof(CanRunNow));
     }
 
     /// <summary>The DAZ files the tab needs, found or missing, and where to put a missing one (T9-1a).</summary>
@@ -270,6 +271,7 @@ public abstract class StudioTabViewModel : ObservableObject
         JobJson = draft.Job?.ToJson() ?? "";
         OutputFolder = draft.Job?.Output;
         ReviewSheetPath = draft.ReviewSheet;
+        LoadHistory(force: true);
         RelayCommand.RaiseCanExecuteChanged();
     }
 
@@ -427,7 +429,7 @@ public abstract class StudioTabViewModel : ObservableObject
 
     /// <summary>
     /// Saves the job as <c>TextureStaging\studio\jobs\&lt;tab&gt;_&lt;hash&gt;.json</c> (app data, under the
-    /// output roots), so it can be run with <c>vmtex run</c> until T9-4 runs it here.
+    /// output roots), so it can be run with <c>vmtex run</c> as well as with Run.
     /// </summary>
     private void SaveJob()
     {

@@ -30,6 +30,9 @@ public sealed class NeckSeamOptions
     /// <summary>α: the face side gets +α·Δ, the torso side −(1 − α)·Δ. 0 leaves the face alone, 1 the torso.</summary>
     public float FaceShare { get; init; } = DefaultFaceShare;
 
+    /// <summary>Stops the leveling between maps and detail passes when cancelled (T9-4); never changes a result.</summary>
+    public CancellationToken Cancellation { get; init; }
+
     /// <summary>How deep (texels × s) the band each seam sample averages reaches into its island.</summary>
     public float BandPixels { get; init; } = DefaultBandPixels;
 
