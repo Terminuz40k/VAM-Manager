@@ -1103,7 +1103,7 @@ A build for the user to test what was merged since 0.9.8: the DAZ files card in 
 Acceptance criteria:
 - [x] Version 0.9.9 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
 - [x] The data files as 0.9.9 writes them are saved in `tests/Fixtures/Data/0.9.9` and loaded by `Compatibility099Tests` (the 0.9.8 checks plus the Texture Studio job history and used-by including stored packages); the 0.9 to 0.9.8 tests still pass
-- [ ] The single-file exe is built (by the coordinator, after merge)
+- [x] The single-file exe is built
 
 ## Additions (user requests, 2026-12-08)
 
