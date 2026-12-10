@@ -1114,6 +1114,15 @@ Acceptance criteria:
 - [x] The data files as 0.9.10 writes them are saved in `tests/Fixtures/Data/0.9.10` and loaded by `Compatibility0910Tests` (the 0.9.9 checks plus the backup settings, a material choice, the health check, Cleanup choices with spots and masks, and a package project); the 0.9 to 0.9.9 tests still pass
 - [x] The single-file exe and the plugin folder are built
 
+#### R1-25 Version 0.9.11
+
+A build for the user to test the UI refresh merged since 0.9.10: the dark theme (U2-1), page headers and summary cards (U2-2), rows, tiles and status badges (U2-3), the detail pane tabs (U2-4), and the status filter, Ctrl+K, drag-and-drop into the Inbox and pop-up notices (U2-5).
+
+Acceptance criteria:
+- [x] Version 0.9.11 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.11 writes them are saved in `tests/Fixtures/Data/0.9.11` and loaded by `Compatibility0911Tests` (the 0.9.10 checks plus the detail pane's last tab); the 0.9 to 0.9.10 tests still pass
+- [ ] The single-file exe and the plugin folder are built
+
 ## Additions (user requests, 2026-12-08)
 
 Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:

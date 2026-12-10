@@ -44,6 +44,26 @@ public sealed class Compatibility099Tests() : CompatibilitySince099Tests("0.9.9"
 /// <summary>R1-24: data files exactly as version 0.9.10 wrote them, kept in tests/Fixtures/Data/0.9.10.</summary>
 public sealed class Compatibility0910Tests() : CompatibilitySince0910Tests("0.9.10");
 
+/// <summary>R1-25: data files exactly as version 0.9.11 wrote them, kept in tests/Fixtures/Data/0.9.11.</summary>
+public sealed class Compatibility0911Tests() : CompatibilitySince0911Tests("0.9.11");
+
+/// <summary>The saved data of a version from 0.9.11 on: the 0.9.10 checks plus the detail pane's last tab (U2-4).</summary>
+public abstract class CompatibilitySince0911Tests(string version) : CompatibilitySince0910Tests(version)
+{
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        settings.Ui.DetailTab = "dependencies";
+    }
+
+    [Fact]
+    public void The_detail_tab_from_0_9_11_loads()
+    {
+        var settings = new SettingsStore(CopySaved()).Load().Value;
+        Assert.Equal("dependencies", settings.Ui.DetailTab);
+    }
+}
+
 /// <summary>
 /// The saved data of a version from 0.9.10 on: the 0.9.9 checks plus the backup settings (D18-4), a
 /// texture set's material choice (T6-3), the health check's ignore list and last run (D18-5), the
