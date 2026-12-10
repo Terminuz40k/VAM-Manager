@@ -1,3 +1,4 @@
+using VarManager.Core.Builder;
 using VarManager.Core.Data;
 using VarManager.Core.Files;
 using VarManager.Core.Logging;
@@ -39,6 +40,122 @@ public sealed class Compatibility098Tests() : CompatibilitySince098Tests("0.9.8"
 
 /// <summary>R1-23: data files exactly as version 0.9.9 wrote them, kept in tests/Fixtures/Data/0.9.9.</summary>
 public sealed class Compatibility099Tests() : CompatibilitySince099Tests("0.9.9");
+
+/// <summary>R1-24: data files exactly as version 0.9.10 wrote them, kept in tests/Fixtures/Data/0.9.10.</summary>
+public sealed class Compatibility0910Tests() : CompatibilitySince0910Tests("0.9.10");
+
+/// <summary>
+/// The saved data of a version from 0.9.10 on: the 0.9.9 checks plus the backup settings (D18-4), a
+/// texture set's material choice (T6-3), the health check's ignore list and last run (D18-5), the
+/// Cleanup tab's choices with spots and painted masks (T9-2, T9-2b) and a package project (D17-2).
+/// </summary>
+public abstract class CompatibilitySince0910Tests(string version) : CompatibilitySince099Tests(version)
+{
+    private static readonly DateTimeOffset HealthRun = new(2026, 12, 10, 8, 30, 0, TimeSpan.FromHours(1));
+    private const string Look = "Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana";
+    private const string ProjectId = "5b0c2d1e-7a4f-4c3b-9e21-6f8d0a1b2c3d";
+
+    protected override bool SavedHealthCheck => true;
+
+    protected override string[] BackedUpFiles => [.. base.BackedUpFiles, CleanupChoicesStore.FileName];
+
+    [Fact]
+    public void The_upgrade_backup_from_0_9_10_copies_the_package_projects()
+    {
+        var backup = UpgradeBackup.Run(CopySaved(), "9.9.9", HealthRun);
+        Assert.NotNull(backup);
+        Assert.True(File.Exists(Path.Combine(backup, PackageProjectStore.FolderName, ProjectId + PackageProjectStore.Extension)));
+    }
+
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        settings.Backup.Folder = @"D:\Backups\VarManager";
+        settings.Backup.KeepCount = 7;
+        settings.Backup.Daily = false;
+        user.SetTextureSetMaterial("Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana", "set");
+        user.SetHealthIgnored(["unreadable|AddonPackages/Velvet.Noor.2", "notes|Kestrel.Hana"], ignored: true);
+        user.SetHealthLastRun(HealthRun);
+    }
+
+    protected override void ExtendFiles(string folder)
+    {
+        base.ExtendFiles(folder);
+        var choicesPath = Path.Combine(folder, CleanupChoicesStore.FileName);
+        if (File.Exists(choicesPath))
+            File.Delete(choicesPath);
+        var choices = new CleanupChoicesStore(choicesPath);
+        choices.Load();
+        choices.SetSpots(Look, "torso", [new CleanupSpot { Id = "b12", X = 1024.5, Y = 2048, Radius = 6.5, Resolution = 4096 }]);
+        choices.SetMasks(Look, "torso",
+        [
+            new CleanupMask { Role = "protect", File = "protect_0123456789abcdef.png", Resolution = 4096 },
+            new CleanupMask { Role = "fix", File = "fix_fedcba9876543210.png", Resolution = 4096, Region = "areola_l", Op = "add" },
+        ]);
+
+        var projects = new PackageProjectStore(folder);
+        var project = PackageProject.New(HealthRun);
+        project.Id = ProjectId;
+        project.Creator = "Kestrel";
+        project.PackageName = "Beach_Scene";
+        project.License = "CC BY";
+        project.Description = "A beach at dusk";
+        project.Folders = ["Saves/scene/Kestrel/Beach"];
+        project.Files = ["Custom/Atom/Person/Textures/Kestrel/Sand_D.png"];
+        project.Excluded = ["Saves/scene/Kestrel/Beach/old.json"];
+        project.LastBuildVersion = 3;
+        projects.Save(project, HealthRun);
+    }
+
+    [Fact]
+    public void The_backup_settings_from_0_9_10_load()
+    {
+        var backup = new SettingsStore(CopySaved()).Load().Value.Backup;
+        Assert.Equal(@"D:\Backups\VarManager", backup.Folder);
+        Assert.Equal(7, backup.KeepCount);
+        Assert.False(backup.Daily);
+        Assert.True(backup.BeforeApply);
+    }
+
+    [Fact]
+    public void The_material_choice_and_health_check_from_0_9_10_load()
+    {
+        var user = new UserStore(CopySaved());
+        user.Load();
+        Assert.Equal("set", user.TextureSetMaterial("kestrel.hana:Custom/Atom/Person/Textures/Kestrel/Hana"));
+        Assert.Equal(["notes|Kestrel.Hana", "unreadable|AddonPackages/Velvet.Noor.2"], user.HealthIgnored().Order(StringComparer.OrdinalIgnoreCase));
+        Assert.Equal(HealthRun, user.HealthLastRun());
+    }
+
+    [Fact]
+    public void The_cleanup_choices_from_0_9_10_load()
+    {
+        var choices = new CleanupChoicesStore(Path.Combine(CopySaved(), CleanupChoicesStore.FileName));
+        Assert.Equal(DataFileLoadStatus.Loaded, choices.Load().Status);
+        var spot = Assert.Single(choices.Spots(Look, "torso"));
+        Assert.Equal(("b12", 1024.5, 2048d, 6.5, 4096), (spot.Id, spot.X, spot.Y, spot.Radius, spot.Resolution));
+        Assert.Equal(["b12"], choices.Disabled(Look, "torso"));
+        var masks = choices.Masks(Look, "torso");
+        Assert.Equal(["fix", "protect"], masks.Select(m => m.Role));
+        Assert.Equal(("fix_fedcba9876543210.png", "areola_l", "add"), (masks[0].File, masks[0].Region, masks[0].Op));
+        Assert.Equal(4096, masks[1].Resolution);
+    }
+
+    [Fact]
+    public void The_package_project_from_0_9_10_loads()
+    {
+        var load = new PackageProjectStore(CopySaved()).LoadAll();
+        Assert.Empty(load.Problems);
+        var project = Assert.Single(load.Projects);
+        Assert.Equal(ProjectId, project.Id);
+        Assert.Equal(("Kestrel", "Beach_Scene", "CC BY", "A beach at dusk"), (project.Creator, project.PackageName, project.License, project.Description));
+        Assert.Equal(["Saves/scene/Kestrel/Beach"], project.Folders);
+        Assert.Equal(["Custom/Atom/Person/Textures/Kestrel/Sand_D.png"], project.Files);
+        Assert.Equal(["Saves/scene/Kestrel/Beach/old.json"], project.Excluded);
+        Assert.Equal(3, project.LastBuildVersion);
+        Assert.Equal("Last built as version 3", project.LastBuildText);
+    }
+}
 
 /// <summary>
 /// The saved data of a version from 0.9.9 on: the 0.9.8 checks plus the Texture Studio job history
@@ -266,12 +383,22 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
 
     protected string CopySaved() => Copy();
 
+    /// <summary>True from 0.9.10 on, when the saved user.json holds a health check (D18-5).</summary>
+    protected virtual bool SavedHealthCheck => false;
+
+    /// <summary>The top-level files the upgrade backup copies from this version's saved folder.</summary>
+    protected virtual string[] BackedUpFiles => ["actions.jsonl", "pending.json", "settings.json", "user.json"];
+
     private string Copy()
     {
         var folder = _temp.Combine("VarManagerData");
         Directory.CreateDirectory(folder);
-        foreach (var file in Directory.GetFiles(Saved))
-            File.Copy(file, Path.Combine(folder, Path.GetFileName(file)));
+        foreach (var file in Directory.GetFiles(Saved, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(folder, Path.GetRelativePath(Saved, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
         return folder;
     }
 
@@ -318,19 +445,24 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     [Fact]
     public void Health_check_ignores_start_empty_and_saving_one_keeps_the_rest()
     {
-        // D18-5 adds healthCheck to user.json; no released version wrote it.
+        // D18-5 adds healthCheck to user.json; versions before 0.9.10 never wrote it.
         var folder = Copy();
         var user = new UserStore(folder);
         user.Load();
-        Assert.Empty(user.HealthIgnored());
-        Assert.Null(user.HealthLastRun());
+        if (!SavedHealthCheck)
+        {
+            Assert.Empty(user.HealthIgnored());
+            Assert.Null(user.HealthLastRun());
+        }
+        var before = user.HealthIgnored().Count;
 
         user.SetHealthIgnored(["old-version|Gale.Bob.1"], true);
         user.SetHealthLastRun(When);
 
         var reloaded = new UserStore(folder);
         Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
-        Assert.Equal(["old-version|Gale.Bob.1"], reloaded.HealthIgnored());
+        Assert.Contains("old-version|Gale.Bob.1", reloaded.HealthIgnored());
+        Assert.Equal(before + 1, reloaded.HealthIgnored().Count);
         Assert.Equal(When, reloaded.HealthLastRun());
         Assert.Equal(["keep"], reloaded.Tags("Kestrel.Hana"));
         Assert.NotNull(reloaded.Disabled("Velvet.Noor.2"));
@@ -370,7 +502,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
 
         Assert.NotNull(backup);
         Assert.EndsWith("2026-12-06 2100 " + Version + " to 9.9.9", backup);
-        Assert.Equal(["actions.jsonl", "pending.json", "settings.json", "user.json"],
+        Assert.Equal(BackedUpFiles.Order(StringComparer.Ordinal),
             Directory.GetFiles(backup).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 

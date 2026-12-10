@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "packages": {
+    "Kestrel.Hana": {
+      "look": "none",
+      "favorite": false,
+      "rating": 0,
+      "tags": [
+        "keep"
+      ],
+      "bundleAccepted": false,
+      "hidden": false,
+      "note": "skin normal map missing, otherwise fine",
+      "sortType": "Hair"
+    },
+    "Gale.Bob": {
+      "look": "none",
+      "favorite": false,
+      "rating": 0,
+      "tags": [],
+      "bundleAccepted": false,
+      "hidden": true
+    },
+    "Velvet.Noor": {
+      "look": "none",
+      "favorite": false,
+      "rating": 0,
+      "tags": [],
+      "bundleAccepted": false,
+      "hidden": false,
+      "versionNotes": {
+        "2": "v2 lost its gloss map"
+      }
+    }
+  },
+  "collections": [],
+  "disabled": {
+    "Velvet.Noor.2": {
+      "folder": "",
+      "archiveCopy": "D:\\VaM Archive\\Velvet\\Velvet.Noor.2.var",
+      "disabledAt": "2026-12-06T21:00:00+01:00"
+    }
+  },
+  "strips": {},
+  "textureSetMaterials": {
+    "Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana": "set"
+  },
+  "healthCheck": {
+    "lastRun": "2026-12-10T08:30:00+01:00",
+    "ignored": [
+      "unreadable|AddonPackages/Velvet.Noor.2",
+      "notes|Kestrel.Hana"
+    ]
+  }
+}
