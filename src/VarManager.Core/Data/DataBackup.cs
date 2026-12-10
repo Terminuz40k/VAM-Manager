@@ -107,28 +107,44 @@ public static class DataBackup
     public static IReadOnlyList<string> FilesToBackUp(string dataDirectory)
     {
         var files = DataFiles.Where(f => File.Exists(Path.Combine(dataDirectory, f))).ToList();
-        var jobs = Path.Combine(dataDirectory, JobsFolder);
-        if (Directory.Exists(jobs))
+        foreach (var (folder, pattern) in Folders)
         {
-            files.AddRange(Directory.GetFiles(jobs, "*.json", SearchOption.TopDirectoryOnly)
-                .Select(f => $"{JobsFolder}/{Path.GetFileName(f)}")
-                .Order(StringComparer.OrdinalIgnoreCase));
+            var path = Path.Combine(dataDirectory, folder);
+            if (Directory.Exists(path))
+            {
+                files.AddRange(Directory.GetFiles(path, pattern, SearchOption.TopDirectoryOnly)
+                    .Select(f => $"{folder}/{Path.GetFileName(f)}")
+                    .Order(StringComparer.OrdinalIgnoreCase));
+            }
         }
         return files;
     }
 
-    /// <summary>True for a path a backup may hold: a data file, or a job file in the jobs folder.</summary>
+    /// <summary>
+    /// The Cleanup tab's painted masks (T9-2b), relative to VarManagerData: the user's painting, which
+    /// can't be rebuilt. Its *.png files are backed up.
+    /// </summary>
+    public const string CleanupMasksFolder = TextureSets.CleanupChoicesStore.MasksFolderName;
+
+    /// <summary>Folders whose files (one pattern, top level only) are backed up besides the data files.</summary>
+    private static readonly (string Folder, string Pattern)[] Folders = [(JobsFolder, "*.json"), (CleanupMasksFolder, "*.png")];
+
+    /// <summary>True for a path a backup may hold: a data file, a job file in the jobs folder, or a painted mask.</summary>
     public static bool IsBackupPath(string relative)
     {
         if (DataFiles.Contains(relative, StringComparer.OrdinalIgnoreCase))
             return true;
-        if (!relative.StartsWith(JobsFolder + "/", StringComparison.OrdinalIgnoreCase))
-            return false;
-        var name = relative[(JobsFolder.Length + 1)..];
-        return name.Length > 0
-            && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-            && name.IndexOfAny(['/', '\\', ':']) < 0
-            && name != ".." && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+        foreach (var (folder, pattern) in Folders)
+        {
+            if (!relative.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var name = relative[(folder.Length + 1)..];
+            return name.Length > 0
+                && name.EndsWith(pattern[1..], StringComparison.OrdinalIgnoreCase)
+                && name.IndexOfAny(['/', '\\', ':']) < 0
+                && name != ".." && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+        }
+        return false;
     }
 
     /// <summary>Throws a <see cref="BackupException"/> saying what's wrong when backups can't go to this folder.</summary>

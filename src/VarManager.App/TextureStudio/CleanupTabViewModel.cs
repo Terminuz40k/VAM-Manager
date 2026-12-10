@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.Json.Nodes;
@@ -7,6 +8,8 @@ using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Jobs;
+using VarManager.Textures.Masks;
+using VarManager.Textures.Uv;
 
 namespace VarManager.App.TextureStudio;
 
@@ -47,14 +50,66 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
     private RelayCommand? _zoomIn;
     private RelayCommand? _zoomOut;
     private RelayCommand? _zoomFit;
+    private RelayCommand? _undoCommand;
+    private RelayCommand? _mirrorCommand;
+    private RelayCommand? _clearCommand;
+    private int _previewWidth;
+
+    // T9-2b: the painted masks.
+    private readonly CleanupMaskLayer[] _layers;
+    private CleanupMaskLayer _activeLayer;
+    private double _brushSize = 24;
+    private readonly List<List<MaskEdit>> _undo = [];
+    private List<CleanupMaskLayer>? _strokeLayers;
+    private (double X, double Y) _strokeLast;
+    private IReadOnlyList<CleanupMask>? _masksToLoad;
+    private string? _mirrorRole;
+    private string? _maskNotice;
+    private IReadOnlyList<string> _regionChoices = [CleanupMaskLayer.NoRegion];
+    private bool _loadingLayers;
+
+    /// <summary>Generated-region results the plans share: the effective mask file per painting, region and op; region previews.</summary>
+    private readonly ConcurrentDictionary<string, string> _effectiveFiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte[]> _regionPreviews = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The most undo steps kept, and the most bytes they may hold.</summary>
+    private const int MaxUndoSteps = 30;
+    private const long MaxUndoBytes = 256L << 20;
 
     public CleanupTabViewModel(TextureStudioSectionViewModel studio)
         : base(studio, "cleanup", "Cleanup")
     {
-        Tiles = StudioChoice.Group(Refresh,
+        Tiles = StudioChoice.Group(TileChanged,
             new StudioChoice(TextureSlots.Face, "Face", "Leaves the eyes, brows, lips and nostrils alone (face_features)."),
             new StudioChoice(TextureSlots.Torso, "Torso", "Leaves the areolae alone; finds pubic hair as well."),
             new StudioChoice(TextureSlots.Limbs, "Limbs", "Leaves the finger and toe nails alone."));
+        _layers =
+        [
+            new CleanupMaskLayer(MaskRoles.Fix, "Fix", MaskColors.Fix, LayerChanged),
+            new CleanupMaskLayer(MaskRoles.Hair, "Hair", MaskColors.Hair, LayerChanged),
+            new CleanupMaskLayer(MaskRoles.Protect, "Protect", MaskColors.Protect, LayerChanged),
+            new CleanupMaskLayer(MaskRoles.Region, "Donor area", MaskColors.Region, LayerChanged),
+        ];
+        _activeLayer = _layers[0];
+        BrushTools = StudioChoice.Group(ToolChanged,
+            new StudioChoice(Tools.Spots, "Spots", "Click a spot to tick or untick it; drag to move the tile."),
+            new StudioChoice(Tools.Fix, "Fix", "Paint areas to clean, such as a scar or a spot detection missed."),
+            new StudioChoice(Tools.Protect, "Protect", "Paint areas that must never change, such as a tattoo or a beauty mark. Protected areas beat everything else."),
+            new StudioChoice(Tools.Hair, "Hair", "Paint hair to remove; the normal map keeps the skin's relief there."),
+            new StudioChoice(Tools.Region, "Donor area", "Paint where the fill may take skin from. Nothing painted: anywhere nearby."),
+            new StudioChoice(Tools.Eraser, "Eraser", "Rubs out every painted mask under it."));
+        RefreshRegionChoices();
+    }
+
+    /// <summary>The tools on the tile (T9-2b): ids of <see cref="BrushTools"/>.</summary>
+    public static class Tools
+    {
+        public const string Spots = "spots";
+        public const string Fix = MaskRoles.Fix;
+        public const string Protect = MaskRoles.Protect;
+        public const string Hair = MaskRoles.Hair;
+        public const string Region = MaskRoles.Region;
+        public const string Eraser = "eraser";
     }
 
     public override string Description =>
@@ -84,8 +139,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     public bool HasCandidates => Candidates.Count > 0;
 
-    /// <summary>The tile's size in texels: the candidates' coordinates are in these. 0 before the spots are found.</summary>
-    public int Resolution => _list?.Resolution ?? 0;
+    /// <summary>
+    /// The tile's size in texels (the diffuse's own width, not the preview's): the masks and the candidates'
+    /// coordinates are in these, before and after the spots are found. 0 until the diffuse is read.
+    /// </summary>
+    public int Resolution => _previewWidth > 0 ? _previewWidth : _list?.Resolution ?? 0;
 
     /// <summary>The look's diffuse for the tile, decoded at most <see cref="PreviewSize"/> wide; null until loaded.</summary>
     public ImageSource? TileImage
@@ -178,6 +236,247 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         return hit;
     }
 
+    // ---- T9-2b: brushes, mirror and painted masks -------------------------------------------
+
+    /// <summary>Spots, the four brushes and the eraser.</summary>
+    public IReadOnlyList<StudioChoice> BrushTools { get; }
+
+    /// <summary>The tool picked: one of <see cref="Tools"/>.</summary>
+    public string Tool => BrushTools.First(t => t.IsSelected).Id;
+
+    /// <summary>Selects a tool by id.</summary>
+    public void SelectTool(string id) => BrushTools.First(t => t.Id == id).IsSelected = true;
+
+    /// <summary>True when a press on the tile paints (a brush or the eraser), not ticks spots.</summary>
+    public bool IsBrush => Tool != Tools.Spots;
+
+    /// <summary>The painted layers, in the job's order: fix, hair, protect, donor area.</summary>
+    public IReadOnlyList<CleanupMaskLayer> Layers => _layers;
+
+    public CleanupMaskLayer Layer(string role) => _layers.First(l => l.Role == role);
+
+    /// <summary>The layer the last brush painted on: Mirror, Clear and the region picker act on it.</summary>
+    public CleanupMaskLayer ActiveLayer
+    {
+        get => _activeLayer;
+        private set
+        {
+            if (SetProperty(ref _activeLayer, value))
+                RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>The brush's diameter in texels of the tile.</summary>
+    public double BrushSize
+    {
+        get => _brushSize;
+        set
+        {
+            if (SetProperty(ref _brushSize, Math.Clamp(Math.Round(value), MinBrush, MaxBrush)))
+                OnPropertyChanged(nameof(BrushSizeText));
+        }
+    }
+
+    public const double MinBrush = 1;
+
+    public const double MaxBrush = 256;
+
+    public string BrushSizeText => $"{_brushSize:0} px";
+
+    /// <summary>The tile's size in texels for painting (the diffuse's width); 0 until it is read.</summary>
+    public int MaskResolution => _layers[0].Mask?.Resolution ?? 0;
+
+    /// <summary>True when the layers are ready and a brush is picked.</summary>
+    public bool CanPaint => IsBrush && _layers[0].Mask is not null && CanRunNow;
+
+    /// <summary>"None" and the tile's generated region masks, for the region picker.</summary>
+    public IReadOnlyList<string> RegionChoices
+    {
+        get => _regionChoices;
+        private set => SetProperty(ref _regionChoices, value);
+    }
+
+    /// <summary>add, subtract, replace: how the active layer's painting changes its region.</summary>
+    public IReadOnlyList<string> RegionOps => MaskOps.All;
+
+    /// <summary>A line about the painted masks (couldn't be read, saved or mirrored; mirroring), or null.</summary>
+    public string? MaskNotice
+    {
+        get => _maskNotice;
+        private set
+        {
+            if (SetProperty(ref _maskNotice, value))
+                OnPropertyChanged(nameof(HasMaskNotice));
+        }
+    }
+
+    public bool HasMaskNotice => _maskNotice is not null;
+
+    /// <summary>
+    /// The region rules (a <c>region-masks.json</c>) the generated regions under a layer come from; the
+    /// rules shipped with the app when null. Not on screen: tests set it for a synthetic figure.
+    /// </summary>
+    public string? RegionRules
+    {
+        get => _regionRules;
+        set
+        {
+            _regionRules = value;
+            RefreshRegionChoices();
+        }
+    }
+
+    private string? _regionRules;
+
+    public bool CanUndo => _undo.Count > 0;
+
+    /// <summary>Puts back what the last stroke (or mirror, or clear) changed.</summary>
+    public ICommand UndoCommand => _undoCommand ??= new RelayCommand(Undo, () => CanUndo && CanRunNow && _strokeLayers is null);
+
+    /// <summary>Copies the active layer's painting to the other side of the body, through the 3D surface (SPEC 4.3).</summary>
+    public ICommand MirrorCommand => _mirrorCommand ??= new RelayCommand(Mirror, () => _activeLayer.HasPaint && CanRunNow && _mirrorRole is null && _strokeLayers is null);
+
+    /// <summary>Rubs out the active layer's painting.</summary>
+    public ICommand ClearCommand => _clearCommand ??= new RelayCommand(Clear, () => _activeLayer.HasPaint && CanRunNow && _strokeLayers is null);
+
+    /// <summary>Starts a stroke at (x, y) in texels (continuous) with the picked brush; false when nothing can be painted now.</summary>
+    public bool BeginStroke(double x, double y)
+    {
+        if (!CanPaint || _strokeLayers is not null || _mirrorRole is not null)
+            return false;
+        var erase = Tool == Tools.Eraser;
+        _strokeLayers = erase ? _layers.Where(l => l.Mask is not null).ToList() : [Layer(Tool)];
+        foreach (var layer in _strokeLayers)
+        {
+            layer.Mask!.BeginStroke();
+            layer.Mask.Stamp(x, y, _brushSize / 2, erase);
+            layer.Touched();
+        }
+        _strokeLast = (x, y);
+        return true;
+    }
+
+    /// <summary>Paints from the last point of the stroke to (x, y).</summary>
+    public void StrokeTo(double x, double y)
+    {
+        if (_strokeLayers is null)
+            return;
+        var erase = Tool == Tools.Eraser;
+        foreach (var layer in _strokeLayers)
+        {
+            layer.Mask!.Line(_strokeLast.X, _strokeLast.Y, x, y, _brushSize / 2, erase);
+            layer.Touched();
+        }
+        _strokeLast = (x, y);
+    }
+
+    /// <summary>Ends the stroke: it can be undone, and the job is built again with it (Run waits for that).</summary>
+    public void EndStroke()
+    {
+        if (_strokeLayers is not { } layers)
+            return;
+        _strokeLayers = null;
+        var edits = layers.Select(l => l.Mask!.EndStroke()).OfType<MaskEdit>().ToList();
+        if (edits.Count == 0)
+            return;
+        PushUndo(edits);
+        SaveNow(layers);
+        Refresh();
+    }
+
+    /// <summary>Paints a stroke through the points with the picked tool (a press, moves and a release).</summary>
+    public void Paint(params (double X, double Y)[] points)
+    {
+        if (points.Length == 0 || !BeginStroke(points[0].X, points[0].Y))
+            return;
+        foreach (var (x, y) in points.Skip(1))
+            StrokeTo(x, y);
+        EndStroke();
+    }
+
+    private void PushUndo(List<MaskEdit> edits)
+    {
+        _undo.Add(edits);
+        while (_undo.Count > MaxUndoSteps || (_undo.Count > 1 && _undo.Sum(step => step.Sum(e => e.Bytes)) > MaxUndoBytes))
+            _undo.RemoveAt(0);
+        OnPropertyChanged(nameof(CanUndo));
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    private void Undo()
+    {
+        if (_undo.Count == 0)
+            return;
+        var step = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        foreach (var edit in Enumerable.Reverse(step))
+            edit.Undo();
+        var undone = _layers.Where(l => step.Any(e => ReferenceEquals(e.Mask, l.Mask))).ToList();
+        foreach (var layer in undone)
+            layer.Touched();
+        OnPropertyChanged(nameof(CanUndo));
+        RelayCommand.RaiseCanExecuteChanged();
+        SaveNow(undone);
+        Refresh();
+    }
+
+    private void Clear()
+    {
+        if (_activeLayer.Mask is not { } mask || mask.ReplaceAll(new byte[mask.Values.Length]) is not { } edit)
+            return;
+        _activeLayer.Touched();
+        PushUndo([edit]);
+        SaveNow([_activeLayer]);
+        Refresh();
+    }
+
+    private void Mirror()
+    {
+        if (_activeLayer.Mask is null)
+            return;
+        _mirrorRole = _activeLayer.Role;
+        MaskNotice = $"Mirroring the {_activeLayer.Label.ToLowerInvariant()} mask to the other side of the body…";
+        RelayCommand.RaiseCanExecuteChanged();
+        Refresh();
+    }
+
+    private void ToolChanged()
+    {
+        if (IsBrush && Tool != Tools.Eraser)
+            ActiveLayer = Layer(Tool);
+        OnPropertyChanged(nameof(Tool));
+        OnPropertyChanged(nameof(IsBrush));
+        OnPropertyChanged(nameof(CanPaint));
+    }
+
+    private void TileChanged()
+    {
+        RefreshRegionChoices();
+        Refresh();
+    }
+
+    private void LayerChanged()
+    {
+        if (_loadingLayers)
+            return;
+        SaveMasks();
+        Refresh();
+    }
+
+    private void RefreshRegionChoices()
+    {
+        try
+        {
+            var rules = _regionRules is null ? MaskRuleSet.Default : MaskRuleSet.Load(_regionRules);
+            RegionChoices = [CleanupMaskLayer.NoRegion, .. rules.Masks.Where(m => m.Skip is null && m.Tiles.Contains(Tile, StringComparer.OrdinalIgnoreCase))
+                .SelectMany(m => m.OutputNames).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            RegionChoices = [CleanupMaskLayer.NoRegion];
+        }
+    }
+
     /// <summary>
     /// Detection values for the job's <c>blemish</c> object (<c>deltaL</c>, <c>exclude</c>, …), or null for
     /// the job's defaults. Not on screen: tests set it to run the real job on a figure without landmarks.
@@ -218,8 +517,19 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         var look = Studio.Look;
         var tile = Tile;
         LoadChoices(look, tile);
+        var masks = new MaskPlan(
+            _choiceKey,
+            Studio.Paths.CleanupMasksFolder,
+            _masksToLoad,
+            _layers.Select(l => new LayerState(l.Role, l.Mask?.Resolution ?? 0, l.Mask?.Version ?? -1,
+                l.Mask is { } m && (m.Version != l.SavedVersion || l.SavedFile is null || _mirrorRole == l.Role) ? (byte[])m.Values.Clone() : null,
+                l.SavedFile, l.Region, l.Op, l.RegionPreview is null)).ToList(),
+            _mirrorRole,
+            _regionRules,
+            _effectiveFiles,
+            _regionPreviews);
         var plan = new CleanupPlan(look, tile, G2f(), Studio.Paths.CacheFolder, Path.Combine(Studio.Paths.StudioFolder, Key),
-            _list, _spots.ToList(), _previewInput, _tileImage, (JsonObject?)BlemishParameters?.DeepClone());
+            _list, _spots.ToList(), _previewInput, _tileImage, _previewWidth, (JsonObject?)BlemishParameters?.DeepClone(), masks);
         _plan = plan;
         return plan.Build;
     }
@@ -230,9 +540,15 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         if (plan is null)
             return;
         _previewInput = plan.PreviewInput;
+        if (_previewWidth != plan.PreviewWidth)
+        {
+            _previewWidth = plan.PreviewWidth;
+            OnPropertyChanged(nameof(Resolution));
+        }
         TileImage = plan.PreviewImage;
         if (!ReferenceEquals(plan.List, _list))
             ShowList(plan.List);
+        ApplyMasks(plan.Masks);
         _stale = plan.Stale;
         OnPropertyChanged(nameof(ChoicesNotice));
         OnPropertyChanged(nameof(HasChoicesNotice));
@@ -290,6 +606,152 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         _spots = look is null ? [] : Choices.Spots(look.Key, tile).ToList();
         if (_list is not null)
             ShowList(null);
+
+        // The painted masks of this look and tile: read off the UI thread by the plan, put on the layers after it.
+        var stored = look is null ? [] : Choices.Masks(look.Key, tile);
+        _loadingLayers = true;
+        try
+        {
+            foreach (var layer in _layers)
+            {
+                var mask = stored.FirstOrDefault(m => string.Equals(m.Role, layer.Role, StringComparison.OrdinalIgnoreCase));
+                layer.Mask = null;
+                layer.KeptStored = null;
+                layer.Load(mask?.Region, mask?.Op);
+            }
+        }
+        finally
+        {
+            _loadingLayers = false;
+        }
+        _masksToLoad = look is null ? null : stored;
+        _mirrorRole = null;
+        _undo.Clear();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(MaskResolution));
+        OnPropertyChanged(nameof(CanPaint));
+        MaskNotice = null;
+    }
+
+    /// <summary>
+    /// After a refresh, on the UI thread: puts the masks the plan read on the layers, applies a mirror it
+    /// made, keeps the files it saved and stores them with the look's choices.
+    /// </summary>
+    private void ApplyMasks(MaskResult? result)
+    {
+        if (result is null || result.Key != _choiceKey)
+            return;
+        if (result.Resolution > 0 && _layers[0].Mask is { } current && current.Resolution != result.Resolution && _masksToLoad is null)
+        {
+            // The look's maps are another size now (a package update): read the stored masks again at this size.
+            _masksToLoad = Studio.Look is { } look ? Choices.Masks(look.Key, Tile) : null;
+            foreach (var layer in _layers)
+                layer.Mask = null;
+            Refresh();
+            return;
+        }
+        var loaded = false;
+        foreach (var layer in _layers)
+        {
+            if (!result.Layers.TryGetValue(layer.Role, out var done))
+                continue;
+            if (done.Loaded is { } values)
+            {
+                layer.Mask = new PaintedMask(result.Resolution, values);
+                layer.KeptStored = done.Unreadable;
+                loaded = true;
+            }
+            if (layer.Mask is not { } mask)
+                continue;
+            if (done.Mirrored is { } mirrored && _mirrorRole == layer.Role && (done.Loaded is not null || mask.Version == done.Version))
+            {
+                if (mask.ReplaceAll(mirrored) is { } edit)
+                    PushUndo([edit]);
+                layer.KeptStored = null;
+                _mirrorRole = null;
+                MaskNotice = null;
+                RelayCommand.RaiseCanExecuteChanged();
+            }
+            if (done.File is not null && (done.Loaded is not null || done.Mirrored is not null || mask.Version == done.Version))
+            {
+                layer.SavedFile = done.File;
+                layer.SavedVersion = mask.Version;
+            }
+            if (done.RegionPreview is not null || layer.Region is null)
+                layer.RegionPreview = done.RegionPreview;
+            layer.Touched();
+        }
+        if (loaded)
+        {
+            _masksToLoad = null;
+            OnPropertyChanged(nameof(MaskResolution));
+            OnPropertyChanged(nameof(CanPaint));
+        }
+        if (_mirrorRole is not null && result.MirrorProblem is { } why)
+        {
+            _mirrorRole = null;
+            MaskNotice = why;
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+        else if (result.Notice is { } notice)
+        {
+            // Stays until another look or tile is picked.
+            MaskNotice = notice;
+        }
+        SaveMasks();
+    }
+
+    /// <summary>
+    /// Saves the changed layers' PNGs and stores them with the look's choices at once, on the UI thread,
+    /// so a stroke is kept even when the look changes or the app closes before the refresh has run.
+    /// </summary>
+    private void SaveNow(IEnumerable<CleanupMaskLayer> layers)
+    {
+        try
+        {
+            foreach (var layer in layers)
+            {
+                if (layer.Mask is not { } mask || mask.Version == layer.SavedVersion)
+                    continue;
+                layer.KeptStored = null;
+                layer.SavedFile = mask.HasPaint ? MaskFiles.Save(Studio.Paths.CleanupMasksFolder, layer.Role, mask.Resolution, mask.Values) : "";
+                layer.SavedVersion = mask.Version;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MaskNotice = $"Your painting couldn't be saved ({e.Message}); it is tried again with the next change.";
+            return;
+        }
+        SaveMasks();
+    }
+
+    /// <summary>Stores the layers' files, regions and ops with the look's choices (only what was saved).</summary>
+    private void SaveMasks()
+    {
+        if (Studio.Look is not { } look || _layers.Any(l => l.Mask is not null && l.SavedFile is null))
+            return;
+        if (_layers[0].Mask is null)
+            return;
+        // A stored painting that couldn't be read stays named until the user paints or clears that layer.
+        static CleanupMask? Kept(CleanupMaskLayer l) => l.KeptStored is { } kept && !l.HasPaint ? kept : null;
+        var masks = _layers.Where(l => !string.IsNullOrEmpty(l.SavedFile) || l.Region is not null || Kept(l) is not null)
+            .Select(l => new CleanupMask
+            {
+                Role = l.Role,
+                File = Kept(l)?.File ?? l.SavedFile ?? "",
+                Resolution = Kept(l)?.Resolution ?? l.Mask!.Resolution,
+                Region = l.Region,
+                Op = l.Region is null ? null : l.Op,
+            }).ToList();
+        try
+        {
+            Choices.SetMasks(look.Key, Tile, masks);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MaskNotice = $"Your painted masks couldn't be stored with the look ({e.Message}); they hold until the app closes.";
+        }
     }
 
     private void OnToggled(object? sender, EventArgs e)
@@ -358,8 +820,16 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         IReadOnlyList<CleanupSpot> spots,
         string? previewInput,
         ImageSource? previewImage,
-        JsonObject? blemish)
+        int previewWidth,
+        JsonObject? blemish,
+        MaskPlan masks)
     {
+        /// <summary>The painted masks as this refresh left them (read, saved, mirrored), or null when it didn't get to them.</summary>
+        public MaskResult? Masks { get; private set; }
+
+        /// <summary>The diffuse's width in texels: the tile's size, the masks' size.</summary>
+        public int PreviewWidth { get; private set; } = previewWidth;
+
         /// <summary>The spot list of this job's detect-only run, or null when the spots aren't found yet.</summary>
         public CleanupCandidateList? List { get; private set; }
 
@@ -403,9 +873,14 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             if (diffuse?.Input is { } preview)
                 LoadPreview(preview);
             else
-                (PreviewInput, PreviewImage) = (null, null);
+                (PreviewInput, PreviewImage, PreviewWidth) = (null, null, 0);
             if (problems.Count > 0 || figure is null || uvSet is null)
                 return null;
+
+            // The painted masks (T9-2b): read, saved, mirrored, and the generated regions under them made.
+            var maskProblems = new List<string>();
+            if (PreviewWidth >= MaskPlan.MinResolution)
+                Masks = masks.Run(PreviewWidth, figure, uvSet, tile, cache, maskProblems);
 
             var detect = new JobFile
             {
@@ -434,10 +909,26 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             Stale = unmatched;
             if (off.Count > 0)
                 clean.Parameters["disable"] = string.Join(",", off);
-            if (List.Candidates.Count == 0)
-                problems.Add("No spots were found on this tile, so there is nothing to clean.");
-            else if (off.Count == List.Candidates.Count)
-                problems.Add("Every spot is unticked, so there is nothing to clean. Tick the spots to remove.");
+
+            // The painted masks go into the clean job only, so painting never makes the spots be found again.
+            var cleanRoles = new List<string> { clean.Parameters["roles"]!.GetValue<string>() };
+            var painted = false;
+            foreach (var role in MaskRoles.All)
+            {
+                if (Masks?.Layers.GetValueOrDefault(role)?.Effective is not { Length: > 0 } file)
+                    continue;
+                clean.Inputs.Add(Path.Combine(masks.Folder, file));
+                var label = MaskPlan.LabelOf(role);
+                sources.Add(new StudioSourceRow($"{char.ToUpperInvariant(label[0])}{label[1..]}{(role == MaskRoles.Region ? "" : " mask")} (painted)", file, Path.Combine(masks.Folder, file)));
+                cleanRoles.Add(role);
+                painted |= role is MaskRoles.Fix or MaskRoles.Hair;
+            }
+            clean.Parameters["roles"] = string.Join(",", cleanRoles);
+            problems.AddRange(maskProblems);
+            if (List.Candidates.Count == 0 && !painted)
+                problems.Add("No spots were found on this tile, so there is nothing to clean. Paint with the fix or hair brush to clean by hand.");
+            else if (List.Candidates.Count > 0 && off.Count == List.Candidates.Count && !painted)
+                problems.Add("Every spot is unticked, so there is nothing to clean. Tick the spots to remove, or paint with the fix or hair brush.");
             return problems.Count > 0 ? null : clean;
         }
 
@@ -469,33 +960,42 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         /// <summary>Decodes the diffuse for the tile view once per input (at most <see cref="PreviewSize"/> wide).</summary>
         private void LoadPreview(string input)
         {
-            if (string.Equals(input, PreviewInput, StringComparison.OrdinalIgnoreCase) && PreviewImage is not null)
+            if (string.Equals(input, PreviewInput, StringComparison.OrdinalIgnoreCase) && PreviewImage is not null && PreviewWidth > 0)
                 return;
             PreviewInput = input;
-            PreviewImage = Decode(input);
+            PreviewImage = Decode(input, out var width);
+            PreviewWidth = width;
         }
     }
 
     /// <summary>A map decoded for the screen, frozen (usable from any thread); null when it can't be read.</summary>
-    internal static ImageSource? Decode(string input)
+    internal static ImageSource? Decode(string input) => Decode(input, out _);
+
+    /// <summary>A map decoded for the screen, and the map's own width in pixels (0 when it can't be read).</summary>
+    internal static ImageSource? Decode(string input, out int width)
     {
+        width = 0;
         try
         {
             using var memory = new MemoryStream();
             using (var stream = JobInput.Resolve(input, Path.GetTempPath(), null).OpenRead())
                 stream.CopyTo(memory);
             memory.Position = 0;
-            var width = BitmapDecoder.Create(memory, BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0].PixelWidth;
+            var frame = BitmapDecoder.Create(memory, BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            var pixelWidth = frame.PixelWidth;
+            var square = frame.PixelHeight == pixelWidth;
             memory.Position = 0;
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            if (width > PreviewSize)
+            if (pixelWidth > PreviewSize)
                 image.DecodePixelWidth = PreviewSize;
             image.StreamSource = memory;
             image.EndInit();
             image.Freeze();
+            // A tile is square; the masks are painted at its size.
+            width = square ? pixelWidth : 0;
             return image;
         }
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
