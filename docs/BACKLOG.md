@@ -1330,7 +1330,7 @@ Acceptance criteria:
 - [x] Older versions are listed in the summary as not compared
 - [ ] User checks in the app
 
-As built (D18-7): `DuplicateMorphFinder.OlderVersions` picks, per package id, every installed file below the highest installed version (a package without a parsed id or version is always compared); their morphs are left out of the same-name and same-shape groups and of hashing, and `DuplicateMorphReport.OlderVersions` lists them. The screen's summary adds "N older versions of installed packages not compared (versions of one package aren't duplicates)". Tests: `DuplicateMorphFinderTests` (versions only, newest of each package).
+As built (D18-7): `DuplicateMorphFinder.OlderVersions` picks, per package id, every installed file below the highest installed version (a package without a parsed id or version is always compared); a morph in one of them is left out of the same-name and same-shape groups and of hashing when the newest version has the same morph (same path, or same figure and name); a morph only the older version has is still compared, since VaM still loads it. `DuplicateMorphReport.OlderVersions` lists the older packages, and the screen's summary adds "N older package versions: morphs the newest version also has are not compared". Tests: `DuplicateMorphFinderTests` (versions only, newest of each package, a morph only the older version has), `DuplicateMorphsSectionTests` (summary).
 
 #### D18-3 Turn off preload morphs — **verify in VaM**
 
