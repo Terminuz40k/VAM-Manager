@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Normals;
+using VarManager.Textures.Review;
 using VarManager.Textures.Uv;
 
 namespace VarManager.Textures.Converter;
@@ -38,6 +39,16 @@ public sealed class ConversionOptions
     /// <summary>The bump height in mm that a full 0 → 1 step of a bump map stands for (SPEC 15.7 strength).</summary>
     public float BumpStrengthMm { get; init; } = MapSampler.DefaultBumpStrengthMm;
 
+    /// <summary>
+    /// The fingernail fix (T11-7, SPEC 15.9): the target's nail islands read the source's fingertip
+    /// nail area instead of what the route's correspondence gives them. Null (the default) leaves
+    /// them as converted; the G9 route needs it.
+    /// </summary>
+    public NailFixOptions? NailFix { get; init; }
+
+    /// <summary>Stops the conversion between steps (T9-4); never changes a finished result.</summary>
+    public CancellationToken Cancellation { get; init; }
+
     /// <summary>The figure tiles of the default tile table.</summary>
     public static IReadOnlyList<VamTile> FigureTiles =>
         VamTileTable.Default.Tiles.Where(t => string.Equals(t.Mesh, VamTile.FigureMesh, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -50,6 +61,7 @@ public sealed class ConversionOptions
             throw new ArgumentOutOfRangeException(nameof(BumpStrengthMm), BumpStrengthMm, $"The bump strength must be above 0 and at most {MapSampler.MaxBumpStrengthMm} mm.");
         if (!Enum.IsDefined(SourceNormalConvention) || !Enum.IsDefined(OutputNormalConvention))
             throw new ArgumentOutOfRangeException(nameof(SourceNormalConvention), "Unknown normal map convention.");
+        NailFix?.Validate();
     }
 }
 
@@ -94,6 +106,9 @@ public sealed record ConvertedTile(VamTile Tile, PlanarImage Image, sbyte[] Map,
 public sealed record ConversionSummary(string RouteId, int Resolution, IReadOnlyList<TileCoverage> Coverage, IReadOnlyList<string> Warnings)
 {
     public bool Flagged => Coverage.Any(c => c.Flagged);
+
+    /// <summary>What the fingernail fix did, per nail island; empty when it was off or no tile has nails.</summary>
+    public IReadOnlyList<NailReport> Nails { get; init; } = [];
 }
 
 /// <summary>
@@ -180,14 +195,40 @@ public static class SkinConverter
             others[type] = byMap;
         }
 
+        // The fingernail fix (T11-7) is planned before the source padding: the source's fingertip
+        // nail area lies outside the route's source islands (it is where the source figure's own
+        // skin is, not the target's), so padding would paint over what the nails must read.
+        var cancel = options.Cancellation;
+        cancel.ThrowIfCancellationRequested();
+        VamTile? nailTile = null;
+        TileCorrespondence? nailCorrespondence = null;
+        NailPlan? nailPlan = null;
+        List<SourcePatch>? nailArea = null;
+        if (options.NailFix is { } fix
+            && tiles.FirstOrDefault(t => t.MaterialGroups.Contains(fix.NailSurface, StringComparer.OrdinalIgnoreCase)) is { } withNails)
+        {
+            nailTile = withNails;
+            nailCorrespondence = source.Correspondence(withNails, resolution, cache, uvMaps, log: log);
+            var target = uvMaps?.GetOrBuild(source.Target, withNails, resolution)
+                ?? UvTileMapBuilder.Build(source.Target.Geometry, source.Target.UvSet, withNails, resolution);
+            nailPlan = NailFix.Plan(nailCorrespondence, target, fix, cancel);
+            nailArea = SourcePatch.Save(nailPlan, islands, images, others);
+            foreach (var report in nailPlan.Reports)
+                log?.Invoke($"convert {source.RouteId} nail fix: {report}");
+        }
+
         if (options.PadSource)
         {
             for (var m = 0; m < images.Length; m++)
+            {
+                cancel.ThrowIfCancellationRequested();
                 PadSource(images[m], islands, m);
+            }
             foreach (var byMap in others.Values)
             {
                 for (var m = 0; m < byMap.Length; m++)
                 {
+                    cancel.ThrowIfCancellationRequested();
                     if (byMap[m] is { } image)
                         PadSource(image, islands, m);
                 }
@@ -198,15 +239,147 @@ public static class SkinConverter
         var coverage = new List<TileCoverage>();
         foreach (var tile in tiles)
         {
-            var c = source.Correspondence(tile, resolution, cache, uvMaps, log: log);
+            cancel.ThrowIfCancellationRequested();
+            var c = tile == nailTile ? nailCorrespondence! : source.Correspondence(tile, resolution, cache, uvMaps, log: log);
             var converted = SampleTile(c, tile, images, islands);
             if (others.Count > 0)
                 converted = SampleOthers(source, c, converted, others, islands, options, uvMaps);
+            if (tile == nailTile && nailPlan!.FilledTexels > 0)
+            {
+                cancel.ThrowIfCancellationRequested();
+                converted = ApplyNails(source, converted, nailPlan, nailArea!, images, others, islands, options, uvMaps);
+                log?.Invoke($"convert {source.RouteId} {tile.Name}: nail fix filled {nailPlan.FilledTexels} texels ({watch.ElapsedMilliseconds} ms)");
+            }
             coverage.Add(converted.Coverage);
             log?.Invoke($"convert {source.RouteId} {converted.Coverage} ({watch.ElapsedMilliseconds} ms)");
             onTile(converted);
         }
-        return new ConversionSummary(source.RouteId, resolution, coverage, warnings);
+        return new ConversionSummary(source.RouteId, resolution, coverage, warnings) { Nails = nailPlan?.Reports ?? [] };
+    }
+
+    /// <summary>
+    /// The fingernail fix on a converted tile: every map is read again at the nail texels through
+    /// the plan's correspondence, from the source as it was before padding (the fingertip nail
+    /// area), then the gutter round the nails is padded again. Every other texel stays bit-identical.
+    /// </summary>
+    private static ConvertedTile ApplyNails(ConverterSource source, ConvertedTile converted, NailPlan plan, List<SourcePatch> nailArea,
+        PlanarImage[] images, Dictionary<MapType, PlanarImage?[]> others, SourceIslands islands, ConversionOptions options, UvMapCache? uvMaps)
+    {
+        ConvertedTile nails;
+        var padded = SourcePatch.Swap(nailArea);
+        try
+        {
+            nails = SampleTile(plan.Correspondence, converted.Tile, images, islands);
+            if (others.Count > 0)
+                nails = SampleOthers(source, plan.Correspondence, nails, others, islands, options, uvMaps);
+        }
+        finally
+        {
+            SourcePatch.Swap(padded);
+        }
+
+        // Every map smoothed alike (texture rule 6); the normal map as slopes, then encoded again.
+        var sigma = options.NailFix!.SmoothingAt(converted.Image.Width);
+        NailFix.Smooth(nails.Image, plan, sigma);
+        var layers = new Dictionary<MapType, PlanarImage>();
+        foreach (var (type, layer) in nails.Layers)
+        {
+            if (type == MapType.Normal)
+            {
+                var slopes = NormalSlopes.Decode(layer, options.OutputNormalConvention);
+                NailFix.Smooth(slopes, plan, sigma);
+                layers[type] = NormalSlopes.Encode(slopes, options.OutputNormalConvention);
+            }
+            else
+            {
+                NailFix.Smooth(layer, plan, sigma);
+                layers[type] = layer;
+            }
+        }
+
+        var map = (sbyte[])converted.Map.Clone();
+        var known = new bool[map.Length];
+        for (var i = 0; i < map.Length; i++)
+        {
+            if (plan.Nails[i])
+                map[i] = plan.Correspondence.Map[i];
+            known[i] = map[i] >= 0;
+        }
+        Merge(converted.Image, nails.Image, plan.Nails, known);
+        foreach (var (type, layer) in converted.Layers)
+            Merge(layer, layers[type], plan.Nails, known);
+        return converted with { Map = map };
+
+        static void Merge(PlanarImage into, PlanarImage from, bool[] nails, bool[] known)
+        {
+            for (var ch = 0; ch < into.Channels; ch++)
+            {
+                float[] to = into[ch], src = from[ch];
+                for (var i = 0; i < nails.Length; i++)
+                {
+                    if (nails[i])
+                        to[i] = src[i];
+                }
+            }
+            NailFix.RepadAround(into, known, nails);
+        }
+    }
+
+    /// <summary>
+    /// A rectangle of a source image kept aside: the nail fix saves the fingertip nail area of every
+    /// map before the source padding and swaps it in only while the nails are read.
+    /// </summary>
+    private sealed class SourcePatch(PlanarImage image, int x, int y, PlanarImage pixels)
+    {
+        /// <summary>Margin round the area the nails read: the bicubic footprint plus a texel.</summary>
+        private const int Margin = 3;
+
+        private readonly PlanarImage _image = image;
+        private readonly int _x = x, _y = y;
+        private readonly PlanarImage _pixels = pixels;
+
+        /// <summary>The source area each filled nail reads, of every image of its map (all types).</summary>
+        public static List<SourcePatch> Save(NailPlan plan, SourceIslands islands, PlanarImage[] images, Dictionary<MapType, PlanarImage?[]> others)
+        {
+            var patches = new List<SourcePatch>();
+            var imageOf = MapSampler.ImageIndices(plan.Correspondence, islands);
+            var maps = plan.Correspondence.Maps;
+            foreach (var report in plan.Reports.Where(r => r.Map is not null))
+            {
+                var m = Enumerable.Range(0, maps.Count).First(j => string.Equals(maps[j], report.Map, StringComparison.OrdinalIgnoreCase));
+                var k = imageOf[m];
+                var (tu, tv) = islands.TileOffset(k);
+                foreach (var image in others.Values.Select(byMap => byMap[k]).Prepend(images[k]))
+                {
+                    if (image is null)
+                        continue;
+                    var b = report.SourceBox;
+                    var x0 = Math.Clamp((int)Math.Floor((b.U0 - tu) * image.Width - 0.5) - Margin, 0, image.Width - 1);
+                    var x1 = Math.Clamp((int)Math.Ceiling((b.U1 - tu) * image.Width - 0.5) + Margin, 0, image.Width - 1);
+                    var y0 = Math.Clamp((int)Math.Floor((1 - (b.V1 - tv)) * image.Height - 0.5) - Margin, 0, image.Height - 1);
+                    var y1 = Math.Clamp((int)Math.Ceiling((1 - (b.V0 - tv)) * image.Height - 0.5) + Margin, 0, image.Height - 1);
+                    patches.Add(new SourcePatch(image, x0, y0, SheetImages.Crop(image, x0, y0, x1 - x0 + 1, y1 - y0 + 1)));
+                }
+            }
+            return patches;
+        }
+
+        /// <summary>Writes each patch into its image; returns what was there, in reverse order, so swapping that back undoes it exactly.</summary>
+        public static List<SourcePatch> Swap(List<SourcePatch> patches)
+        {
+            var previous = new List<SourcePatch>(patches.Count);
+            foreach (var p in patches)
+            {
+                previous.Add(new SourcePatch(p._image, p._x, p._y, SheetImages.Crop(p._image, p._x, p._y, p._pixels.Width, p._pixels.Height)));
+                for (var ch = 0; ch < p._image.Channels; ch++)
+                {
+                    for (var row = 0; row < p._pixels.Height; row++)
+                        Array.Copy(p._pixels[ch], row * p._pixels.Width, p._image[ch], (p._y + row) * p._image.Width + p._x, p._pixels.Width);
+                }
+            }
+            previous.Reverse();
+            return previous;
+        }
     }
 
     /// <summary>

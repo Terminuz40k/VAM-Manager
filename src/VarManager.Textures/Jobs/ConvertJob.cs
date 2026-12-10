@@ -47,6 +47,11 @@ namespace VarManager.Textures.Jobs;
 /// and falls back to directx when they don't tell, and the report says which it used and why.</item>
 /// <item><c>outputNormalConvention</c>: the written normal map's convention, directx (default, VaM's, SPEC O5) or opengl.</item>
 /// <item><c>rotateNormals</c>: turn normal maps into the target's tangent frames (default true; false only to show the lighting flips it prevents).</item>
+/// <item><c>nailFix</c>: the fingernail fix (T11-7, <see cref="NailFix"/>): the nail islands read the
+/// source's fingertip nail area. Default true on the g9 route, false on the others; false leaves
+/// the nails as the route converts them.</item>
+/// <item><c>nailSmoothing</c>: σ in texels at 4096 of the blur over each fixed nail (default 16; 0 to
+/// 256; 0 reads the source's nail area as it is).</item>
 /// </list>
 /// </remarks>
 public sealed class ConvertJob : IJobHandler
@@ -60,7 +65,10 @@ public sealed class ConvertJob : IJobHandler
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
         ["route", "maps", "types", "daz", "uvSet", "tiles", "resolution", "cache", "name", "bitDepth", "padSource", "review",
-            "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals"];
+            "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing"];
+
+    /// <summary>The route whose skins need the fingernail fix by default (SPEC 15.9).</summary>
+    public const string NailFixRoute = "g9";
 
     public void Run(JobContext context)
     {
@@ -135,6 +143,10 @@ public sealed class ConvertJob : IJobHandler
         NormalConvention? sourceConvention = sourceText is null or "auto" ? null : Convention(sourceText, "normalConvention");
         var outputConvention = Convention(p.GetString("outputNormalConvention", null), "outputNormalConvention");
         var rotateNormals = p.GetBool("rotateNormals", true);
+        var nailFix = p.GetBool("nailFix", string.Equals(table.RouteId, NailFixRoute, StringComparison.OrdinalIgnoreCase));
+        var nailSmoothing = p.GetDouble("nailSmoothing", NailFixOptions.DefaultSmoothingPx);
+        if (!double.IsFinite(nailSmoothing) || nailSmoothing < 0 || nailSmoothing > NailFixOptions.MaxSmoothingPx)
+            throw new JobException($"convert: nailSmoothing is in texels at 4096, 0 to {NailFixOptions.MaxSmoothingPx}, not {nailSmoothing.ToString(CultureInfo.InvariantCulture)}.");
 
         var tiles = Tiles(p.GetString("tiles", null));
         var resolution = p.GetInt("resolution", 4096);
@@ -256,6 +268,8 @@ public sealed class ConvertJob : IJobHandler
             SourceNormalConvention = sourceConvention ?? NormalDefaults.VaM,
             OutputNormalConvention = outputConvention,
             BumpStrengthMm = (float)bumpStrength,
+            NailFix = nailFix ? new NailFixOptions { SmoothingPx = (float)nailSmoothing } : null,
+            Cancellation = context.Cancellation,
         };
         // Tiles are encoded as they finish but written only once every tile has succeeded, so a
         // failing tile (a kit check, a damaged file) never leaves a partial set on disk.
@@ -287,6 +301,18 @@ public sealed class ConvertJob : IJobHandler
         {
             report.AppendLine("normal map frames (how far the source frames turn into the target's):");
             frameLines.ForEach(line => report.AppendLine(line));
+        }
+        if (nailFix)
+        {
+            report.AppendLine(Invariant($"fingernail fix: on, nails read the source's fingertip nail area, smoothed with sigma {nailSmoothing:0.##} px at 4096:"));
+            if (summary.Nails.Count == 0)
+                report.AppendLine("  no tile with nails was converted.");
+            foreach (var nail in summary.Nails)
+                report.AppendLine("  " + nail);
+        }
+        else if (string.Equals(table.RouteId, NailFixRoute, StringComparison.OrdinalIgnoreCase))
+        {
+            report.AppendLine("fingernail fix: OFF (nailFix false), the nails are as the route converts them: soft, read from an empty area of the source.");
         }
         report.AppendLine("coverage (texels that found no source are filled by padding):");
         foreach (var c in summary.Coverage)
