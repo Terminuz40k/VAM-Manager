@@ -135,14 +135,54 @@ public sealed class CleanupCandidate : ObservableObject
         get => _isEnabled;
         set
         {
-            if (SetProperty(ref _isEnabled, value))
-                Toggled?.Invoke(this, EventArgs.Empty);
+            if (!SetProperty(ref _isEnabled, value))
+                return;
+            // Ticked again: it is a change again, so it is listed and drawn again (T7-7).
+            if (value)
+                Restore();
+            Toggled?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    private bool _isShown = true;
+    private bool _isRemoved;
+
+    /// <summary>T7-7: whether the tile view draws its outline (the details pane's show/hide); a hidden spot is still cleaned when ticked.</summary>
+    public bool IsShown
+    {
+        get => _isShown;
+        set => SetProperty(ref _isShown, value);
+    }
+
+    /// <summary>
+    /// T7-7: removed in the details pane: switched off (stays as it is), its outline hidden, and left out
+    /// of the details pane's list of changes. Ticking it again (in the tab's list) brings it back.
+    /// </summary>
+    public bool IsRemoved
+    {
+        get => _isRemoved;
+        private set => SetProperty(ref _isRemoved, value);
+    }
+
+    /// <summary>Removes the spot from the changes (T7-7): switched off and hidden.</summary>
+    internal void Remove()
+    {
+        IsShown = false;
+        IsRemoved = true;
+        IsEnabled = false;
+    }
+
+    private void Restore()
+    {
+        IsRemoved = false;
+        IsShown = true;
     }
 
     /// <summary>Sets <see cref="IsEnabled"/> without telling the tab (when the tab itself loads the choices).</summary>
     internal void Load(bool enabled)
     {
+        if (enabled)
+            Restore();
         if (_isEnabled == enabled)
             return;
         _isEnabled = enabled;

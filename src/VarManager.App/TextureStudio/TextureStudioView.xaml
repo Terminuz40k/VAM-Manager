@@ -517,6 +517,26 @@
                 <TextBlock Margin="0,0,0,6" Text="{Binding ChoicesNotice}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
                            Visibility="{Binding HasChoicesNotice, Converter={StaticResource BoolToVisibility}}" />
 
+                <!-- T7-7: how many spots detection lists, and Reset (with Undo reset until the next run). -->
+                <WrapPanel Margin="0,0,0,6">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,4" VerticalAlignment="Center" IsEnabled="{Binding CanRunNow}">
+                        <TextBlock Text="Sensitivity" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Slider Width="180" Minimum="0" Maximum="1" SmallChange="0.1" LargeChange="0.1" TickFrequency="0.1" IsSnapToTickEnabled="True"
+                                Value="{Binding Sensitivity, Delay=300}" VerticalAlignment="Center"
+                                AutomationProperties.Name="Sensitivity" AutomationProperties.AutomationId="CleanupSensitivity"
+                                ToolTip="Low: only clear blemishes (moles, dark or red spots that stand out). High: fainter spots too, and at the top every spot detection finds, skin grain and pores included. Another value finds the spots again." />
+                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding SensitivityText}" Style="{StaticResource SecondaryText}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4" VerticalAlignment="Center">
+                        <Button Padding="10,3" Content="Reset" Command="{Binding ResetCommand}" AutomationProperties.AutomationId="CleanupReset"
+                                ToolTip="Clears this tile: the spots found, the spots you unticked and every painted mask. Asks first; Undo reset puts it back until the next run." />
+                        <Button Margin="6,0,0,0" Padding="10,3" Content="Undo reset" Command="{Binding UndoResetCommand}" AutomationProperties.AutomationId="CleanupUndoReset"
+                                Visibility="{Binding HasResetNotice, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Margin="0,0,0,6" Text="{Binding ResetNotice}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                           Visibility="{Binding HasResetNotice, Converter={StaticResource BoolToVisibility}}" />
+
                 <!-- T9-2b: brushes on the tile, brush size, undo, mirror, and the generated region under a layer. -->
                 <WrapPanel Margin="0,0,0,4" IsEnabled="{Binding CanRunNow}">
                     <ItemsControl ItemsSource="{Binding BrushTools}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
@@ -556,7 +576,7 @@
                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                         <Grid>
                             <studio:TileView Margin="1" Source="{Binding TileImage}" Resolution="{Binding Resolution}" Candidates="{Binding Candidates}"
-                                             Selected="{Binding SelectedCandidate}" Zoom="{Binding Zoom}"
+                                             Selected="{Binding SelectedCandidate}" Zoom="{Binding Zoom}" FocusTarget="{Binding Focus}"
                                              Layers="{Binding Layers}" IsBrush="{Binding IsBrush}" BrushSize="{Binding BrushSize}"
                                              AutomationProperties.Name="Tile" AutomationProperties.AutomationId="CleanupTile"
                                              ToolTip="Spots: click a spot to tick or untick it, drag to move. A brush: paint, right-drag to move. Scroll to zoom." />

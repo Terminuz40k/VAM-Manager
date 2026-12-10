@@ -60,6 +60,12 @@ namespace VarManager.Textures.Cleanup;
 /// skin's) is kept the same way. <c>strandDeltaL</c>, <c>strandLowDeltaL</c>, <c>strandNoiseFactor</c>,
 /// <c>strandGrowPx</c>, <c>strandMinAreaPx</c>, <c>mucosaDeltaA</c>, <c>mucosaGrowPx</c>: see
 /// <see cref="PubicStrandOptions"/>.</item>
+/// <item><c>sensitivity</c> (T7-7): 0 to 1; keeps only the blemishes (diffuse and normal map) whose
+/// strength (<see cref="SpotStrength"/>: contrast, how unlike the skin round them, size, crowding) reaches
+/// <see cref="SpotStrength.Cutoff"/>, and leaves out spots on the feature folds of the normal pass
+/// (<c>normal_features</c>: the navel, lid folds, nail folds) below 1. Missing: every spot found, as
+/// before T7-7 (the same bytes); 1 keeps every spot too. Hair regions are never filtered. The ids stay
+/// the detection's, so a spot left out is an id this run didn't find.</item>
 /// <item><c>blemishGrowPx</c>: growth of the detected blemish footprints, px × s (default 2), so the
 /// spot's soft rim is filled too.</item>
 /// <item>The fill: <c>dilate</c>, <c>feather</c>, <c>padding</c>, <c>patchSize</c>, <c>donorRadius</c>,
@@ -130,7 +136,7 @@ public sealed class CleanJob : IJobHandler
     [
         "roles", "tile", "detect", "blemish", "pubic", "disable", "detectOnly", "fixRegions", "hairRegions", "protectRegions",
         "blemishPolicies", "hairPolicies", "blemishGrowPx", "normalConvention", "rules", "cache", "review", "debug",
-        "hairFill", "hairKeep",
+        "hairFill", "hairKeep", "sensitivity",
         .. StrandParameters,
         .. FillParameters,
     ];
@@ -152,7 +158,13 @@ public sealed class CleanJob : IJobHandler
         float X, float Y, (int X, int Y, int Width, int Height) Box, float RadiusPx, float Score, string? Channel, string? Relief)
     {
         public bool Enabled { get; set; } = true;
+
+        /// <summary>T7-7: the base strength (<see cref="SpotStrength"/>) before size and crowding; then the strength.</summary>
+        public float Strength { get; set; }
     }
+
+    /// <summary>T7-7: what the sensitivity left out, for the candidate list.</summary>
+    private sealed record SensitivityRecord(float Value, float Cutoff, int Found, int Kept, int Faint, int Feature, IReadOnlyList<string> Features);
 
     /// <summary>Texel counts of the masks, for the candidate list.</summary>
     private sealed record MaskCounts(int Fix, int Hair, int Protect, int BlemishEdit, int HairEdit);
@@ -194,6 +206,14 @@ public sealed class CleanJob : IJobHandler
         if (hairFill is not (HairFillStrands or HairFillRegion))
             throw new JobException($"{TypeName}: hairFill is {HairFillStrands} or {HairFillRegion}, not \"{hairFill}\".");
         var strandOptions = StrandOptions(p);
+        float? sensitivity = null;
+        if (p.Has("sensitivity"))
+        {
+            var value = p.GetDouble("sensitivity", 1);
+            if (!double.IsFinite(value) || value is < 0 or > 1)
+                throw new JobException($"{TypeName}: sensitivity is 0 (clear blemishes only) to 1 (every spot found), not {value}.");
+            sensitivity = (float)value;
+        }
         var growPx = p.GetDouble("blemishGrowPx", DefaultBlemishGrowPx);
         if (!double.IsFinite(growPx) || growPx is < 0 or > 64)
             throw new JobException($"{TypeName}: blemishGrowPx is 0 to 64 px, not {growPx}.");
@@ -337,17 +357,46 @@ public sealed class CleanJob : IJobHandler
                 var c = detection.Candidates[k];
                 var matched = cross?.Matches[k] ?? [];
                 var texels = matched.Count == 0 ? c.Texels : c.Texels.Concat(matched.SelectMany(m => m.Texels)).Distinct().Order().ToArray();
+                var strength = SpotStrength.Diffuse(c, blemishOptions);
+                if (matched.Count > 0)
+                    strength = Math.Max(strength, matched.Max(SpotStrength.Normal)) * SpotStrength.BothBoost;
                 candidates.Add(new Candidate($"{tile.Name}-d{c.Index:D4}", BlemishTask, cross?.SourceOf(k) ?? BlemishSource.Diffuse,
                     matched.Select(m => BlemishDetectJob.NormalId(tile.Name, m)).ToList(), texels, c.X, c.Y,
-                    (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, c.Channel, null));
+                    (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, c.Channel, null) { Strength = strength });
             }
             foreach (var c in cross?.NormalOnly ?? [])
             {
                 candidates.Add(new Candidate(BlemishDetectJob.NormalId(tile.Name, c), BlemishTask, BlemishSource.Normal, [], c.Texels, c.X, c.Y,
-                    (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, BlemishSource.Normal, c.Relief));
+                    (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, BlemishSource.Normal, c.Relief) { Strength = SpotStrength.Normal(c) });
             }
             detection = null!;
             cross = null;
+        }
+        SensitivityRecord? sensitivityRecord = null;
+        if (sensitivity is { } level)
+        {
+            // T7-7: rank the blemishes and keep the clear ones; the feature folds count only at 1.
+            var features = normalExclusions.Except(blemishExclusions, StringComparer.OrdinalIgnoreCase).ToList();
+            var featureMask = level < 1f && features.Count > 0 && candidates.Count > 0 ? regionMasks.Union(features) : null;
+            var ranked = SpotStrength.Rank(candidates.Select(c => c.Strength).ToList(), candidates.Select(c => c.Texels.Length).ToList(),
+                candidates.Select(c => (c.X, c.Y)).ToList(), w);
+            var cutoff = SpotStrength.Cutoff(level);
+            int found = candidates.Count, faint = 0, onFeature = 0;
+            var kept = new List<Candidate>();
+            for (var k = 0; k < candidates.Count; k++)
+            {
+                var c = candidates[k];
+                c.Strength = ranked[k];
+                var centre = Math.Clamp((int)c.Y, 0, h - 1) * w + Math.Clamp((int)c.X, 0, w - 1);
+                if (featureMask is not null && featureMask[centre] > 0.5f)
+                    onFeature++;
+                else if (c.Strength < cutoff)
+                    faint++;
+                else
+                    kept.Add(c);
+            }
+            candidates = kept;
+            sensitivityRecord = new SensitivityRecord(level, cutoff, found, kept.Count, faint, onFeature, featureMask is null ? [] : features);
         }
         PubicHairDetection? pubic = null;
         if (detect.Contains(DetectPubic))
@@ -530,7 +579,7 @@ public sealed class CleanJob : IJobHandler
         if (detectOnly)
         {
             context.Output.Write($"{tile.Name}_clean_candidates", ".json",
-                CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, true, hairRecord));
+                CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, true, hairRecord, sensitivityRecord));
             return;
         }
 
@@ -706,7 +755,7 @@ public sealed class CleanJob : IJobHandler
         };
         context.Output.Write($"{tile.Name}_clean-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         context.Output.Write($"{tile.Name}_clean_candidates", ".json",
-            CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, false, hairRecord));
+            CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, false, hairRecord, sensitivityRecord));
     }
 
     /// <summary>The fill's own checks, as cleanup-fill makes them; the pass's report entry.</summary>
@@ -847,7 +896,8 @@ public sealed class CleanJob : IJobHandler
     }
 
     private static byte[] CandidateRecord(JobContext context, string tile, int resolution, IReadOnlyList<string> detect, HashSet<string> disable,
-        List<Candidate> candidates, float[] protect, MaskCounts counts, Dictionary<string, string> files, bool detectOnly, JsonObject hair)
+        List<Candidate> candidates, float[] protect, MaskCounts counts, Dictionary<string, string> files, bool detectOnly, JsonObject hair,
+        SensitivityRecord? sensitivity)
     {
         using var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
@@ -887,6 +937,22 @@ public sealed class CleanJob : IJobHandler
             json.WriteEndObject();
             json.WritePropertyName("hair");
             hair.WriteTo(json);
+            if (sensitivity is not null)
+            {
+                // T7-7, additive: what the sensitivity kept and left out.
+                json.WriteStartObject("sensitivity");
+                json.WriteNumber("value", Round(sensitivity.Value, 3));
+                json.WriteNumber("cutoff", Round(sensitivity.Cutoff, 3));
+                json.WriteNumber("found", sensitivity.Found);
+                json.WriteNumber("kept", sensitivity.Kept);
+                json.WriteNumber("faint", sensitivity.Faint);
+                json.WriteNumber("onFeatures", sensitivity.Feature);
+                json.WriteStartArray("features");
+                foreach (var name in sensitivity.Features)
+                    json.WriteStringValue(name);
+                json.WriteEndArray();
+                json.WriteEndObject();
+            }
             json.WriteStartObject("files");
             foreach (var (key, value) in files)
                 json.WriteString(key, value);
@@ -911,6 +977,8 @@ public sealed class CleanJob : IJobHandler
                     json.WriteString("relief", c.Relief);
                 json.WriteBoolean("enabled", c.Enabled);
                 json.WriteNumber("score", Round(c.Score, 3));
+                if (sensitivity is not null && c.Task == BlemishTask)
+                    json.WriteNumber("strength", Round(c.Strength, 3));
                 json.WriteNumber("x", Round(c.X, 2));
                 json.WriteNumber("y", Round(c.Y, 2));
                 json.WriteStartObject("box");

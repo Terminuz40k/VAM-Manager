@@ -33,6 +33,14 @@ public sealed class CleanupChoice
     /// </summary>
     public List<CleanupMask> Masks { get; set; } = [];
 
+    /// <summary>
+    /// T7-7: the spot detection's sensitivity the user chose for this look and tile (0 clear blemishes
+    /// only, 1 every spot found), the clean job's <c>sensitivity</c>. Null: the tab's default. Absent in
+    /// a file from before T7-7.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Sensitivity { get; set; }
+
     public DateTimeOffset Changed { get; set; }
 
     /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
@@ -61,6 +69,13 @@ public sealed class CleanupMask
 
     /// <summary>How the painting changes the region: <c>add</c>, <c>subtract</c> or <c>replace</c>; null without a region.</summary>
     public string? Op { get; set; }
+
+    /// <summary>
+    /// T7-7: true when the user switched the layer off in the details pane: it stays painted and stored
+    /// but doesn't go into the job. Null (absent, as in a file from before T7-7) is on.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Off { get; set; }
 
     /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
     [JsonExtensionData]
@@ -226,9 +241,41 @@ public sealed class CleanupChoicesStore
     private static bool Same(CleanupMask a, CleanupMask b) =>
         string.Equals(a.Role, b.Role, StringComparison.OrdinalIgnoreCase) && string.Equals(a.File, b.File, StringComparison.OrdinalIgnoreCase)
         && a.Resolution == b.Resolution && string.Equals(a.Region, b.Region, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(a.Op, b.Op, StringComparison.OrdinalIgnoreCase);
+        && string.Equals(a.Op, b.Op, StringComparison.OrdinalIgnoreCase) && (a.Off == true) == (b.Off == true);
 
-    private static CleanupMask Copy(CleanupMask m) => new() { Role = m.Role, File = m.File ?? "", Resolution = m.Resolution, Region = m.Region, Op = m.Op, Extra = m.Extra };
+    private static CleanupMask Copy(CleanupMask m) => new() { Role = m.Role, File = m.File ?? "", Resolution = m.Resolution, Region = m.Region, Op = m.Op, Off = m.Off == true ? true : null, Extra = m.Extra };
+
+    /// <summary>T7-7: the sensitivity stored for a look and tile, or null for the tab's default.</summary>
+    public double? Sensitivity(string look, string tile)
+    {
+        EnsureLoaded();
+        return Find(look, tile)?.Sensitivity is { } value && double.IsFinite(value) ? Math.Clamp(value, 0, 1) : null;
+    }
+
+    /// <summary>
+    /// T7-7: stores the sensitivity for a look and tile (null for the default) and saves; nothing is
+    /// written when it is the same. Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/>
+    /// when the file can't be written; the value stays in memory.
+    /// </summary>
+    public void SetSensitivity(string look, string tile, double? sensitivity)
+    {
+        EnsureLoaded();
+        var choice = Find(look, tile);
+        if (choice is null)
+        {
+            if (sensitivity is null)
+                return;
+            choice = new CleanupChoice { Look = look, Tile = tile };
+            _file.Choices.Add(choice);
+        }
+        else if (choice.Sensitivity == sensitivity)
+        {
+            return;
+        }
+        choice.Sensitivity = sensitivity;
+        choice.Changed = DateTimeOffset.Now;
+        DataFile.Save(FilePath, _file);
+    }
 
     private static CleanupSpot Copy(CleanupSpot s) => new() { Id = s.Id, X = s.X, Y = s.Y, Radius = s.Radius, Resolution = s.Resolution };
 

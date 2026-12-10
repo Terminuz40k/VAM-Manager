@@ -449,9 +449,33 @@ public sealed class CleanupMaskLayer : ObservableObject
         }
     }
 
-    /// <summary>Sets the region and op as stored, without building the job again.</summary>
-    internal void Load(string? region, string? op)
+    private bool _isOn = true;
+
+    /// <summary>
+    /// T7-7: whether the layer goes into the job (the details pane's on/off). Off keeps the painting and
+    /// the region, stored, but the clean job doesn't get them.
+    /// </summary>
+    public bool IsOn
     {
+        get => _isOn;
+        set
+        {
+            if (SetProperty(ref _isOn, value))
+            {
+                Revision++;
+                _changed();
+            }
+        }
+    }
+
+    /// <summary>Sets the region and op as stored, without building the job again.</summary>
+    internal void Load(string? region, string? op, bool on = true)
+    {
+        if (_isOn != on)
+        {
+            _isOn = on;
+            OnPropertyChanged(nameof(IsOn));
+        }
         _region = CanUseRegion && !string.IsNullOrEmpty(region) ? region : null;
         _op = op is not null && MaskOps.All.Contains(op) ? op : MaskOps.Add;
         _regionPreview = null;
@@ -459,6 +483,7 @@ public sealed class CleanupMaskLayer : ObservableObject
         OnPropertyChanged(nameof(RegionChoice));
         OnPropertyChanged(nameof(HasRegion));
         OnPropertyChanged(nameof(Op));
+        OnPropertyChanged(nameof(DetailText));
     }
 
     /// <summary>The generated region at the preview's size (coverage 0 to 255), once made; null without one.</summary>
@@ -488,7 +513,11 @@ public sealed class CleanupMaskLayer : ObservableObject
     public int Revision
     {
         get => _revision;
-        private set => SetProperty(ref _revision, value);
+        private set
+        {
+            if (SetProperty(ref _revision, value))
+                OnPropertyChanged(nameof(DetailText));
+        }
     }
 
     private int _revision;
@@ -509,6 +538,23 @@ public sealed class CleanupMaskLayer : ObservableObject
     {
         OnPropertyChanged(nameof(HasPaint));
         OnPropertyChanged(nameof(Mask));
+        OnPropertyChanged(nameof(DetailText));
+    }
+
+    /// <summary>The details pane's line (T7-7): what the layer is made of, and whether the job gets it.</summary>
+    public string DetailText
+    {
+        get
+        {
+            var what = (HasPaint, _region) switch
+            {
+                (true, { } r) => $"Painted, {_op} on the {r} region",
+                (false, { } r) => _op == MaskOps.Replace ? $"Nothing painted (replaces the {r} region)" : $"The {r} region",
+                (true, null) => "Painted",
+                _ => "Nothing painted",
+            };
+            return _isOn ? what : $"{what}; off, not in the clean";
+        }
     }
 
     /// <summary>

@@ -170,6 +170,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Tabs = [BodySwap, Cleanup, Brows, Convert];
         _selectedTab = BodySwap;
         RefreshTabs();
+        UpdateDetail();
     }
 
     public TextureStudioPaths Paths { get; }
@@ -239,9 +240,23 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
                 LookMaps.ShownZones = value.LookScope?.Zones;
                 OnPropertyChanged(nameof(ShowsBodySet));
                 OnPropertyChanged(nameof(ShowsPickers));
+                UpdateDetail();
                 value.Refresh();
             }
         }
+    }
+
+    /// <summary>
+    /// T7-7: on Cleanup, the detail pane lists every change the next clean makes (<see cref="CleanupDetailsViewModel"/>);
+    /// the other tabs leave it empty.
+    /// </summary>
+    private void UpdateDetail() => Detail = _selectedTab == Cleanup ? Cleanup.Details : null;
+
+    /// <summary>Asks the user a yes/no question (Cleanup's Reset); null answers yes (tests).</summary>
+    public Func<string, bool>? Confirm
+    {
+        get => Cleanup.Confirm;
+        set => Cleanup.Confirm = value;
     }
 
     /// <summary>The body set picker matters only to Body swap.</summary>

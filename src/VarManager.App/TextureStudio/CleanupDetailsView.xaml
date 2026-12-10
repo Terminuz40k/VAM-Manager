@@ -1,0 +1,159 @@
+<UserControl x:Class="VarManager.App.TextureStudio.CleanupDetailsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+             AutomationProperties.Name="Changes on this tile">
+    <!-- T7-7: the Cleanup tab's detail pane: every change the next clean makes, grouped by kind with counts.
+         Each entry: show or hide on the tile, on or off, remove, and a click centres the tile on it. -->
+    <UserControl.Resources>
+        <!-- A row's main part: flat, lighter under the mouse; a click centres the tile on the entry. -->
+        <Style x:Key="ChangeRowButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Padding="6,3" CornerRadius="{StaticResource RadiusSmall}" Background="Transparent">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ChangeIconButton" TargetType="ButtonBase">
+            <Setter Property="Padding" Value="5,3" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeSmall}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <!-- Flat in every state (Fluent's checked toggle is an accent fill), lighter under the mouse. -->
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <Border x:Name="Bg" Padding="{TemplateBinding Padding}" CornerRadius="{StaticResource RadiusSmall}" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ShowToggle" TargetType="ToggleButton" BasedOn="{StaticResource ChangeIconButton}">
+            <Setter Property="Content" Value="&#xE7B3;" />
+            <Setter Property="ToolTip" Value="Shown on the tile: click to hide it there. Hidden entries still go into the clean." />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="False">
+                    <Setter Property="Content" Value="&#xED1A;" />
+                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Setter Property="ToolTip" Value="Hidden on the tile: click to show it." />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <DataTemplate DataType="{x:Type studio:CleanupCandidate}">
+            <DockPanel Margin="0,0,0,1">
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChangeIconButton}" Content="&#xE711;"
+                        Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="Remove" ToolTip="Remove from the changes: the spot stays exactly as it is. Tick it again in the tab's list to bring it back." />
+                <ToggleButton DockPanel.Dock="Left" Style="{StaticResource ShowToggle}" IsChecked="{Binding IsShown}" AutomationProperties.Name="Show on the tile" />
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsEnabled}" MinWidth="0" Margin="2,0,0,0" VerticalAlignment="Center"
+                          AutomationProperties.Name="{Binding Id}" ToolTip="On: cleaned. Off: stays exactly as it is, on every map." />
+                <Button Style="{StaticResource ChangeRowButton}" Command="{Binding DataContext.FocusCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" ToolTip="Show it on the tile" AutomationProperties.Name="{Binding What}">
+                    <StackPanel>
+                        <TextBlock x:Name="What" Text="{Binding What}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Style="{StaticResource SecondaryText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontSize="{StaticResource TextSizeSmall}">
+                            <Run Text="{Binding Id, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding Detail, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Button>
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                    <Setter TargetName="What" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type studio:CleanupMaskLayer}">
+            <DockPanel Margin="0,0,0,1">
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChangeIconButton}" Content="&#xE711;"
+                        Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="Remove" ToolTip="Remove: rubs out the painting (Undo puts it back) and drops the generated region." />
+                <ToggleButton DockPanel.Dock="Left" Style="{StaticResource ShowToggle}" IsChecked="{Binding IsVisible}" AutomationProperties.Name="Show on the tile" />
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsOn}" MinWidth="0" Margin="2,0,0,0" VerticalAlignment="Center"
+                          AutomationProperties.Name="{Binding Label}" ToolTip="On: the clean uses this mask. Off: kept, but the clean doesn't use it." />
+                <Button Style="{StaticResource ChangeRowButton}" Command="{Binding DataContext.FocusCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" ToolTip="Show it on the tile" AutomationProperties.Name="{Binding Label}">
+                    <DockPanel>
+                        <Rectangle DockPanel.Dock="Left" Width="10" Height="10" RadiusX="2" RadiusY="2" Margin="0,0,6,0" Fill="{Binding Brush}" VerticalAlignment="Center" />
+                        <StackPanel>
+                            <TextBlock x:Name="Label" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Style="{StaticResource SecondaryText}" FontSize="{StaticResource TextSizeSmall}" Text="{Binding DetailText}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Button>
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsOn}" Value="False">
+                    <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel Margin="20,20,12,12">
+        <TextBlock DockPanel.Dock="Top" Text="Changes on this tile" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        <TextBlock DockPanel.Dock="Top" Margin="0,4,0,10" Text="{Binding Summary}" Style="{StaticResource SecondaryText}"
+                   AutomationProperties.AutomationId="CleanupChangesSummary" />
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" AutomationProperties.AutomationId="CleanupChanges">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type studio:CleanupChangeGroup}">
+                        <StackPanel Margin="0,0,0,12">
+                            <DockPanel Margin="0,0,4,4">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
+                                <Ellipse x:Name="Dot" DockPanel.Dock="Left" Width="10" Height="10" Margin="0,0,8,0" Stroke="{Binding Brush}" StrokeThickness="2.5" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Key}" Value="masks">
+                                <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>
