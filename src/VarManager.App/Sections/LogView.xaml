@@ -19,13 +19,6 @@
                        Style="{StaticResource SecondaryText}" />
         </Grid>
 
-        <!-- After Undo: what was staged, and a way to Pending. -->
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Visibility="{Binding HasUndoNotice, Converter={StaticResource BoolToVisibility}}">
-            <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
-            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding UndoNotice}"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" AutomationProperties.Name="Undo notice" />
-        </DockPanel>
-
         <!-- Earlier Applies, newest first, and the undo of the chosen one (D18-1). -->
         <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"

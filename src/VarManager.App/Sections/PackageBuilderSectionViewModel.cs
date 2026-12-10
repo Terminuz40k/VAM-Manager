@@ -24,7 +24,6 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     private PackageProjectEditorViewModel? _editor;
     private bool _loaded;
     private bool _confirmingDelete;
-    private string? _notice;
 
     /// <param name="store">Where projects are saved.</param>
     /// <param name="vamRoot">The VaM folder from Settings, read each time it is needed; null when not set.</param>
@@ -40,7 +39,6 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         DeleteProjectCommand = new RelayCommand(() => ConfirmingDelete = true, () => _selected is not null);
         ConfirmDeleteCommand = new RelayCommand(DeleteSelected, () => _selected is not null);
         CancelDeleteCommand = new RelayCommand(() => ConfirmingDelete = false);
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
     }
 
     public ObservableCollection<PackageProjectItemViewModel> Projects { get; } = [];
@@ -52,8 +50,6 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     public ICommand ConfirmDeleteCommand { get; }
 
     public ICommand CancelDeleteCommand { get; }
-
-    public ICommand DismissNoticeCommand { get; }
 
     public bool HasProjects => Projects.Count > 0;
 
@@ -92,21 +88,6 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         get => _confirmingDelete;
         private set => SetProperty(ref _confirmingDelete, value);
     }
-
-    /// <summary>Projects that couldn't be read, or a save that failed.</summary>
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => !string.IsNullOrEmpty(_notice);
-
-    protected override void ShowNotice(string text) => Notice = text;
 
     /// <summary>Saves a typed change still waiting for its delay; the app calls it when it closes.</summary>
     public void Flush() => _editor?.Flush();

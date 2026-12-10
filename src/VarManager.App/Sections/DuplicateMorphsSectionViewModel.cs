@@ -37,7 +37,6 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     private string? _error;
     private string _progressText = "";
     private double _progressValue;
-    private string? _notice;
     private int _show;
     private string _searchText = "";
     private IReadOnlyList<MorphNameRowViewModel> _nameRows = [];
@@ -62,8 +61,6 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
         CancelCommand = new RelayCommand(Cancel, () => _isRunning);
         SendAllCommand = new RelayCommand(() => _ = SendAsync(_report?.DebloatCandidates() ?? []), () => CanSendAll);
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
 
     public string OriginalRule => DuplicateMorphFinder.OriginalRule;
@@ -105,10 +102,6 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     public ICommand CancelCommand { get; }
 
     public ICommand ClearSearchCommand { get; }
-
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
 
     /// <summary>Stages de-bloat for every package holding an identical copy of an original elsewhere.</summary>
     public ICommand SendAllCommand { get; }
@@ -243,20 +236,6 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
             _ => "Nothing loads morphs at startup.",
         }
         : "Nothing matches the search.";
-
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => !string.IsNullOrEmpty(_notice);
-
-    protected override void ShowNotice(string text) => Notice = text;
 
     /// <summary>The index changed: the report is worked out again next time the screen is shown (now, if it is).</summary>
     public void Invalidate()

@@ -29,24 +29,6 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-            <Border Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                    Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
-                            ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
-                    </Button>
-                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
-                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
-                            Content="{Binding QuickApply.ButtonText}" Command="{Binding ApplyNowCommand}" ToolTip="{Binding QuickApply.ToolTip}"
-                            Visibility="{Binding QuickApply.HasPending, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                    <TextBlock VerticalAlignment="Center" Text="{Binding Notice}" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                </DockPanel>
-            </Border>
-
             <TextBlock Text="Working out the numbers…" Style="{StaticResource SecondaryText}"
                        Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
 

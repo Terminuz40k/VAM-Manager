@@ -112,6 +112,15 @@
     <!-- U2-4: behind the enlarged preview (the window colour, nearly opaque), and behind the enlarge button on a preview. -->
     <SolidColorBrush x:Key="OverlayScrimBrush" Color="{StaticResource WindowColor}" Opacity="0.97" />
     <SolidColorBrush x:Key="PreviewButtonBrush" Color="{StaticResource WindowColor}" Opacity="0.72" />
+    <!-- U2-5: the notice toast at the bottom right: a raised panel with a stronger line; an error gets the danger colour as its edge. -->
+    <SolidColorBrush x:Key="ToastBackgroundBrush" Color="{StaticResource RaisedColor}" />
+    <SolidColorBrush x:Key="ToastBorderBrush" Color="{StaticResource StrongLineColor}" />
+    <SolidColorBrush x:Key="ToastErrorBrush" Color="{StaticResource DangerColor}" />
+    <SolidColorBrush x:Key="ToastInfoBrush" Color="{StaticResource AccentColor}" />
+    <!-- U2-5: the shortcut hint inside search boxes ("Ctrl+K"): subtle text on a faint keycap. -->
+    <SolidColorBrush x:Key="ShortcutHintBrush" Color="{StaticResource SubtleTextColor}" />
+    <SolidColorBrush x:Key="ShortcutHintBackgroundBrush" Color="{StaticResource TextColor}" Opacity="0.06" />
+    <SolidColorBrush x:Key="ShortcutHintBorderBrush" Color="{StaticResource StrongLineColor}" />
 
     <!-- ============================== Fonts and text sizes ============================== -->
 
@@ -205,6 +214,23 @@
     <Thickness x:Key="DetailFieldMargin">0,3,0,0</Thickness>
     <Thickness x:Key="DetailSectionHeaderMargin">0,18,0,6</Thickness>
     <Thickness x:Key="EnlargedPreviewMargin">48,56,48,48</Thickness>
+    <!-- U2-5: the notice toast, in the content area's bottom right corner, above the status bar. -->
+    <Thickness x:Key="ToastMargin">0,0,20,16</Thickness>
+    <Thickness x:Key="ToastPadding">14,10,8,10</Thickness>
+    <Thickness x:Key="ToastEdge">3,0,0,0</Thickness>
+    <sys:Double x:Key="ToastMaxWidth">520</sys:Double>
+    <sys:Double x:Key="ToastMinWidth">300</sys:Double>
+    <Thickness x:Key="ToastButtonMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="ToastButtonsMargin">0,8,0,0</Thickness>
+    <!-- U2-5: the search boxes' shortcut hint, and the room the box keeps free for it. -->
+    <Thickness x:Key="SearchBoxPadding">30,5,62,5</Thickness>
+    <sys:Double x:Key="SearchBoxWidth">300</sys:Double>
+    <Thickness x:Key="ShortcutHintMargin">0,0,8,0</Thickness>
+    <Thickness x:Key="ShortcutHintPadding">5,1</Thickness>
+    <!-- U2-5: the status dropdown next to the Library's search. -->
+    <sys:Double x:Key="StatusFilterWidth">150</sys:Double>
+    <!-- U2-5: between the Library toolbar's items, which wrap on a narrow window: a gap to the right and below. -->
+    <Thickness x:Key="ToolbarItemMargin">0,2,8,2</Thickness>
 
     <!-- ============================== Fluent overrides ============================== -->
 

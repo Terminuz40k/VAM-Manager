@@ -947,18 +947,27 @@ public partial class App : Application
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(studioSection.Invalidate);
 
-        // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes.
+        // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes (U2-5: its toast; Security's
+        // Strip flagged code and the Log's Undo stage changes too, so their toasts get Apply as well).
+        var logSection = new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo);
         var quickApply = new QuickApplyViewModel(queue, pendingSection);
-        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, morphsSection, healthSection })
+        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, healthSection, logSection })
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, packageBuilderSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, packageBuilderSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, logSection, settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
             libraryStatus,
             PlannedMenu.Items);
+
+        // U2-5: .var files dropped onto the window are staged as copies into the inbox folder (hard rule 4: through the queue).
+        shell.FileDrop = new FileDropHandler(queue, () =>
+        {
+            var problem = settingsSection.Validation.ProblemFor(FolderField.InboxFolder);
+            return (settingsSection.Validation.InboxFolder ?? _settings.Folders.InboxFolder, problem);
+        });
 
         settingsSection.PropertyChanged += (_, args) =>
         {

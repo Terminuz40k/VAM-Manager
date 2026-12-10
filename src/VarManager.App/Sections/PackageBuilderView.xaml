@@ -1,6 +1,7 @@
 <UserControl x:Class="VarManager.App.Sections.PackageBuilderView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:VarManager.App.Shell"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:sections="clr-namespace:VarManager.App.Sections"
@@ -41,16 +42,6 @@
     </UserControl.Resources>
 
     <DockPanel>
-        <!-- Projects that couldn't be read, a failed save, a delete. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Style="{StaticResource Card}"
-                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Dismiss" Command="{Binding DismissNoticeCommand}" />
-                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           AutomationProperties.LiveSetting="Polite" />
-            </DockPanel>
-        </Border>
-
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="220" />
@@ -245,7 +236,8 @@
                                 <DockPanel Grid.Column="0">
                                     <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
                                         <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search files"
-                                                 Padding="30,5,8,5" />
+                                                 Padding="{StaticResource SearchBoxPadding}" shell:SearchShortcut.IsSearchBox="True" ToolTip="Search (Ctrl+K)" />
+                                        <ContentControl Style="{StaticResource SearchShortcutHint}" />
                                         <TextBlock Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Text="Search Custom and Saves"
                                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                                    Visibility="{Binding HasSearchText, Converter={StaticResource InverseBoolToVisibility}}" />

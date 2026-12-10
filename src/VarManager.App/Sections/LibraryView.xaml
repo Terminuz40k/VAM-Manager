@@ -1,6 +1,7 @@
 <UserControl x:Class="VarManager.App.Sections.LibraryView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:VarManager.App.Shell"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:sections="clr-namespace:VarManager.App.Sections"
@@ -352,127 +353,133 @@
         </ItemsControl>
 
         <!--
-            Toolbar, first row: search (Ctrl+F), the Filters dropdown and the Folders toggle; tile
+            Toolbar, first row: search (Ctrl+K or Ctrl+F), the status dropdown (U2-5, Library only: the same filter as the
+            Healthy and Needs review cards), the Filters dropdown and the Folders toggle; tile
             size (grid only) and the grid/list toggle on the right. Second row: the Installed / Archived / All
             location presets (R1-7), the active filters as removable chips,
             the count, and "N selected" with Clear selection while anything is selected.
         -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Grid Width="240" VerticalAlignment="Center">
-                <!-- Delay: the box updates at once; the list filters when typing pauses, so a burst of keys costs one filter. -->
-                <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" Padding="30,5,8,5"
-                         AutomationProperties.Name="Search creator, package or note">
-                    <TextBox.InputBindings>
-                        <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
-                    </TextBox.InputBindings>
-                </TextBox>
-                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
-                           HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <TextBlock Text="Search creator, package or note" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
-                           Foreground="{DynamicResource TextFillColorTertiaryBrush}">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-            </Grid>
+            <!-- U2-5: these wrap to a second line on a narrow window, so the status dropdown never pushes the view toggles off. -->
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Grid Width="{StaticResource SearchBoxWidth}" Margin="{StaticResource ToolbarItemMargin}" VerticalAlignment="Center">
+                    <!-- Delay: the box updates at once; the list filters when typing pauses, so a burst of keys costs one filter. -->
+                    <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" Padding="{StaticResource SearchBoxPadding}" shell:SearchShortcut.IsSearchBox="True"
+                             ToolTip="Search (Ctrl+K)"
+                             AutomationProperties.Name="Search creator, package or note">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <ContentControl Style="{StaticResource SearchShortcutHint}" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                               HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="Search creator, package or note" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+                <ComboBox Margin="{StaticResource ToolbarItemMargin}" Width="{StaticResource StatusFilterWidth}" VerticalAlignment="Center" DisplayMemberPath="Name"
+                          ItemsSource="{x:Static sections:LibrarySectionViewModel.StatusFilters}" SelectedItem="{Binding StatusFilterChoice}"
+                          Visibility="{Binding HasCards, Converter={StaticResource BoolToVisibility}}"
+                          AutomationProperties.Name="Status" ToolTip="Healthy or needs review, as the summary cards filter" />
 
-            <Grid Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
-                <ToggleButton x:Name="FiltersButton" Padding="10,5" AutomationProperties.Name="Filters">
+                <Grid Margin="{StaticResource ToolbarItemMargin}" VerticalAlignment="Center">
+                    <ToggleButton x:Name="FiltersButton" Padding="10,5" AutomationProperties.Name="Filters">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE71C;" />
+                            <TextBlock Margin="8,0,0,0" Text="{Binding FiltersButtonText}" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <Popup IsOpen="{Binding IsChecked, ElementName=FiltersButton, Mode=TwoWay}" StaysOpen="False"
+                           PlacementTarget="{Binding ElementName=FiltersButton}" Placement="Bottom" VerticalOffset="4"
+                           AllowsTransparency="True">
+                        <Border Padding="14" CornerRadius="{StaticResource RadiusLarge}" MinWidth="240"
+                                Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="Versions" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <CheckBox Margin="0,4,0,12" Content="Show every version" IsChecked="{Binding AllVersions}"
+                                          ToolTip="Off: one tile per package, its newest installed version. On: one tile per file." />
+                                <TextBlock Text="Location" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <CheckBox Margin="0,4,0,0" Content="AddonPackages" IsChecked="{Binding ShowAddonPackages}" />
+                                <CheckBox Margin="0,4,0,0" Content="Archive" IsChecked="{Binding ShowArchive}" />
+                                <CheckBox Margin="0,4,0,0" Content="Inbox" IsChecked="{Binding ShowInbox}" />
+                                <CheckBox Margin="0,4,0,0" Content="Keep folder" IsChecked="{Binding ShowKept}"
+                                          Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}"
+                                          ToolTip="Kept looks are hidden until this is ticked" />
+                                <Border Height="12" />
+                                <CheckBox Margin="0,0,0,12" Content="Show hidden looks" IsChecked="{Binding ShowHidden}"
+                                          Visibility="{Binding LooksOnly, Converter={StaticResource BoolToVisibility}}"
+                                          ToolTip="Looks you hid are left out of this list until this is ticked" />
+                                <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
+                                <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
+                                <CheckBox Margin="0,4,0,0" Content="Archived by Var Manager" IsChecked="{Binding DisabledOnly}" />
+                                <CheckBox Margin="0,4,0,0" Content="Can be de-bloated" IsChecked="{Binding BloatOnly}"
+                                          Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}"
+                                          ToolTip="Looks that bundle hair, clothing, morphs or textures whose original you have installed. Looks you switched the badge off for are left out." />
+                                <Border Height="12" />
+                                <StackPanel Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="Favorites and rating" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <CheckBox Margin="0,4,0,0" Content="Favorites" IsChecked="{Binding FavoritesOnly}" />
+                                    <CheckBox Margin="0,4,0,0" Content="Has note" IsChecked="{Binding NotesOnly}"
+                                              ToolTip="Only packages with a note. Search also finds words in notes." />
+                                    <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                              ItemsSource="{x:Static sections:LibrarySectionViewModel.RatingFilters}"
+                                              SelectedItem="{Binding RatingFilter}" AutomationProperties.Name="Rating" />
+                                    <TextBlock Text="Tag" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                              IsTextSearchEnabled="True"
+                                              ItemsSource="{Binding TagFilters}" SelectedItem="{Binding TagFilter}" AutomationProperties.Name="Tag" />
+                                    <TextBlock Text="Collection" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                              IsTextSearchEnabled="True"
+                                              ItemsSource="{Binding CollectionFilters}" SelectedItem="{Binding CollectionFilter}" AutomationProperties.Name="Collection" />
+                                </StackPanel>
+                                <TextBlock Text="Archive" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                          ItemsSource="{x:Static sections:LibrarySectionViewModel.ArchiveFilters}"
+                                          SelectedItem="{Binding ArchiveFilter}" AutomationProperties.Name="Archive status" />
+                                <!-- U1-4: the security scan of plugin code. -->
+                                <TextBlock Margin="0,12,0,0" Text="Security" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
+                                          ItemsSource="{x:Static sections:LibrarySectionViewModel.SecurityFilters}"
+                                          SelectedItem="{Binding SecurityFilter}" AutomationProperties.Name="Security"
+                                          ToolTip="The security scan of plugin code. Security warning lists suspicious packages and possible malware." />
+                                <Button Margin="0,12,0,0" HorizontalAlignment="Left" Padding="10,4" Content="Clear filters"
+                                        Command="{Binding ClearFiltersCommand}" />
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </Grid>
+
+                <ToggleButton Margin="{StaticResource ToolbarItemMargin}" Padding="10,5" VerticalAlignment="Center"
+                              IsChecked="{Binding IsFolderView, Mode=TwoWay}"
+                              ToolTip="Show the AddonPackages folders as a tree" AutomationProperties.Name="Folders">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE71C;" />
-                        <TextBlock Margin="8,0,0,0" Text="{Binding FiltersButtonText}" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8B7;" />
+                        <TextBlock Margin="8,0,0,0" Text="Folders" />
                     </StackPanel>
                 </ToggleButton>
-                <Popup IsOpen="{Binding IsChecked, ElementName=FiltersButton, Mode=TwoWay}" StaysOpen="False"
-                       PlacementTarget="{Binding ElementName=FiltersButton}" Placement="Bottom" VerticalOffset="4"
-                       AllowsTransparency="True">
-                    <Border Padding="14" CornerRadius="{StaticResource RadiusLarge}" MinWidth="240"
-                            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
-                            BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
-                        <StackPanel>
-                            <TextBlock Text="Versions" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <CheckBox Margin="0,4,0,12" Content="Show every version" IsChecked="{Binding AllVersions}"
-                                      ToolTip="Off: one tile per package, its newest installed version. On: one tile per file." />
-                            <TextBlock Text="Location" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <CheckBox Margin="0,4,0,0" Content="AddonPackages" IsChecked="{Binding ShowAddonPackages}" />
-                            <CheckBox Margin="0,4,0,0" Content="Archive" IsChecked="{Binding ShowArchive}" />
-                            <CheckBox Margin="0,4,0,0" Content="Inbox" IsChecked="{Binding ShowInbox}" />
-                            <CheckBox Margin="0,4,0,0" Content="Keep folder" IsChecked="{Binding ShowKept}"
-                                      Visibility="{Binding HasKept, Converter={StaticResource BoolToVisibility}}"
-                                      ToolTip="Kept looks are hidden until this is ticked" />
-                            <Border Height="12" />
-                            <CheckBox Margin="0,0,0,12" Content="Show hidden looks" IsChecked="{Binding ShowHidden}"
-                                      Visibility="{Binding LooksOnly, Converter={StaticResource BoolToVisibility}}"
-                                      ToolTip="Looks you hid are left out of this list until this is ticked" />
-                            <TextBlock Text="Status" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <CheckBox Margin="0,4,0,0" Content="Missing dependencies" IsChecked="{Binding MissingOnly}" />
-                            <CheckBox Margin="0,4,0,0" Content="Unreadable" IsChecked="{Binding UnreadableOnly}" />
-                            <CheckBox Margin="0,4,0,0" Content="Archived by Var Manager" IsChecked="{Binding DisabledOnly}" />
-                            <CheckBox Margin="0,4,0,0" Content="Can be de-bloated" IsChecked="{Binding BloatOnly}"
-                                      Visibility="{Binding HasLooks, Converter={StaticResource BoolToVisibility}}"
-                                      ToolTip="Looks that bundle hair, clothing, morphs or textures whose original you have installed. Looks you switched the badge off for are left out." />
-                            <Border Height="12" />
-                            <StackPanel Visibility="{Binding HasMarks, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="Favorites and rating" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <CheckBox Margin="0,4,0,0" Content="Favorites" IsChecked="{Binding FavoritesOnly}" />
-                                <CheckBox Margin="0,4,0,0" Content="Has note" IsChecked="{Binding NotesOnly}"
-                                          ToolTip="Only packages with a note. Search also finds words in notes." />
-                                <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
-                                          ItemsSource="{x:Static sections:LibrarySectionViewModel.RatingFilters}"
-                                          SelectedItem="{Binding RatingFilter}" AutomationProperties.Name="Rating" />
-                                <TextBlock Text="Tag" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
-                                          IsTextSearchEnabled="True"
-                                          ItemsSource="{Binding TagFilters}" SelectedItem="{Binding TagFilter}" AutomationProperties.Name="Tag" />
-                                <TextBlock Text="Collection" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <ComboBox Margin="0,4,0,12" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
-                                          IsTextSearchEnabled="True"
-                                          ItemsSource="{Binding CollectionFilters}" SelectedItem="{Binding CollectionFilter}" AutomationProperties.Name="Collection" />
-                            </StackPanel>
-                            <TextBlock Text="Archive" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
-                                      ItemsSource="{x:Static sections:LibrarySectionViewModel.ArchiveFilters}"
-                                      SelectedItem="{Binding ArchiveFilter}" AutomationProperties.Name="Archive status" />
-                            <!-- U1-4: the security scan of plugin code. -->
-                            <TextBlock Margin="0,12,0,0" Text="Security" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <ComboBox Margin="0,4,0,0" MinWidth="200" HorizontalAlignment="Left" DisplayMemberPath="Name"
-                                      ItemsSource="{x:Static sections:LibrarySectionViewModel.SecurityFilters}"
-                                      SelectedItem="{Binding SecurityFilter}" AutomationProperties.Name="Security"
-                                      ToolTip="The security scan of plugin code. Security warning lists suspicious packages and possible malware." />
-                            <Button Margin="0,12,0,0" HorizontalAlignment="Left" Padding="10,4" Content="Clear filters"
-                                    Command="{Binding ClearFiltersCommand}" />
-                        </StackPanel>
-                    </Border>
-                </Popup>
-            </Grid>
+            </WrapPanel>
 
-
-            <ToggleButton Grid.Column="2" Margin="8,0,0,0" Padding="10,5" VerticalAlignment="Center"
-                          IsChecked="{Binding IsFolderView, Mode=TwoWay}"
-                          ToolTip="Show the AddonPackages folders as a tree" AutomationProperties.Name="Folders">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8B7;" />
-                    <TextBlock Margin="8,0,0,0" Text="Folders" />
-                </StackPanel>
-            </ToggleButton>
-
-            <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center"
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center"
                         Visibility="{Binding IsGridMode, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8B9;" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" ToolTip="Tile size" />
@@ -483,7 +490,7 @@
                         AutomationProperties.Name="Tile size" />
             </StackPanel>
 
-            <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
                 <ToggleButton Padding="8,6" IsChecked="{Binding IsGridMode, Mode=TwoWay}" ToolTip="Grid" AutomationProperties.Name="Grid view">
                     <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xF0E2;" />
                 </ToggleButton>
@@ -492,25 +499,6 @@
                 </ToggleButton>
             </StackPanel>
         </Grid>
-
-        <!-- What the last action staged, with a way to the Pending screen. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
-                        ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
-                </Button>
-                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
-                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
-                        Content="{Binding QuickApply.ButtonText}" Command="{Binding ApplyNowCommand}" ToolTip="{Binding QuickApply.ToolTip}"
-                        Visibility="{Binding QuickApply.HasPending, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                <TextBlock VerticalAlignment="Center" Text="{Binding Notice}" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-            </DockPanel>
-        </Border>
 
         <!-- Redo strips (D11-3): new versions of stripped packages that still have the stripped dependencies. -->
         <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"

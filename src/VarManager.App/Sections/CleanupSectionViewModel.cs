@@ -40,7 +40,6 @@ public sealed class CleanupSectionViewModel : SectionViewModel
     private bool _stale = true;
     private bool _isLoading;
     private bool _isStaging;
-    private string? _notice;
     private int _loadVersion;
 
     /// <param name="source">The current index, your own content and the look verdict with overrides.</param>
@@ -59,8 +58,6 @@ public sealed class CleanupSectionViewModel : SectionViewModel
         StageSelectedCommand = new RelayCommand(() => _ = StageAsync(selectedOnly: true), () => CanStage && CheckedCount > 0);
         StageAllCommand = new RelayCommand(() => _ = StageAsync(selectedOnly: false), () => CanStage && CurrentCount > 0);
         ToggleAllCommand = new RelayCommand(ToggleAll, () => CurrentCount > 0);
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
 
     public IReadOnlyList<CleanupRowViewModel> Unused
@@ -183,26 +180,7 @@ public sealed class CleanupSectionViewModel : SectionViewModel
     /// <summary>Ticks every row of the list shown, or none when all are ticked.</summary>
     public ICommand ToggleAllCommand { get; }
 
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
-
     private bool CanStage => !_isStaging && (_list == CleanupList.Duplicates ? _removeExtras is not null : _disable is not null);
-
-    /// <summary>What the last action staged, shown above the list until dismissed.</summary>
-    protected override void ShowNotice(string text) => Notice = text;
-
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => _notice is not null;
 
     private Func<Task<string>>? _sortLibrary;
     private ICommand? _sortLibraryCommand;

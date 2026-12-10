@@ -140,19 +140,12 @@ public partial class LibraryView : UserControl
     }
 
     /// <summary>
-    /// Ctrl+F focuses search from anywhere in the window while the Library is shown. Space toggles
-    /// favorite and 1–5 set the rating (0 clears it) for the selection, unless the key is meant for
-    /// a text box, list box or button that has focus.
+    /// Space toggles favorite and 1–5 set the rating (0 clears it) for the selection, unless the key is meant for
+    /// a text box, list box or button that has focus. (Ctrl+K and Ctrl+F, which focus search, are the main window's
+    /// since U2-5: Shell/SearchShortcut.cs.)
     /// </summary>
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            SearchBox.Focus();
-            SearchBox.SelectAll();
-            e.Handled = true;
-            return;
-        }
         if (Keyboard.Modifiers != ModifierKeys.None || ViewModel is not { HasMarks: true, Selection.HasSelection: true } vm
             || Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox or ButtonBase)
             return;

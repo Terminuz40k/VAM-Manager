@@ -24,6 +24,7 @@ public sealed class ShellViewModel : ObservableObject
     private bool _isDetailPaneOpen;
     private double _detailPaneWidth;
     private string _statusText;
+    private readonly List<SectionViewModel> _all;
 
     /// <param name="planned">
     /// U1-3: planned features to list greyed out (normally <see cref="PlannedMenu.Items"/>); null
@@ -40,6 +41,7 @@ public sealed class ShellViewModel : ObservableObject
             .ToList();
         if (all.Count == 0)
             throw new ArgumentException("The shell needs at least one section.", nameof(sections));
+        _all = all;
 
         // U1-1: the layout decides where each section sits. Shared screens (and anything a
         // section pins itself) go to the bottom; a section the layout doesn't know joins the
@@ -114,6 +116,7 @@ public sealed class ShellViewModel : ObservableObject
         _statusText = statusText;
 
         ToggleDetailPaneCommand = new RelayCommand(() => IsDetailPaneOpen = !IsDetailPaneOpen);
+        OpenInboxFolderSettingCommand = new RelayCommand(OpenInboxFolderSetting);
         TrackSelection(null, _selectedSection);
         _selectedSection.OnActivated();
     }
@@ -198,6 +201,51 @@ public sealed class ShellViewModel : ObservableObject
         set => SetProperty(ref _statusText, value);
     }
 
+    /// <summary>U2-5: the open screen's notice, as a toast at the bottom right.</summary>
+    public ToastViewModel Toast { get; } = new();
+
+    /// <summary>U2-5: stages .var files dropped onto the window as copies into the inbox; set by the app. Null ignores drops.</summary>
+    public FileDropHandler? FileDrop { get; set; }
+
+    /// <summary>Opens Settings with the Inbox folder field focused (the notice when a drop finds no Inbox folder).</summary>
+    public ICommand OpenInboxFolderSettingCommand { get; }
+
+    /// <summary>
+    /// U2-5: files dropped onto the window. .var files are staged as copies into the inbox (nothing touches the disk
+    /// before Apply) and the Inbox opens with the staged notice and its Apply button; anything else is named as ignored.
+    /// Without an Inbox folder the open screen's notice asks for one, with a button to Settings.
+    /// </summary>
+    public void DropFiles(IReadOnlyList<string> paths)
+    {
+        if (FileDrop is null || paths.Count == 0)
+            return;
+        var result = FileDrop.Drop(paths);
+        if (result.Notice.Length == 0)
+            return;
+        if (result.NeedsInboxFolder)
+        {
+            SelectedSection.ShowNotice(result.Notice,
+                new NoticeAction("Open Settings", OpenInboxFolderSettingCommand, "Open Settings at the Inbox folder"), result.IsError);
+            return;
+        }
+        if (result.Staged > 0 && Find(Sections.InboxSectionViewModel.SectionKey) is { } inbox)
+            SelectedSection = inbox;
+        SelectedSection.ShowNotice(result.Notice, isError: result.IsError);
+    }
+
+    private void OpenInboxFolderSetting()
+    {
+        if (Find(Sections.SettingsSectionViewModel.SectionKey) is not Sections.SettingsSectionViewModel settings)
+            return;
+        // The notice that asked is done with once Settings opens.
+        SelectedSection.DismissNotice();
+        SelectedSection = settings;
+        settings.FocusFolder(FolderField.InboxFolder);
+    }
+
+    private SectionViewModel? Find(string key) =>
+        _all.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
+
     private void OnSectionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         // The sidebar's radio buttons set IsSelected directly; follow them.
@@ -213,6 +261,7 @@ public sealed class ShellViewModel : ObservableObject
         if (current is ISelectionSource source)
             source.SelectionChanged += OnSelectionChanged;
         OnSelectionChanged(current, EventArgs.Empty);
+        Toast.Section = current;
     }
 
     private void OnSelectionChanged(object? sender, EventArgs e)

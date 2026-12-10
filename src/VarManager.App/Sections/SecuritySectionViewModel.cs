@@ -23,7 +23,6 @@ public sealed class SecuritySectionViewModel : SectionViewModel
 
     private readonly Action<IndexRecord> _openInLibrary;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _stageStrip;
-    private string? _notice;
     private bool _isStaging;
     private IReadOnlyList<SecurityRowViewModel> _all = [];
     private IReadOnlyList<SecurityRowViewModel> _rows = [];
@@ -48,8 +47,6 @@ public sealed class SecuritySectionViewModel : SectionViewModel
         _show = ShowOptions[0];
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         StripAllCommand = new RelayCommand(() => _ = StripAsync(Strippable.Select(r => r.Record).ToList()), () => CanStripAll);
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
 
     /// <summary>The listed packages Strip flagged code can work on: installed, with a warning.</summary>
@@ -72,23 +69,6 @@ public sealed class SecuritySectionViewModel : SectionViewModel
 
     /// <summary>U1-5: stages Strip flagged code for every listed installed package with a warning, as one Pending group.</summary>
     public ICommand StripAllCommand { get; }
-
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
-
-    /// <summary>What the last Strip flagged code staged, or why not.</summary>
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => !string.IsNullOrEmpty(_notice);
 
     /// <summary>Stages Strip flagged code for these packages and shows what happened.</summary>
     public async Task StripAsync(IReadOnlyList<IndexRecord> records)

@@ -17,7 +17,6 @@ public sealed class MissingSectionViewModel : SectionViewModel
     private readonly Action<IndexRecord> _openInLibrary;
     private readonly Func<IReadOnlyList<IndexRecord>, Task<string>>? _restore;
     private readonly Func<MissingDependency, Task<string>>? _strip;
-    private string? _notice;
     private bool _isStaging;
     private IReadOnlyList<MissingRowViewModel> _all = [];
     private IReadOnlyList<MissingRowViewModel> _rows = [];
@@ -39,36 +38,15 @@ public sealed class MissingSectionViewModel : SectionViewModel
         _strip = strip;
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         RestoreAllCommand = new RelayCommand(() => _ = RestoreAsync(Restorable(_rows)), () => CanRestoreAll);
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
 
     /// <summary>Restores every shown dependency that the archive holds.</summary>
     public System.Windows.Input.ICommand RestoreAllCommand { get; }
 
-    public System.Windows.Input.ICommand DismissNoticeCommand { get; }
-
-    public System.Windows.Input.ICommand OpenPendingCommand { get; }
-
     public bool CanRestoreAll => _restore is not null && !_isStaging && Restorable(_rows).Count > 0;
 
     /// <summary>"Restore 37 from archive".</summary>
     public string RestoreAllText => $"Restore {Restorable(_rows).Count:N0} from archive";
-
-    /// <summary>What the last restore staged, shown above the list until dismissed.</summary>
-    protected override void ShowNotice(string text) => Notice = text;
-
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => _notice is not null;
 
     /// <summary>Stages archive copies of the given dependencies and shows what happened.</summary>
     public async Task RestoreAsync(IReadOnlyList<IndexRecord> copies)
