@@ -1269,10 +1269,12 @@ As built (D17-2): **Var Management › Package Builder**. Each project is `VarMa
 Before a build, rewrite references in the included JSON following the D17-1 rules: local paths to included files become `SELF:/`, references to other packages become dependencies. Shown as a check list before building. Pure logic, unit-tested. After D17-1.
 
 Acceptance criteria:
-- [ ] Rebuilding the D17-1 sample packages gives the same references as VaM's builder (diff test)
-- [ ] Each dependency shows installed or missing, with its version reference
-- [ ] A reference to a local file that isn't included is a warning naming the file and the scene that uses it, with "Add it" as a fix
-- [ ] Trigger and `hair:`/`clothing:`/`toggle:` references are covered by tests
+- [x] Rebuilding the D17-1 sample packages gives the same references as VaM's builder (diff test)
+- [x] Each dependency shows installed or missing, with its version reference
+- [x] A reference to a local file that isn't included is a warning naming the file and the scene that uses it, with "Add it" as a fix
+- [x] Trigger and `hair:`/`clothing:`/`toggle:` references are covered by tests
+
+As built (D17-3): the rewrite is `Core/Builder/BuildRewriter.cs`, pure logic following SPEC 12 and its decisions for D17-3 (see SPEC 12, "As built (D17-3)"). `Core/Builder/BuildChecker.cs` runs it on a project from disk, using the installed packages from the index. The Package Builder's files card has a second tab, **Check before building**. It holds the two version options (saved with the project; VaM's defaults Latest and Exact), a **Check** button, and two lists. **Dependencies** shows each key as it would be written, with Installed, Missing or Other version and the version reference in words. **References** shows problems first: missing files and paths outside the VaM folder. Warnings follow: a local file left out, named with the files that use it, with **Add it**, which adds it with its companions; and a case or slash mismatch, with **Fix**, which makes the build write the real path without changing the source file. A stored fix shows as fixed, with **Undo fix**. The check runs off the UI thread, and a failure shows as an error notice. A library refresh, including the one after Apply, marks a shown check as out of date. Nothing is written to Custom, Saves or AddonPackages. The diff test matches VaM on all six samples (references, dependency keys and reference issues). It shows that local references become `SELF:/` and that the rewrite is idempotent. The samples' package references are already in their final form, so the Latest, Minimum and Exact transforms are covered by the version-grid unit tests instead. The empty "offer" box that D17-2's Files card always showed (a ContentControl applies its template even when the offer is null) is now hidden when there is no offer. Not done here: the check doesn't yet warn about PC or Questionable licences of dependencies (D17-4, with the build).
 
 #### D17-4 Build, update and clean up
 

@@ -491,6 +491,21 @@ public class ToneSeamCheckTests : IDisposable
         Assert.Contains("with the spread scales capped at 1: passed", run.Log);
     }
 
+    /// <summary>
+    /// T5-5: the capped fallback path with abTransfer separate writes the bytes it wrote before T5-5
+    /// (hash recorded on main before the change).
+    /// </summary>
+    [Fact]
+    public void The_capped_fallback_with_separate_writes_the_previous_bytes()
+    {
+        var body = Build();
+        string[] originals = [Save(Skin(body.Torso, 31, new Lab(60, 15, 20), lSpread: 8), "o_torsoD"), Save(Skin(body.Limbs, 32, new Lab(60, 15, 20), lSpread: 8), "o_limbsD")];
+        string[] news = [Save(Skin(body.Torso, 33, new Lab(64, 10, 14), lSpread: 3), "n_torsoD"), Save(Skin(body.Limbs, 34, new Lab(67, 10, 14), lSpread: 3), "n_limbsD")];
+        var run = RunJob("capped-separate", originals, news, body, ("abTransfer", "separate"));
+        Assert.True(run.Report["seamCheck"]!["fellBack"]!.GetValue<bool>());
+        Assert.Equal("1e36d1e98d62ec5f,af9d0c9c053944b7", ToneMatchTests.Hashes(run.Result));
+    }
+
     [Fact]
     public void A_genitals_tile_without_uv_data_is_reported_not_measured()
     {

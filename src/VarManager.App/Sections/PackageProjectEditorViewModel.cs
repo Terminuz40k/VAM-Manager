@@ -35,6 +35,14 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     /// <summary>Raised by each offer started and each untick of the file an offer is for; a stale offer is dropped.</summary>
     private int _offerGeneration;
     private string? _pendingOffer;
+    private readonly Func<BuildCatalogue>? _catalogue;
+    private CancellationTokenSource? _checkCancel;
+    private bool _isChecking;
+    private bool _hasCheck;
+    private bool _isCheckStale;
+    private string _checkSummary = "";
+    private int _checkRun;
+    private readonly Action<string>? _showError;
 
     /// <summary>How long after the last keystroke a typed field is saved.</summary>
     public static TimeSpan SaveDelay { get; set; } = TimeSpan.FromMilliseconds(600);
@@ -43,14 +51,20 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     /// <param name="save">Saves the project; false when the save failed (the section shows why).</param>
     /// <param name="allProjects">Every project, to warn when another one builds the same package.</param>
     /// <param name="changed">Called at once on every change, before the (delayed) save; the list shows the new name.</param>
+    /// <param name="catalogue">The installed packages, for the reference check (D17-3); none when null.</param>
+    /// <param name="showError">Shows an error notice (the section's toast); the check reports a failure through it.</param>
     public PackageProjectEditorViewModel(
         PackageProject project, string? vamRoot, Func<PackageProject, bool> save,
-        Func<IEnumerable<PackageProject>>? allProjects = null, Action? changed = null)
+        Func<IEnumerable<PackageProject>>? allProjects = null, Action? changed = null, Func<BuildCatalogue>? catalogue = null,
+        Action<string>? showError = null)
     {
         _project = project;
         _save = save;
         _allProjects = allProjects ?? (() => []);
         _changed = changed;
+        _catalogue = catalogue;
+        _showError = showError;
+        CheckCommand = new RelayCommand(() => LastWork = CheckAsync(), () => VamRoot is not null && !_isChecking);
         VamRoot = string.IsNullOrEmpty(vamRoot) || !Directory.Exists(vamRoot) ? null : vamRoot;
         if (VamRoot is not null)
         {
@@ -150,6 +164,227 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
 
     /// <summary>"Last built as version 3" or "Not built yet".</summary>
     public string LastBuildText => _project.LastBuildText;
+
+    // ---- Reference check (D17-3) ----
+
+    public IReadOnlyList<string> ReferenceOptionChoices => ReferenceOptions.All;
+
+    /// <summary>How references to packages without scripts are written: Latest (VaM's default), Minimum or Exact.</summary>
+    public string StandardReferenceOption
+    {
+        get => _project.StandardReferenceOption;
+        set => SetOption(_project.StandardReferenceOption, value, v => _project.StandardReferenceOption = v, nameof(StandardReferenceOption));
+    }
+
+    /// <summary>How references to packages with scripts are written: Exact (VaM's default), Minimum or Latest.</summary>
+    public string ScriptReferenceOption
+    {
+        get => _project.ScriptReferenceOption;
+        set => SetOption(_project.ScriptReferenceOption, value, v => _project.ScriptReferenceOption = v, nameof(ScriptReferenceOption));
+    }
+
+    /// <summary>Runs the check: the references the build would write, the dependencies and the issues.</summary>
+    public ICommand CheckCommand { get; }
+
+    public ObservableCollection<BuildDependencyViewModel> CheckDependencies { get; } = [];
+
+    /// <summary>The issues, problems first; a missing package shows in <see cref="CheckDependencies"/> instead.</summary>
+    public ObservableCollection<BuildIssueViewModel> CheckIssues { get; } = [];
+
+    public bool HasCheckDependencies => CheckDependencies.Count > 0;
+
+    public bool HasCheckIssues => CheckIssues.Count > 0;
+
+    public bool IsChecking
+    {
+        get => _isChecking;
+        private set
+        {
+            if (SetProperty(ref _isChecking, value))
+                RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>A check has run for this project (its results show).</summary>
+    public bool HasCheck
+    {
+        get => _hasCheck;
+        private set => SetProperty(ref _hasCheck, value);
+    }
+
+    /// <summary>The project changed after the check, so its results may be out of date.</summary>
+    public bool IsCheckStale
+    {
+        get => _isCheckStale;
+        private set => SetProperty(ref _isCheckStale, value);
+    }
+
+    /// <summary>"3 dependencies, 1 missing · 2 to look at", or why there is nothing to check.</summary>
+    public string CheckSummary
+    {
+        get => _checkSummary;
+        private set => SetProperty(ref _checkSummary, value);
+    }
+
+    /// <summary>"Add it": puts the file in the project, with its companions (a morph's .vmb, an item's .vaj and .vab), and checks again.</summary>
+    internal void AddIssueFile(BuildIssueViewModel issue)
+    {
+        if (VamRoot is not { } root || issue.Issue.File is not { } file || !issue.CanAdd)
+            return;
+        foreach (var path in BuildChecker.WithCompanions(root, file).Where(p => ProjectFiles.IsAllowed(p) && !IsIncluded(p)))
+            ProjectFiles.Include(_project, path, isFolder: false);
+        Changed();
+        LastWork = CheckAsync();
+    }
+
+    /// <summary>"Fix": the build writes the file's real path for this reference (the source file isn't changed), and checks again.</summary>
+    internal void FixIssue(BuildIssueViewModel issue)
+    {
+        if (issue.Issue.FixPath is not { } path)
+            return;
+        _project.ReferenceFixes[issue.Issue.Reference] = path;
+        Changed();
+        LastWork = CheckAsync();
+    }
+
+    private void SetOption(string current, string value, Action<string> apply, string name)
+    {
+        value = ReferenceOptions.Normalize(value, current);
+        if (value == current)
+            return;
+        apply(value);
+        Changed();
+        OnPropertyChanged(name);
+    }
+
+    /// <summary>"Undo fix": the build writes the reference as the source file has it again, and checks again.</summary>
+    internal void UndoFix(BuildIssueViewModel item)
+    {
+        if (!item.IsFixed || !_project.ReferenceFixes.Remove(item.Issue.Reference))
+            return;
+        Changed();
+        LastWork = CheckAsync();
+    }
+
+    /// <summary>The installed packages changed (a library refresh, which Apply also runs): an earlier check may be out of date.</summary>
+    public void LibraryChanged()
+    {
+        if (_hasCheck)
+            IsCheckStale = true;
+    }
+
+    private async Task CheckAsync()
+    {
+        if (VamRoot is not { } root)
+        {
+            CheckSummary = "Set the VaM folder in Settings to check the package.";
+            return;
+        }
+        // The catalogue first: if it can't be read, the check that may be running keeps going.
+        BuildCatalogue catalogue;
+        try
+        {
+            catalogue = _catalogue?.Invoke() ?? BuildCatalogue.Empty;
+        }
+        catch (InvalidOperationException)
+        {
+            // The index changed while it was read (a refresh is running).
+            CheckSummary = "The library is being refreshed. Check again when it's done.";
+            return;
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+            return;
+        }
+        _checkCancel?.Cancel();
+        var cancel = _checkCancel = new CancellationTokenSource();
+        var run = ++_checkRun;
+        IsChecking = true;
+        CheckSummary = "Checking…";
+        var snapshot = new PackageProject
+        {
+            Creator = _project.Creator,
+            PackageName = _project.PackageName,
+            Folders = [.. _project.Folders],
+            Files = [.. _project.Files],
+            Excluded = [.. _project.Excluded],
+            StandardReferenceOption = _project.StandardReferenceOption,
+            ScriptReferenceOption = _project.ScriptReferenceOption,
+            ReferenceFixes = new Dictionary<string, string>(_project.ReferenceFixes),
+        };
+        try
+        {
+            var check = await Task.Run(() => BuildChecker.Run(snapshot, root, catalogue, cancel.Token), cancel.Token);
+            if (run != _checkRun)
+                return; // a later check replaced this one
+
+            CheckDependencies.Clear();
+            foreach (var dependency in check.Dependencies)
+                CheckDependencies.Add(new BuildDependencyViewModel(dependency));
+            CheckIssues.Clear();
+            foreach (var issue in check.Issues.Where(i => i.Kind != BuildIssueKinds.MissingPackage).OrderBy(i => i.IsBroken ? 0 : 1))
+                CheckIssues.Add(new BuildIssueViewModel(this, issue));
+            // The stored fixes, each shown as fixed with "Undo fix".
+            foreach (var (reference, path) in snapshot.ReferenceFixes.OrderBy(f => f.Key, StringComparer.Ordinal))
+                CheckIssues.Add(BuildIssueViewModel.Fixed(this, reference, path));
+            OnPropertyChanged(nameof(HasCheckDependencies));
+            OnPropertyChanged(nameof(HasCheckIssues));
+            CheckSummary = Summarize(check);
+            IsCheckStale = false;
+            HasCheck = true;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // Replaced by a later check.
+        }
+        catch (Exception ex)
+        {
+            if (run == _checkRun)
+                Fail(ex);
+        }
+        finally
+        {
+            if (run == _checkRun)
+                IsChecking = false;
+        }
+    }
+
+    /// <summary>A check that failed: said in the summary and as an error notice, never lost.</summary>
+    private void Fail(Exception ex)
+    {
+        CheckSummary = "The check couldn't finish.";
+        _showError?.Invoke($"The package check couldn't finish: {ex.Message}");
+    }
+
+    private string Summarize(BuildCheck check)
+    {
+        var dependencies = check.Dependencies.Count;
+        var missing = check.Dependencies.Count(d => d.Status == DependencyStatus.Missing);
+        var other = check.Dependencies.Count(d => d.Status == DependencyStatus.OtherVersion);
+        var parts = new List<string>
+        {
+            dependencies == 0 ? "No dependencies" : dependencies == 1 ? "1 dependency" : $"{dependencies:N0} dependencies",
+        };
+        if (missing > 0)
+            parts[0] += $", {missing:N0} missing";
+        if (other > 0)
+            parts[0] += $", {other:N0} in another version";
+        var broken = CheckIssues.Count(i => i.IsBroken);
+        var warnings = CheckIssues.Count(i => !i.IsBroken && !i.IsFixed);
+        if (broken > 0)
+            parts.Add(broken == 1 ? "1 problem" : $"{broken:N0} problems");
+        if (warnings > 0)
+            parts.Add(warnings == 1 ? "1 warning" : $"{warnings:N0} warnings");
+        if (broken == 0 && warnings == 0)
+            parts.Add("no reference problems");
+        var fixes = CheckIssues.Count(i => i.IsFixed);
+        if (fixes > 0)
+            parts.Add(fixes == 1 ? "1 fixed reference" : $"{fixes:N0} fixed references");
+        var files = check.Files.Count(f => f.Changed);
+        parts.Add(files == 1 ? "1 file gets SELF:/ or version changes" : $"{files:N0} files get SELF:/ or version changes");
+        return string.Join(" · ", parts);
+    }
 
     // ---- File picker ----
 
@@ -408,6 +643,8 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             return;
         apply(value);
         ScheduleSave();
+        if (_hasCheck && (name == nameof(Creator) || name == nameof(PackageName)))
+            IsCheckStale = true; // the package's own references are compared with its name
         OnPropertyChanged(name);
         foreach (var other in alsoChanged)
             OnPropertyChanged(other);
@@ -457,6 +694,8 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             node.RefreshChecked();
         RebuildIncluded();
         LastWork = RecountAsync();
+        if (_hasCheck)
+            IsCheckStale = true;
     }
 
     private void RebuildIncluded()

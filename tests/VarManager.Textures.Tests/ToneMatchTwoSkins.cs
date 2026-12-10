@@ -254,7 +254,7 @@ public class ToneMatchTwoSkins(ITestOutputHelper output) : IClassFixture<Release
     /// at least 8 px × s from a fingernail or toenail texel, and within 2.5 robust sigmas of the
     /// image's median L and chroma over those.
     /// </summary>
-    private static bool[] SkinMask(UvTileMaps maps, float[][] lab)
+    internal static bool[] SkinMask(UvTileMaps maps, float[][] lab)
     {
         int n = maps.Resolution;
         var gutter = new bool[n * n];
@@ -286,7 +286,7 @@ public class ToneMatchTwoSkins(ITestOutputHelper output) : IClassFixture<Release
     }
 
     /// <summary>True where a set texel lies within the (2r+1)² box: a summed-area table.</summary>
-    private static bool[] Near(bool[] set, int n, int r)
+    internal static bool[] Near(bool[] set, int n, int r)
     {
         var sat = new int[(n + 1) * (n + 1)];
         for (var y = 0; y < n; y++)
