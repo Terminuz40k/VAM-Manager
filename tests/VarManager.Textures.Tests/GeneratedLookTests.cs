@@ -128,6 +128,26 @@ public class GeneratedLookTests : IDisposable
     }
 
     [Fact]
+    public void A_look_from_a_partial_conversion_sets_only_the_converted_zone()
+    {
+        // T11-10: a skin with only a face map converts the face tile alone; its look carries that map and nothing else.
+        var face = Path.Combine(_work, "converted_face_D.png");
+        ImageIO.SavePng(JobTests.Gradient(16, 16, 3), face);
+        var job = LookJob.Create(Scene, Creator, "Face Only", [new("faceDiffuse", face)], atom: "Person");
+
+        var staged = _service.Stage(_service.Generate(job, _temp.Path));
+        _queue.Apply(allowWhileVamRunning: false);
+
+        Assert.Equal(3, staged.Staged.Count); // the face map, the job, the preset
+        var preset = Directory.GetFiles(Path.Combine(_vam, "Custom", "Atom", "Person", "Appearance", "VarManager", Creator, "Face Only"), "*.vap").Single();
+        var slots = Textures(File.ReadAllText(preset));
+        Assert.StartsWith($"Custom/Atom/Person/Textures/VarManager/{Creator}/Face Only/faceDiffuse_", (string)slots["faceDiffuseUrl"]);
+        // Every other slot keeps what the base had: nothing of this look's points at another zone.
+        Assert.Equal(["faceDiffuseUrl"], slots.Where(kv => kv.Value is string v && v.Contains("/VarManager/", StringComparison.Ordinal)).Select(kv => kv.Key));
+        Assert.DoesNotContain(staged.Staged, s => s.Contains("torso", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void A_relative_texture_in_the_scene_names_its_package_entry()
     {
         var job = LookJob.Create(Scene, Creator, LookName, [new("faceNormal", Path.Combine(_work, "torso_N.png"))]);

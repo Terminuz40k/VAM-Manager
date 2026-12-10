@@ -17,8 +17,12 @@ namespace VarManager.App.TextureStudio;
 /// <param name="Detail">The full input (tooltip), or null.</param>
 /// <param name="IsMissing">True when the job can't be built without it.</param>
 /// <param name="IsLoose">True for a loose file picked by hand (T9-6).</param>
-public sealed record StudioSourceRow(string Role, string Value, string? Detail = null, bool IsMissing = false, bool IsLoose = false)
+/// <param name="Picker">A choice between several files that fit (T11-10, Convert), shown in place of the value; null otherwise.</param>
+public sealed record StudioSourceRow(string Role, string Value, string? Detail = null, bool IsMissing = false, bool IsLoose = false,
+    StudioSourcePicker? Picker = null)
 {
+    public bool HasPicker => Picker is not null;
+
     /// <summary>A row for one map of a texture set; missing when the set has no readable file for it.</summary>
     public static StudioSourceRow For(string role, TextureSetMap? map, string? whose)
     {

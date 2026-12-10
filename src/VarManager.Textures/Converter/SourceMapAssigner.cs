@@ -19,7 +19,7 @@ public sealed record UnusedFile(string File, string Reason);
 
 public enum AssignmentIssueKind
 {
-    /// <summary>A source map has no diffuse image. Blocks conversion.</summary>
+    /// <summary>No source map has a diffuse image (before T11-10: any map without one). Blocks conversion.</summary>
     MissingDiffuse,
 
     /// <summary>Several files fit one map and type; none was picked. Blocks conversion.</summary>
@@ -36,6 +36,12 @@ public enum AssignmentIssueKind
 
     /// <summary>Something worth a look that changes nothing, for example a layered preset image.</summary>
     Note,
+
+    /// <summary>
+    /// A source map has no diffuse image while others have (T11-10): the tiles that read it aren't
+    /// converted, the rest are. Doesn't block.
+    /// </summary>
+    MapNotConverted,
 }
 
 /// <summary>A problem with an assignment, with the candidate files where there are any.</summary>
@@ -89,7 +95,8 @@ public sealed class SourceMapOptions
 
 /// <summary>
 /// Which image is which source map and map type for a route (T11-5): the result the user confirms
-/// before converting (SPEC 15.6). Every route map needs a diffuse image; the other types are optional.
+/// before converting (SPEC 15.6). A route map without a diffuse image isn't converted (T11-10), but at
+/// least one map needs one; the other types are optional.
 /// </summary>
 public sealed record SourceMapAssignment(
     string RouteId,
@@ -181,13 +188,18 @@ public static class SourceMapAssigner
         var assigned = slots.Values.OfType<AssignedMap>()
             .OrderBy(a => maps.FindIndex(m => string.Equals(m, a.Map, StringComparison.OrdinalIgnoreCase))).ThenBy(a => a.Type).ToList();
 
-        foreach (var map in maps.Where(m => !assigned.Any(a => a.Map == m && a.Type == MapType.Diffuse)))
-            if (!ambiguous.ContainsKey((map, MapType.Diffuse)))
-                issues.Insert(0, new AssignmentIssue(AssignmentIssueKind.MissingDiffuse, map, MapType.Diffuse,
-                    $"No diffuse image for the {map} map.", []));
+        // T11-10: a skin with only some maps (a face only) converts those; only a skin with none is stuck.
+        var withoutDiffuse = maps.Where(m => !assigned.Any(a => a.Map == m && a.Type == MapType.Diffuse) && !ambiguous.ContainsKey((m, MapType.Diffuse))).ToList();
+        if (withoutDiffuse.Count == maps.Count)
+            issues.Insert(0, new AssignmentIssue(AssignmentIssueKind.MissingDiffuse, null, MapType.Diffuse,
+                $"No diffuse image for any map of this route ({string.Join(", ", maps)}).", []));
+        else
+            foreach (var map in withoutDiffuse)
+                issues.Insert(0, new AssignmentIssue(AssignmentIssueKind.MapNotConverted, map, MapType.Diffuse,
+                    $"No {map} image: the {map} map won't be converted.", []));
         foreach (var type in assigned.Select(a => a.Type).Where(t => t != MapType.Diffuse).Distinct().Order())
         {
-            var without = maps.Where(m => !assigned.Any(a => a.Map == m && a.Type == type) && !ambiguous.ContainsKey((m, type))).ToList();
+            var without = maps.Where(m => !assigned.Any(a => a.Map == m && a.Type == type) && !ambiguous.ContainsKey((m, type)) && !withoutDiffuse.Contains(m)).ToList();
             if (without.Count > 0)
                 issues.Add(new AssignmentIssue(AssignmentIssueKind.PartialType, null, type,
                     $"There is a {Lower(type)} image for some maps but not for {string.Join(", ", without)}.", []));

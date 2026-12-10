@@ -17,8 +17,10 @@ public sealed record ConvertRouteItem(string Id, string Name, bool Available, st
 /// <summary>
 /// Convert (SPEC goal 4, section 15): a legacy DAZ skin's maps into VaM's G2F tiles (<c>convert</c>).
 /// The skin is a folder of images; which image is which map comes from the file names (SPEC 15.6,
-/// <see cref="SourceMapAssigner"/>), shown for the user to check before anything runs. Correcting an
-/// assignment by hand and reading a DAZ material preset come later (T11-5 has them in vmtex).
+/// <see cref="SourceMapAssigner"/>), shown for the user to check before anything runs. Where several
+/// images fit one map and type (two make-up variants of the face), the source row is a picker (T11-10):
+/// one of the files, or "Convert all", which converts once per file into output sets of their own.
+/// Reading a DAZ material preset comes later (T11-5 has it in vmtex).
 /// </summary>
 public sealed class ConvertTabViewModel : StudioTabViewModel
 {
@@ -31,6 +33,13 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
     private IReadOnlyList<DazUvSet> _uvSets = [];
     private DazUvSet? _selectedUvSet;
     private int _resolution = 4096;
+
+    /// <summary>
+    /// The user's picks where several files fit (T11-10): <see cref="ChoiceKey"/> → a file's full path, or
+    /// <see cref="ConvertVariants.All"/>. Kept while the app runs, so the same folder (the same
+    /// candidate files) shows the last choice again; a different set of candidates asks again.
+    /// </summary>
+    private readonly Dictionary<string, string> _choices = new(StringComparer.OrdinalIgnoreCase);
 
     public ConvertTabViewModel(TextureStudioSectionViewModel studio, Func<string?, string?>? pickFolder)
         : base(studio, "convert", "Convert")
@@ -195,12 +204,28 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
         var resolution = _resolution;
         var name = OutputName;
         var cache = Studio.Paths.CacheFolder;
+        var choices = new Dictionary<string, string>(_choices, StringComparer.OrdinalIgnoreCase);
         // The folder is read (its images assigned to maps) off the UI thread, with the rest of the build.
-        return (sources, problems) => Build(route, folder, needsUvSet, uvSet, scan, resolution, name, cache, sources, problems);
+        return (sources, problems) => Build(route, folder, needsUvSet, uvSet, scan, resolution, name, cache, choices, Choose, sources, problems);
     }
 
+    /// <summary>The key of a choice: the map, the type and the candidate files, so other files ask again.</summary>
+    internal static string ChoiceKey(string map, MapType type, IEnumerable<string> candidates) =>
+        $"{map}:{SkinMaps.Name(type)}|" + string.Join("|", candidates.Order(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Keeps a pick (a file, or <see cref="ConvertVariants.All"/>) and builds the job again.</summary>
+    private void Choose(string key, string value)
+    {
+        _choices[key] = value;
+        Refresh();
+    }
+
+    /// <summary>A slot several files fit: the assigner's issue, the files, the choice's key and the choice (null: none yet).</summary>
+    private sealed record PickSlot(string Map, MapType Type, IReadOnlyList<string> Files, string Key, string? Choice);
+
     private static JobFile? Build(ConvertRouteItem? route, string sourceFolder, bool needsUvSet, DazUvSet? uvSet, DazLibraryScan? scan,
-        int resolution, string name, string cache, List<StudioSourceRow> sources, List<string> problems)
+        int resolution, string name, string cache, IReadOnlyDictionary<string, string> choices, Action<string, string> choose,
+        List<StudioSourceRow> sources, List<string> problems)
     {
         var table = route is null ? null : RouteRegistry.TilesFor(route.Id);
         if (route is null || table is null)
@@ -220,9 +245,34 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
         }
 
         SourceMapAssignment assignment;
+        var picks = new List<PickSlot>();
         try
         {
             assignment = SourceMapAssigner.AssignFolder(table, sourceFolder);
+            // T11-10: where several files fit, the user's pick goes in as an override; "convert all" stays
+            // ambiguous here and becomes the job's variants below.
+            var overrides = new List<SourceMapOverride>();
+            foreach (var issue in assignment.Issues.Where(i => i.Kind == AssignmentIssueKind.Ambiguous && i.Map is not null && i.Type is not null))
+            {
+                var files = issue.Candidates.Where(File.Exists).ToList();
+                if (files.Count == 0)
+                    continue;
+                var key = ChoiceKey(issue.Map!, issue.Type!.Value, files);
+                var choice = choices.GetValueOrDefault(key);
+                if (choice == ConvertVariants.All && files.Count >= 2)
+                    picks.Add(new PickSlot(issue.Map!, issue.Type.Value, files, key, choice));
+                else if (choice is not null && files.Contains(choice, StringComparer.OrdinalIgnoreCase))
+                {
+                    picks.Add(new PickSlot(issue.Map!, issue.Type.Value, files, key, choice));
+                    overrides.Add(new SourceMapOverride(issue.Map!, issue.Type.Value, choice));
+                }
+                else
+                {
+                    picks.Add(new PickSlot(issue.Map!, issue.Type.Value, files, key, null));
+                }
+            }
+            if (overrides.Count > 0)
+                assignment = SourceMapAssigner.AssignFolder(table, sourceFolder, new SourceMapOptions { Overrides = overrides });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -230,34 +280,71 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
             return null;
         }
 
-        // The assignment for the user to check (SPEC 15.6): map by map, in the route's order.
+        // The assignment for the user to check (SPEC 15.6): map by map, in the route's order; a picker
+        // where several files fit (T11-10).
         var assigned = new List<AssignedMap>();
         foreach (var map in assignment.Maps)
         {
             var forMap = assignment.Assigned.Where(a => string.Equals(a.Map, map, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Type).ToList();
-            if (forMap.All(a => a.Type != MapType.Diffuse))
-                sources.Add(new StudioSourceRow($"{map} diffuse", "No image found", null, IsMissing: true));
-            foreach (var a in forMap)
-                sources.Add(new StudioSourceRow($"{map} {SkinMaps.Name(a.Type)}", Path.GetFileName(a.File), $"{a.File} ({a.Reason})"));
+            foreach (var type in Enum.GetValues<MapType>())
+            {
+                var pick = picks.FirstOrDefault(p => p.Type == type && string.Equals(p.Map, map, StringComparison.OrdinalIgnoreCase));
+                var a = forMap.FirstOrDefault(m => m.Type == type);
+                if (pick is not null)
+                    sources.Add(PickerRow(pick, a, choose));
+                else if (a is not null)
+                    sources.Add(new StudioSourceRow($"{map} {SkinMaps.Name(a.Type)}", Path.GetFileName(a.File), $"{a.File} ({a.Reason})"));
+                else if (type == MapType.Diffuse)
+                    sources.Add(new StudioSourceRow($"{map} diffuse", "No image: not converted"));
+            }
             assigned.AddRange(forMap);
         }
+        var convertAll = picks.Where(p => p.Choice == ConvertVariants.All).ToList();
         foreach (var issue in assignment.Issues)
         {
-            if (issue.Blocking)
+            var pick = issue.Kind == AssignmentIssueKind.Ambiguous
+                ? picks.FirstOrDefault(p => p.Type == issue.Type && string.Equals(p.Map, issue.Map, StringComparison.OrdinalIgnoreCase))
+                : null;
+            if (pick?.Choice == ConvertVariants.All)
+                continue;
+            if (pick is not null)
+                problems.Add(pick.Files.Count > 1
+                    ? $"{pick.Files.Count} files could be the {SkinMaps.Name(pick.Type)} {pick.Map} map: choose one in Sources, or Convert all."
+                    : $"Confirm the {SkinMaps.Name(pick.Type)} {pick.Map} map in Sources: {issue.Message}");
+            else if (issue.Blocking)
                 problems.Add(issue.Message);
             else
                 sources.Add(new StudioSourceRow("Note", issue.Message));
         }
+        // T11-10: a skin with only some maps (a face only) converts the tiles those maps cover.
+        var withDiffuse = assignment.Maps.Where(m => assigned.Any(a => a.Type == MapType.Diffuse && string.Equals(a.Map, m, StringComparison.OrdinalIgnoreCase))
+            || picks.Any(p => p.Type == MapType.Diffuse && p.Choice is not null && string.Equals(p.Map, m, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (withDiffuse.Count > 0 && withDiffuse.Count < assignment.Maps.Count)
+        {
+            var (converted, leftOut) = SkinConverter.TilesFor(table, withDiffuse, ConversionOptions.FigureTiles);
+            if (converted.Count == 0)
+                problems.Add($"No tile can be converted from these images: {string.Join("; ", leftOut)}.");
+            else
+                sources.Add(new StudioSourceRow("Tiles", $"Converts {string.Join(", ", converted.Select(t => t.Name))}; not "
+                    + string.Join(", ", leftOut.Select(t => $"{t.Tile} (no {string.Join(", ", t.MissingMaps)} image)"))));
+        }
+        var plan = ConvertVariants.Plan(convertAll.Select(p => new VariantSlot(p.Map, p.Type, p.Files)).ToList());
+        if (plan.Problem is { } tooMany)
+            problems.Add(tooMany);
+        else if (plan.Variants.Count > 0)
+            sources.Add(new StudioSourceRow("Output sets", plan.Describe(name)));
         if (needsUvSet && uvSet is null)
             problems.Add("Pick the character's UV set the skin was painted on.");
         if (!route.Available || scan is null || problems.Count > 0)
             return null;
 
+        var inputs = assigned.Select(a => (a.Map, a.Type, a.File)).ToList();
+        var variants = ConvertVariants.AddTo(inputs, plan);
         var parameters = new JsonObject
         {
             ["route"] = route.Id,
-            ["maps"] = string.Join(",", assigned.Select(a => a.Map)),
-            ["types"] = string.Join(",", assigned.Select(a => SkinMaps.Name(a.Type))),
+            ["maps"] = string.Join(",", inputs.Select(a => a.Map)),
+            ["types"] = string.Join(",", inputs.Select(a => SkinMaps.Name(a.Type))),
             ["daz"] = new JsonArray([.. scan.Roots.Select(r => (JsonNode)JsonValue.Create(r)!)]),
             ["resolution"] = resolution,
             ["name"] = name,
@@ -265,11 +352,34 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
         };
         if (needsUvSet)
             parameters["uvSet"] = uvSet!.Path;
+        if (variants is not null)
+            parameters["variants"] = variants;
         return new JobFile
         {
             Type = ConvertJob.TypeName,
-            Inputs = assigned.Select(a => a.File).ToList(),
+            Inputs = inputs.Select(a => a.File).ToList(),
             Parameters = parameters,
+        };
+    }
+
+    /// <summary>
+    /// The row of a slot several files fit: a picker of the files (thumbnails) and, for two or more,
+    /// "Convert all"; the last choice for the same files is shown chosen.
+    /// </summary>
+    private static StudioSourceRow PickerRow(PickSlot pick, AssignedMap? assigned, Action<string, string> choose)
+    {
+        var items = pick.Files.Select(f => new StudioPickerItem(f, Path.GetFileName(f), f, f)).ToList();
+        if (pick.Files.Count >= 2)
+            items.Add(new StudioPickerItem(ConvertVariants.All, $"Convert all ({pick.Files.Count})",
+                "Convert once per file: each makes its own set of tiles, named by where the file names differ.", null));
+        var selected = pick.Choice is null ? null : items.FirstOrDefault(i => string.Equals(i.Value, pick.Choice, StringComparison.OrdinalIgnoreCase));
+        var picker = new StudioSourcePicker(items, selected, item => choose(pick.Key, item.Value));
+        var role = $"{pick.Map} {SkinMaps.Name(pick.Type)}";
+        return selected switch
+        {
+            null => new StudioSourceRow(role, $"Choose: {pick.Files.Count} files fit", null, IsMissing: true, Picker: picker),
+            { File: null } => new StudioSourceRow(role, selected.Label, null, Picker: picker),
+            _ => new StudioSourceRow(role, selected.Label, assigned is null ? selected.Value : $"{assigned.File} ({assigned.Reason})", Picker: picker),
         };
     }
 }
