@@ -17,12 +17,16 @@ public sealed class FileDropHandler
     private readonly Func<(string? Folder, string? Problem)> _inbox;
     private readonly Func<bool> _isApplying;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Func<IReadOnlyList<string?>> _copyOnlyFolders;
 
     /// <param name="inbox">The inbox folder from Settings and its problem, if Settings has one; read at each drop.</param>
     /// <param name="isApplying">True while Pending's Apply runs: the queue is then changed on Apply's thread, so a drop waits.</param>
     /// <param name="clock">For the drop's group name; the local time by default.</param>
-    public FileDropHandler(PendingQueue queue, Func<(string? Folder, string? Problem)> inbox, Func<bool>? isApplying = null, Func<DateTimeOffset>? clock = null)
+    /// <param name="copyOnlyFolders">U2-6: AddonPackages and the archive; a Shift+drop copies files from them instead of moving them.</param>
+    public FileDropHandler(PendingQueue queue, Func<(string? Folder, string? Problem)> inbox, Func<bool>? isApplying = null, Func<DateTimeOffset>? clock = null,
+        Func<IReadOnlyList<string?>>? copyOnlyFolders = null)
     {
+        _copyOnlyFolders = copyOnlyFolders ?? (() => []);
         _queue = queue;
         _inbox = inbox;
         _isApplying = isApplying ?? (() => false);
@@ -33,7 +37,8 @@ public sealed class FileDropHandler
 
     public const string NoInboxNotice = "Dropped files are copied into the Inbox folder, and none is set. Choose one in Settings, then drop them again.";
 
-    public FileDropResult Drop(IReadOnlyList<string> paths)
+    /// <param name="move">U2-6: the drop was made with Shift held: the files are moved into the inbox, not copied.</param>
+    public FileDropResult Drop(IReadOnlyList<string> paths, bool move = false)
     {
         if (paths.Count == 0)
             return new FileDropResult("", 0);
@@ -49,7 +54,7 @@ public sealed class FileDropHandler
 
         try
         {
-            var plan = InboxDrop.Plan(paths, folder, _queue);
+            var plan = InboxDrop.Plan(paths, folder, _queue, move, _copyOnlyFolders());
             var staged = InboxDrop.Stage(_queue, plan, _clock());
             return new FileDropResult(InboxDrop.Notice(plan, staged), staged);
         }
