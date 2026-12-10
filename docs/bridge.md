@@ -7,6 +7,7 @@ How the desktop app and the VaM plugin talk. They share one folder, `<VaM>/Saves
 | `index.json` | desktop app | plugin | D13-1 |
 | `queue.json` | plugin | desktop app | D13-2 |
 | `queue-done.json` | desktop app | plugin | D13-2 |
+| `meshdump-<uvset>.json` (optional) | plugin | `vmtex mesh compare` | T2-5 |
 
 All files are UTF-8 JSON with a `schemaVersion` field. A reader that finds a newer `schemaVersion` than it knows should treat the file as unreadable and say so, not guess. The desktop app writes atomically (temp file, then replace) and keeps the previous version as `index.json.bak`.
 
@@ -122,3 +123,34 @@ Every request the desktop app has dealt with, so it is never shown or run again,
 ```
 
 `outcome` is `staged` (in the pending queue; it changes files only when the user applies it), `applied` (user data, changed at once), `dismissed`, or `failed` (with the reason in `message`).
+
+## meshdump-&lt;uvset&gt;.json (plugin → desktop, optional)
+
+Written only when you press **Dump Person mesh (UV check, optional)** in the plugin (Phase 2 T2-5). It holds the selected Person's figure mesh as VaM has it, so `vmtex mesh compare` can check a VaM UV set against its `.dsf`. Nothing else reads it, and nothing needs it: skipping it changes nothing. `<uvset>` is the character's UV set name (`DAZCharacter.UVname`, or its display name when that is empty) with every character other than ASCII letters, digits, `-` and `_` turned into `_`. A new dump of the same UV set replaces the old one.
+
+```json
+{
+  "schemaVersion": 1,
+  "app": "Var Manager plugin",
+  "dumpedAt": "2026-12-10T12:00:00+01:00",
+  "atom": "Person",
+  "character": "Candace",
+  "uvSet": "Base Female",
+  "mesh": "targetMesh",
+  "units": "unity",
+  "baseVertexCount": 3,
+  "uvVertexCount": 4,
+  "positions": [0.01, 1.2, 0.05, ...],
+  "uvs": [0.25, 0.5, ...],
+  "uvBaseVertex": [0, 1, 2, 1]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `mesh` | `targetMesh`: the figure without its grafts (the character's mesh is a merged mesh); `dazMesh`: the character's mesh as it is. |
+| `positions` | x, y, z of every base vertex, unmorphed, in VaM's (Unity's) units and axes, in VaM's vertex order. |
+| `uvs` | u, v of every UV vertex. VaM splits a vertex on a UV seam: the first `baseVertexCount` UV vertices are the base vertices, each one after that is a copy with its own UV. |
+| `uvBaseVertex` | The base vertex of each UV vertex; `-1` where VaM gave none. When it is missing, the first `baseVertexCount` UV vertices are their own base vertex. |
+
+The desktop reader is lenient (BOM, comments, trailing commas, numbers as strings) and refuses a newer `schemaVersion` with a message.

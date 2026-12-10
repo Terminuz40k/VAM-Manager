@@ -1,0 +1,147 @@
+using System.Globalization;
+using System.Text.Json;
+using VarManager.Core.Shared;
+
+namespace VarManager.Textures.Daz;
+
+/// <summary>
+/// A mesh dump the VaM plugin wrote (T2-5, <c>Saves/PluginData/VarManager/meshdump-&lt;uvset&gt;.json</c>,
+/// format in docs/bridge.md and <see cref="MeshDump"/>). Read leniently: the plugin writes it, so a
+/// BOM, comments, trailing commas and numbers written as strings are all accepted.
+/// </summary>
+public sealed class MeshDumpFile
+{
+    private MeshDumpFile(string source)
+    {
+        Source = source;
+    }
+
+    /// <summary>The file it was read from, for messages.</summary>
+    public string Source { get; }
+
+    public int SchemaVersion { get; private set; }
+
+    public string? Atom { get; private set; }
+
+    public string? Character { get; private set; }
+
+    /// <summary>The UV set name VaM gives the character (DAZCharacter.UVname).</summary>
+    public string? UvSet { get; private set; }
+
+    /// <summary>"targetMesh" (the figure alone) or "dazMesh" (the character's mesh as is).</summary>
+    public string? Mesh { get; private set; }
+
+    public string? DumpedAt { get; private set; }
+
+    /// <summary>Base vertex positions in VaM's units and axes, x, y, z interleaved.</summary>
+    public float[] Positions { get; private set; } = [];
+
+    public int BaseVertexCount => Positions.Length / 3;
+
+    /// <summary>U, v per UV vertex, interleaved.</summary>
+    public float[] Uvs { get; private set; } = [];
+
+    public int UvVertexCount => Uvs.Length / 2;
+
+    /// <summary>The base vertex of each UV vertex; -1 where the dump doesn't know.</summary>
+    public int[] UvBaseVertex { get; private set; } = [];
+
+    private static readonly JsonDocumentOptions Options = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
+    };
+
+    public static MeshDumpFile Load(string path) => Parse(File.ReadAllText(path), path);
+
+    /// <summary>Reads a dump from its text; throws <see cref="InvalidDataException"/> naming <paramref name="source"/> when it can't be used.</summary>
+    public static MeshDumpFile Parse(string json, string source)
+    {
+        json = json.TrimStart('﻿');
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json, Options);
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException($"{source}: not a readable mesh dump ({e.Message})", e);
+        }
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"{source}: not a mesh dump (no JSON object).");
+            var dump = new MeshDumpFile(source)
+            {
+                SchemaVersion = Get(root, "schemaVersion") is { } v ? (int)Number(v, source, "schemaVersion") : 0,
+            };
+            if (dump.SchemaVersion < 1)
+                throw new InvalidDataException($"{source}: not a mesh dump (no schemaVersion).");
+            if (dump.SchemaVersion > MeshDump.SchemaVersion)
+                throw new InvalidDataException($"{source}: a mesh dump of schema version {dump.SchemaVersion}; this version reads up to {MeshDump.SchemaVersion}. Update Var Manager.");
+            dump.Atom = Text(root, "atom");
+            dump.Character = Text(root, "character");
+            dump.UvSet = Text(root, "uvSet");
+            dump.Mesh = Text(root, "mesh");
+            dump.DumpedAt = Text(root, "dumpedAt");
+
+            dump.Positions = Floats(root, "positions", source);
+            dump.Uvs = Floats(root, "uvs", source);
+            if (dump.Positions.Length == 0 || dump.Positions.Length % 3 != 0)
+                throw new InvalidDataException($"{source}: \"positions\" must hold x, y, z for every vertex ({dump.Positions.Length} numbers).");
+            if (dump.Uvs.Length % 2 != 0)
+                throw new InvalidDataException($"{source}: \"uvs\" must hold u, v for every UV vertex ({dump.Uvs.Length} numbers).");
+            if (Get(root, "baseVertexCount") is { } count && (int)Number(count, source, "baseVertexCount") != dump.BaseVertexCount)
+                throw new InvalidDataException($"{source}: baseVertexCount says {(int)Number(count, source, "baseVertexCount")}, \"positions\" holds {dump.BaseVertexCount}; the file is cut short or damaged.");
+
+            // Missing or short: the first BaseVertexCount UV vertices are the base vertices themselves.
+            var bases = Get(root, "uvBaseVertex") is { } b ? FloatList(b, source, "uvBaseVertex") : [];
+            dump.UvBaseVertex = new int[dump.UvVertexCount];
+            for (var i = 0; i < dump.UvBaseVertex.Length; i++)
+            {
+                var value = i < bases.Length ? (int)bases[i] : (i < dump.BaseVertexCount ? i : -1);
+                dump.UvBaseVertex[i] = value >= 0 && value < dump.BaseVertexCount ? value : -1;
+            }
+            return dump;
+        }
+    }
+
+    private static JsonElement? Get(JsonElement root, string name)
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind != JsonValueKind.Null)
+                return property.Value;
+        }
+        return null;
+    }
+
+    private static string? Text(JsonElement root, string name) =>
+        Get(root, name) is { } value ? (value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText()) : null;
+
+    private static float[] Floats(JsonElement root, string name, string source) =>
+        Get(root, name) is { } value ? FloatList(value, source, name) : throw new InvalidDataException($"{source}: no \"{name}\" in the mesh dump.");
+
+    private static float[] FloatList(JsonElement array, string source, string name)
+    {
+        if (array.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException($"{source}: \"{name}\" isn't a list.");
+        var result = new float[array.GetArrayLength()];
+        var i = 0;
+        foreach (var item in array.EnumerateArray())
+            result[i++] = (float)Number(item, source, name);
+        return result;
+    }
+
+    /// <summary>A JSON number, or a number written as a string the way VaM's SimpleJSON does.</summary>
+    private static double Number(JsonElement value, string source, string name)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var d) && double.IsFinite(d))
+            return d;
+        if (value.ValueKind == JsonValueKind.String
+            && double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out d) && double.IsFinite(d))
+            return d;
+        throw new InvalidDataException($"{source}: \"{name}\" holds {value.GetRawText()}, not a number.");
+    }
+}

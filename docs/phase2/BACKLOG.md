@@ -132,8 +132,10 @@ Deferred to O7 (T11-8): `genital_mucosa` and the genitals-tile part of `pubic_se
 Plugin action that dumps the live Person's vertices and UVs to the shared folder, and a desktop check that compares it with the .dsf UV set. Only needed if a UV set exists in VaM but not as a .dsf. Low priority.
 
 Acceptance criteria:
-- Comparison reports max UV and position difference
-- Can be skipped without blocking anything
+- [x] Comparison reports max UV and position difference
+- [x] Can be skipped without blocking anything
+
+As built: the plugin's **Dump Person mesh (UV check, optional)** button writes the selected Person's figure mesh (base vertex positions unmorphed, UVs with VaM's seam-split UV vertices, schemaVersion 1) to `Saves/PluginData/VarManager/meshdump-<uvset>.json` (docs/bridge.md; writer in `Shared/MeshDump.cs`). `vmtex mesh compare <dump> --figure <.dsf> --uv <UV set .dsf>` runs a `mesh-compare` job: it finds the unit and axis conversion (and a flipped v) that fits, and reports the max and mean position difference in cm and the max UV difference both ways (VaM to .dsf, and .dsf to VaM, which catches a missing seam), with a MATCH or DIFFERENT line (exit code 3) against limits of 0.01 cm and 0.0001 UV. Nothing reads the dump or the report, so skipping it blocks nothing. **Verify in VaM:** the dump itself (that VaM's figure mesh keeps the .dsf vertex order) is still to be run in VaM by the user.
 
 ## T11 Legacy skin converter
 
