@@ -45,6 +45,8 @@ public sealed class StudioSourcePicker : ObservableObject
 /// <summary>One entry of a <see cref="StudioSourcePicker"/>: a file (with a small thumbnail), or "Convert all".</summary>
 public sealed class StudioPickerItem : ObservableObject
 {
+    private const int MaxThumbnails = 500;
+
     private static readonly ConcurrentDictionary<string, ImageSource?> Thumbnails = new(StringComparer.OrdinalIgnoreCase);
 
     private ImageSource? _thumbnail;
@@ -94,7 +96,12 @@ public sealed class StudioPickerItem : ObservableObject
     {
         var image = await Task.Run(() => Decode(file));
         if (key is not null)
+        {
+            // A small cache: a long session browsing folders never holds more than a few hundred thumbnails.
+            if (Thumbnails.Count >= MaxThumbnails)
+                Thumbnails.Clear();
             Thumbnails[key] = image;
+        }
         _thumbnail = image;
         OnPropertyChanged(nameof(Thumbnail));
     }
@@ -128,7 +135,7 @@ public sealed class StudioPickerItem : ObservableObject
             return image;
         }
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException
-            or InvalidOperationException or FileFormatException or System.Runtime.InteropServices.COMException)
+            or InvalidOperationException or FileFormatException or UriFormatException or System.Runtime.InteropServices.COMException)
         {
             return null;
         }

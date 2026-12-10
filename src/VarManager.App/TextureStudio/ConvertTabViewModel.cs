@@ -328,6 +328,20 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
                 sources.Add(new StudioSourceRow("Tiles", $"Converts {string.Join(", ", converted.Select(t => t.Name))}; not "
                     + string.Join(", ", leftOut.Select(t => $"{t.Tile} (no {string.Join(", ", t.MissingMaps)} image)"))));
         }
+        // Specular, gloss and roughness need an image for every converted map (the job refuses a partial
+        // one): a type some converted map lacks, picked, assigned or "convert all", is left out with a
+        // note, as vmtex convert does, so Run never fails on it.
+        foreach (var scalar in Enum.GetValues<MapType>().Where(SkinMaps.IsScalar))
+        {
+            bool Has(string m) => assigned.Any(a => a.Type == scalar && string.Equals(a.Map, m, StringComparison.OrdinalIgnoreCase))
+                || convertAll.Any(p => p.Type == scalar && string.Equals(p.Map, m, StringComparison.OrdinalIgnoreCase));
+            var lacking = withDiffuse.Where(m => !Has(m)).ToList();
+            if (lacking.Count == 0 || lacking.Count == withDiffuse.Count)
+                continue;
+            assigned.RemoveAll(a => a.Type == scalar);
+            convertAll.RemoveAll(p => p.Type == scalar);
+            sources.Add(new StudioSourceRow("Note", $"No {SkinMaps.Name(scalar)} image for {string.Join(", ", lacking)}, so the {SkinMaps.Name(scalar)} maps are not converted."));
+        }
         var plan = ConvertVariants.Plan(convertAll.Select(p => new VariantSlot(p.Map, p.Type, p.Files)).ToList());
         if (plan.Problem is { } tooMany)
             problems.Add(tooMany);

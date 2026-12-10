@@ -121,6 +121,26 @@ public class ConvertPickerTests : IDisposable
     }
 
     [Fact]
+    public void Convert_all_on_a_specular_map_only_the_face_has_is_left_out_with_a_note_and_runs()
+    {
+        var folder = SyntheticDaz.WriteSkin(_fixture.Combine("skins", "Spec Skin"));
+        File.WriteAllBytes(Path.Combine(folder, "skin_FACE_Pale_S.png"), StudioFixture.Skin(64, 0.3f, 0.3f, 0.3f, 4));
+        File.WriteAllBytes(Path.Combine(folder, "skin_FACE_Tan_S.png"), StudioFixture.Skin(64, 0.5f, 0.5f, 0.5f, 5));
+        var view = Convert(folder);
+        Assert.Equal("face specular", PickerRow(view).Role);
+
+        Pick(view, ConvertVariants.All);
+
+        Assert.True(view.CanBuild, view.ProblemsText);
+        Assert.Contains(view.Sources, s => s.Role == "Note" && s.Value.Contains("the specular maps are not converted", StringComparison.Ordinal));
+        var job = JobFile.Parse(view.JobJson);
+        Assert.False(job.Parameters.ContainsKey("variants"));
+        Assert.DoesNotContain("specular", job.Parameters["types"]!.GetValue<string>());
+        var names = JobRunner.Run(job, _fixture.Data).Files.Select(f => Path.GetFileName(f.Path)).ToList();
+        Assert.Contains(names, n => n.StartsWith("Spec Skin_face_D_", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Coming_back_to_the_folder_shows_the_last_choice_for_the_same_files_only()
     {
         var folder = TwoImagesFor("FACE");

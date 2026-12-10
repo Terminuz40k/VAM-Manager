@@ -63,6 +63,25 @@ public class ConvertVariantsTests : IDisposable
     }
 
     [Fact]
+    public void Numbered_slots_never_pair_by_position_but_combine()
+    {
+        // Neither slot's names differ in a word of their own: both are numbered 1, 2, which says nothing
+        // about which face goes with which torso.
+        var face = new VariantSlot("face", MapType.Diffuse, ["Face.png", "Face_v2.png"]);
+        var torso = new VariantSlot("torso", MapType.Diffuse, ["Torso.png", "Torso_v2.png"]);
+        Assert.Equal(["1", "2"], ConvertVariants.Suffixes(face.Files, out var numbered));
+        Assert.True(numbered);
+        ConvertVariants.Suffixes(["Face_A.png", "Face_B.png"], out var named);
+        Assert.False(named);
+
+        var plan = ConvertVariants.Plan([face, torso]);
+
+        Assert.False(plan.Paired);
+        Assert.Equal(["1_1", "1_2", "2_1", "2_2"], plan.Variants.Select(v => v.Suffix));
+        Assert.DoesNotContain("paired", plan.Describe("look"));
+    }
+
+    [Fact]
     public void Slots_that_dont_pair_make_every_combination_up_to_the_cap()
     {
         var face = new VariantSlot("face", MapType.Diffuse, ["Face_A.png", "Face_B.png"]);
@@ -288,6 +307,20 @@ public class ConvertAllCliTests : IDisposable
         Assert.Equal("torso,limbs,face,face", parameters.GetString("maps", null));
         Assert.Equal(",,Dark,Light", parameters.GetString("variants", null));
         Assert.Equal(0, Main("run", _temp.File("job.json")).Code); // the saved job runs again
+
+        // Convert all on a specular map that only the face has: left out with a note, never a failed run.
+        var spec = _temp.File("spec");
+        Directory.CreateDirectory(spec);
+        foreach (var file in Directory.GetFiles(_temp.File("skin")).Where(f => !f.Contains("Light", StringComparison.Ordinal)))
+            File.Copy(file, Path.Combine(spec, Path.GetFileName(file)));
+        ImageIO.SavePng(SyntheticSkinLibrary.Ramp(64, 0.3f), Path.Combine(spec, "skin_FACE_Pale_S.png"), 16);
+        ImageIO.SavePng(SyntheticSkinLibrary.Ramp(64, 0.6f), Path.Combine(spec, "skin_FACE_Tan_S.png"), 16);
+        var specular = Main("convert", spec, "--route", "v4", "--daz", library.Root, "--out", _temp.File("out-spec"), "--res", "64",
+            "--map", "face:specular=*", "--confirm");
+        Assert.True(specular.Code == 0, specular.Out + specular.Error);
+        Assert.Contains("the specular maps are not converted", specular.Out);
+        Assert.DoesNotContain(Directory.GetFiles(_temp.File("out-spec")), f => Path.GetFileName(f).Contains("_S_", StringComparison.Ordinal));
+        Assert.Contains(Directory.GetFiles(_temp.File("out-spec")), f => Path.GetFileName(f).StartsWith("converted_face_D_", StringComparison.Ordinal));
 
         // A folder with only a face image converts the face alone (T11-10).
         var faceOnly = _temp.File("faceonly");

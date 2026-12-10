@@ -137,7 +137,7 @@ public class SourceMapAssignerTests : IDisposable
     {
         var face = SourceMapAssigner.Assign(Route("v4"), Files("V_Face.jpg"));
         Assert.True(face.Ready, face.Describe());
-        Assert.Equal(["limbs", "torso"], face.Issues.Where(i => i.Kind == AssignmentIssueKind.MapNotConverted).Select(i => i.Map).Order());
+        Assert.Equal(["torso", "limbs"], face.Issues.Where(i => i.Kind == AssignmentIssueKind.MapNotConverted).Select(i => i.Map)); // in route order
 
         var none = SourceMapAssigner.Assign(Route("v4"), Files("V_Face_N.jpg", "readme.jpg"));
         Assert.False(none.Ready);

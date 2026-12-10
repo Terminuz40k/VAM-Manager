@@ -43,10 +43,14 @@ public static class ConvertVariants
     /// When a name has nothing of its own, or two suffixes come out the same, the files are numbered
     /// 1, 2, ... in their order instead.
     /// </summary>
-    public static IReadOnlyList<string> Suffixes(IReadOnlyList<string> files)
+    public static IReadOnlyList<string> Suffixes(IReadOnlyList<string> files) => Suffixes(files, out _);
+
+    /// <summary>The suffixes, with <paramref name="isNumbered"/> true when they are 1, 2, ... rather than taken from the names.</summary>
+    public static IReadOnlyList<string> Suffixes(IReadOnlyList<string> files, out bool isNumbered)
     {
         var names = files.Select(f => Path.GetFileNameWithoutExtension(f) ?? "").ToList();
         var numbered = Enumerable.Range(1, names.Count).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        isNumbered = true;
         if (names.Count < 2)
             return numbered;
 
@@ -58,7 +62,10 @@ public static class ConvertVariants
         while (suffix > 0 && !rest.All(n => Boundary(n, n.Length - suffix)))
             suffix--;
         var parts = rest.Select(n => Clean(n[..(n.Length - suffix)])).ToList();
-        return parts.Any(p => p.Length == 0) || parts.Distinct(StringComparer.OrdinalIgnoreCase).Count() < parts.Count ? numbered : parts;
+        if (parts.Any(p => p.Length == 0) || parts.Distinct(StringComparer.OrdinalIgnoreCase).Count() < parts.Count)
+            return numbered;
+        isNumbered = false;
+        return parts;
     }
 
     /// <summary>
@@ -71,10 +78,12 @@ public static class ConvertVariants
     {
         if (slots.Count == 0)
             return VariantPlan.None;
-        var named = slots.Select(s => (Slot: s, Suffixes: Suffixes(s.Files))).ToList();
+        var named = slots.Select(s => (Slot: s, Suffixes: Suffixes(s.Files, out var numbered), Numbered: numbered)).ToList();
 
+        // Paired only by suffixes taken from the names: numbered files (1, 2) say nothing about which go together.
         var first = named[0].Suffixes.Order(StringComparer.OrdinalIgnoreCase).ToList();
-        var paired = named.Count > 1 && named.All(n => n.Suffixes.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(first, StringComparer.OrdinalIgnoreCase));
+        var paired = named.Count > 1 && named.All(n => !n.Numbered)
+            && named.All(n => n.Suffixes.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(first, StringComparer.OrdinalIgnoreCase));
         if (named.Count == 1 || paired)
         {
             var variants = named[0].Suffixes.Select(suffix => new ConvertVariant(suffix, named.Select(n =>
@@ -91,7 +100,7 @@ public static class ConvertVariants
                 $"Converting all of them makes {total} sets ({string.Join(" × ", named.Select(n => $"{n.Slot.Files.Count} {Lower(n.Slot.Type)} {n.Slot.Map}"))}); "
                 + $"at most {MaxVariants}. Pick one file for some of the maps.");
         IEnumerable<(string Suffix, List<AssignedMap> Picks)> combos = [("", [])];
-        foreach (var (slot, suffixes) in named)
+        foreach (var (slot, suffixes, _) in named)
         {
             combos = combos.SelectMany(c => slot.Files.Select((file, k) =>
                 (c.Suffix.Length == 0 ? suffixes[k] : $"{c.Suffix}_{suffixes[k]}", new List<AssignedMap>([.. c.Picks, Pick(slot, file)])))).ToList();

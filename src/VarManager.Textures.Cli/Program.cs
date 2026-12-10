@@ -410,12 +410,25 @@ public static partial class Program
             else
                 throw new JobException($"vmtex convert: --map {map}:{SkinMaps.Name(all.Type)}={ConvertVariants.All}: no file fits the {SkinMaps.Name(all.Type)} {map} map.");
         }
+        // Specular, gloss and roughness need an image for every converted map: a "convert all" of one of
+        // them where another map has none is left out with a note, like any partial scalar type.
+        var chosenAll = slots.ToList();
+        var diffuseMaps = table.MapNames.Where(m => assignment.FileFor(m, MapType.Diffuse) is not null || chosenAll.Any(s => s.Type == MapType.Diffuse && s.Map == m)).ToList();
+        foreach (var slot in chosenAll.Where(s => SkinMaps.IsScalar(s.Type)))
+        {
+            var lacking = diffuseMaps.Where(m => assignment.FileFor(m, slot.Type) is null && !chosenAll.Any(s => s.Type == slot.Type && s.Map == m)).ToList();
+            if (lacking.Count == 0)
+                continue;
+            Console.WriteLine($"note: --map {slot.Map}:{SkinMaps.Name(slot.Type)}={ConvertVariants.All}: no {SkinMaps.Name(slot.Type)} map for {string.Join(", ", lacking)}, "
+                + $"so the {SkinMaps.Name(slot.Type)} maps are not converted.");
+            slots.Remove(slot);
+        }
         var plan = ConvertVariants.Plan(slots);
         if (plan.Problem is { } problem)
             throw new JobException("vmtex convert: " + problem);
         var allKeys = slots.Select(s => (s.Map, s.Type)).ToHashSet();
         var ready = !assignment.Issues.Any(i => i.Blocking && !(i.Kind == AssignmentIssueKind.Ambiguous && i.Map is not null && i.Type is { } t
-            && slots.Any(s => string.Equals(s.Map, i.Map, StringComparison.OrdinalIgnoreCase) && s.Type == t)));
+            && chosenAll.Any(s => string.Equals(s.Map, i.Map, StringComparison.OrdinalIgnoreCase) && s.Type == t)));
         if (plan.Variants.Count > 0)
             Console.WriteLine(plan.Describe(options.Value("--name") ?? "converted"));
         var inputs = ConvertInputs(table, assignment, allKeys);

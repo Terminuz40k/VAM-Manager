@@ -194,9 +194,8 @@ public static class SourceMapAssigner
             issues.Insert(0, new AssignmentIssue(AssignmentIssueKind.MissingDiffuse, null, MapType.Diffuse,
                 $"No diffuse image for any map of this route ({string.Join(", ", maps)}).", []));
         else
-            foreach (var map in withoutDiffuse)
-                issues.Insert(0, new AssignmentIssue(AssignmentIssueKind.MapNotConverted, map, MapType.Diffuse,
-                    $"No {map} image: the {map} map won't be converted.", []));
+            issues.InsertRange(0, withoutDiffuse.Select(map => new AssignmentIssue(AssignmentIssueKind.MapNotConverted, map, MapType.Diffuse,
+                $"No {map} image: the {map} map won't be converted.", [])));
         foreach (var type in assigned.Select(a => a.Type).Where(t => t != MapType.Diffuse).Distinct().Order())
         {
             var without = maps.Where(m => !assigned.Any(a => a.Map == m && a.Type == type) && !ambiguous.ContainsKey((m, type)) && !withoutDiffuse.Contains(m)).ToList();
