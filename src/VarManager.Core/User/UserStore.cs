@@ -152,6 +152,64 @@ public sealed class HealthCheckData
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
+/// <summary>
+/// Reads <c>healthCheck</c> leniently (D18-5): a value of the wrong type is dropped (the whole object, or
+/// just a bad <c>lastRun</c> or a non-text ignore key) instead of making user.json unreadable.
+/// </summary>
+internal sealed class LenientHealthCheckConverter : JsonConverter<HealthCheckData>
+{
+    public override HealthCheckData? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            return null;
+        var data = new HealthCheckData();
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.NameEquals("lastRun"))
+            {
+                if (property.Value.ValueKind == JsonValueKind.String && property.Value.TryGetDateTimeOffset(out var when))
+                    data.LastRun = when;
+            }
+            else if (property.NameEquals("ignored"))
+            {
+                if (property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var keys = property.Value.EnumerateArray().Where(k => k.ValueKind == JsonValueKind.String).Select(k => k.GetString()!).ToList();
+                    data.Ignored = keys.Count == 0 ? null : keys;
+                }
+            }
+            else
+            {
+                (data.Extra ??= [])[property.Name] = property.Value.Clone();
+            }
+        }
+        return data;
+    }
+
+    public override void Write(Utf8JsonWriter writer, HealthCheckData value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        if (value.LastRun is { } when)
+            writer.WriteString("lastRun", when);
+        if (value.Ignored is { Count: > 0 } ignored)
+        {
+            writer.WritePropertyName("ignored");
+            writer.WriteStartArray();
+            foreach (var key in ignored)
+                writer.WriteStringValue(key);
+            writer.WriteEndArray();
+        }
+        foreach (var (name, element) in value.Extra ?? [])
+        {
+            writer.WritePropertyName(name);
+            element.WriteTo(writer);
+        }
+        writer.WriteEndObject();
+    }
+}
+
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
 public sealed class UserFile : IVersionedData
 {
@@ -192,6 +250,7 @@ public sealed class UserFile : IVersionedData
     /// left out of the file, until the check first runs; older versions keep it as an unknown field.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(LenientHealthCheckConverter))]
     public HealthCheckData? HealthCheck { get; set; }
 
     /// <summary>Fields written by a newer version of the app, kept as they are (forward compatibility).</summary>

@@ -506,6 +506,8 @@ public partial class App : Application
         // The "Can be de-bloated" badge (D14-8): every installed look, checked in the background after
         // start and each Refresh. It doesn't wait for the gate: the cache saves one at a time on its own.
         IReadOnlyDictionary<string, int> bundledOriginals = new Dictionary<string, int>();
+        // The health check (D18-5) says "Not checked yet" for bloat until the first check has finished.
+        var bloatChecked = false;
         CancellationTokenSource? bloatCheck = null;
         async Task CheckBloatAsync()
         {
@@ -525,6 +527,8 @@ public partial class App : Application
             {
                 return;
             }
+            if (!cancel.IsCancellationRequested)
+                bloatChecked = true;
             if (cancel.IsCancellationRequested || (counts.Count == bundledOriginals.Count && counts.All(c => bundledOriginals.TryGetValue(c.Key, out var n) && n == c.Value)))
                 return;
             bundledOriginals = counts;
@@ -649,40 +653,18 @@ public partial class App : Application
 
         // Health check (D18-5): what the other screens find, in one list. Each Fix is the owning
         // feature's own staging (the same functions those screens call); nothing is planned here.
-        async Task<string> StageHealthFixAsync(IReadOnlyList<Core.Health.HealthProblem> problems)
+        var healthFixes = new Core.Health.HealthFixActions
         {
-            var notices = new List<string>();
-            foreach (var kind in problems.GroupBy(p => p.FixKind))
-            {
-                var targets = kind.SelectMany(p => p.FixTargets).DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
-                switch (kind.Key)
-                {
-                    case Core.Health.HealthFixKinds.Restore:
-                        notices.Add(await StageRestoreAsync(targets));
-                        break;
-                    case Core.Health.HealthFixKinds.StripDependency:
-                        foreach (var missing in kind.Select(p => p.Subject).OfType<MissingDependency>())
-                            notices.Add(await StageBulkStripAsync(missing));
-                        break;
-                    case Core.Health.HealthFixKinds.MoveToBeDeleted:
-                        notices.Add(await StageDeleteAsync(targets));
-                        break;
-                    case Core.Health.HealthFixKinds.RemoveDuplicates:
-                        notices.Add(await StageRemoveDuplicatesAsync(kind.Select(p => p.Subject).OfType<DuplicateGroup>().ToList()));
-                        break;
-                    case Core.Health.HealthFixKinds.Disable:
-                        notices.Add(await StageDisableGroupAsync(targets, CleanupSectionViewModel.OldVersionsGroup));
-                        break;
-                    case Core.Health.HealthFixKinds.StripCode:
-                        notices.Add(await StageCodeStripAsync(targets));
-                        break;
-                    case Core.Health.HealthFixKinds.Debloat:
-                        notices.Add(await StageDebloatAsync(targets));
-                        break;
-                }
-            }
-            return string.Join(" · ", notices.Where(n => !string.IsNullOrWhiteSpace(n)));
-        }
+            Current = () => library.Current,
+            IsQueued = path => queue.Entries.Any(e => e.Steps.Any(step => string.Equals(Path.GetFullPath(step.Source), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))),
+            Restore = StageRestoreAsync,
+            StripDependency = StageBulkStripAsync,
+            MoveToBeDeleted = StageDeleteAsync,
+            RemoveDuplicates = StageRemoveDuplicatesAsync,
+            Disable = records => StageDisableGroupAsync(records, CleanupSectionViewModel.OldVersionsGroup),
+            StripCode = StageCodeStripAsync,
+            Debloat = StageDebloatAsync,
+        };
         var healthSection = new HealthCheckSectionViewModel(
             async (progress, cancel) =>
             {
@@ -703,14 +685,14 @@ public partial class App : Application
                     Trace.WriteLine("Health check: the morph check failed: " + ex.Message);
                 }
                 progress.Report("Gathering problems…");
-                var bundled = bundledOriginals;
+                var bundled = bloatChecked ? bundledOriginals : null;
                 var ignored = user.HealthIgnored();
                 return await Task.Run(() => Core.Health.HealthCheck.Gather(new Core.Health.HealthInputs
                 {
                     Index = index,
                     Own = own,
                     IsLook = IsLook,
-                    BundledOriginals = record => bundled.TryGetValue(record.Path, out var count) ? count : 0,
+                    BundledOriginals = bundled is null ? null : record => bundled.TryGetValue(record.Path, out var count) ? count : 0,
                     BundleAccepted = record => user.BundleAccepted(record.PackageId),
                     Note = record => user.Note(record.PackageId, record.Version),
                     Morphs = morphs,
@@ -719,7 +701,9 @@ public partial class App : Application
             },
             user,
             librarySection.Open,
-            StageHealthFixAsync);
+            problems => Core.Health.HealthFixer.StageAsync(problems, healthFixes));
+        // Notes, look choices and the de-bloat badge choice change what the list would show.
+        user.Changed += (_, _) => Dispatcher.BeginInvoke(healthSection.Invalidate);
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(

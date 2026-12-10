@@ -22,7 +22,9 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
     private readonly Func<IProgress<string>, CancellationToken, Task<HealthReport>> _run;
     private readonly UserStore _user;
     private readonly Action<IndexRecord> _openInLibrary;
-    private readonly Func<IReadOnlyList<HealthProblem>, Task<string>>? _fix;
+    private readonly Func<IReadOnlyList<HealthProblem>, Task<HealthFixResult>>? _fix;
+    /// <summary>Raised by every library change; a run that started before one finishes out of date.</summary>
+    private int _generation;
     private readonly HashSet<string> _staged = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _collapsed = new(StringComparer.Ordinal);
     private HealthReport? _report;
@@ -40,12 +42,12 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
     /// <param name="run">Runs the check off the UI thread (the morph check reports progress); cancellable.</param>
     /// <param name="user">user.json: the ignore list and the date of the last run.</param>
     /// <param name="openInLibrary">Shows a package in the Library; the section switches there first.</param>
-    /// <param name="fix">Stages the fixes of these problems through their own features and says what happened; null hides Fix.</param>
+    /// <param name="fix">Stages the fixes of these problems through their own features; says what happened and which were staged. Null hides Fix.</param>
     public HealthCheckSectionViewModel(
         Func<IProgress<string>, CancellationToken, Task<HealthReport>> run,
         UserStore user,
         Action<IndexRecord> openInLibrary,
-        Func<IReadOnlyList<HealthProblem>, Task<string>>? fix = null)
+        Func<IReadOnlyList<HealthProblem>, Task<HealthFixResult>>? fix = null)
         : base(SectionKey, "Health check", "")
     {
         _run = run;
@@ -112,21 +114,28 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
             {
                 r.Total == 0 ? "No problems found" : $"{Plural(r.Total, "problem", "problems")} in {Plural(r.GroupsWithProblems, "group", "groups")}",
             };
-            if (_fix is not null && r.Fixable > 0)
-                parts.Add($"{r.Fixable:N0} can be fixed here");
+            var fixable = r.Groups.Sum(g => g.Shown.Count(p => p.CanFix && !_staged.Contains(p.Key)));
+            if (_fix is not null && fixable > 0)
+                parts.Add($"{fixable:N0} can be fixed here");
             if (r.IgnoredTotal > 0)
                 parts.Add($"{r.IgnoredTotal:N0} ignored");
-            if (r.Groups.Any(g => !g.WasChecked))
+            if (r.Groups.Any(g => !g.WasChecked && g.Type is HealthProblemTypes.DuplicateMorph or HealthProblemTypes.PreloadMorphs))
                 parts.Add("morphs not checked");
+            if (r.Group(HealthProblemTypes.Bloat) is { WasChecked: false })
+                parts.Add("de-bloat check not finished yet");
             return string.Join(" · ", parts);
         }
     }
 
-    /// <summary>The index changed since the run: the list may be out of date.</summary>
+    /// <summary>The index changed since the run: the list may be out of date, and Fix waits for a new run.</summary>
     public bool IsStale
     {
         get => _isStale;
-        private set => SetProperty(ref _isStale, value);
+        private set
+        {
+            if (SetProperty(ref _isStale, value))
+                Rebuild();
+        }
     }
 
     /// <summary>Lists ignored problems too, each with Stop ignoring.</summary>
@@ -186,6 +195,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
     /// <summary>The library changed (a Refresh or an Apply): the list is marked out of date until run again.</summary>
     public void Invalidate()
     {
+        _generation++;
         if (_report is not null)
             IsStale = true;
     }
@@ -196,6 +206,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         var cancel = _cancel = new CancellationTokenSource();
         _wasCancelled = false;
         _error = null;
+        var generation = _generation;
         IsRunning = true;
         ProgressText = "Gathering problems…";
         var progress = new Progress<string>(text =>
@@ -217,7 +228,9 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
                 // The date of the run stays unsaved; the list itself is still shown.
             }
             _staged.Clear();
-            IsStale = false;
+            // A Refresh or Apply while it ran: the list may already be out of date.
+            _isStale = generation != _generation;
+            OnPropertyChanged(nameof(IsStale));
             SetReport(report);
         }
         catch (Exception ex)
@@ -289,16 +302,21 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
     public async Task FixAsync(IReadOnlyList<HealthProblem> problems)
     {
         var todo = problems.Where(p => p.CanFix && !_staged.Contains(p.Key)).ToList();
-        if (_fix is null || _isStaging || todo.Count == 0)
+        if (_fix is null || _isStaging || _isStale || todo.Count == 0)
             return;
         _isStaging = true;
         RelayCommand.RaiseCanExecuteChanged();
         try
         {
-            Notice = await _fix(todo);
-            foreach (var problem in todo)
-                _staged.Add(problem.Key);
+            var result = await _fix(todo);
+            Notice = result.Notice;
+            foreach (var key in result.StagedKeys)
+                _staged.Add(key);
             Rebuild();
+        }
+        catch (Exception ex)
+        {
+            Notice = $"The fix couldn't be staged: {ex.Message}";
         }
         finally
         {
@@ -309,7 +327,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
 
     internal bool IsStaged(HealthProblem problem) => _staged.Contains(problem.Key);
 
-    internal bool CanStage => _fix is not null && !_isStaging;
+    internal bool CanStage => _fix is not null && !_isStaging && !_isStale;
 
     internal bool IsCollapsed(string type) => _collapsed.Contains(type);
 
@@ -359,7 +377,7 @@ public sealed class HealthGroupViewModel : ObservableObject
         get
         {
             if (!Group.WasChecked)
-                return "Not checked";
+                return Group.Type == HealthProblemTypes.Bloat ? "Not checked yet" : "Not checked";
             if (Group.Count == 0)
                 return Group.IgnoredCount > 0 ? $"None · {Group.IgnoredCount:N0} ignored" : "None";
             var text = Group.TotalSize is { } size and > 0 ? $"{Group.Count:N0} · {Formatting.Bytes(size)}" : $"{Group.Count:N0}";

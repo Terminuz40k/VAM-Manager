@@ -171,7 +171,7 @@ public sealed class HealthGroup
 
     public string Description => HealthProblemTypes.Description(Type);
 
-    /// <summary>False when the source wasn't checked this run (the morph check was cancelled or failed).</summary>
+    /// <summary>False when the source wasn't checked this run (the morph check was cancelled or failed, the bloat check hasn't finished).</summary>
     public bool WasChecked { get; }
 
     /// <summary>Every problem, ignored ones included.</summary>
@@ -235,7 +235,7 @@ public sealed class HealthInputs
     /// <summary>Looks by the heuristic with your overrides (D6-1).</summary>
     public Func<IndexRecord, bool> IsLook { get; init; } = _ => false;
 
-    /// <summary>Bundled items with an identical original installed, per look (D14-8); 0 when not checked.</summary>
+    /// <summary>Bundled items with an identical original installed, per look (D14-8); null while that check hasn't finished.</summary>
     public Func<IndexRecord, int>? BundledOriginals { get; init; }
 
     /// <summary>Looks whose de-bloat badge you switched off (D14-8, user.json).</summary>
@@ -274,7 +274,7 @@ public static class HealthCheck
             new(HealthProblemTypes.Duplicate, Duplicates(cleanup)),
             new(HealthProblemTypes.OldVersion, OldVersions(cleanup)),
             new(HealthProblemTypes.Security, Security(index)),
-            new(HealthProblemTypes.Bloat, Bloat(index, inputs)),
+            new(HealthProblemTypes.Bloat, Bloat(index, inputs), inputs.BundledOriginals is not null),
             new(HealthProblemTypes.DuplicateMorph, inputs.Morphs is { } m ? DuplicateMorphs(m) : [], inputs.Morphs is not null),
             new(HealthProblemTypes.PreloadMorphs, inputs.Morphs is { } p ? Preload(p) : [], inputs.Morphs is not null),
             new(HealthProblemTypes.Note, Notes(index, inputs.Note)),
@@ -325,7 +325,8 @@ public static class HealthCheck
             .Where(r => r.Unreadable && r.Location is PackageLocation.AddonPackages or PackageLocation.Archive or PackageLocation.Keep)
             .OrderBy(r => r.Location)
             .ThenBy(Name, StringComparer.OrdinalIgnoreCase)
-            .Select(r => new HealthProblem(HealthProblemTypes.Unreadable, Name(r), Name(r),
+            // The location is part of the key: ignoring a broken file in the archive doesn't hide a broken copy installed later.
+            .Select(r => new HealthProblem(HealthProblemTypes.Unreadable, $"{LocationName(r.Location)}/{Name(r)}", Name(r),
                 $"{LocationName(r.Location)} · {(string.IsNullOrWhiteSpace(r.Reason) ? "It couldn't be read." : r.Reason)}")
             {
                 Size = r.Size,

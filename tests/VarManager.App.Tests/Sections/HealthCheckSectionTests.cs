@@ -44,6 +44,7 @@ public sealed class HealthCheckSectionTests : IDisposable
             return Task.Run(() => HealthCheck.Gather(new HealthInputs
             {
                 Index = index,
+                BundledOriginals = _ => 0,
                 Note = r => r.PackageId == "Kestrel.Hana" ? "Try with the other hair" : null,
                 Ignored = _user.HealthIgnored(),
             }, RanAt), cancel);
@@ -84,7 +85,7 @@ public sealed class HealthCheckSectionTests : IDisposable
         var vm = new HealthCheckSectionViewModel(Runner(await Library()), _user, _ => { }, problems =>
         {
             staged.Add(problems);
-            return Task.FromResult($"Staged {problems.Count}");
+            return Task.FromResult(new HealthFixResult($"Staged {problems.Count}", problems.Select(p => p.Key).ToList()));
         });
         await vm.RunAsync();
         Assert.Equal("4 problems in 3 groups · 3 can be fixed here · morphs not checked", vm.Summary);
@@ -104,6 +105,8 @@ public sealed class HealthCheckSectionTests : IDisposable
         var after = Group(vm, HealthProblemTypes.OldVersion);
         Assert.Equal("Staged", after.Rows.Single(r => r.Problem.Key == sent.Key).FixText);
         Assert.False(after.HasFixAll);
+        // Lines already staged aren't counted as "can be fixed here".
+        Assert.Equal("4 problems in 3 groups · 2 can be fixed here · morphs not checked", vm.Summary);
 
         // Fix all only sends what isn't staged yet.
         await vm.FixAsync(after.Rows.Select(r => r.Problem).ToList());
@@ -209,5 +212,88 @@ public sealed class HealthCheckSectionTests : IDisposable
         Assert.Equal("Check cancelled. Run it again to finish it.", vm.Summary);
         Assert.True(vm.RunCommand.CanExecute(null));
         Assert.Null(_user.HealthLastRun());
+    }
+
+    [Fact]
+    public async Task While_the_list_is_out_of_date_Fix_and_Fix_all_wait_for_a_new_run()
+    {
+        var calls = 0;
+        var vm = new HealthCheckSectionViewModel(Runner(await Library()), _user, _ => { }, problems =>
+        {
+            calls++;
+            return Task.FromResult(new HealthFixResult("Staged", problems.Select(p => p.Key).ToList()));
+        });
+        await vm.RunAsync();
+
+        vm.Invalidate();
+
+        var old = Group(vm, HealthProblemTypes.OldVersion);
+        Assert.False(old.Rows[0].FixCommand.CanExecute(null));
+        Assert.False(old.FixAllCommand.CanExecute(null));
+        await vm.FixAsync(old.Rows.Select(r => r.Problem).ToList());
+        Assert.Equal(0, calls);
+
+        await vm.RunAsync();
+        Assert.True(Group(vm, HealthProblemTypes.OldVersion).Rows[0].FixCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_library_change_while_the_check_runs_leaves_the_result_out_of_date()
+    {
+        var index = await Library();
+        var gate = new TaskCompletionSource();
+        var vm = new HealthCheckSectionViewModel(async (progress, cancel) =>
+        {
+            await gate.Task;
+            return HealthCheck.Gather(new HealthInputs { Index = index }, RanAt);
+        }, _user, _ => { });
+
+        var run = vm.RunAsync();
+        vm.Invalidate();
+        gate.SetResult();
+        await run;
+
+        Assert.True(vm.ShowResults);
+        Assert.True(vm.IsStale);
+    }
+
+    [Fact]
+    public async Task A_fix_the_feature_refused_is_not_marked_staged()
+    {
+        var vm = new HealthCheckSectionViewModel(Runner(await Library()), _user, _ => { },
+            _ => Task.FromResult(new HealthFixResult("Choose an archive folder in Settings first.", [])));
+        await vm.RunAsync();
+        var row = Group(vm, HealthProblemTypes.OldVersion).Rows[0];
+
+        await vm.FixAsync([row.Problem]);
+
+        Assert.Equal("Choose an archive folder in Settings first.", vm.Notice);
+        Assert.Equal("Archive", Group(vm, HealthProblemTypes.OldVersion).Rows[0].FixText);
+        Assert.Contains("3 can be fixed here", vm.Summary);
+    }
+
+    [Fact]
+    public async Task A_fix_that_throws_is_shown_as_a_notice()
+    {
+        var vm = new HealthCheckSectionViewModel(Runner(await Library()), _user, _ => { },
+            _ => throw new IOException("the disk is full"));
+        await vm.RunAsync();
+
+        await vm.FixAsync([Group(vm, HealthProblemTypes.OldVersion).Rows[0].Problem]);
+
+        Assert.Equal("The fix couldn't be staged: the disk is full", vm.Notice);
+        Assert.True(Group(vm, HealthProblemTypes.OldVersion).Rows[0].FixCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Before_the_bloat_check_has_finished_its_group_says_not_checked_yet()
+    {
+        var index = await Library();
+        var vm = new HealthCheckSectionViewModel((_, _) => Task.FromResult(HealthCheck.Gather(new HealthInputs { Index = index }, RanAt)), _user, _ => { });
+
+        await vm.RunAsync();
+
+        Assert.Equal("Not checked yet", Group(vm, HealthProblemTypes.Bloat).CountText);
+        Assert.Contains("de-bloat check not finished yet", vm.Summary);
     }
 }

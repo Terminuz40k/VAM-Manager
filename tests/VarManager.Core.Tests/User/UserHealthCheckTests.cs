@@ -102,4 +102,25 @@ public class UserHealthCheckTests : IDisposable
         Assert.Equal("""{"level":2}""", saved["healthCheck"]!["futureSetting"]!.ToJsonString());
         Assert.Equal(DataFileLoadStatus.Loaded, new UserStore(DataFolder).Load().Status);
     }
+
+    [Theory]
+    [InlineData("""{ "lastRun": "garbage", "ignored": [ "note|A.B" ] }""", 1)]
+    [InlineData("\"x\"", 0)]
+    [InlineData("""{ "ignored": [ 1, null, { "k": 2 }, "note|A.B" ] }""", 1)]
+    [InlineData("""{ "ignored": "note|A.B" }""", 0)]
+    [InlineData("null", 0)]
+    public void A_bad_value_in_the_health_check_is_dropped_and_everything_else_loads(string health, int ignored)
+    {
+        Directory.CreateDirectory(DataFolder);
+        File.WriteAllText(FilePath, $$"""{ "schemaVersion": 1, "packages": { "Kestrel.Hana": { "favorite": true, "tags": [ "keep" ] } }, "healthCheck": {{health}} }""");
+
+        var store = new UserStore(DataFolder);
+
+        Assert.Equal(DataFileLoadStatus.Loaded, store.Load().Status);
+        Assert.True(store.IsFavorite("Kestrel.Hana"));
+        Assert.Equal(["keep"], store.Tags("Kestrel.Hana"));
+        Assert.Equal(ignored, store.HealthIgnored().Count);
+        Assert.Null(store.HealthLastRun());
+        Assert.Equal([UserStore.FileName], Directory.GetFiles(DataFolder).Select(Path.GetFileName));
+    }
 }

@@ -102,6 +102,7 @@ public class HealthCheckTests : IDisposable
         var unreadable = Single(report, HealthProblemTypes.Unreadable);
         Assert.Equal("Broken.Zip.1", unreadable.Title);
         Assert.Equal(HealthFixKinds.MoveToBeDeleted, unreadable.FixKind);
+        Assert.Equal("unreadable|AddonPackages/Broken.Zip.1", unreadable.Key);
         Assert.True(unreadable.Size > 0);
 
         var duplicate = Single(report, HealthProblemTypes.Duplicate);
@@ -186,6 +187,8 @@ public class HealthCheckTests : IDisposable
         Assert.False(report.Group(HealthProblemTypes.PreloadMorphs)!.WasChecked);
         Assert.True(report.Group(HealthProblemTypes.OldVersion)!.WasChecked);
         Assert.Empty(report.Group(HealthProblemTypes.DuplicateMorph)!.All);
+        // Before the D14-8 background check has finished, bloat isn't "none" but not checked yet.
+        Assert.False(report.Group(HealthProblemTypes.Bloat)!.WasChecked);
     }
 
     [Fact]
@@ -237,6 +240,55 @@ public class HealthCheckTests : IDisposable
         var problem = Single(Gather(index), HealthProblemTypes.MissingDependency);
 
         Assert.Equal("Moss.Gone.3", problem.Title);
+        Assert.False(problem.CanFix);
+    }
+
+    private static IndexRecord Record(string fullName, PackageLocation location = PackageLocation.AddonPackages, bool unreadable = false,
+        Core.Security.SecurityReport? security = null)
+    {
+        var parts = fullName.Split('.');
+        var folder = location switch
+        {
+            PackageLocation.Archive => @"D:\Archive",
+            PackageLocation.Keep => @"D:\Keep",
+            _ => @"C:\VaM\AddonPackages",
+        };
+        return new IndexRecord
+        {
+            Path = Path.Combine(folder, fullName + ".var"), Location = location, FullName = fullName,
+            Creator = parts[0], Package = parts[1], Version = int.Parse(parts[2]), Size = 10, Unreadable = unreadable, Security = security,
+        };
+    }
+
+    [Fact]
+    public void Unreadable_packages_in_the_archive_or_Keep_are_listed_without_a_fix()
+    {
+        var index = new PackageIndex([Record("Broken.Old.1", PackageLocation.Archive, unreadable: true), Record("Broken.Kept.1", PackageLocation.Keep, unreadable: true)]);
+
+        var problems = Gather(index).Group(HealthProblemTypes.Unreadable)!.Shown;
+
+        Assert.Equal(["unreadable|Archive/Broken.Old.1", "unreadable|Keep folder/Broken.Kept.1"], problems.Select(p => p.Key));
+        Assert.All(problems, p => Assert.False(p.CanFix));
+    }
+
+    [Fact]
+    public void Security_lists_installed_packages_only_and_offers_no_strip_for_an_unreadable_one()
+    {
+        var flagged = new Core.Security.SecurityReport
+        {
+            Verdict = Core.Security.SecurityVerdict.Suspicious,
+            Flags = [new Core.Security.SecurityFlag("Custom/Scripts/P.cs", 3, "open-url", "opens a web address", Core.Security.SecurityVerdict.Suspicious)],
+        };
+        var index = new PackageIndex(
+        [
+            Record("Synth.Archived.1", PackageLocation.Archive, security: flagged),
+            Record("Synth.Kept.1", PackageLocation.Keep, security: flagged),
+            Record("Synth.Broken.1", unreadable: true, security: flagged),
+        ]);
+
+        var problem = Single(Gather(index), HealthProblemTypes.Security);
+
+        Assert.Equal("Synth.Broken.1", problem.Title);
         Assert.False(problem.CanFix);
     }
 }

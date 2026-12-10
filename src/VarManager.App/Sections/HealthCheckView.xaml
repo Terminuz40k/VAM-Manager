@@ -54,7 +54,7 @@
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding IsStale, Converter={StaticResource BoolToVisibility}}">
             <TextBlock TextWrapping="Wrap" Style="{StaticResource WarningText}"
-                       Text="Your library changed since this run (a Refresh or an Apply). Run again to bring the list up to date." />
+                       Text="Your library changed since this run (a Refresh, an Apply or a change to your notes or look choices). Fix waits until you run the check again." />
         </Border>
 
         <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
@@ -88,13 +88,11 @@
                 <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" AutomationProperties.Name="Problems by type">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type sections:HealthGroupViewModel}">
-                            <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="6"
-                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                                <Expander IsExpanded="{Binding IsExpanded}" IsEnabled="{Binding HasRows}" HorizontalContentAlignment="Stretch"
-                                          AutomationProperties.Name="{Binding Title}">
+                            <!-- The Fluent Expander draws its own card; no extra frame around it. -->
+                            <Expander Margin="0,0,0,8" IsExpanded="{Binding IsExpanded}" IsEnabled="{Binding HasRows}" HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Title}">
                                     <Expander.Header>
-                                        <DockPanel LastChildFill="True">
+                                        <DockPanel LastChildFill="True" Margin="0,0,8,0">
                                             <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" VerticalAlignment="Center"
                                                     Content="{Binding FixAllText}" Command="{Binding FixAllCommand}"
                                                     Visibility="{Binding HasFixAll, Converter={StaticResource BoolToVisibility}}"
@@ -162,8 +160,7 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                </Expander>
-                            </Border>
+                            </Expander>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
