@@ -63,6 +63,20 @@ public sealed class JobContext
         _progress?.Report(new JobProgress(step, fraction));
     }
 
+    /// <summary>
+    /// A context for one step of a combined job (T9-5 <c>body-swap</c>): another job type's handler
+    /// run on <paramref name="job"/>'s parameters and <paramref name="inputs"/>, writing through this
+    /// run's output writer (so a run that stops removes the step's files too), with the same seed,
+    /// cancellation and progress, its steps named "<paramref name="step"/>: …".
+    /// </summary>
+    internal JobContext ForStep(JobFile job, IReadOnlyList<JobInput> inputs, string step) =>
+        new(job, inputs, Output, BaseFolder, _progress is null ? null : new StepProgress(step, _progress), Cancellation);
+
+    private sealed class StepProgress(string step, IProgress<JobProgress> inner) : IProgress<JobProgress>
+    {
+        public void Report(JobProgress value) => inner.Report(value with { Step = $"{step}: {value.Step}" });
+    }
+
     /// <summary>The folder relative paths in the job are resolved against (the job file's folder).</summary>
     public string BaseFolder { get; }
 
@@ -151,7 +165,7 @@ public sealed class JobParameters
         return node is JsonValue value && value.TryGetValue<string>(out var s) ? s : node.ToJsonString();
     }
 
-    private JsonNode? Find(string name) =>
+    internal JsonNode? Find(string name) =>
         _values.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 }
 

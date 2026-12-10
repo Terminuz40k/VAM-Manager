@@ -1,4 +1,5 @@
 using VarManager.App.TextureStudio;
+using VarManager.Core.TextureSets;
 using VarManager.Textures.Daz;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
@@ -41,6 +42,50 @@ public class TextureStudioRealFileTests
 
         Assert.NotEmpty(result.Files);
         Assert.All(result.Files, f => Assert.StartsWith(fixture.Paths.Roots.Staging, f.Path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// T9-5 from the screen: the Body swap tab's combined job (tone match, then the neck seam, face
+    /// direction) runs through Run with the real handlers, lists its outputs, shows the seam strip and
+    /// is in the history; Re-run gives the same files. A second run cancelled once the tone step has
+    /// written its files keeps nothing of either step.
+    /// </summary>
+    [SamplesFact]
+    public async Task Body_swap_tone_and_seam_run_from_the_screen_and_cancel_keeps_nothing()
+    {
+        using var fixture = new StudioFixture(Samples.G2fFolder);
+        var tab = (BodySwapTabViewModel)TextureStudioJobTests.Arrange(fixture, "body-swap", "face");
+        Assert.True(tab.CanBuild, tab.ProblemsText);
+        var output = tab.OutputFolder!;
+
+        await tab.RunAsync().WaitAsync(TextureStudioRunTests.Limit);
+
+        Assert.StartsWith("Done in ", tab.RunStatus);
+        var names = tab.RunOutputs.Select(o => o.Name).ToList();
+        Assert.Contains(names, n => n.StartsWith("faceD_tone_", StringComparison.Ordinal) && !n.Contains("_neckseam_", StringComparison.Ordinal));
+        Assert.Contains(names, n => n.StartsWith("faceD_tone_", StringComparison.Ordinal) && n.Contains("_neckseam_", StringComparison.Ordinal));
+        Assert.Contains(names, n => n.StartsWith("body-swap_report_", StringComparison.Ordinal));
+        Assert.True(tab.HasReviewSheet);
+        Assert.Contains("neck-seam_strip_", tab.ReviewSheetPath);
+        var first = Assert.Single(tab.History);
+        Assert.Equal(StudioRunResults.Done, first.Run.Result);
+        var files = Directory.GetFiles(output).Select(File.ReadAllBytes).ToList();
+        await tab.RerunAsync(first).WaitAsync(TextureStudioRunTests.Limit);
+        Assert.Equal(files, Directory.GetFiles(output).Select(File.ReadAllBytes).ToList());
+
+        // Cancel in the middle: another strength, so another output folder.
+        tab.Strength = 0.5;
+        var cancelled = tab.OutputFolder!;
+        Assert.NotEqual(output, cancelled);
+        var running = tab.RunAsync();
+        var deadline = DateTime.UtcNow + TextureStudioRunTests.Limit;
+        while (!(Directory.Exists(cancelled) && Directory.GetFiles(cancelled, "tone-log_*").Length > 0) && DateTime.UtcNow < deadline && !running.IsCompleted)
+            await Task.Delay(5);
+        tab.CancelCommand.Execute(null);
+        await running.WaitAsync(TextureStudioRunTests.Limit);
+        Assert.StartsWith("Cancelled.", tab.RunStatus);
+        Assert.False(Directory.Exists(cancelled) && Directory.EnumerateFileSystemEntries(cancelled).Any());
+        Assert.Equal(StudioRunResults.Cancelled, tab.History[0].Run.Result);
     }
 
     /// <summary>
@@ -100,6 +145,16 @@ internal static class Samples
 internal sealed class SamplesTheoryAttribute : TheoryAttribute
 {
     public SamplesTheoryAttribute()
+    {
+        if (Samples.G2fFolder is null)
+            Skip = "samples/Starter essentials/Genesis 2 not found (set VM_SAMPLES to point at samples/).";
+    }
+}
+
+/// <summary>A fact that needs the G2F files in samples/: skipped, not passed, when they aren't there.</summary>
+internal sealed class SamplesFactAttribute : FactAttribute
+{
+    public SamplesFactAttribute()
     {
         if (Samples.G2fFolder is null)
             Skip = "samples/Starter essentials/Genesis 2 not found (set VM_SAMPLES to point at samples/).";

@@ -14,7 +14,9 @@ namespace VarManager.Textures.Jobs;
 /// <summary>
 /// "tone-match": tone match of a new body set onto the original character's skin tone, global
 /// (docs/phase2/SPEC.md 6.1), spatial (6.2) or a mix of the two. Writes <c>&lt;new tile&gt;_tone_&lt;hash&gt;.png</c> per body tile and
-/// <c>tone-report_&lt;hash&gt;.json</c>, plus the job log <c>tone-log_&lt;hash&gt;.txt</c>.
+/// <c>tone-report_&lt;hash&gt;.json</c>, plus the job log <c>tone-log_&lt;hash&gt;.txt</c>. With <c>direction: face</c>
+/// (T9-5) it goes the other way: the look's face diffuse is moved onto the new set's body tone and
+/// written as <c>&lt;face&gt;_tone_&lt;hash&gt;.png</c>; the body tiles are only read.
 /// </summary>
 /// <remarks>
 /// Inputs, in this order: the original's diffuse tiles (O), then the new set's diffuse tiles (N), each
@@ -25,8 +27,19 @@ namespace VarManager.Textures.Jobs;
 /// (excluded from the statistics only). The genitals tile has no UV data yet (open check O7): there
 /// a flat background (one colour round the border, such as a black gutter) is found in the image,
 /// left unchanged and kept out of the statistics; everything else gets the transform.
+/// <para>Direction (T9-5, parameter <c>direction</c>): <c>body</c> (the default, and everything above)
+/// edits the new set's body tiles toward the original's tone. <c>face</c> edits the original's face
+/// tile instead: give the face diffuse after the new set's tiles (before the .dsf files). The
+/// statistics are still the two sets' body tiles, and the face gets the transform that moves the
+/// original's body tone onto the new set's (<c>Fit(new, original)</c>, the inverse direction of the
+/// body mode), so the face keeps its own relation to the body it was made with (a face a little
+/// redder than its body stays a little redder). The face tile's gutter beyond the pad stays
+/// bit-identical; it has no nails. Global only: the spatial mode carries one set's tone map onto the
+/// same tile of the other set, and the body set's face isn't used. The inter-tile seam check doesn't
+/// apply (no body tile is edited); the face|torso seam is the neck-seam job's.</para>
 /// <para>Parameters:</para>
 /// <list type="bullet">
+/// <item><c>direction</c>: <c>body</c> (default) or <c>face</c>, see above.</item>
 /// <item><c>tiles</c>: comma-separated body tiles, default <c>torso,limbs,genitals</c>.</item>
 /// <item><c>strength</c>: 0 (the new set unchanged, bit-identical) to 1 (default).</item>
 /// <item><c>mode</c>: <c>global</c> (default) or <c>spatial</c>. Spatial is <c>base(O) + detail(N)</c>:
@@ -67,10 +80,16 @@ public sealed class ToneMatchJob : IJobHandler
 
     public static readonly IReadOnlyList<string> BodyTiles = ["torso", "limbs", "genitals"];
 
+    /// <summary>The <c>direction</c> values (T9-5): the body onto the face's tone (default), or the face onto the body's.</summary>
+    public const string DirectionBody = "body", DirectionFace = "face";
+
+    /// <summary>The tile edited with <c>direction: face</c>.</summary>
+    public const string FaceTile = "face";
+
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
-        ["tiles", "strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet", "seamCheck"];
+        ["direction", "tiles", "strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet", "seamCheck"];
 
     public void Run(JobContext context)
     {
@@ -88,6 +107,10 @@ public sealed class ToneMatchJob : IJobHandler
     {
         var p = context.Parameters;
         var tiles = ParseTiles(p.GetString("tiles", string.Join(",", BodyTiles))!);
+        var direction = (p.GetString("direction", DirectionBody) ?? DirectionBody).ToLowerInvariant();
+        if (direction is not (DirectionBody or DirectionFace))
+            throw new JobException($"{TypeName}: direction is {DirectionBody} (the new body onto the original's tone) or {DirectionFace} (the original's face onto the new body's tone), not \"{direction}\".");
+        var toFace = direction == DirectionFace;
         var abMode = (p.GetString("abTransfer", "separate") ?? "separate").ToLowerInvariant();
         if (abMode is not ("separate" or "joint"))
             throw new JobException($"{TypeName}: abTransfer is separate or joint, not \"{abMode}\".");
@@ -125,6 +148,10 @@ public sealed class ToneMatchJob : IJobHandler
             throw new JobException($"{TypeName}: mix {mix} needs mode spatial (mode global is mix 0).");
         if (mode == "spatial" && mix == 0)
             throw new JobException($"{TypeName}: mode spatial with mix 0 is the global mode; use mode global, or a mix above 0.");
+        if (toFace && mix > 0)
+            throw new JobException($"{TypeName}: direction face is global only (the spatial mode carries a tone map onto the same tile of the other set, and the face has none there); use mode global.");
+        if (toFace && p.Has("seamCheck"))
+            throw new JobException($"{TypeName}: seamCheck means nothing with direction face: no body tile is edited, so no body seam can change.");
         var spatialSigma = p.GetDouble("spatialSigma", ToneSpatial.DefaultSigma);
         if (!(spatialSigma is >= 4 and <= 512))
             throw new JobException($"{TypeName}: spatialSigma is 4 to 512 texels (at 4096), not {spatialSigma}.");
@@ -145,14 +172,15 @@ public sealed class ToneMatchJob : IJobHandler
 
         var inputs = context.Inputs;
         var withoutUv = p.GetBool("withoutUvSet", false);
-        var images = 2 * tiles.Count;
+        var images = 2 * tiles.Count + (toFace ? 1 : 0);
         var dsfCount = inputs.Count(i => i.Source.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase));
         if (withoutUv ? inputs.Count != images || dsfCount != 0 : inputs.Count != images + 2 || dsfCount != 2
             || !inputs[images].Source.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase) || !inputs[images + 1].Source.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase))
         {
+            var face = toFace ? ", then the original's face diffuse" : "";
             throw new JobException(withoutUv
-                ? $"{TypeName}: give the original's {tiles.Count} tile(s) ({string.Join(", ", tiles)}), then the new set's, and no .dsf files (withoutUvSet is true)."
-                : $"{TypeName}: give the original's {tiles.Count} tile(s) ({string.Join(", ", tiles)}), then the new set's, then the figure .dsf and the UV set .dsf " +
+                ? $"{TypeName}: give the original's {tiles.Count} tile(s) ({string.Join(", ", tiles)}), then the new set's{face}, and no .dsf files (withoutUvSet is true)."
+                : $"{TypeName}: give the original's {tiles.Count} tile(s) ({string.Join(", ", tiles)}), then the new set's{face}, then the figure .dsf and the UV set .dsf " +
                   "(or set withoutUvSet: true to run without nail protection and padding).");
         }
         var cacheFolder = MaskJobInputs.Folder(context, TypeName, "cache");
@@ -205,13 +233,18 @@ public sealed class ToneMatchJob : IJobHandler
         }
         RefuseImplausible(statsO, "original");
         RefuseImplausible(statsN, "new set");
-        var transform = ToneTransform.Fit(statsO, statsN, transformOptions);
+        // Body: the new set onto the original's tone. Face: the original's tone onto the new set's,
+        // applied to the original's face (the same fit with the roles swapped).
+        var (target, from) = toFace ? (statsN, statsO) : (statsO, statsN);
+        var transform = ToneTransform.Fit(target, from, transformOptions);
         if (transform.JointFellBack)
             notes.Add("abTransfer joint: a covariance was degenerate (no spread in a or b, or a and b fully correlated), so separate per-channel scales were used.");
 
         // The inter-tile seam check (SPEC 6.3) reads the UV set's seam table, built at the largest
         // figure tile of the new set (its samples are about one texel apart there).
-        var (seamTable, noTable) = SeamTableFor(source, tiles, newWidths, cacheFolder);
+        var (seamTable, noTable) = toFace
+            ? (null, "direction face: no body tile is edited, so no body seam can change")
+            : SeamTableFor(source, tiles, newWidths, cacheFolder);
         var seamDepth = SeamCheck.DefaultDepth(seamTable?.Resolution ?? 4096);
         var seamWindow = new ToneSeamCheck(seamTable, tiles, seamDepth, noTable).Window;
 
@@ -263,7 +296,7 @@ public sealed class ToneMatchJob : IJobHandler
                 attempts.Add(new(0, transform, transformOptions.MaxScale));
             if (transformOptions.MaxScale > 1)
             {
-                var capped = ToneTransform.Fit(statsO, statsN, new ToneTransformOptions
+                var capped = ToneTransform.Fit(target, from, new ToneTransformOptions
                 {
                     Strength = transformOptions.Strength,
                     MinScale = transformOptions.MinScale,
@@ -275,6 +308,11 @@ public sealed class ToneMatchJob : IJobHandler
             }
         }
 
+        // What is edited: the new set's body tiles, or (direction face) the original's face. k is the
+        // tile's index in tiles (the original's input for the spatial mode), −1 for the face.
+        List<(string Tile, int K, int Input)> edited = toFace
+            ? [(FaceTile, -1, images - 1)]
+            : [.. tiles.Select((t, k) => (t, k, tiles.Count + k))];
         Produced? produced = null;
         var tried = new List<(Attempt Attempt, IReadOnlyList<ToneSeamResult> Seams)>();
         foreach (var attempt in attempts)
@@ -336,6 +374,14 @@ public sealed class ToneMatchJob : IJobHandler
             },
             ["notes"] = new JsonArray(notes.Distinct().Select(n => (JsonNode)n).ToArray()),
         };
+        if (toFace)
+            report.Insert(1, "direction", DirectionFace); // only then, so a body run's report stays as it was
+        if (toFace && produced.Before is { } faceBefore)
+        {
+            // The face before and after: how far it moved (result above is the face after).
+            report["faceBefore"] = Stats(faceBefore);
+            report["meanDeltaE"]!["faceMoved"] = Round(ColorSpace.DeltaE76(faceBefore.MeanLab, produced.Stats.MeanLab));
+        }
         if (finalMix > 0)
         {
             // Added only for the spatial mode, so a global run's report stays as T5-1 wrote it.
@@ -376,7 +422,11 @@ public sealed class ToneMatchJob : IJobHandler
             var log = new StringBuilder();
             var outcome = written is null ? "nothing written: every attempt failed the seam check" : $"written {written.Attempt.Describe()}";
             log.AppendLine(Invariant($"tone-match: asked {requested.Describe()}, {outcome}; strength {transformOptions.Strength}, abTransfer {abMode}, tiles {string.Join(",", tiles)}"));
-            if (written is not null)
+            if (toFace)
+                log.AppendLine("direction face: the original's face onto the new set's body tone (statistics from the body tiles of both sets); the body tiles are not edited");
+            if (written is not null && toFace && written.Before is { } before)
+                log.AppendLine(Invariant($"mean dE between the bodies: {ColorSpace.DeltaE76(statsN.MeanLab, statsO.MeanLab):0.00}; the face moved by {ColorSpace.DeltaE76(before.MeanLab, written.Stats.MeanLab):0.00}"));
+            else if (written is not null)
                 log.AppendLine(Invariant($"mean dE to the original: new set {ColorSpace.DeltaE76(statsN.MeanLab, statsO.MeanLab):0.00}, output {ColorSpace.DeltaE76(written.Stats.MeanLab, statsO.MeanLab):0.00}"));
             log.AppendLine(Invariant($"seam check (SPEC 6.3; mean dE76 across the seam, {seamDepth} texel(s) deep on each side after the first, averaged over {seamWindow} samples either way along it; the output may be worse than the new set by at most {ToneSeamCheck.MaxAdded:0.0} on the seam's mean and on each part's, and by at most {ToneSeamCheck.MaxLocalAdded:0.00} at the 90th percentile of the samples):"));
             foreach (var (attempt, seams) in tried)
@@ -402,26 +452,28 @@ public sealed class ToneMatchJob : IJobHandler
             var pending = new List<(string Name, byte[] Bytes)>();
             var records = new JsonArray();
             var result = new ToneSampler(statsOptions);
+            var before = toFace ? new ToneSampler(statsOptions) : null;
             var check = new ToneSeamCheck(seamTable, tiles, seamDepth, noTable);
-            for (var k = 0; k < tiles.Count; k++)
+            foreach (var (tile, k, inputIndex) in edited)
             {
-                context.Report($"Transferring the {tiles[k]} tone");
-                var input = inputs[tiles.Count + k];
-                var loaded = Load(input, tiles[k], "new set");
-                var tileMasks = masks.For(tiles[k], loaded.Image, notes);
+                context.Report($"Transferring the {tile} tone");
+                var input = inputs[inputIndex];
+                var loaded = Load(input, tile, toFace ? "original" : "new set");
+                var tileMasks = masks.For(tile, loaded.Image, notes);
+                before?.Add(loaded.Image, tileMasks.Stats);
                 var depth = bitDepth ?? loaded.BitDepth;
                 float[][]? shift = null;
                 if (attempt.Mix > 0 && transformOptions.Strength > 0)
                 {
                     // Spatial (SPEC 6.2): base(O) − base(N) per island, the gutter, nails and any flat
                     // background taking no part. The original is read again here, one tile at a time.
-                    var o = Load(inputs[k], tiles[k], "original");
+                    var o = Load(inputs[k], tile, "original");
                     if (!o.Image.SameSize(loaded.Image))
-                        throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {tiles[k]} tile at one size " +
+                        throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {tile} tile at one size " +
                             $"({o.Image.Width}×{o.Image.Height} and {loaded.Image.Width}×{loaded.Image.Height}); resize one first, or use mode global.");
-                    var om = masks.For(tiles[k], o.Image, notes);
+                    var om = masks.For(tile, o.Image, notes);
                     ToneRegionApron? apronO = null, apronN = null;
-                    if (stitch is not null && stitchIndex.TryGetValue(tiles[k], out var at))
+                    if (stitch is not null && stitchIndex.TryGetValue(tile, out var at))
                     {
                         apronO = stitch.Apron(at, original: true);
                         apronN = stitch.Apron(at, original: false);
@@ -430,22 +482,20 @@ public sealed class ToneMatchJob : IJobHandler
                 }
                 var applyOptions = new ToneApplyOptions
                 {
-                    Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tiles[k]),
+                    Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tile),
                     SpatialShift = shift, Mix = attempt.Mix, SpatialStrength = transformOptions.Strength,
                 };
                 var output = ToneApply.Apply(loaded.Image, attempt.Transform, tileMasks.Keep, applyOptions);
                 if (tileMasks.Island is { } island && !ToneApply.IsUnchanged(attempt.Transform, applyOptions))
                     EdgePadding.Apply(output, island);
                 result.Add(output, tileMasks.Stats);
-                if (tileMasks.Maps is { } tileMaps)
-                    check.Add(tiles[k], tileMaps, loaded.Image, Quantized(output, depth));
+                if (!toFace && tileMasks.Maps is { } tileMaps)
+                    check.Add(tile, tileMaps, loaded.Image, Quantized(output, depth));
                 var bytes = ImageIO.EncodePng(output, depth);
                 pending.Add((input.Name + "_tone", bytes));
-                records.Add(new JsonObject
+                var record = new JsonObject
                 {
-                    ["tile"] = tiles[k],
-                    ["original"] = inputs[k].Source,
-                    ["new"] = input.Source,
+                    ["tile"] = tile,
                     ["output"] = OutputRules.HashedName(input.Name + "_tone", ".png", bytes),
                     ["width"] = loaded.Image.Width,
                     ["height"] = loaded.Image.Height,
@@ -454,18 +504,30 @@ public sealed class ToneMatchJob : IJobHandler
                     ["nailTexels"] = tileMasks.NailTexels,
                     ["gutterTexels"] = tileMasks.BackgroundTexels,
                     ["statsTexels"] = tileMasks.Stats.Count(v => v > 0.5f),
-                });
+                };
+                if (toFace)
+                {
+                    record.Insert(1, "face", input.Source);
+                }
+                else
+                {
+                    record.Insert(1, "original", inputs[k].Source);
+                    record.Insert(2, "new", input.Source);
+                }
+                records.Add(record);
             }
             ToneStats statsOut;
+            ToneStats? statsBefore;
             try
             {
                 statsOut = result.Compute();
+                statsBefore = before?.Compute();
             }
             catch (InvalidOperationException e)
             {
                 throw new JobException($"{TypeName}: the result's statistics: {e.Message}", e);
             }
-            return new Produced(attempt, pending, records, statsOut, check.Results());
+            return new Produced(attempt, pending, records, statsOut, check.Results(), statsBefore);
         }
     }
 
@@ -475,7 +537,8 @@ public sealed class ToneMatchJob : IJobHandler
         public string Describe() => Invariant($"mode {ModeName(Mix)}{(Mix is > 0 and < 1 ? $" (mix {Mix})" : "")}{(MaxScale == 1 && Mix == 0 ? " with the spread scales capped at 1" : "")}");
     }
 
-    private sealed record Produced(Attempt Attempt, List<(string Name, byte[] Bytes)> Pending, JsonArray TileRecords, ToneStats Stats, IReadOnlyList<ToneSeamResult> Seams);
+    private sealed record Produced(Attempt Attempt, List<(string Name, byte[] Bytes)> Pending, JsonArray TileRecords, ToneStats Stats, IReadOnlyList<ToneSeamResult> Seams,
+        ToneStats? Before = null);
 
     private static string ModeName(double mix) => mix == 0 ? "global" : mix == 1 ? "spatial" : "mix";
 
@@ -563,7 +626,7 @@ public sealed class ToneMatchJob : IJobHandler
                 "The gutter or a background was probably counted: give the UV set (.dsf inputs), or use tiles whose gutter is one flat colour far from the skin.");
     }
 
-    private static List<string> ParseTiles(string text)
+    internal static List<string> ParseTiles(string text)
     {
         var tiles = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(t => t.ToLowerInvariant()).ToList();
@@ -572,7 +635,7 @@ public sealed class ToneMatchJob : IJobHandler
         foreach (var tile in tiles)
         {
             if (!BodyTiles.Contains(tile))
-                throw new JobException($"{TypeName}: \"{tile}\" isn't a body tile; tiles are {string.Join(", ", BodyTiles)} (the face keeps its own tone).");
+                throw new JobException($"{TypeName}: \"{tile}\" isn't a body tile; tiles are {string.Join(", ", BodyTiles)} (the face is edited with direction face, never listed in tiles).");
         }
         if (tiles.Distinct().Count() != tiles.Count)
             throw new JobException($"{TypeName}: a tile is named twice in \"{text}\".");
