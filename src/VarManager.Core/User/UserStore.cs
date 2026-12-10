@@ -116,6 +116,14 @@ public sealed class StripRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? CodeFiles { get; set; }
 
+    /// <summary>
+    /// The value Var Manager set in meta.json's "customOptions" › "preloadMorphs" ("true" or "false",
+    /// D18-3). Null (and left out of user.json) when the change didn't touch it. With no dependencies
+    /// and no code files, the record is a preload change only.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreloadMorphs { get; set; }
+
     public string OriginalSha256 { get; set; } = "";
 
     public string? StrippedSha256 { get; set; }
@@ -716,6 +724,8 @@ public sealed class UserStore
                 active.Dependencies.AddRange(record.Dependencies.Where(d => !active.Dependencies.Any(a => string.Equals(a.Name, d.Name, StringComparison.OrdinalIgnoreCase))));
                 if (record.CodeFiles is { Count: > 0 } code)
                     active.CodeFiles = [.. (active.CodeFiles ?? []).Concat(code).Distinct(StringComparer.OrdinalIgnoreCase)];
+                if (record.PreloadMorphs is not null)
+                    active.PreloadMorphs = record.PreloadMorphs;
                 active.StrippedSha256 = record.StrippedSha256;
             }
             return (true, [id]);

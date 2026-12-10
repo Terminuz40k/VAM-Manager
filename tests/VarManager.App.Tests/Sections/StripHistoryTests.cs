@@ -43,6 +43,16 @@ public sealed class StripHistoryTests
     }
 
     [Fact]
+    public void A_preload_change_shows_as_a_change_not_a_strip()
+    {
+        var history = new StripHistoryViewModel(new StripRecord { FullName = "Kestrel.Hana.1", PreloadMorphs = "false", ArchiveCopy = @"D:\Archive\Kestrel\Kestrel.Hana.1.var" }, null, null);
+
+        Assert.StartsWith("Changed ", history.StrippedText);
+        Assert.EndsWith(" · preload morphs turned off in meta.json", history.StrippedText);
+        Assert.DoesNotContain("dependencies", history.StrippedText);
+    }
+
+    [Fact]
     public async Task A_new_version_offers_the_same_strip_and_one_click_stages_it()
     {
         var offer = new RedoOffer(Rec(2), Stripped, ["Missing.Skin.1"]);
