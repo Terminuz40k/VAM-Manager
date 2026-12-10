@@ -230,6 +230,21 @@ Acceptance criteria:
 - Batch run converts every skin it can and lists the ones it skipped and why
 - User approves in VaM or follow-ups logged
 
+### T11-10 Convert tab: pick between several images for one map, or convert them all
+
+User feedback on 0.9.11: a skin folder with two face textures (two make-up variants, say) couldn't be converted on the Convert tab; the assignment stopped as ambiguous with no way to choose.
+
+Acceptance criteria:
+- [x] For each map and type where several images fit (any route map, any map type), the source list shows a picker with the candidate files (with thumbnails) and a "Convert all" choice. Picking a file passes it as an override and the run goes ahead
+- [x] "Convert all" runs the conversion once per candidate, as variants: each output set gets its own name suffix (from where the file names differ, else 1, 2, ...), shares the other maps, and reuses the cached correspondence. Each set is a separate result (its own name stem, review sheets and report). Several "Convert all" slots pair by suffix when their suffixes come from the names and match, otherwise every combination, at most 8 sets; a specular, gloss or roughness slot that other converted maps lack is left out with a note
+- [x] Choices are in job.json as additive fields (a pick is the input itself; "Convert all" is the `variants` parameter) and reachable from `vmtex convert` (`--map <map>[:<type>]=*`). Same job file, byte-identical output. Old convert jobs still load (test)
+- [x] Rescanning the folder shows the pickers again, preselected with the last choice for the same files (kept while the app runs; other candidate files ask again)
+- [x] Tests: two face diffuse images are blocked without a choice and convert after picking one; Convert all writes two complete output sets with different names and the shared maps byte-identical; a picker appears for an ambiguous non-face slot (view model test)
+- [x] A folder with only some maps (for example only the face) converts those maps: a map without a diffuse image is a note ("No torso image: the torso map won't be converted"), the tiles that read it are left out (listed on the tab and in the report), and only a folder with no diffuse image at all is blocked. Same in `vmtex convert`; a look staged from such a run carries only the converted zones
+- User checks in the app with the folder that failed
+
+Note, as built: staging converted outputs as looks doesn't exist yet (no Texture Studio tab stages); each set's files carry their own name stem (`<name>_<suffix>_face_D_<hash>.png`), so when staging lands each set is its own look. The preview and review-sheet area show the newest set's files.
+
 ## T3 Fill engine
 
 ### T3-1 Harmonic fill
