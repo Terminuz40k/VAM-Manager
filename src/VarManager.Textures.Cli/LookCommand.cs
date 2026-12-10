@@ -60,7 +60,15 @@ public static partial class Program
         characters.Import(vam is null ? null : new VamFolders(vam).PluginData, DateTimeOffset.Now);
         if (characters.ImportProblem is { } problem)
             Console.Error.WriteLine($"warning: {problem}");
-        var service = new GeneratedLookService(roots, queue, () => vam, characterFor: characters.CharacterFor);
+        string? CharacterFor(string uvSet)
+        {
+            var choice = characters.Choose(uvSet, null);
+            Console.WriteLine(choice.Character is null
+                ? $"character: none set ({choice.Reason})"
+                : $"character: {choice.Character} ({choice.Reason})");
+            return choice.Character;
+        }
+        var service = new GeneratedLookService(roots, queue, () => vam, characterFor: CharacterFor);
 
         var result = service.Generate(job, Path.GetDirectoryName(Path.GetFullPath(jobPath))!);
         Report(result);

@@ -10,10 +10,51 @@ public class CharacterUvSetStoreTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 10, 12, 0, 0, TimeSpan.FromHours(1));
 
-    private static void WriteBridge(string folder, params CharacterUvSet[] characters)
+    private static void WriteBridge(string folder, params CharacterUvSet[] characters) =>
+        WriteBridgeAt(folder, "2026-12-10T12:00:00+01:00", characters);
+
+    private static void WriteBridgeAt(string folder, string writtenAt, params CharacterUvSet[] characters)
     {
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, CharacterUvSets.FileName), CharacterUvSets.ToJson(characters, "2026-12-10T12:00:00+01:00"));
+        File.WriteAllText(Path.Combine(folder, CharacterUvSets.FileName), CharacterUvSets.ToJson(characters, writtenAt));
+    }
+
+    [Fact]
+    public void Characters_from_the_latest_report_rank_first_and_older_ones_are_kept_below()
+    {
+        using var temp = new TempDirectory();
+        var bridge = temp.Combine("PluginData");
+        var store = new CharacterUvSetStore(temp.Path);
+        WriteBridgeAt(bridge, "2026-12-01T10:00:00+01:00", new CharacterUvSet { Character = "Alice", UvSet = "UV: Base Female", Gender = "female" });
+        store.Import(bridge, Now);
+        WriteBridgeAt(bridge, "2026-12-10T10:00:00+01:00", new CharacterUvSet { Character = "Lexi", UvSet = "UV: Base Female", Gender = "female" });
+        Assert.True(store.Import(bridge, Now));
+
+        var again = new CharacterUvSetStore(temp.Path);
+        var choice = again.Choose("Base Female", null);
+        Assert.Equal("Lexi", choice.Character); // Alice is first by name, but only in an older report
+        Assert.Contains("2026-12-10T10:00:00+01:00", choice.Reason);
+        Assert.Equal(["Alice", "Lexi"], again.Entries.Select(e => e.Character));
+        Assert.False(again.Import(bridge, Now)); // the same report again changes nothing
+    }
+
+    [Fact]
+    public void A_pick_is_narrowed_by_gender_and_refused_when_both_genders_share_the_UV_set()
+    {
+        using var temp = new TempDirectory();
+        var bridge = temp.Combine("PluginData");
+        WriteBridge(bridge,
+            new CharacterUvSet { Character = "Lexi", UvSet = "UV: Base Female", Gender = "female" },
+            new CharacterUvSet { Character = "Futa", UvSet = "UV: Base Female", Gender = "male" });
+        var store = new CharacterUvSetStore(temp.Path);
+        store.Import(bridge, Now);
+
+        Assert.Equal("Lexi", store.Choose("Base Female", "female").Character);
+        Assert.Equal("Futa", store.Choose("Base Female", "male").Character);
+        var ambiguous = store.Choose("Base Female", null);
+        Assert.Null(ambiguous.Character);
+        Assert.Contains("both female and male", ambiguous.Reason);
+        Assert.Contains("no character known", store.Choose("Olympia", null).Reason);
     }
 
     [Fact]

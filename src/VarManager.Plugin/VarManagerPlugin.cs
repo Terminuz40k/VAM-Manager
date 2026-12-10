@@ -100,6 +100,13 @@ namespace VarManager.Plugin
                 _uvCheck.Tick();
         }
 
+        /// <summary>Unity calls this when the plugin is removed: another instance may run the UV set check.</summary>
+        public void OnDestroy()
+        {
+            if (_uvCheck != null)
+                _uvCheck.Release();
+        }
+
         private void BuildControls()
         {
             _status = new JSONStorableString("Status", "");
@@ -157,7 +164,7 @@ namespace VarManager.Plugin
             var uvStatus = new JSONStorableString("UV set check", "");
             CreateTextField(uvStatus).height = 160f;
             _uvCheck = new VarManagerUvCheck(uvStatus);
-            CreateButton("Switch character to the look's UV set").button.onClick.AddListener(() => _uvCheck.Switch());
+            CreateButton("Switch character to the look's UV set").button.onClick.AddListener(() => _uvCheck.Switch(TargetPerson()));
 
             // Preset generation (P4-2): from a Person atom in one of the look's scenes.
             _personChooser = new JSONStorableStringChooser("Make a preset from", new List<string>(), "", "Make a preset from");

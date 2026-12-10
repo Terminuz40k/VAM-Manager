@@ -42,6 +42,17 @@ public class CharacterUvSetsTests
     }
 
     [Fact]
+    public void Characters_can_be_narrowed_to_a_gender_and_unknown_genders_match_any()
+    {
+        var known = Known.Append(new CharacterUvSet { Character = "Futa", UvSet = "UV: Base Female", Gender = "male" })
+            .Append(new CharacterUvSet { Character = "Unknown", UvSet = "UV: Base Female" }).ToList();
+
+        Assert.Equal(["Candace", "Lexi", "Unknown"], CharacterUvSets.CharactersFor(known, "Base Female", "female"));
+        Assert.Equal(["Futa", "Unknown"], CharacterUvSets.CharactersFor(known, "Base Female", "Male"));
+        Assert.Equal(4, CharacterUvSets.CharactersFor(known, "Base Female", null).Count);
+    }
+
+    [Fact]
     public void The_bridge_file_round_trips_one_entry_per_character_sorted_by_name()
     {
         var text = CharacterUvSets.ToJson(Known.Append(new CharacterUvSet { Character = "lexi", UvSet = "UV: Base Female", Gender = "female" }), "2026-12-10T12:00:00+01:00");
@@ -92,6 +103,10 @@ public class CharacterUvSetsTests
     [InlineData("Custom/Atom/Person/Textures/VarManager/Tester/a.png", null)] // no look folder
     [InlineData("Custom/Atom/Person/Textures/Kestrel/Hana/a.png", null)]
     [InlineData("", null)]
+    [InlineData("Custom/Atom/Person/Textures/VarManager/Tester/../../../Other/a.png", null)] // ".." could lead anywhere
+    [InlineData("Custom/Atom/Person/Textures/VarManager/../VarManager/Tester/Swap/a.png", null)]
+    [InlineData("../Custom/Atom/Person/Textures/VarManager/Tester/Swap/a.png", null)]
+    [InlineData("Custom\\Atom\\Person\\Textures\\VarManager\\Tester\\ .. \\Swap\\a.png", null)]
     public void A_generated_looks_folder_is_found_from_a_texture_path(string url, string? folder) =>
         Assert.Equal(folder, LookUvSet.GeneratedFolder(url));
 

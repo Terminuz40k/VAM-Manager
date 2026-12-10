@@ -64,8 +64,19 @@ namespace VarManager.Core.Shared
         /// </summary>
         public static List<string> CharactersFor(IEnumerable<CharacterUvSet> known, string uvSet)
         {
+            return CharactersFor(known, uvSet, null);
+        }
+
+        /// <summary>
+        /// The characters of <paramref name="gender"/> ("female" or "male"; null or empty for any) known
+        /// to use <paramref name="uvSet"/>, by name. A character whose gender isn't known matches any.
+        /// </summary>
+        public static List<string> CharactersFor(IEnumerable<CharacterUvSet> known, string uvSet, string gender)
+        {
+            var wanted = (gender ?? "").Trim();
             return (known ?? Enumerable.Empty<CharacterUvSet>())
                 .Where(c => c != null && !string.IsNullOrEmpty(c.Character) && Same(c.UvSet, uvSet))
+                .Where(c => wanted.Length == 0 || string.IsNullOrEmpty(c.Gender) || string.Equals(c.Gender.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
                 .Select(c => c.Character)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
@@ -119,7 +130,15 @@ namespace VarManager.Core.Shared
         /// </summary>
         public static List<CharacterUvSet> Parse(string text, out string error)
         {
+            string writtenAt;
+            return Parse(text, out error, out writtenAt);
+        }
+
+        /// <summary>As <see cref="Parse(string, out string)"/>, also giving the file's <c>writtenAt</c> (empty when it has none).</summary>
+        public static List<CharacterUvSet> Parse(string text, out string error, out string writtenAt)
+        {
             error = null;
+            writtenAt = "";
             var result = new List<CharacterUvSet>();
             Dictionary<string, object> root;
             try
@@ -146,6 +165,7 @@ namespace VarManager.Core.Shared
                     return result;
                 }
             }
+            writtenAt = Text(root, "writtenAt") ?? "";
             object characters;
             if (!root.TryGetValue("characters", out characters) || !(characters is List<object>))
                 return result;
@@ -206,6 +226,9 @@ namespace VarManager.Core.Shared
                 if (colon >= 0 && colon != 1)
                     return null;
             }
+            // A ".." segment anywhere could lead out of the folder: never follow it.
+            if (path.Split('/').Any(s => s.Trim() == ".."))
+                return null;
             path = path.Substring(at);
             var slash = path.LastIndexOf('/');
             var folder = path.Substring(0, slash);

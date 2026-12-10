@@ -20,10 +20,16 @@ public sealed class CharacterUvSetEntry
     /// <summary>When this entry was first reported or last changed.</summary>
     public DateTimeOffset Seen { get; set; }
 
+    /// <summary>The <c>writtenAt</c> of the newest plugin file that listed this character; empty when not known.</summary>
+    public string ReportedAt { get; set; } = "";
+
     /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
+
+/// <summary>A pick of <see cref="CharacterUvSetStore.Choose"/>: the character (null for none) and why, for the user.</summary>
+public sealed record CharacterChoice(string? Character, string Reason);
 
 /// <summary>The file: one entry per character.</summary>
 public sealed class CharacterUvSetFile : IVersionedData
@@ -31,6 +37,9 @@ public sealed class CharacterUvSetFile : IVersionedData
     public const int CurrentSchemaVersion = 1;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
+    /// <summary>The <c>writtenAt</c> of the last plugin file imported; its characters rank first in a pick.</summary>
+    public string LastReportedAt { get; set; } = "";
 
     public List<CharacterUvSetEntry> Characters { get; set; } = [];
 
@@ -75,10 +84,12 @@ public sealed class CharacterUvSetStore
         _file = result.Value;
         _file.Characters ??= [];
         _file.Characters.RemoveAll(c => c is null || string.IsNullOrWhiteSpace(c.Character));
+        _file.LastReportedAt ??= "";
         foreach (var entry in _file.Characters)
         {
             entry.UvSet ??= "";
             entry.Gender ??= "";
+            entry.ReportedAt ??= "";
         }
         LoadResult = result;
         _loaded = true;
@@ -99,8 +110,39 @@ public sealed class CharacterUvSetStore
     public IReadOnlyList<CharacterUvSet> Known =>
         Entries.Select(e => new CharacterUvSet { Character = e.Character, UvSet = e.UvSet, Gender = e.Gender }).ToList();
 
-    /// <summary>A character known to use <paramref name="uvSet"/> (<see cref="CharacterUvSets.Pick"/>: the first by name), or null.</summary>
-    public string? CharacterFor(string? uvSet) => string.IsNullOrWhiteSpace(uvSet) ? null : CharacterUvSets.Pick(Known, uvSet);
+    /// <summary>A character known to use <paramref name="uvSet"/> (see <see cref="Choose"/>), or null.</summary>
+    public string? CharacterFor(string? uvSet) => Choose(uvSet, null).Character;
+
+    /// <summary>
+    /// The character for a look made for <paramref name="uvSet"/>, and why. Only characters of
+    /// <paramref name="gender"/> ("female", "male"; null for any) that use the UV set count. Characters
+    /// the last plugin file listed rank before older entries; within a rank, the first by name. With no
+    /// gender given and both genders using the UV set, none is chosen: the look's gender isn't known.
+    /// </summary>
+    public CharacterChoice Choose(string? uvSet, string? gender)
+    {
+        if (string.IsNullOrWhiteSpace(uvSet))
+            return new CharacterChoice(null, "the job names no UV set");
+        EnsureLoaded();
+        var latest = _file.LastReportedAt;
+        var known = Known;
+        var names = CharacterUvSets.CharactersFor(known, uvSet, gender);
+        if (names.Count == 0)
+            return new CharacterChoice(null, $"no {(string.IsNullOrWhiteSpace(gender) ? "" : gender + " ")}character known to use \"{CharacterUvSets.Normalize(uvSet)}\" in {FileName}; run the Var Manager plugin in VaM with a Person in the scene, then Refresh");
+        var genders = known.Where(k => names.Contains(k.Character, StringComparer.OrdinalIgnoreCase) && !string.IsNullOrEmpty(k.Gender))
+            .Select(k => k.Gender.ToLowerInvariant()).Distinct().ToList();
+        if (string.IsNullOrWhiteSpace(gender) && genders.Count > 1)
+            return new CharacterChoice(null, $"both female and male characters use \"{CharacterUvSets.Normalize(uvSet)}\", so none is chosen");
+        var entries = _file.Characters.Where(c => names.Contains(c.Character, StringComparer.OrdinalIgnoreCase)).ToList();
+        var pick = entries
+            .OrderBy(c => latest.Length > 0 && c.ReportedAt == latest ? 0 : 1)
+            .ThenBy(c => c.Character, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.Character, StringComparer.Ordinal)
+            .First();
+        var recent = latest.Length > 0 && pick.ReportedAt == latest;
+        return new CharacterChoice(pick.Character,
+            $"{FileName}: uses \"{CharacterUvSets.Normalize(pick.UvSet)}\"{(recent ? $", reported by the plugin at {latest}" : ", from an older plugin report")}; first by name of {names.Count}");
+    }
 
     /// <summary>
     /// Reads the plugin's <c>characters.json</c> from the bridge folder and stores what is new or
@@ -129,13 +171,20 @@ public sealed class CharacterUvSetStore
             return false;
         }
 
-        var reported = CharacterUvSets.Parse(text, out var error);
+        var reported = CharacterUvSets.Parse(text, out var error, out var writtenAt);
         if (error is not null)
         {
             ImportProblem = error;
             return false;
         }
+        if (writtenAt.Length == 0)
+            writtenAt = File.GetLastWriteTimeUtc(path).ToString("o", System.Globalization.CultureInfo.InvariantCulture);
         var changed = false;
+        if (reported.Count > 0 && !string.Equals(_file.LastReportedAt, writtenAt, StringComparison.Ordinal))
+        {
+            _file.LastReportedAt = writtenAt;
+            changed = true;
+        }
         foreach (var pair in reported)
         {
             var name = pair.Character.Trim();
@@ -144,10 +193,16 @@ public sealed class CharacterUvSetStore
             var stored = _file.Characters.FirstOrDefault(c => c.Character.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (stored is null)
             {
-                _file.Characters.Add(new CharacterUvSetEntry { Character = name, UvSet = uvSet, Gender = gender, Seen = now });
+                _file.Characters.Add(new CharacterUvSetEntry { Character = name, UvSet = uvSet, Gender = gender, Seen = now, ReportedAt = writtenAt });
+                changed = true;
+                continue;
+            }
+            if (!string.Equals(stored.ReportedAt, writtenAt, StringComparison.Ordinal))
+            {
+                stored.ReportedAt = writtenAt;
                 changed = true;
             }
-            else if (!stored.Character.Equals(name, StringComparison.Ordinal) || !stored.UvSet.Equals(uvSet, StringComparison.Ordinal) || !stored.Gender.Equals(gender, StringComparison.Ordinal))
+            if (!stored.Character.Equals(name, StringComparison.Ordinal) || !stored.UvSet.Equals(uvSet, StringComparison.Ordinal) || !stored.Gender.Equals(gender, StringComparison.Ordinal))
             {
                 stored.Character = name;
                 stored.UvSet = uvSet;
