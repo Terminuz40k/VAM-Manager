@@ -67,7 +67,10 @@ public sealed record ToneStats(double[] Mean, double[] Median, double[] Spread, 
     /// </summary>
     public double MeanHue { get; init; } = double.NaN;
 
-    /// <summary>T5-5: 1.4826 × MAD of the hues' deviation from <see cref="MeanHue"/>, in degrees. NaN when not measured.</summary>
+    /// <summary>
+    /// T5-5: 1.4826 × MAD of the hues' deviation from <see cref="MeanHue"/>, in degrees, over the inliers
+    /// with at least half the mean chroma (a near-grey texel's hue is mostly noise). NaN when not measured.
+    /// </summary>
     public double HueSpread { get; init; } = double.NaN;
 
     /// <summary>Skin's mean lightness lies inside this range; a mean outside it is a gutter or background.</summary>
@@ -212,6 +215,7 @@ public sealed class ToneSampler
         var inB = new List<float>(n);
         var inC = new List<float>(n);
         var hues = new List<float>(n);
+        var hueChroma = new List<float>(n);
         double hueX = 0, hueY = 0;
         for (var i = 0; i < n; i++)
         {
@@ -226,6 +230,7 @@ public sealed class ToneSampler
                 hueX += a[i] / chroma[i];
                 hueY += b[i] / chroma[i];
                 hues.Add(MathF.Atan2(b[i], a[i]) * (180f / MathF.PI));
+                hueChroma.Add(chroma[i]);
             }
         }
         if (inL.Count < ToneStatisticsOptions.MinSamples)
@@ -246,18 +251,26 @@ public sealed class ToneSampler
         Array.Sort(sortedC);
         var (_, spreadC) = MedianAndSpreadSorted(sortedC);
         var meanHue = hueX * hueX + hueY * hueY > 1e-18 && hues.Count > 0 ? Math.Atan2(hueY, hueX) * 180 / Math.PI : double.NaN;
+        var meanChroma = TrimmedMean(sortedC, options.Trim);
         var spreadHue = double.NaN;
         if (!double.IsNaN(meanHue))
         {
-            var deviations = new float[hues.Count];
-            for (var i = 0; i < deviations.Length; i++)
-                deviations[i] = (float)WrapDegrees(hues[i] - meanHue);
-            Array.Sort(deviations);
-            (_, spreadHue) = MedianAndSpreadSorted(deviations);
+            var deviations = new List<float>(hues.Count);
+            for (var i = 0; i < hues.Count; i++)
+            {
+                if (hueChroma[i] >= MinHueSpreadShare * meanChroma)
+                    deviations.Add((float)WrapDegrees(hues[i] - meanHue));
+            }
+            if (deviations.Count > 0)
+            {
+                var sortedDeviations = deviations.ToArray();
+                Array.Sort(sortedDeviations);
+                (_, spreadHue) = MedianAndSpreadSorted(sortedDeviations);
+            }
         }
         return new ToneStats(mean, median, spread, Correlation(channels[1], channels[2]), n, inL.Count)
         {
-            MeanChroma = TrimmedMean(sortedC, options.Trim),
+            MeanChroma = meanChroma,
             ChromaSpread = spreadC,
             MeanHue = meanHue,
             HueSpread = spreadHue,
@@ -273,6 +286,9 @@ public sealed class ToneSampler
 
     /// <summary>Texels below this chroma have no meaningful hue; the circular mean hue leaves them out.</summary>
     public const float MinHueChroma = 0.5f;
+
+    /// <summary>The hue spread counts only texels with at least this share of the mean chroma.</summary>
+    public const double MinHueSpreadShare = 0.5;
 
     /// <summary>The mean of a sorted array with <paramref name="trim"/> of the values cut from each end.</summary>
     public static double TrimmedMean(float[] sorted, double trim)

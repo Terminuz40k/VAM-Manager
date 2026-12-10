@@ -156,7 +156,7 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
     [Fact]
     public void Chroma_transfer_scales_chroma_and_turns_hue_without_an_ab_offset()
     {
-        var o = new ToneStats([80, 10, 14], [80, 10, 14], [3, 1, 1], 0.2, 1000, 1000) { MeanChroma = 17.2, MeanHue = 54, ChromaSpread = 1, HueSpread = 3 * 33 / 17.2 };
+        var o = new ToneStats([80, 10, 14], [80, 10, 14], [3, 1, 1], 0.2, 1000, 1000) { MeanChroma = 17.2, MeanHue = 54, ChromaSpread = 1, HueSpread = 3 };
         var n = new ToneStats([66, 19, 27], [66, 19, 27], [4, 2, 2], 0.2, 1000, 1000) { MeanChroma = 33, MeanHue = 56, ChromaSpread = 2, HueSpread = 3 };
         var t = ToneTransform.Fit(o, n, new ToneTransformOptions { ChromaAb = true });
         Assert.NotNull(t.Chroma);
@@ -164,11 +164,11 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(-2, t.Chroma.HueShift, 9);
         Assert.Equal(0, t.Offset[1]);
         Assert.Equal(0, t.Offset[2]);
-        Assert.Equal(33 / 17.2, t.Chroma.HueScale, 9); // the hue stretch in Lab units, k·s_h, is 1
+        Assert.Equal(1, t.Chroma.HueScale, 9); // equal hue spreads
         var x = new Lab(60, 12, 20);
         var y = t.Apply(x);
         Assert.Equal(Chroma(x) * 17.2 / 33, Chroma(y), 9);
-        Assert.Equal(54 + 33 / 17.2 * (Math.Atan2(20, 12) * 180 / Math.PI - 56), Math.Atan2(y.B, y.A) * 180 / Math.PI, 9);
+        Assert.Equal(Math.Atan2(20, 12) * 180 / Math.PI - 2, Math.Atan2(y.B, y.A) * 180 / Math.PI, 9);
         // The face direction is the same fit the other way: the inverse ratio and turn.
         var back = ToneTransform.Fit(n, o, new ToneTransformOptions { ChromaAb = true });
         Assert.Equal(33 / 17.2, back.Chroma!.Ratio, 9);
@@ -184,7 +184,7 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
         Assert.True(far.Chroma!.RatioClamped);
         Assert.True(far.Chroma.HueClamped);
         Assert.True(far.Chroma.HueScaleClamped);
-        Assert.Equal(ToneTransformOptions.DefaultMaxScale / far.Chroma.Ratio, far.Chroma.HueScale, 9); // k·s_h at the clamp
+        Assert.Equal(ToneTransformOptions.DefaultMaxScale, far.Chroma.HueScale, 9);
         Assert.Equal(ToneTransformOptions.DefaultMinChromaRatio, far.Chroma.Ratio);
         Assert.Equal(-ToneTransformOptions.DefaultMaxHueShift, far.Chroma.HueShift);
         // Statistics not measured from texels can't give a chroma fit; joint and chroma together are refused.
@@ -195,21 +195,40 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
     [Fact]
     public void Hue_spread_is_matched_round_the_mean_hue_and_chroma_stays_in_proportion()
     {
-        var o = new ToneStats([80, 10, 14], [80, 10, 14], [3, 1, 1], 0.2, 1000, 1000) { MeanChroma = 17, MeanHue = 54, HueSpread = 8 };
+        var o = new ToneStats([80, 10, 14], [80, 10, 14], [3, 1, 1], 0.2, 1000, 1000) { MeanChroma = 17, MeanHue = 54, HueSpread = 6 };
         var n = new ToneStats([66, 19, 27], [66, 19, 27], [4, 2, 2], 0.2, 1000, 1000) { MeanChroma = 34, MeanHue = 54, HueSpread = 5 };
         var t = ToneTransform.Fit(o, n, new ToneTransformOptions { ChromaAb = true });
         Assert.Equal(0.5, t.Chroma!.Ratio, 9);
-        Assert.Equal(1.6, t.Chroma.HueScale, 9); // k·s_h = 0.8, inside the clamp
+        Assert.Equal(1.2, t.Chroma.HueScale, 9);
         Assert.False(t.Chroma.HueScaleClamped);
-        // Half the mean chroma stays half; 10° off the mean hue becomes 16°.
+        // Half the mean chroma stays half; 10° off the mean hue becomes about 12° (tan(δ'/2) = 1.2·tan(δ/2)).
         var low = t.Apply(new Lab(66, 17 * Math.Cos(64 * Math.PI / 180), 17 * Math.Sin(64 * Math.PI / 180)));
         Assert.Equal(8.5, Chroma(low), 9);
-        Assert.Equal(70, Math.Atan2(low.B, low.A) * 180 / Math.PI, 9);
+        Assert.Equal(54 + 2 * Math.Atan(1.2 * Math.Tan(5 * Math.PI / 180)) * 180 / Math.PI, Math.Atan2(low.B, low.A) * 180 / Math.PI, 9);
         Assert.Equal(new Lab(t.Apply(new Lab(66, 0, 0)).L, 0, 0), t.Apply(new Lab(66, 0, 0))); // grey stays grey
-        // A hue spread whose stretch in Lab units falls below the clamp is raised to it.
+        // The hue spread ratio is clamped like the spreads.
+        var wide = ToneTransform.Fit(o with { HueSpread = 15 }, n, new ToneTransformOptions { ChromaAb = true });
+        Assert.True(wide.Chroma!.HueScaleClamped);
+        Assert.Equal(ToneTransformOptions.DefaultMaxScale, wide.Chroma.HueScale, 9);
         var narrow = ToneTransform.Fit(o with { HueSpread = 2 }, n, new ToneTransformOptions { ChromaAb = true });
-        Assert.True(narrow.Chroma!.HueScaleClamped);
-        Assert.Equal(0.7 / 0.5, narrow.Chroma.HueScale, 9);
+        Assert.Equal(ToneTransformOptions.DefaultMinScale, narrow.Chroma!.HueScale, 9);
+    }
+
+    [Theory]
+    [InlineData(1.3)]
+    [InlineData(0.7)]
+    public void The_hue_map_is_one_to_one_on_the_circle(double scale)
+    {
+        var previous = double.NegativeInfinity;
+        for (var d = -179.9; d <= 179.9; d += 0.1)
+        {
+            var f = ToneChromaFit.ScaleDeviation(d * Math.PI / 180, scale) * 180 / Math.PI;
+            Assert.True(f > previous, $"not increasing at {d:0.0}");
+            Assert.InRange(f, -180, 180);
+            previous = f;
+        }
+        Assert.Equal(scale, ToneChromaFit.ScaleDeviation(1e-6, scale) / 1e-6, 6); // slope s at the mean hue
+        Assert.Equal(Math.PI, ToneChromaFit.ScaleDeviation(Math.PI, scale), 9); // the opposite hue stays put
     }
 
     [Fact]
@@ -269,6 +288,14 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
         var toFace = new JobFile { Type = ToneMatchJob.TypeName, Output = _temp.File("face"), Inputs = [.. inputs, facePath], Seed = 42 };
         toFace.Parameters["withoutUvSet"] = true;
         toFace.Parameters["direction"] = "face";
+        // Direction face keeps separate as its default (no checked chroma sheet there yet).
+        var faceDefault = JobRunner.Run(toFace, _temp.Path);
+        var defaultReport = JsonNode.Parse(File.ReadAllText(faceDefault.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-report_")).Path))!;
+        Assert.Equal("separate", defaultReport["abTransfer"]!.GetValue<string>());
+        Assert.Null(defaultReport["chroma"]);
+
+        toFace.Output = _temp.File("face-chroma");
+        toFace.Parameters["abTransfer"] = "chroma";
         var faceRun = JobRunner.Run(toFace, _temp.Path);
         var report = JsonNode.Parse(File.ReadAllText(faceRun.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-report_")).Path))!;
         // The face goes onto the darker new set: its chroma rises (ratio above 1).

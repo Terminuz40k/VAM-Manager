@@ -21,8 +21,9 @@ public sealed class ToneTransformOptions
     /// <summary>
     /// T5-5: the chroma-preserving (polar) transfer on (a, b): every texel's chroma is scaled by
     /// <c>k = mean chroma(O) / mean chroma(N)</c>, and its hue is moved onto the original's around the
-    /// circular mean hues, <c>h' = hO + s_h·(h − hN)</c>, with s_h the ratio of the hue spreads (the hue
-    /// stretch in Lab units, k·s_h, clamped like the per-channel spreads). No a/b offset: each texel
+    /// circular mean hues, <c>h' = hO + s_h·(h − hN)</c> near the mean (compressed smoothly toward ±180°,
+    /// so the hue map is one-to-one), with s_h the ratio of the hue spreads, clamped like the per-channel
+    /// spreads. No a/b offset: each texel
     /// keeps its chroma in proportion, so a less saturated part of the skin (palms, knees) never goes
     /// grey or past it. L stays per channel. Not with <see cref="JointAb"/>.
     /// </summary>
@@ -65,7 +66,7 @@ public sealed class ToneTransformOptions
 /// </summary>
 /// <param name="Ratio">k: the ratio of the sets' trimmed mean per-texel chroma, O over N.</param>
 /// <param name="HueShift">Δh: the turn of the circular mean hue, degrees.</param>
-/// <param name="HueScale">s_h: the scale on hue deviations from the mean hue; k·s_h (the stretch in Lab units) is clamped like the spreads.</param>
+/// <param name="HueScale">s_h: the scale on hue deviations from the mean hue (the ratio of the hue spreads, clamped like the spreads), applied through <see cref="ScaleDeviation"/>.</param>
 /// <param name="HueFrom">The circular mean hue of the set the transform is fitted from, degrees.</param>
 public sealed record ToneChromaFit(double Ratio, double RawRatio, bool RatioClamped, double HueShift, double RawHueShift, bool HueClamped,
     double HueScale, double RawHueScale, bool HueScaleClamped, double HueFrom)
@@ -77,10 +78,18 @@ public sealed record ToneChromaFit(double Ratio, double RawRatio, bool RatioClam
         if (c < 1e-9)
             return (0, 0); // grey stays grey
         var chroma = Ratio * c;
-        var deviation = ToneSampler.WrapDegrees(Math.Atan2(b, a) * (180 / Math.PI) - HueFrom);
-        var hue = (HueFrom + HueShift + HueScale * deviation) * (Math.PI / 180);
+        var deviation = ToneSampler.WrapDegrees(Math.Atan2(b, a) * (180 / Math.PI) - HueFrom) * (Math.PI / 180);
+        var hue = HueFrom * (Math.PI / 180) + HueShift * (Math.PI / 180) + ScaleDeviation(deviation, HueScale);
         return (chroma * Math.Cos(hue), chroma * Math.Sin(hue));
     }
+
+    /// <summary>
+    /// A hue deviation δ (radians, −π..π) scaled by s near the mean hue and compressed smoothly toward
+    /// ±π: <c>tan(δ'/2) = s·tan(δ/2)</c>. Slope s at 0, ±π stays ±π, and it is strictly increasing, so the
+    /// map is one-to-one on the hue circle: no hue folds past another however far it lies from the mean.
+    /// </summary>
+    public static double ScaleDeviation(double deviation, double scale) =>
+        2 * Math.Atan2(scale * Math.Sin(deviation / 2), Math.Cos(deviation / 2));
 }
 
 /// <summary>
@@ -226,7 +235,7 @@ public sealed class ToneTransform
     /// <summary>
     /// The chroma transfer (T5-5): L as in the separate mode; (a, b) in polar form, see
     /// <see cref="ToneTransformOptions.ChromaAb"/>. The chroma ratio k is clamped to the chroma ratio
-    /// bounds, the hue turn to ±MaxHueShift, and the hue stretch k·s_h to MinScale..MaxScale.
+    /// bounds, the hue turn to ±MaxHueShift, and the hue spread ratio s_h to MinScale..MaxScale.
     /// In Clamped and RawScales, entries 1 and 2 are k and Δh (degrees). Rows 1 and 2 of the matrix are
     /// k·R(Δh), the transfer's linear part at the mean, for the report only.
     /// </summary>
@@ -240,13 +249,12 @@ public sealed class ToneTransform
         var ratio = Math.Clamp(rawRatio, options.MinChromaRatio, options.MaxChromaRatio);
         var rawHue = grey ? 0 : ToneSampler.WrapDegrees(o.MeanHue - n.MeanHue);
         var hue = Math.Clamp(rawHue, -options.MaxHueShift, options.MaxHueShift);
-        // The hue spread is clamped as the stretch it makes in Lab units (k·s_h: a hue deviation δ moves a
-        // texel C·δ across), like the separate mode's a/b clamp. k itself is a ratio of means, a level
-        // change like the offsets, so the spread clamp doesn't apply to it. The chroma spread isn't matched
-        // apart from k: matching it lowered the less saturated parts again (T5-5 review).
-        var (tangential, _, hueScaleClamped) = grey ? (1.0, 1.0, false) : Scale(o.HueSpread * ratio, n.HueSpread, options);
-        var rawHueScale = grey || !(n.HueSpread > 1e-9) ? 1 : o.HueSpread / n.HueSpread;
-        var hueScale = grey ? 1 : tangential / ratio;
+        // s_h, the hue spread ratio, is clamped like the per-channel spread ratios. k is a ratio of means,
+        // a level change like the offsets, so the spread clamp doesn't apply to it. The chroma spread isn't
+        // matched apart from k: matching it lowered the less saturated parts again (T5-5 review).
+        var (hueScale, rawHueScale, hueScaleClamped) = grey || double.IsNaN(o.HueSpread) || double.IsNaN(n.HueSpread)
+            ? (1.0, 1.0, false)
+            : Scale(o.HueSpread, n.HueSpread, options);
         var radians = hue * Math.PI / 180;
         double cos = Math.Cos(radians), sin = Math.Sin(radians);
         m[4] = ratio * cos;

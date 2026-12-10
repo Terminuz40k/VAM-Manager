@@ -494,4 +494,25 @@ public class ToneMatchTests : IDisposable
         Assert.Throws<JobException>(() => JobRunner.Run(Job(_temp.File("out"), inputs.Take(5), ("withoutUvSet", true)), _temp.Path));
         Assert.Throws<JobException>(() => JobRunner.Run(Job(_temp.File("out"), inputs, ("tiles", "torso,limbs"), ("withoutUvSet", true)), _temp.Path));
     }
+
+    /// <summary>The PNG content hashes (first 16 hex digits) a job wrote, in order.</summary>
+    internal static string Hashes(JobResult result) => string.Join(",", result.Files.Where(f => f.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        .Select(f => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f.Path)))[..16]));
+
+    /// <summary>
+    /// T5-5: direction face with abTransfer separate and joint writes the bytes it wrote before T5-5
+    /// (hashes recorded on main before the change).
+    /// </summary>
+    [Theory]
+    [InlineData("separate", "eb3f8a2d5237fd2b")]
+    [InlineData("joint", "c979047d71c4e179")]
+    public void Face_direction_with_separate_or_joint_writes_the_previous_bytes(string ab, string expected)
+    {
+        var (inputs, _) = WriteSets(_temp.File("in"));
+        var face = Skin(64, 77, new Lab(70, 11, 15));
+        var facePath = _temp.File(Path.Combine("in", "faceD.png"));
+        ImageIO.SavePng(face, facePath);
+        var job = Job(_temp.File("out"), [.. inputs, facePath], ("withoutUvSet", true), ("direction", "face"), ("abTransfer", ab));
+        Assert.Equal(expected, Hashes(JobRunner.Run(job, _temp.Path)));
+    }
 }

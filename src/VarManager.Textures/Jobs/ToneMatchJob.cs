@@ -59,7 +59,8 @@ namespace VarManager.Textures.Jobs;
 /// or <c>joint</c> (Monge–Kantorovich linear map on a and b). L is matched per channel in all three.
 /// It shapes the global transform: in the spatial mode it applies to the global part of a mix and to
 /// the global fallbacks; the spatial part itself, <c>base(O) + detail(N)</c>, carries the original's
-/// local colour as it is. With direction face the same transfer runs the other way.</item>
+/// local colour as it is. With direction face the default stays <c>separate</c> (chroma there has no
+/// checked review sheet yet); <c>chroma</c> may be asked for and runs the same fit the other way.</item>
 /// <item><c>minScale</c>, <c>maxScale</c>: the clamp on σO/σN, default 0.7 and 1.3.</item>
 /// <item><c>trim</c>: trimmed-mean cut per end, default 0.05. <c>outlierSigma</c>: default 2.5.</item>
 /// <item><c>feather</c>: the nail feather in texels at 4096, scaled with the tile (default 4).</item>
@@ -95,6 +96,12 @@ public sealed class ToneMatchJob : IJobHandler
     /// <summary>The a/b transfer when the job gives none (T5-5; before it, <c>separate</c>).</summary>
     public const string DefaultAbTransfer = "chroma";
 
+    /// <summary>
+    /// The a/b transfer for <c>direction: face</c> when the job gives none: still <c>separate</c>, until the
+    /// chroma transfer has a checked review sheet in that direction (T5-5).
+    /// </summary>
+    public const string DefaultFaceAbTransfer = "separate";
+
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
@@ -120,9 +127,10 @@ public sealed class ToneMatchJob : IJobHandler
         if (direction is not (DirectionBody or DirectionFace))
             throw new JobException($"{TypeName}: direction is {DirectionBody} (the new body onto the original's tone) or {DirectionFace} (the original's face onto the new body's tone), not \"{direction}\".");
         var toFace = direction == DirectionFace;
-        var abMode = (p.GetString("abTransfer", DefaultAbTransfer) ?? DefaultAbTransfer).ToLowerInvariant();
+        var abDefault = toFace ? DefaultFaceAbTransfer : DefaultAbTransfer;
+        var abMode = (p.GetString("abTransfer", abDefault) ?? abDefault).ToLowerInvariant();
         if (abMode is not ("separate" or "joint" or "chroma"))
-            throw new JobException($"{TypeName}: abTransfer is chroma (the default), separate or joint, not \"{abMode}\".");
+            throw new JobException($"{TypeName}: abTransfer is chroma (the default for direction body), separate (the default for direction face) or joint, not \"{abMode}\".");
         var transformOptions = new ToneTransformOptions
         {
             Strength = p.GetDouble("strength", 1),
