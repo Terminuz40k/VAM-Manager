@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "folders": {
+    "vamRoot": "C:\\VaM",
+    "archiveRoot": "D:\\VaM Archive",
+    "inboxFolder": null,
+    "toBeDeletedFolder": "D:\\To be deleted",
+    "keepFolder": "D:\\VaM Keep",
+    "dazLibrary": "D:\\DAZ Library"
+  },
+  "ui": {
+    "window": null,
+    "lastSection": null,
+    "detailPaneWidth": 320,
+    "detailPaneCollapsed": false,
+    "collapsedSidebarGroups": null,
+    "lists": {
+      "looks": {
+        "viewMode": null,
+        "tileSize": null,
+        "sortColumn": null,
+        "sortDescending": false,
+        "columnWidths": {},
+        "hiddenLocations": [
+          "Archive",
+          "Inbox"
+        ],
+        "showKept": true,
+        "showHidden": true,
+        "folderView": false,
+        "selectedFolder": null,
+        "includeSubfolders": null,
+        "allVersions": false,
+        "usedByIncludesStored": false
+      },
+      "library": {
+        "viewMode": null,
+        "tileSize": null,
+        "sortColumn": null,
+        "sortDescending": false,
+        "columnWidths": {},
+        "hiddenLocations": null,
+        "showKept": false,
+        "showHidden": false,
+        "folderView": false,
+        "selectedFolder": null,
+        "includeSubfolders": null,
+        "allVersions": false,
+        "usedByIncludesStored": true
+      }
+    }
+  },
+  "strip": {
+    "keepPluginDependencies": true,
+    "whenUsed": "warnIfCharacter"
+  },
+  "backup": {
+    "folder": "D:\\Backups\\VarManager",
+    "keepCount": 7,
+    "daily": false,
+    "beforeApply": true
+  }
+}
