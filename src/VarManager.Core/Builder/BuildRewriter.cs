@@ -58,7 +58,8 @@ public static class BuildIssueKinds
 /// <summary>One installed version of a package, as the rewriter needs it.</summary>
 /// <param name="HasScripts">The package has a Custom/Scripts folder, so the script option applies to it.</param>
 /// <param name="License">Its meta.json licenseType; null when unknown.</param>
-public sealed record CatalogueVersion(int Version, bool HasScripts, string? License);
+/// <param name="Dependencies">Its own meta.json dependency keys, for the nested dependencies a build writes (D17-4); null when unknown.</param>
+public sealed record CatalogueVersion(int Version, bool HasScripts, string? License, IReadOnlyList<string>? Dependencies = null);
 
 /// <summary>
 /// The packages installed in AddonPackages, as VaM's Package Builder sees them: by "Creator.Package"
@@ -70,12 +71,12 @@ public sealed class BuildCatalogue
 
     public static BuildCatalogue Empty => new();
 
-    public BuildCatalogue Add(string id, int version, bool hasScripts = false, string? license = null)
+    public BuildCatalogue Add(string id, int version, bool hasScripts = false, string? license = null, IReadOnlyList<string>? dependencies = null)
     {
         if (!_byId.TryGetValue(id, out var list))
             _byId[id] = list = [];
         list.RemoveAll(v => v.Version == version);
-        list.Add(new CatalogueVersion(version, hasScripts, license));
+        list.Add(new CatalogueVersion(version, hasScripts, license, dependencies));
         list.Sort((a, b) => a.Version.CompareTo(b.Version));
         return this;
     }
@@ -96,7 +97,7 @@ public sealed class BuildCatalogue
             if (record.Location != Index.PackageLocation.AddonPackages || record.Unreadable || record.PackageId is not { } id || record.Version is not { } version)
                 continue;
             var scripts = record.Security?.CodeFiles.Any(f => f.Replace('\\', '/').StartsWith("Custom/Scripts/", StringComparison.OrdinalIgnoreCase)) == true;
-            catalogue.Add(id, version, scripts, record.LicenseType);
+            catalogue.Add(id, version, scripts, record.LicenseType, record.Dependencies);
         }
         return catalogue;
     }

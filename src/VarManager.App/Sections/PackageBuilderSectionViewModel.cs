@@ -10,8 +10,9 @@ namespace VarManager.App.Sections;
 /// <summary>
 /// Var Management › Package Builder (D17-2): the saved package projects on the left, the open project's
 /// metadata form and file picker on the right. Projects are the user's own data, saved as they change
-/// (VarManagerData\PackageProjects); the screen writes nothing else. The check list (D17-3) shows the
-/// references and dependencies a build would write; the build itself (D17-4) comes later.
+/// (VarManagerData\PackageProjects). The check list (D17-3) shows the references and dependencies a build
+/// would write. Build (D17-4) writes the package into VarManagerData\BuilderStaging and puts its move into
+/// AddonPackages in Pending; the cleanup of loose originals goes through Pending too.
 /// </summary>
 public sealed class PackageBuilderSectionViewModel : SectionViewModel
 {
@@ -21,6 +22,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     private readonly Func<string?> _vamRoot;
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<BuildCatalogue>? _catalogue;
+    private readonly PackageBuildService? _builds;
+    private readonly Func<IEnumerable<Core.Index.IndexRecord>>? _records;
     private PackageProjectItemViewModel? _selected;
     private PackageProjectEditorViewModel? _editor;
     private bool _loaded;
@@ -30,9 +33,14 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     /// <param name="vamRoot">The VaM folder from Settings, read each time it is needed; null when not set.</param>
     /// <param name="now">The clock, for the projects' dates.</param>
     /// <param name="catalogue">The installed packages from the index, for the reference check (D17-3).</param>
-    public PackageBuilderSectionViewModel(PackageProjectStore store, Func<string?> vamRoot, Func<DateTimeOffset>? now = null, Func<BuildCatalogue>? catalogue = null)
+    /// <param name="builds">Builds and stages packages (D17-4); no building without it.</param>
+    /// <param name="records">The index's records, for the next version and where a build is (D17-4).</param>
+    public PackageBuilderSectionViewModel(PackageProjectStore store, Func<string?> vamRoot, Func<DateTimeOffset>? now = null, Func<BuildCatalogue>? catalogue = null,
+        PackageBuildService? builds = null, Func<IEnumerable<Core.Index.IndexRecord>>? records = null)
         : base(SectionKey, "Package Builder", "")
     {
+        _builds = builds;
+        _records = records;
         Description = "Your own package projects: the metadata and the files each .var you build will hold.";
         _store = store;
         _vamRoot = vamRoot;
@@ -68,7 +76,7 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
             ConfirmingDelete = false;
             Editor = value is null ? null : new PackageProjectEditorViewModel(
                 value.Project, _vamRoot(), Save, () => Projects.Select(p => p.Project), value.Refresh, _catalogue,
-                message => ShowNotice(message, isError: true));
+                message => ShowNotice(message, isError: true), _builds, _records);
             RelayCommand.RaiseCanExecuteChanged();
         }
     }
@@ -98,6 +106,9 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
 
     /// <summary>The library was refreshed (also after Apply): the open project's check may be out of date (D17-3).</summary>
     public void LibraryChanged() => _editor?.LibraryChanged();
+
+    /// <summary>Pending changed (an entry removed, or Apply ran): where the open project's last build is may have changed (D17-4).</summary>
+    public void QueueChanged() => _editor?.RefreshBuildStatus();
 
     /// <summary>Reads the projects the first time the screen is shown.</summary>
     public override void OnActivated()

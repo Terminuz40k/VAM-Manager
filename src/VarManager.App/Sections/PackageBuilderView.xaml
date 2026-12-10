@@ -109,6 +109,19 @@
                     <Border Grid.Row="0" Style="{StaticResource Card}">
                         <StackPanel>
                             <DockPanel>
+                                <!-- D17-4: Build the next version; it goes to Pending, never straight into AddonPackages. -->
+                                <!-- The wrapper carries the tooltip, so it shows why Build is off even while the button is disabled. -->
+                                <Border DockPanel.Dock="Right" Margin="12,0,0,0" Background="Transparent" ToolTip="{Binding BuildToolTip}"
+                                        ToolTipService.ShowOnDisabled="True"
+                                        Visibility="{Binding HasBuilder, Converter={StaticResource BoolToVisibility}}">
+                                    <Button Padding="12,4" Style="{DynamicResource AccentButtonStyle}" Command="{Binding BuildCommand}"
+                                            AutomationProperties.Name="Build package">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE7B8;" Margin="0,0,8,0" />
+                                            <TextBlock Text="Build" />
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
                                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding LastBuildText}" Style="{StaticResource SecondaryText}" />
                                 <TextBlock Text="Package" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             </DockPanel>
@@ -168,7 +181,8 @@
 
                     <!-- Files, and the check before building (D17-3) as a second tab, so each gets the full height. -->
                     <Border Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource Card}">
-                      <TabControl Padding="0" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Files and check">
+                      <TabControl Padding="0" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Files, check and build"
+                                  SelectedIndex="{Binding SelectedTab}">
                        <TabItem Header="Files">
                         <DockPanel Margin="0,8,0,0">
                             <TextBlock DockPanel.Dock="Top" Text="{Binding IncludedSummary}" Style="{StaticResource SecondaryText}" />
@@ -446,6 +460,157 @@
                                 </DockPanel>
                             </Grid>
                         </DockPanel>
+                       </TabItem>
+
+                       <!-- Build (D17-4): the last build, what changed since, and the cleanup of loose originals. -->
+                       <TabItem Header="Build" Visibility="{Binding HasBuilder, Converter={StaticResource BoolToVisibility}}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <StackPanel Margin="0,8,14,0">
+                            <TextBlock TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding FullNameText}" />
+                            <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                       Text="Build writes the package, checks that it opens, and puts it in Pending. Apply there moves it into AddonPackages. A package that is already there is never overwritten." />
+                            <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                                       Text="{Binding BuildHint}" Visibility="{Binding CanBuild, Converter={StaticResource InverseBoolToVisibility}}" />
+                            <ProgressBar Margin="0,8,0,0" IsIndeterminate="True" Height="4" Visibility="{Binding IsBuilding, Converter={StaticResource BoolToVisibility}}" />
+
+                            <!-- What the last build, plan or cleanup did. -->
+                            <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" Text="{Binding BuildMessage}"
+                                       Visibility="{Binding HasBuildMessage, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding BuildMessageIsError}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+
+                            <!-- The check found problems: build anyway? -->
+                            <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
+                                    BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" Background="{DynamicResource LayerFillColorDefaultBrush}"
+                                    Visibility="{Binding ConfirmingBuild, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding ConfirmBuildText}" />
+                                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding BuildProblems}" MaxHeight="120" Focusable="False">
+                                        <ItemsControl.Template>
+                                            <ControlTemplate TargetType="ItemsControl">
+                                                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                                    <ItemsPresenter />
+                                                </ScrollViewer>
+                                            </ControlTemplate>
+                                        </ItemsControl.Template>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Margin="0,1" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis" Text="{Binding}" ToolTip="{Binding}"
+                                                           Foreground="{DynamicResource DangerBrush}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                               Text="The Check before building tab shows them with Add it and Fix where there is one." />
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button Padding="10,4" Content="Build anyway" Command="{Binding BuildAnywayCommand}" />
+                                        <Button Padding="10,4" Margin="8,0,0,0" Content="Cancel" Command="{Binding CancelBuildCommand}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- The last build: where it is, and what changed since. -->
+                            <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" Text="Last build" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding LastBuildDetail}" />
+                            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding LastBuildState}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       Visibility="{Binding HasLastBuild, Converter={StaticResource BoolToVisibility}}" />
+
+                            <StackPanel Visibility="{Binding HasLastBuild, Converter={StaticResource BoolToVisibility}}">
+                                <!-- After a build: archive the loose originals, so VaM doesn't see the content twice. -->
+                                <DockPanel Margin="0,12,0,4">
+                                    <Border DockPanel.Dock="Right" Background="Transparent" ToolTip="{Binding CleanUpToolTip}" ToolTipService.ShowOnDisabled="True">
+                                        <Button Padding="10,3" Content="Clean up loose originals…" Command="{Binding CleanUpCommand}" AutomationProperties.Name="Clean up loose originals" />
+                                    </Border>
+                                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Loose originals" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </DockPanel>
+                                <TextBlock FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                           Text="Once the package is in AddonPackages, its files are still loose in Custom and Saves too, so VaM shows them twice. Cleaning up moves the loose copies to the archive through Pending. Nothing is deleted." />
+                                <ContentControl Margin="0,8,0,0" Content="{Binding Cleanup}" Focusable="False"
+                                                Visibility="{Binding HasCleanup, Converter={StaticResource BoolToVisibility}}">
+                                    <ContentControl.ContentTemplate>
+                                        <DataTemplate DataType="{x:Type sections:LooseCleanupViewModel}">
+                                            <Border Padding="10,8" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
+                                                    BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" Background="{DynamicResource LayerFillColorDefaultBrush}">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Cancel" Command="{Binding CancelCommand}" />
+                                                        <Button DockPanel.Dock="Right" Padding="10,4" Style="{DynamicResource AccentButtonStyle}" Content="{Binding StageText}"
+                                                                Command="{Binding StageCommand}" ToolTip="Put these moves in Pending. Nothing moves until you Apply there." />
+                                                        <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                    </DockPanel>
+                                                    <TextBlock Margin="0,4,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding Summary}" />
+                                                    <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding DestinationText}" />
+                                                    <CheckBox Margin="0,6,0,0" IsChecked="{Binding IncludeRewritten}" Visibility="{Binding HasRewritten, Converter={StaticResource BoolToVisibility}}"
+                                                              ToolTip="The package holds these with SELF:/ references, so their bytes differ from your loose copies. Each loose copy is checked against the SHA-256 the build read. Left loose, they still point at loose files that are archived.">
+                                                        <TextBlock TextWrapping="Wrap" Text="{Binding IncludeRewrittenText}" />
+                                                    </CheckBox>
+                                                    <ListBox Margin="0,6,0,0" MaxHeight="200" ItemsSource="{Binding Items}" AutomationProperties.Name="Loose originals"
+                                                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                        <ListBox.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type sections:LooseCleanupItemViewModel}">
+                                                                <DockPanel ToolTip="{Binding ToolTip}">
+                                                                    <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="{StaticResource TextSizeSmall}" VerticalAlignment="Center" Text="{Binding Action}">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                                        <Setter Property="Foreground" Value="{DynamicResource HealthyBrush}" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                    <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                                </DockPanel>
+                                                            </DataTemplate>
+                                                        </ListBox.ItemTemplate>
+                                                    </ListBox>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ContentControl.ContentTemplate>
+                                </ContentControl>
+                                <DockPanel Margin="0,14,0,4">
+                                    <Button DockPanel.Dock="Right" Padding="10,3" Content="Look again" Command="{Binding LookForChangesCommand}"
+                                            ToolTip="Compare the included files with the last build again: size, date, then SHA-256." />
+                                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Changed since the last build" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                </DockPanel>
+                                <TextBlock FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding ChangesSummary}" />
+                                <ListBox Margin="0,4,0,0" MaxHeight="180" ItemsSource="{Binding Changes}" AutomationProperties.Name="Changed since the last build"
+                                         HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         Visibility="{Binding HasChanges, Converter={StaticResource BoolToVisibility}}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type sections:BuildChangeViewModel}">
+                                            <Grid ToolTip="{Binding Path}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="72" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding KindText}" FontSize="{StaticResource TextSizeSmall}" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding Folder}" FontSize="{StaticResource TextSizeCaption}" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                            </StackPanel>
+                        </StackPanel>
+                        </ScrollViewer>
                        </TabItem>
                       </TabControl>
                     </Border>

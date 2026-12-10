@@ -709,14 +709,23 @@ public partial class App : Application
         // Notes, look choices and the de-bloat badge choice change what the list would show.
         user.Changed += (_, _) => Dispatcher.BeginInvoke(healthSection.Invalidate);
 
-        // Package Builder (D17-2): saved package projects, their metadata and files. Building is D17-4.
+        // Package Builder (D17-2): saved package projects, their metadata and files. D17-4: Build stages the
+        // verified package's move into AddonPackages, and the loose originals' move to the archive, in Pending.
+        var packageBuilds = new Core.Builder.PackageBuildService(dataDirectory, queue,
+            () => new Core.Builder.BuildLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot,
+                settingsSection.Validation.InboxFolder, settingsSection.Validation.Keep, settingsSection.Validation.ToBeDeleted),
+            hash: path => KnownHash(library.Current, path));
         var packageBuilderSection = new PackageBuilderSectionViewModel(
             new Core.Builder.PackageProjectStore(dataDirectory, new WindowsRecycleBin()),
             () => settingsSection.Validation.Vam?.Root,
-            catalogue: () => Core.Builder.BuildCatalogue.FromIndex(library.Current.Records)); // D17-3: the check list's installed packages
+            catalogue: () => Core.Builder.BuildCatalogue.FromIndex(library.Current.Records), // D17-3: the check list's installed packages
+            builds: packageBuilds,
+            records: () => library.Current.Records);
         _packageBuilder = packageBuilderSection;
         // D17-3: a refresh (also the one after Apply) changes the installed packages, so a shown check may be out of date.
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(packageBuilderSection.LibraryChanged);
+        // D17-4: a build removed from Pending, or applied, changes where the last build is.
+        queue.Changed += (_, _) => Dispatcher.BeginInvoke(packageBuilderSection.QueueChanged);
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(
