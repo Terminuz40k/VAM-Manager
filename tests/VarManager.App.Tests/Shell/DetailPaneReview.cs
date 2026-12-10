@@ -252,7 +252,7 @@ public class DetailPaneReview
         library.Selection.Click(library.Rows.Single(r => r.Package == "Evening"), false, false);
         shell.DetailPane.Choose(DetailPaneState.Overview);
         Snap(host, 1400, 1000, Path.Combine(outDir, "library_flagged_overview.png"));
-        // A short window: the pane scrolls as a whole.
+        // A short window: a smaller preview so the tabs show, and the pane scrolls as a whole.
         library.Selection.Click(library.Rows.Single(r => r.Package == "Hana"), false, false);
         Snap(host, 1100, 600, Path.Combine(outDir, "library_hana_short_window.png"));
 

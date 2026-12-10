@@ -1,3 +1,5 @@
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VarManager.App.Sections;
 using VarManager.App.Shell;
 using VarManager.Core.Assets;
@@ -61,11 +63,11 @@ public sealed class DetailPaneTabsTests : IDisposable
         Rec(Archive, "Kept.Away.2", location: PackageLocation.Archive),
     ]);
 
-    private static LibrarySectionViewModel Library(UserStore? user = null, bool looksOnly = false)
+    private static LibrarySectionViewModel Library(UserStore? user = null, bool looksOnly = false, PackageIndex? index = null)
     {
         var vm = new LibrarySectionViewModel(new ListViewState(), () => Addon, _ => { }, _ => { },
             looks: r => new Core.Shared.LookVerdict(r.Package == "Noor", "", false), looksOnly: looksOnly, user: user);
-        vm.Load(Index());
+        vm.Load(index ?? Index());
         return vm;
     }
 
@@ -168,11 +170,80 @@ public sealed class DetailPaneTabsTests : IDisposable
     [Fact]
     public void The_health_line_words_unreadable_and_the_health_checks_other_problems()
     {
-        Assert.Equal("Unreadable: bad zip", DetailHealth.Text("bad zip", 3, null));
-        Assert.Equal("1 dependency missing · Installed more than once · Security: Suspicious",
-            DetailHealth.Text(null, 1, [HealthProblemTypes.MissingDependency, HealthProblemTypes.Duplicate, HealthProblemTypes.Security], "Suspicious"));
-        Assert.Equal(DetailHealth.Review, DetailHealth.Kind(null, 0, [HealthProblemTypes.Duplicate]));
-        Assert.Equal(DetailHealth.AllResolved, DetailHealth.Text(null, 0, []));
+        (string, PackageLocation?)[] gone = [("Gone.Pkg.1", null)];
+        Assert.Equal(new HealthLine("Unreadable: bad zip", DetailHealth.Review), DetailHealth.For("bad zip", true, gone));
+        Assert.Equal(new HealthLine("1 dependency missing · Installed more than once · Security: Suspicious", DetailHealth.Review),
+            DetailHealth.For(null, true, gone, null, [HealthProblemTypes.MissingDependency, HealthProblemTypes.Duplicate, HealthProblemTypes.Security], "Suspicious"));
+        Assert.Equal("Security warning", DetailHealth.For(null, true, [], null, [HealthProblemTypes.Security]).Text);
+        Assert.Equal(DetailHealth.Review, DetailHealth.For(null, true, [], null, [HealthProblemTypes.Duplicate]).Kind);
+        Assert.Equal(new HealthLine(DetailHealth.AllResolved, DetailHealth.Healthy), DetailHealth.For(null, true, [], null, []));
+    }
+
+    [Fact]
+    public void A_package_that_isnt_installed_gets_a_neutral_line_not_a_missing_one()
+    {
+        (string, PackageLocation?)[] deps = [("Gone.Pkg.1", null), ("Kept.Away.2", PackageLocation.Archive), ("Heron.Shoes.1", PackageLocation.Inbox)];
+
+        Assert.Equal(new HealthLine("2 dependencies not installed · 1 dependency is in the inbox, to import with it", DetailHealth.Neutral),
+            DetailHealth.For(null, false, deps));
+        Assert.Equal(new HealthLine("1 dependency not installed", DetailHealth.Neutral), DetailHealth.For(null, false, deps.Take(1)));
+        Assert.Equal(new HealthLine("2 dependencies are in the inbox, to import with it", DetailHealth.Neutral),
+            DetailHealth.For(null, false, [("A.B.1", PackageLocation.Inbox), ("C.D.1", PackageLocation.Inbox)]));
+        // The same dependencies on an installed package are missing for VaM.
+        Assert.Equal(new HealthLine("3 dependencies missing", DetailHealth.Review), DetailHealth.For(null, true, deps));
+        // A problem of its own still turns it amber, with the notes after it.
+        Assert.Equal(new HealthLine("Installed more than once · 1 dependency not installed", DetailHealth.Review),
+            DetailHealth.For(null, false, deps.Take(1), null, [HealthProblemTypes.Duplicate]));
+    }
+
+    [Fact]
+    public void An_archived_package_says_neutrally_what_isnt_installed()
+    {
+        var index = new PackageIndex([.. Index().Records,
+            Rec(Archive, "Stored.Look.1", ["Gone.Pkg.1", "Velvet.Noor.2"], PackageLocation.Archive)]);
+        var library = Library(index: index);
+
+        var stored = Select(library, "Look");
+
+        Assert.Equal("1 dependency not installed", stored.HealthText);
+        Assert.Equal(DetailHealth.Neutral, stored.HealthKind);
+        Assert.Equal(2, stored.Dependencies.Count);
+    }
+
+    [Fact]
+    public void A_missing_dependency_marked_Ignore_doesnt_turn_the_line_amber_but_is_still_listed()
+    {
+        var user = new UserStore(Path.Combine(_root, "data"));
+        user.Load();
+        user.SetHealthIgnored([HealthCheck.KeyOf(HealthProblemTypes.MissingDependency, "Gone.Pkg.1")], true);
+
+        var main = Select(Library(user), "Main");
+        Assert.Equal("1 dependency missing", main.HealthText);
+        Assert.Equal(DetailHealth.Review, main.HealthKind);
+
+        user.SetHealthIgnored([HealthCheck.KeyOf(HealthProblemTypes.MissingDependency, "Kept.Away.2")], true);
+        main = Select(Library(user), "Main");
+
+        Assert.Equal("2 missing dependencies, marked Ignore", main.HealthText);
+        Assert.Equal(DetailHealth.Healthy, main.HealthKind);
+        Assert.Equal(["Missing", "Elsewhere"], main.Dependencies.Where(d => d.State != PackageLinkState.Installed).Select(d => d.State.ToString()));
+    }
+
+    [Fact]
+    public void One_ignored_missing_dependency_is_worded_in_the_singular()
+    {
+        var ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { HealthCheck.KeyOf(HealthProblemTypes.MissingDependency, "gone.pkg.1") };
+
+        Assert.Equal(new HealthLine("1 missing dependency, marked Ignore", DetailHealth.Healthy), DetailHealth.For(null, true, [("Gone.Pkg.1", null)], ignored));
+    }
+
+    [Fact]
+    public void A_look_without_a_reason_has_no_dangling_separator()
+    {
+        var library = Library();
+
+        Assert.Equal("Look", Select(library, "Noor").Row.LookText);
+        Assert.Equal("Not a look", Select(library, "Main").Row.LookText);
     }
 
     // ------------------------------ Navigation ------------------------------
@@ -202,7 +273,8 @@ public sealed class DetailPaneTabsTests : IDisposable
 
         Assert.Equal(["Velvet.Noor.2", "Gone.Pkg.1"], detail.Dependencies.Select(d => d.Name));
         Assert.Equal(["Installed", "Missing"], detail.Dependencies.Select(d => d.Status));
-        Assert.Equal("1 dependency missing", detail.HealthText);
+        Assert.Equal("1 dependency not installed", detail.HealthText);
+        Assert.Equal(DetailHealth.Neutral, detail.HealthKind);
         Assert.Equal("Dependencies (2)", detail.DependenciesTabHeader);
         detail.Dependencies[0].OpenCommand!.Execute(null);
 
@@ -249,6 +321,232 @@ public sealed class DetailPaneTabsTests : IDisposable
         Assert.IsType<InboxSelectionViewModel>(inbox.Detail);
     }
 
+    // ------------------------------ Shared pane state, enlarged preview and Esc ------------------------------
+
+    [Fact]
+    public void A_freshly_made_pane_opens_on_the_saved_tab()
+    {
+        var library = Library();
+        _ = new ShellViewModel([library], new UiState { DetailTab = DetailPaneState.Dependencies }, "");
+
+        Assert.Equal(1, Select(library, "Main").Pane.TabIndex);
+    }
+
+    [Fact]
+    public async Task Assets_and_Inbox_details_share_the_shells_pane()
+    {
+        var library = Library();
+        var assets = new AssetsSectionViewModel(_ => []);
+        var (inbox, _) = Inbox(out _);
+        var shell = new ShellViewModel([library, assets, inbox], new UiState(), "");
+
+        assets.Selected = AssetTile();
+        await inbox.LoadAsync(InboxIndex());
+        inbox.Selection.Click(inbox.Rows[0], false, false);
+
+        Assert.Same(shell.DetailPane, Assert.IsType<AssetDetailViewModel>(assets.Detail).Pane);
+        Assert.Same(shell.DetailPane, Assert.IsType<InboxFileDetailViewModel>(inbox.Detail).Pane);
+    }
+
+    private static ImageSource Image() => BitmapSource.Create(1, 1, 96, 96, PixelFormats.Gray8, null, new byte[] { 0 }, 1);
+
+    [Fact]
+    public void Enlarge_shows_the_image_and_title_and_Close_is_only_offered_while_it_shows()
+    {
+        var pane = new DetailPaneState();
+        var changed = new List<string?>();
+        pane.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        Assert.False(pane.CloseEnlargedCommand.CanExecute(null));
+
+        pane.Enlarge(null, "Nothing");
+        Assert.False(pane.IsEnlarged);
+        Assert.Equal("", pane.EnlargedTitle);
+
+        var image = Image();
+        pane.Enlarge(image, "Kestrel.Hana.3");
+        Assert.True(pane.IsEnlarged);
+        Assert.Same(image, pane.Enlarged);
+        Assert.Equal("Kestrel.Hana.3", pane.EnlargedTitle);
+        Assert.True(pane.CloseEnlargedCommand.CanExecute(null));
+        Assert.Contains(nameof(DetailPaneState.IsEnlarged), changed);
+
+        pane.CloseEnlargedCommand.Execute(null);
+        Assert.False(pane.IsEnlarged);
+        Assert.Null(pane.Enlarged);
+        Assert.False(pane.CloseEnlargedCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void A_package_without_a_preview_doesnt_enlarge()
+    {
+        var main = Select(Library(), "Main");
+
+        main.EnlargeCommand.Execute(null);
+
+        Assert.False(main.Pane.IsEnlarged);
+    }
+
+    [Fact]
+    public void Esc_closes_the_enlarged_preview_and_otherwise_goes_on()
+    {
+        var pane = new DetailPaneState();
+        Assert.False(pane.HandleKey(System.Windows.Input.Key.Escape));
+
+        pane.Enlarge(Image(), "x");
+        Assert.False(pane.HandleKey(System.Windows.Input.Key.Enter));
+        Assert.True(pane.IsEnlarged);
+        Assert.True(pane.HandleKey(System.Windows.Input.Key.Escape));
+        Assert.False(pane.IsEnlarged);
+        Assert.False(pane.HandleKey(System.Windows.Input.Key.Escape));
+    }
+
+    [Fact]
+    public void The_window_no_longer_has_an_Esc_binding_that_would_swallow_the_key()
+    {
+        var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "VarManager.App", "MainWindow.xaml"));
+        var code = File.ReadAllText(Path.Combine(RepoRoot(), "src", "VarManager.App", "MainWindow.xaml.cs"));
+
+        Assert.DoesNotContain("Key=\"Escape\"", xaml);
+        Assert.Contains("_pane.HandleKey(e.Key)", code);
+        Assert.Contains("KeyboardNavigation.TabNavigation=\"Cycle\"", xaml);
+        Assert.Contains("x:Name=\"CloseEnlarged\"", xaml);
+    }
+
+    [Fact]
+    public async Task The_enlarged_preview_swaps_in_the_larger_image_when_it_arrives()
+    {
+        var pane = new DetailPaneState();
+        var thumb = Image();
+        var large = Image();
+
+        pane.Enlarge(thumb, "x", _ => Task.FromResult<ImageSource?>(large));
+        await pane.LoadLarge;
+
+        Assert.Same(large, pane.Enlarged);
+    }
+
+    [Fact]
+    public async Task Without_a_larger_image_the_thumbnail_stays()
+    {
+        var pane = new DetailPaneState();
+        var thumb = Image();
+
+        pane.Enlarge(thumb, "x", _ => Task.FromResult<ImageSource?>(null));
+        await pane.LoadLarge;
+        Assert.Same(thumb, pane.Enlarged);
+
+        pane.Enlarge(thumb, "x", _ => Task.FromException<ImageSource?>(new IOException("gone")));
+        await pane.LoadLarge;
+        Assert.Same(thumb, pane.Enlarged);
+    }
+
+    [Fact]
+    public async Task A_larger_image_arriving_after_close_doesnt_reopen_the_preview()
+    {
+        var pane = new DetailPaneState();
+        var arrives = new TaskCompletionSource<ImageSource?>();
+        CancellationToken token = default;
+
+        pane.Enlarge(Image(), "x", ct => { token = ct; return arrives.Task; });
+        pane.CloseEnlargedCommand.Execute(null);
+        Assert.True(token.IsCancellationRequested);
+        arrives.SetResult(Image());
+        await pane.LoadLarge;
+
+        Assert.False(pane.IsEnlarged);
+    }
+
+    [Theory]
+    [InlineData(600, 120)]
+    [InlineData(699, 120)]
+    [InlineData(700, 200)]
+    [InlineData(1000, 200)]
+    [InlineData(0, 200)]
+    [InlineData(double.NaN, 200)]
+    public void A_short_pane_gets_the_smaller_preview(double pane, double expected)
+    {
+        Assert.Equal(expected, new PreviewHeightConverter().For(pane));
+    }
+
+    // ------------------------------ Inbox ------------------------------
+
+    [Fact]
+    public async Task A_new_check_rebuilds_the_inbox_dependency_graph()
+    {
+        var (inbox, _) = Inbox(out _);
+        await inbox.LoadAsync(InboxIndex());
+        inbox.Selection.Click(inbox.Rows[0], false, false);
+        Assert.Equal("1 dependency not installed", Assert.IsType<InboxFileDetailViewModel>(inbox.Detail).HealthText);
+
+        await inbox.LoadAsync(new PackageIndex([.. InboxIndex().Records, Rec(Addon, "Gone.Pkg.1")]));
+        inbox.Selection.Click(inbox.Rows[0], false, false);
+
+        var detail = Assert.IsType<InboxFileDetailViewModel>(inbox.Detail);
+        Assert.Equal(DetailHealth.AllResolved, detail.HealthText);
+        Assert.Equal(["Installed", "Installed"], detail.Dependencies.Select(d => d.Status));
+    }
+
+    [Fact]
+    public async Task An_inbox_dependency_thats_in_the_inbox_too_arrives_with_the_import()
+    {
+        var (inbox, _) = Inbox(out _);
+        await inbox.LoadAsync(new PackageIndex([.. InboxIndex().Records,
+            Rec(Path.Combine(_root, "Inbox"), "Heron.Set.1", ["Heron.Shoes.1", "Scene.Main.1"], PackageLocation.Inbox)
+                with { AllDependencies = ["Heron.Shoes.1", "Scene.Main.1", "Gone.Pkg.1", "Kept.Away.2"] }]));
+        inbox.Selection.Click(inbox.Rows.Single(r => r.Record.Package == "Set"), false, false);
+        var detail = Assert.IsType<InboxFileDetailViewModel>(inbox.Detail);
+
+        // Gone.Pkg.1 and Kept.Away.2 are missing further down, through Scene.Main.1; Heron.Shoes.1 comes with this import.
+        Assert.Equal(["Gone.Pkg.1", "Kept.Away.2"], detail.IndirectMissing.Select(d => d.Name));
+        Assert.Equal("2 dependencies not installed · 1 dependency is in the inbox, to import with it", detail.HealthText);
+        Assert.Equal(DetailHealth.Neutral, detail.HealthKind);
+    }
+
+    [Fact]
+    public async Task Missing_further_down_leaves_out_the_direct_dependencies()
+    {
+        var (inbox, _) = Inbox(out _);
+        await inbox.LoadAsync(new PackageIndex([.. InboxIndex().Records,
+            Rec(Path.Combine(_root, "Inbox"), "Heron.Set.1", ["Gone.Pkg.1", "Scene.Main.1"], PackageLocation.Inbox)
+                with { AllDependencies = ["Gone.Pkg.1", "Scene.Main.1", "Kept.Away.2", "Gone.Pkg.1"] }]));
+        inbox.Selection.Click(inbox.Rows.Single(r => r.Record.Package == "Set"), false, false);
+        var detail = Assert.IsType<InboxFileDetailViewModel>(inbox.Detail);
+
+        Assert.Equal(["Kept.Away.2"], detail.IndirectMissing.Select(d => d.Name));
+        Assert.True(detail.HasIndirectMissing);
+        Assert.Equal("2 dependencies not installed", detail.HealthText);
+    }
+
+    [Fact]
+    public async Task An_unreadable_inbox_file_says_so_and_lists_no_dependencies()
+    {
+        var (inbox, _) = Inbox(out _);
+        await inbox.LoadAsync(new PackageIndex([.. InboxIndex().Records,
+            Rec(Path.Combine(_root, "Inbox"), "Heron.Broken.1", ["Gone.Pkg.1"], PackageLocation.Inbox) with { Unreadable = true, Reason = "bad zip" }]));
+        inbox.Selection.Click(inbox.Rows.Single(r => r.Record.Package == "Broken"), false, false);
+        var detail = Assert.IsType<InboxFileDetailViewModel>(inbox.Detail);
+
+        Assert.Equal("Unreadable: bad zip", detail.HealthText);
+        Assert.Equal(DetailHealth.Review, detail.HealthKind);
+        Assert.Empty(detail.Dependencies);
+        Assert.Empty(detail.IndirectMissing);
+    }
+
+    [Fact]
+    public void An_inbox_file_without_a_dependency_check_has_no_health_line()
+    {
+        var record = InboxIndex().Records.Single(r => r.Package == "Dress");
+        var row = new InboxRowViewModel(new InboxItem(record, InboxClass.New, [], null, null), InboxActions.Suggested(InboxClass.New));
+
+        var detail = new InboxFileDetailViewModel(row, null);
+
+        Assert.False(detail.HasDependencyCheck);
+        Assert.Null(detail.HealthText);
+        Assert.Equal("", detail.HealthKind);
+        var unreadable = new InboxFileDetailViewModel(new InboxRowViewModel(new InboxItem(record with { Unreadable = true }, InboxClass.New, [], null, null),
+            InboxActions.Suggested(InboxClass.New)), null);
+        Assert.Equal("Unreadable: The package couldn't be read.", unreadable.HealthText);
+    }
     // ------------------------------ Inventory: what each pane still offers ------------------------------
 
     [Fact]
@@ -362,9 +660,9 @@ public sealed class DetailPaneTabsTests : IDisposable
         "VersionText", "SizeText", "License", "LocationText", "SecurityText", "Modified", "ArchiveText", "Row.LookText", "Row.TypeDetail",
         "Row.SortText", "Actions.SortCommand", "Actions.TypeChoices", "FilePath", "NoteEditor", "TagEditorTemplate", "CollectionEditorTemplate",
         "PresetsHeader", "GeneratedPresets", "Versions", "Description", "DependenciesTabHeader", "DependenciesHeader", "IndirectMissing",
-        "StripHistory", "Actions.RestoreOriginalCommand", "RedoCommand", "Strip.OpenCommand", "StageCommand", "UsedByHeader", "SelectUsersCommand",
+        "StripHistory", "DataContext.Actions.RestoreOriginalCommand", "RedoCommand", "Strip.OpenCommand", "StageCommand", "UsedByHeader", "SelectUsersCommand",
         "Actions.UsedByIncludesStored", "UsedByGroups", "Contents", "Bundled", "ExtractCommand", "ExtractAllCommand", "OpenOriginalCommand",
-        "Actions.DebloatCommand", "ShowBadge")]
+        "DataContext.Actions.DebloatCommand", "ShowBadge")]
     [InlineData("MainWindow.xaml",
         "InboxFileDetailViewModel", "Row.Actions", "Row.ClassText", "Row.Note", "HasComparison", "Copies", "HashText", "DependenciesHeader",
         "AssetDetailViewModel", "DisableCommand", "DisableNote", "Tile.KindText", "Package", "Tags", "UsedByNote", "OwnUsesHeader", "OwnUses",
@@ -372,7 +670,14 @@ public sealed class DetailPaneTabsTests : IDisposable
     public void Every_element_the_panes_showed_is_still_bound_in_their_XAML(string file, params string[] bindings)
     {
         var text = File.ReadAllText(Path.Combine(RepoRoot(), "src", "VarManager.App", file));
-        var missing = bindings.Where(b => !text.Contains(b, StringComparison.Ordinal)).ToList();
+        // Exact binding paths ({Binding X}, {Binding X, ...}, {Binding Path=X}), and resources and templates by key or type.
+        var paths = System.Text.RegularExpressions.Regex.Matches(text, @"\{Binding\s+(?:Path=)?(?<p>[\w\.]+)\s*[,}]")
+            .Select(m => m.Groups["p"].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var keys = System.Text.RegularExpressions.Regex.Matches(text, @"\{(?:StaticResource|DynamicResource)\s+(?<k>\w+)\}|\{x:Type\s+\w+:(?<k>\w+)\}")
+            .Select(m => m.Groups["k"].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var missing = bindings.Where(b => !paths.Contains(b) && !keys.Contains(b)).ToList();
         Assert.True(missing.Count == 0, $"{file} no longer binds: {string.Join(", ", missing)}");
     }
 

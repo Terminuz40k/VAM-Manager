@@ -31,6 +31,9 @@ public sealed class PackageLinkViewModel
     public ICommand? OpenCommand { get; }
 
     public bool CanOpen => OpenCommand is not null;
+
+    /// <summary>U2-4: for a dependency that isn't installed, where a copy is (archive, inbox, Keep); null when nowhere.</summary>
+    public PackageLocation? CopyLocation { get; init; }
 }
 
 public enum PackageLinkState
@@ -60,7 +63,7 @@ public sealed class PackageDetailViewModel
         CopyNameCommand = copyName;
         ShowInExplorerCommand = showInExplorer;
         Pane = actions?.DetailPane ?? new DetailPaneState();
-        EnlargeCommand = new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Title));
+        EnlargeCommand = new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Title, Thumbnail?.LoadLarge));
 
         Dependencies = graph.DirectDependencies(record).Select(d => Link(d.Reference, d.Target, graph, open)).ToList();
         var direct = new HashSet<string>(record.Dependencies, StringComparer.OrdinalIgnoreCase);
@@ -143,11 +146,24 @@ public sealed class PackageDetailViewModel
     /// <summary>U2-4: dependencies missing for VaM: direct ones not installed plus those further down.</summary>
     public int MissingCount => Dependencies.Count(d => d.State != PackageLinkState.Installed) + IndirectMissing.Count;
 
-    /// <summary>U2-4: the health line: "All dependencies resolved", or the problems (<see cref="DetailHealth"/>).</summary>
-    public string HealthText => DetailHealth.Text(UnreadableReason, MissingCount, Row.ReviewReasons, Row.SecurityText);
+    /// <summary>
+    /// U2-4: the health line (<see cref="DetailHealth"/>), worked out once: amber for an installed package's
+    /// missing dependencies (not those marked Ignore in the health check) and its other health check problems,
+    /// neutral for a stored package's dependencies that aren't installed, else green.
+    /// </summary>
+    public HealthLine Health => _health ??= DetailHealth.For(UnreadableReason, IsInstalledFile, MissingLinks(Dependencies, IndirectMissing),
+        Actions?.HealthIgnored, Row.ReviewReasons, Row.SecurityText);
 
-    /// <summary>"healthy" (green) or "review" (amber).</summary>
-    public string HealthKind => DetailHealth.Kind(UnreadableReason, MissingCount, Row.ReviewReasons);
+    private HealthLine? _health;
+
+    public string HealthText => Health.Text;
+
+    /// <summary>"healthy" (green), "review" (amber) or "neutral" (muted).</summary>
+    public string HealthKind => Health.Kind;
+
+    /// <summary>The dependency entries that aren't installed, with where a copy is, for the health line.</summary>
+    internal static IEnumerable<(string Reference, PackageLocation? Copy)> MissingLinks(IEnumerable<PackageLinkViewModel> direct, IEnumerable<PackageLinkViewModel> further) =>
+        direct.Where(d => d.State != PackageLinkState.Installed).Concat(further).Select(d => (d.Name, d.CopyLocation));
 
     /// <summary>U2-4: the Dependencies tab's header, with the number of direct dependencies: "Dependencies (3)".</summary>
     public string DependenciesTabHeader => $"Dependencies ({Dependencies.Count:N0})";
@@ -347,7 +363,10 @@ public sealed class PackageDetailViewModel
                 PackageLocation.Keep => "In Keep folder",
                 _ => "In archive",
             };
-            return new PackageLinkViewModel(reference, where, PackageLinkState.Elsewhere, open is null ? null : new RelayCommand(() => open(elsewhere)));
+            return new PackageLinkViewModel(reference, where, PackageLinkState.Elsewhere, open is null ? null : new RelayCommand(() => open(elsewhere)))
+            {
+                CopyLocation = elsewhere.Location,
+            };
         }
         return new PackageLinkViewModel(reference, "Missing", PackageLinkState.Missing, null);
     }

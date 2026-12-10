@@ -212,11 +212,12 @@ public sealed class InboxSectionViewModel : SectionViewModel
         IsLoading = true;
         try
         {
-            var items = await Task.Run(() => _classify(index));
+            // U2-4: the dependency graph for the pane is built here too, off the UI thread.
+            var (items, graph) = await Task.Run(() => (_classify(index), new DependencyGraph(index)));
             if (version != _loadVersion)
                 return;
             _index = index;
-            _graph = null;
+            _graph = graph;
             foreach (var row in _rows)
                 _chosen[row.Path] = row.Action.Action;
             Rows = items.Select(i => new InboxRowViewModel(i, _chosen.GetValueOrDefault(i.Record.Path, InboxActions.Suggested(i.Class)), OnActionChosen, _thumbnails, TypeOf)).ToList();
@@ -257,7 +258,8 @@ public sealed class InboxSectionViewModel : SectionViewModel
 
     /// <summary>
     /// U2-4: the dependency graph of the index the inbox was last checked against, for the pane's
-    /// Dependencies tab and health line; built the first time a file is shown after a check.
+    /// Dependencies tab and health line; built with each check (<see cref="LoadAsync"/>), and here only
+    /// before the first check.
     /// </summary>
     private DependencyGraph Graph() => _graph ??= new DependencyGraph(_index);
 
@@ -522,7 +524,7 @@ public sealed class InboxFileDetailViewModel : ObservableObject
         IndirectMissing = graph is null || record.Unreadable ? []
             : graph.MissingDependencies(record).Where(r => !direct.Contains(r)).Select(r => PackageDetailViewModel.Link(r, null, graph, open)).ToList();
         HasDependencyCheck = graph is not null;
-        EnlargeCommand = new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Title));
+        EnlargeCommand = new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Title, Thumbnail?.LoadLarge));
     }
 
     public InboxRowViewModel Row { get; }
@@ -558,10 +560,20 @@ public sealed class InboxFileDetailViewModel : ObservableObject
 
     public int MissingCount => Dependencies.Count(d => d.State != PackageLinkState.Installed) + IndirectMissing.Count;
 
-    /// <summary>"All dependencies resolved", or what is missing, as if it were installed now.</summary>
-    public string? HealthText => HasDependencyCheck || UnreadableReason is not null ? DetailHealth.Text(UnreadableReason, MissingCount, null) : null;
+    /// <summary>
+    /// "All dependencies resolved", or neutral notes: the file isn't installed, so a dependency that isn't is no
+    /// health problem yet. One that is in the inbox too is said to arrive with the import. No line without a
+    /// dependency check (unless the file is unreadable).
+    /// </summary>
+    public HealthLine? Health => HasDependencyCheck || UnreadableReason is not null
+        ? _health ??= DetailHealth.For(UnreadableReason, installed: false, PackageDetailViewModel.MissingLinks(Dependencies, IndirectMissing))
+        : null;
 
-    public string HealthKind => HealthText is null ? "" : DetailHealth.Kind(UnreadableReason, MissingCount, null);
+    private HealthLine? _health;
+
+    public string? HealthText => Health?.Text;
+
+    public string HealthKind => Health?.Kind ?? "";
 
     public string DependenciesTabHeader => $"Dependencies ({Dependencies.Count:N0})";
 

@@ -27,7 +27,7 @@ public sealed class DetailPaneState : ObservableObject
     public DetailPaneState(UiState? ui = null)
     {
         _ui = ui ?? new UiState();
-        CloseEnlargedCommand = new RelayCommand(() => Enlarged = null, () => IsEnlarged);
+        CloseEnlargedCommand = new RelayCommand(Close, () => IsEnlarged);
     }
 
     /// <summary>The chosen tab's key; Overview when nothing (or something this version doesn't know) was saved.</summary>
@@ -68,7 +68,8 @@ public sealed class DetailPaneState : ObservableObject
         get => _enlarged;
         private set
         {
-            if (!SetProperty(ref _enlarged, value))
+            var was = IsEnlarged;
+            if (!SetProperty(ref _enlarged, value) || was == IsEnlarged)
                 return;
             OnPropertyChanged(nameof(IsEnlarged));
             RelayCommand.RaiseCanExecuteChanged();
@@ -84,15 +85,66 @@ public sealed class DetailPaneState : ObservableObject
         private set => SetProperty(ref _enlargedTitle, value);
     }
 
-    /// <summary>Shows a preview large over the window (the enlarge button); nothing happens without an image.</summary>
-    public void Enlarge(ImageSource? image, string title)
+    /// <summary>
+    /// Shows a preview large over the window (the enlarge button); nothing happens without an image. With
+    /// <paramref name="loadLarge"/>, the same image is loaded again at a larger size (off the UI thread) and
+    /// replaces the thumbnail once it arrives, unless the preview was closed or another opened meanwhile;
+    /// when it fails or finds nothing, the thumbnail stays.
+    /// </summary>
+    public void Enlarge(ImageSource? image, string title, Func<CancellationToken, Task<ImageSource?>>? loadLarge = null)
     {
         if (image is null)
             return;
+        _loadingLarge?.Cancel();
+        _loadingLarge = null;
         EnlargedTitle = title;
         Enlarged = image;
+        if (loadLarge is not null)
+            LoadLarge = LoadLargeAsync(image, loadLarge);
+    }
+
+    /// <summary>The larger load the last <see cref="Enlarge"/> started (completed when there was none), to wait for it.</summary>
+    public Task LoadLarge { get; private set; } = Task.CompletedTask;
+
+    private CancellationTokenSource? _loadingLarge;
+
+    private async Task LoadLargeAsync(ImageSource shown, Func<CancellationToken, Task<ImageSource?>> load)
+    {
+        var loading = new CancellationTokenSource();
+        _loadingLarge = loading;
+        ImageSource? large;
+        try
+        {
+            large = await load(loading.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or System.IO.IOException or NotSupportedException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        if (loading.IsCancellationRequested || large is null || !ReferenceEquals(_enlarged, shown))
+            return;
+        Enlarged = large;
+    }
+
+    private void Close()
+    {
+        _loadingLarge?.Cancel();
+        _loadingLarge = null;
+        Enlarged = null;
     }
 
     /// <summary>Closes the enlarged preview (its close button, a click on it, or Esc).</summary>
     public ICommand CloseEnlargedCommand { get; }
+
+    /// <summary>
+    /// The window's key handler: Esc closes the enlarged preview and is handled (true). With none open, or for
+    /// another key, nothing happens and the key goes on to whatever else uses it (false).
+    /// </summary>
+    public bool HandleKey(Key key)
+    {
+        if (key != Key.Escape || !IsEnlarged)
+            return false;
+        Close();
+        return true;
+    }
 }

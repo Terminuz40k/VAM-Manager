@@ -187,6 +187,9 @@
 
     <!-- U2-4: the detail pane: the preview, the lines under the title, the tabs, the label column of a field, and the enlarged preview. -->
     <sys:Double x:Key="DetailPreviewHeight">200</sys:Double>
+    <!-- The smaller preview, for a pane shorter than DetailShortPaneHeight, so the tabs show sooner. -->
+    <sys:Double x:Key="DetailPreviewHeightShort">120</sys:Double>
+    <sys:Double x:Key="DetailShortPaneHeight">700</sys:Double>
     <Thickness x:Key="DetailTitleMargin">0,12,0,0</Thickness>
     <Thickness x:Key="DetailLineMargin">0,4,0,0</Thickness>
     <Thickness x:Key="DetailHealthMargin">0,8,0,0</Thickness>

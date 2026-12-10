@@ -35,6 +35,9 @@ public partial class App : Application
     /// <summary>Decoded width of thumbnails: enough for the largest tile and the detail pane.</summary>
     private const int ThumbnailDecodeWidth = 384;
 
+    /// <summary>U2-4: the widest the enlarged preview decodes an image (it is never scaled up).</summary>
+    private const int EnlargedDecodeWidth = 1600;
+
     private SettingsStore? _settingsStore;
     private AppSettings? _settings;
     private ScanStatusViewModel? _scan;
@@ -290,7 +293,7 @@ public partial class App : Application
             () => settingsSection.Validation.Vam?.AddonPackages,
             Clipboard.SetText,
             ShowInExplorer,
-            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
+            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)) { LoadLarge = ct => thumbnailLoader.LoadLargeAsync(record, EnlargedDecodeWidth, ct) },
             StageArchiveAsync,
             StageEnableAsync,
             record => LookDetection.For(record, user),
@@ -608,7 +611,7 @@ public partial class App : Application
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
         var assetsSection = new AssetsSectionViewModel(
             index => AssetCatalog.Build(index, record => LookDetection.For(record, user).IsLook, ownContent.Current.WearableUses.ToList()),
-            (record, item) => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct, item)),
+            (record, item) => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct, item)) { LoadLarge = ct => thumbnailLoader.LoadLargeAsync(record, EnlargedDecodeWidth, ct, item) },
             librarySection.Open,
             ShowInExplorer)
         {
@@ -725,7 +728,7 @@ public partial class App : Application
             () => settingsSection.Validation.ArchiveRoot,
             () => settingsSection.Validation.Vam?.AddonPackages,
             path => KnownHash(library.Current, path),
-            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
+            record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)) { LoadLarge = ct => thumbnailLoader.LoadLargeAsync(record, EnlargedDecodeWidth, ct) },
             _settings.Ui.List(InboxSectionViewModel.SectionKey))
         {
             // U2-3: the type badge on inbox rows and tiles: the Library's type, with the Looks verdict.

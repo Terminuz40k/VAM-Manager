@@ -14,8 +14,6 @@
 
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{Binding Scan.RefreshCommand}" />
-        <!-- U2-4: Esc closes the enlarged preview; with none open the key goes on to whatever else uses it. -->
-        <KeyBinding Key="Escape" Command="{Binding DetailPane.CloseEnlargedCommand}" />
     </Window.InputBindings>
 
     <Window.Resources>
@@ -608,9 +606,13 @@
             </Grid>
         </Border>
 
-        <!-- U2-4: the detail pane's preview, enlarged over the whole window; a click anywhere, the close button or Esc closes it. -->
+        <!--
+            U2-4: the detail pane's preview, enlarged over the whole window; a click anywhere, the close button or Esc
+            closes it (Esc in MainWindow.xaml.cs, which also moves the focus to Close and back to Enlarge). Tab stays inside.
+        -->
         <Grid Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="4" Background="{DynamicResource OverlayScrimBrush}"
               Visibility="{Binding DetailPane.IsEnlarged, Converter={StaticResource BoolToVisibility}}"
+              KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle"
               AutomationProperties.Name="Enlarged preview" AutomationProperties.AutomationId="EnlargedPreview">
             <Grid.InputBindings>
                 <MouseBinding MouseAction="LeftClick" Command="{Binding DetailPane.CloseEnlargedCommand}" />
@@ -618,7 +620,7 @@
             <Image Margin="{StaticResource EnlargedPreviewMargin}" Source="{Binding DetailPane.Enlarged}" Stretch="Uniform"
                    StretchDirection="Both" RenderOptions.BitmapScalingMode="HighQuality" />
             <DockPanel Margin="{StaticResource PagePadding}" VerticalAlignment="Top">
-                <Button DockPanel.Dock="Right" Padding="8,6" MinWidth="0" Command="{Binding DetailPane.CloseEnlargedCommand}"
+                <Button x:Name="CloseEnlarged" DockPanel.Dock="Right" Padding="8,6" MinWidth="0" Command="{Binding DetailPane.CloseEnlargedCommand}"
                         ToolTip="Close (Esc)" AutomationProperties.Name="Close the enlarged preview">
                     <TextBlock Style="{StaticResource IconText}" Text="&#xE711;" />
                 </Button>

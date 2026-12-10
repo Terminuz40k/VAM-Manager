@@ -312,9 +312,18 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     /// <summary>Sort key: looks without a preset first, then generated, then shipped, then the rest.</summary>
     public int PresetRank => !IsLook ? 3 : HasPreset ? 2 : HasGeneratedPreset ? 1 : 0;
 
-    /// <summary>"Look · Ships an appearance preset", or "Not a look · Marked by you".</summary>
-    public string LookText => Look is null ? ""
-        : (Look.IsLook ? "Look" : "Not a look") + " · " + (Look.Overridden ? "marked by you" : Look.Reason);
+    /// <summary>"Look · Ships an appearance preset", or "Not a look · Marked by you"; just "Look" without a reason.</summary>
+    public string LookText
+    {
+        get
+        {
+            if (Look is null)
+                return "";
+            var verdict = Look.IsLook ? "Look" : "Not a look";
+            var reason = Look.Overridden ? "marked by you" : Look.Reason;
+            return string.IsNullOrWhiteSpace(reason) ? verdict : verdict + " · " + reason;
+        }
+    }
 
     /// <summary>The security scan's verdict (U1-4); null until the package has been checked.</summary>
     public SecurityVerdict? SecurityVerdict => Record.Security?.Verdict;

@@ -419,7 +419,7 @@ public sealed class AssetDetailViewModel
     public DetailPaneState Pane { get; init; } = new();
 
     /// <summary>U2-4: shows the item's picture large over the window.</summary>
-    public ICommand EnlargeCommand => _enlarge ??= new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Name));
+    public ICommand EnlargeCommand => _enlarge ??= new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Name, Thumbnail?.LoadLarge));
 
     private ICommand? _enlarge;
 

@@ -18,6 +18,8 @@
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <app:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
     <app:ShareToStarConverter x:Key="ShareToStar" />
+    <app:PreviewHeightConverter x:Key="DetailPreviewHeightFor" Threshold="{StaticResource DetailShortPaneHeight}"
+                                Short="{StaticResource DetailPreviewHeightShort}" Tall="{StaticResource DetailPreviewHeight}" />
 
     <!--
         The red for missing dependencies and the VaM indicator, and the amber for warnings, defined
@@ -537,13 +539,15 @@
     <!--
         U2-4: the detail pane's header, the same on Library, Looks, Assets and Inbox: the preview with an
         enlarge button, the title, "by creator" and the type badge, a line in the mono font (version and size),
-        and the health line (green, amber, or nothing when HealthKind is empty). The item has Thumbnail, Title,
+        and the health line (green, amber, muted "neutral" for a package that isn't installed, or nothing when
+        HealthKind is empty). The preview is shorter in a short pane (DetailPreviewHeightFor). The item has Thumbnail, Title,
         ByCreator, BadgeSource (with TypeKind and TypeLabel), HeaderLine, HealthText, HealthKind and EnlargeCommand.
     -->
     <DataTemplate x:Key="DetailHeaderTemplate">
         <StackPanel>
-            <Border Height="{StaticResource DetailPreviewHeight}" CornerRadius="{StaticResource RadiusMedium}" ClipToBounds="True"
-                    Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <Border x:Name="Preview" CornerRadius="{StaticResource RadiusMedium}" ClipToBounds="True"
+                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                    Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}, Converter={StaticResource DetailPreviewHeightFor}, FallbackValue={StaticResource DetailPreviewHeight}}">
                 <Grid>
                     <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeHero}" FontWeight="SemiBold"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -586,6 +590,11 @@
                 <Setter TargetName="HealthIcon" Property="Text" Value="&#xE7BA;" />
                 <Setter TargetName="HealthIcon" Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
                 <Setter TargetName="HealthText" Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HealthKind}" Value="neutral">
+                <Setter TargetName="HealthIcon" Property="Text" Value="&#xE946;" />
+                <Setter TargetName="HealthIcon" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Setter TargetName="HealthText" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             </DataTrigger>
             <DataTrigger Binding="{Binding HealthKind}" Value="">
                 <Setter TargetName="Health" Property="Visibility" Value="Collapsed" />

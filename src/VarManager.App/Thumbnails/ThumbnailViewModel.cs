@@ -30,6 +30,12 @@ public sealed class ThumbnailViewModel : ObservableObject
         Initials = initials;
     }
 
+    /// <summary>
+    /// U2-4: loads the same image at a larger size, for the enlarged preview (off the UI thread); null when
+    /// there is no larger load, and the preview shows <see cref="Image"/> as it is.
+    /// </summary>
+    public Func<CancellationToken, Task<ImageSource?>>? LoadLarge { get; init; }
+
     /// <summary>The creator's initials for the placeholder.</summary>
     public string Initials { get; }
 
