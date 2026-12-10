@@ -66,6 +66,7 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         Action<string>? showInExplorer = null)
         : base(SectionKey, "Assets", "")
     {
+        Description = "Every installed hair and clothing item, the package it comes from and what uses it.";
         _build = build;
         _thumbnails = thumbnails;
         _openInLibrary = openInLibrary;

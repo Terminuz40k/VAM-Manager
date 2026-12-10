@@ -50,6 +50,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         Func<IReadOnlyList<HealthProblem>, Task<HealthFixResult>>? fix = null)
         : base(SectionKey, "Health check", "")
     {
+        Description = "What the other screens find, in one to-do list, each with that screen's own fix.";
         _run = run;
         _user = user;
         _openInLibrary = openInLibrary;

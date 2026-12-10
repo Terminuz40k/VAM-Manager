@@ -65,6 +65,7 @@ public sealed class InboxSectionViewModel : SectionViewModel
         ListViewState? state = null)
         : base(SectionKey, "Inbox", "")
     {
+        Description = "New downloads in your Inbox folder: check each one, then add it to the queue to install or archive it.";
         _queue = queue;
         _classify = classify;
         _archiveRoot = archiveRoot;

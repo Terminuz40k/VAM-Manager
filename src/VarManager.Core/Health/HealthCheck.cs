@@ -23,6 +23,14 @@ public static class HealthProblemTypes
     public static IReadOnlyList<string> All { get; } =
         [MissingDependency, Unreadable, Duplicate, OldVersion, Security, Bloat, DuplicateMorph, PreloadMorphs, Note];
 
+    /// <summary>
+    /// The problems of a package itself that are cheap to find from the index alone (U2-2): no morph check,
+    /// no bloat check, no own content. The Library's Needs review card counts these. Old versions and
+    /// de-bloat are suggestions rather than problems, notes are your own to-dos, and the morph groups need
+    /// the duplicate morph check, which reads every package; those stay on the Health check screen.
+    /// </summary>
+    public static IReadOnlyList<string> PerPackage { get; } = [MissingDependency, Unreadable, Duplicate, Security];
+
     public static string Title(string type) => type switch
     {
         MissingDependency => "Missing dependencies",
@@ -249,6 +257,9 @@ public sealed class HealthInputs
 
     /// <summary>Keys of problems marked "ignore" (user.json).</summary>
     public IReadOnlySet<string> Ignored { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The dependency graph of <see cref="Index"/>, when the caller already has one; null builds it.</summary>
+    public DependencyGraph? Graph { get; init; }
 }
 
 /// <summary>
@@ -262,25 +273,45 @@ public static class HealthCheck
     /// <summary>"type|subject", the form stored in user.json for an ignored problem.</summary>
     public static string KeyOf(string type, string subject) => type + "|" + subject;
 
-    public static HealthReport Gather(HealthInputs inputs, DateTimeOffset ranAt)
+    public static HealthReport Gather(HealthInputs inputs, DateTimeOffset ranAt) => Gather(inputs, ranAt, HealthProblemTypes.All);
+
+    /// <summary>
+    /// Only the groups of <paramref name="types"/>, in screen order; the others aren't gathered at all,
+    /// so leaving out old versions skips the Cleanup analysis.
+    /// </summary>
+    public static HealthReport Gather(HealthInputs inputs, DateTimeOffset ranAt, IReadOnlyCollection<string> types)
     {
         var index = inputs.Index;
-        var graph = new DependencyGraph(index);
-        var cleanup = new CleanupAnalyzer(index, inputs.Own);
-        var groups = new List<HealthGroup>
+        CleanupAnalyzer? cleanup = null;
+        var groups = new List<HealthGroup>();
+        foreach (var type in HealthProblemTypes.All.Where(types.Contains))
         {
-            new(HealthProblemTypes.MissingDependency, Missing(graph)),
-            new(HealthProblemTypes.Unreadable, Unreadable(index)),
-            new(HealthProblemTypes.Duplicate, Duplicates(cleanup)),
-            new(HealthProblemTypes.OldVersion, OldVersions(cleanup)),
-            new(HealthProblemTypes.Security, Security(index)),
-            new(HealthProblemTypes.Bloat, Bloat(index, inputs), inputs.BundledOriginals is not null),
-            new(HealthProblemTypes.DuplicateMorph, inputs.Morphs is { } m ? DuplicateMorphs(m) : [], inputs.Morphs is not null),
-            new(HealthProblemTypes.PreloadMorphs, inputs.Morphs is { } p ? Preload(p) : [], inputs.Morphs is not null),
-            new(HealthProblemTypes.Note, Notes(index, inputs.Note)),
-        };
+            groups.Add(type switch
+            {
+                HealthProblemTypes.MissingDependency => new(type, Missing(inputs.Graph ?? new DependencyGraph(index))),
+                HealthProblemTypes.Unreadable => new(type, Unreadable(index)),
+                HealthProblemTypes.Duplicate => new(type, Duplicates(CleanupAnalyzer.DuplicatesIn(index))),
+                HealthProblemTypes.OldVersion => new(type, OldVersions(cleanup ??= new CleanupAnalyzer(index, inputs.Own))),
+                HealthProblemTypes.Security => new(type, Security(index)),
+                HealthProblemTypes.Bloat => new(type, Bloat(index, inputs), inputs.BundledOriginals is not null),
+                HealthProblemTypes.DuplicateMorph => new(type, inputs.Morphs is { } m ? DuplicateMorphs(m) : [], inputs.Morphs is not null),
+                HealthProblemTypes.PreloadMorphs => new(type, inputs.Morphs is { } p ? Preload(p) : [], inputs.Morphs is not null),
+                _ => new(type, Notes(index, inputs.Note)),
+            });
+        }
         return new HealthReport(ranAt, groups).WithIgnored(inputs.Ignored);
     }
+
+    /// <summary>
+    /// The paths of the packages with a problem of the <see cref="HealthProblemTypes.PerPackage"/> types that
+    /// isn't ignored (U2-2's Needs review card): the packages each problem is about, as the Health check lists them.
+    /// </summary>
+    public static IReadOnlySet<string> PackagesNeedingReview(HealthInputs inputs) =>
+        Gather(inputs, DateTimeOffset.MinValue, HealthProblemTypes.PerPackage).Groups
+            .SelectMany(g => g.Shown)
+            .SelectMany(p => p.Packages)
+            .Select(r => r.Path)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static string Name(IndexRecord record) => record.FullName ?? Path.GetFileName(record.Path);
 
@@ -340,8 +371,8 @@ public static class HealthCheck
             })
             .ToList();
 
-    private static List<HealthProblem> Duplicates(CleanupAnalyzer cleanup) =>
-        cleanup.Duplicates().Select(group => new HealthProblem(HealthProblemTypes.Duplicate, group.FullName, group.FullName,
+    private static List<HealthProblem> Duplicates(IReadOnlyList<DuplicateGroup> duplicates) =>
+        duplicates.Select(group => new HealthProblem(HealthProblemTypes.Duplicate, group.FullName, group.FullName,
             group.NeedsChoice
                 ? $"{Plural(group.Copies.Count, "copy", "copies")} at the same folder depth: pick the one to keep on Cleanup › Duplicates."
                 : $"{Plural(group.Copies.Count, "copy", "copies")} · keeps {group.Keep!.Path}")

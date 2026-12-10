@@ -56,6 +56,12 @@
     <SolidColorBrush x:Key="HealthyBrush" Color="{StaticResource HealthyColor}" />
     <SolidColorBrush x:Key="NeedsReviewBrush" Color="{StaticResource NeedsReviewColor}" />
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
+    <SolidColorBrush x:Key="NeutralBrush" Color="{StaticResource NeutralColor}" />
+    <!-- U2-2: the tinted squares behind the summary cards' icons: each colour at 16%. -->
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="{StaticResource AccentColor}" Opacity="0.16" />
+    <SolidColorBrush x:Key="NeutralSoftBrush" Color="{StaticResource NeutralColor}" Opacity="0.16" />
+    <SolidColorBrush x:Key="HealthySoftBrush" Color="{StaticResource HealthyColor}" Opacity="0.16" />
+    <SolidColorBrush x:Key="NeedsReviewSoftBrush" Color="{StaticResource NeedsReviewColor}" Opacity="0.16" />
     <!-- Behind a texture in the Texture Studio preview, where no tile is drawn yet. -->
     <SolidColorBrush x:Key="ImageBackdropBrush" Color="{StaticResource WindowColor}" />
 
@@ -74,6 +80,8 @@
     <sys:Double x:Key="TextSizeBody">14</sys:Double>
     <sys:Double x:Key="TextSizeSubtitle">16</sys:Double>
     <sys:Double x:Key="TextSizeHeading">18</sys:Double>
+    <!-- U2-2: the screen's title in the page header. -->
+    <sys:Double x:Key="TextSizePageTitle">24</sys:Double>
     <!-- The big numbers on the Report screen. -->
     <sys:Double x:Key="TextSizeStat">26</sys:Double>
     <sys:Double x:Key="TextSizeTitle">28</sys:Double>
@@ -106,6 +114,18 @@
     <sys:Double x:Key="SpaceXL">24</sys:Double>
     <Thickness x:Key="PagePadding">24,20,24,16</Thickness>
     <Thickness x:Key="PanePadding">20</Thickness>
+
+    <!-- U2-2: the page header and the Library's summary cards. Header plus cards stay about 150 px high. -->
+    <Thickness x:Key="PageHeaderMargin">0,0,0,16</Thickness>
+    <!-- Narrower than this beside the buttons, the header puts its buttons under the text. -->
+    <sys:Double x:Key="PageHeaderMinTextWidth">260</sys:Double>
+    <Thickness x:Key="PageHeaderLineMargin">0,2,0,0</Thickness>
+    <!-- Each card keeps a gap on its right and below; the row gives the last right gap back, so the cards line up with the list. -->
+    <Thickness x:Key="SummaryCardMargin">0,0,12,12</Thickness>
+    <Thickness x:Key="SummaryCardsMargin">0,0,-12,0</Thickness>
+    <Thickness x:Key="SummaryCardPadding">10,8</Thickness>
+    <Thickness x:Key="SummaryCardTextMargin">10,0,0,0</Thickness>
+    <sys:Double x:Key="SummaryCardIconSize">32</sys:Double>
 
     <!-- ============================== Fluent overrides ============================== -->
 

@@ -85,8 +85,14 @@ public sealed class CleanupAnalyzer
     /// keep is the one in the most subfolders; a tie at that depth is left for you to pick, and
     /// those groups come first. Then most space to free first.
     /// </summary>
-    public IReadOnlyList<DuplicateGroup> Duplicates() =>
-        _index.Records
+    public IReadOnlyList<DuplicateGroup> Duplicates() => DuplicatesIn(_index);
+
+    /// <summary>
+    /// <see cref="Duplicates()"/> without building the analyzer: duplicates need only the index, so the
+    /// health check's per-package problems (U2-2's Needs review card) skip the dependency walk.
+    /// </summary>
+    public static IReadOnlyList<DuplicateGroup> DuplicatesIn(PackageIndex index) =>
+        index.Records
             .Where(r => r.Location == PackageLocation.AddonPackages && r.FullName is not null)
             .GroupBy(r => r.FullName!, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1)

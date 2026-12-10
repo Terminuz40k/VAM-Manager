@@ -72,19 +72,8 @@
         <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" Text="{Binding PluginRequests.Status}" Style="{StaticResource CollapsedWhenEmpty}"
                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
-        <!-- Toolbar: summary on the left; Clear, Dry-run and Apply on the right. -->
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <Button Padding="12,5" Content="Clear queue" Command="{Binding ClearCommand}" />
-                <Button Margin="8,0,0,0" Padding="12,5" Content="Dry-run" Command="{Binding DryRunCommand}" />
-                <Button Margin="8,0,0,0" Padding="12,5" Content="Apply" Command="{Binding ApplyCommand}" Style="{DynamicResource AccentButtonStyle}" />
-            </StackPanel>
-        </Grid>
+        <!-- The summary; Clear queue, Dry-run and Apply sit in the page header (U2-2). -->
+        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,12" Text="{Binding Summary}" Style="{StaticResource SecondaryText}" />
 
         <!-- D18-4: the backup before Apply couldn't be made; Apply went ahead. -->
         <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="10,8" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"

@@ -142,6 +142,42 @@ public class HealthCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task The_per_package_check_gathers_only_the_cheap_types_and_names_the_packages_they_are_about()
+    {
+        var index = await Library();
+
+        var report = HealthCheck.Gather(new HealthInputs { Index = index }, RanAt, HealthProblemTypes.PerPackage);
+        Assert.Equal([HealthProblemTypes.MissingDependency, HealthProblemTypes.Unreadable, HealthProblemTypes.Duplicate, HealthProblemTypes.Security],
+            report.Groups.Select(g => g.Type));
+
+        var paths = HealthCheck.PackagesNeedingReview(new HealthInputs { Index = index, Graph = new DependencyGraph(index) });
+        var names = index.Records.Where(r => paths.Contains(r.Path)).Select(r => r.FullName ?? Path.GetFileName(r.Path)).Order().ToList();
+        // Hana needs two missing packages; both Dup copies; the broken zip; the flagged plugin. Old versions, morphs and notes aren't counted.
+        Assert.Equal(["Broken.Zip.1", "Kestrel.Hana.1", "Lark.Dup.1", "Lark.Dup.1", "Synth.Risky.1"], names);
+    }
+
+    [Fact]
+    public async Task Ignored_problems_leave_their_packages_out_of_the_per_package_check()
+    {
+        var index = await Library();
+        var ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            HealthCheck.KeyOf(HealthProblemTypes.Duplicate, "Lark.Dup.1"),
+            HealthCheck.KeyOf(HealthProblemTypes.MissingDependency, "Moss.Gone.latest"),
+        };
+
+        var paths = HealthCheck.PackagesNeedingReview(new HealthInputs { Index = index, Ignored = ignored });
+        var names = index.Records.Where(r => paths.Contains(r.Path)).Select(r => r.FullName ?? Path.GetFileName(r.Path)).Order().ToList();
+
+        // Hana still needs Velvet.Noor.2, which isn't ignored.
+        Assert.Equal(["Broken.Zip.1", "Kestrel.Hana.1", "Synth.Risky.1"], names);
+
+        ignored.Add(HealthCheck.KeyOf(HealthProblemTypes.MissingDependency, "Velvet.Noor.2"));
+        paths = HealthCheck.PackagesNeedingReview(new HealthInputs { Index = index, Ignored = ignored });
+        Assert.DoesNotContain(index.Records.Single(r => r.FullName == "Kestrel.Hana.1").Path, paths);
+    }
+
+    [Fact]
     public async Task Groups_count_their_problems_and_total_size_where_it_matters()
     {
         var index = await Library();

@@ -7,32 +7,16 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance sections:LogSectionViewModel}">
     <DockPanel>
+        <!-- The action filter and the summary; Undo last Apply and Reload sit in the page header (U2-2). -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <ComboBox MinWidth="180" ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}"
                       DisplayMemberPath="Name" AutomationProperties.Name="Filter by action" />
             <TextBlock Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Text="{Binding Summary}"
                        Style="{StaticResource SecondaryText}" />
-            <StackPanel Grid.Column="2" Orientation="Horizontal">
-                <Button Padding="12,5" Command="{Binding UndoLastCommand}" AutomationProperties.Name="Undo the last Apply"
-                        ToolTip="Stages the undo of the newest Apply in Pending, with a dry run. Nothing changes until you apply it."
-                        Visibility="{Binding HasUndo, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE7A7;" />
-                        <TextBlock Margin="8,0,0,0" Text="Undo last Apply" />
-                    </StackPanel>
-                </Button>
-                <Button Margin="8,0,0,0" Padding="12,5" Command="{Binding RefreshCommand}" AutomationProperties.Name="Reload the log">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE72C;" />
-                        <TextBlock Margin="8,0,0,0" Text="Reload" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
         </Grid>
 
         <!-- After Undo: what was staged, and a way to Pending. -->

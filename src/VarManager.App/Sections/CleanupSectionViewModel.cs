@@ -52,6 +52,7 @@ public sealed class CleanupSectionViewModel : SectionViewModel
         Func<IReadOnlyList<DuplicateGroup>, Task<string>>? removeExtras = null)
         : base(SectionKey, "Cleanup", "")
     {
+        Description = "Unused packages, old versions and duplicates to archive or remove. Nothing changes until you apply it on the Pending screen.";
         _source = source;
         _disable = disable;
         _removeExtras = removeExtras;

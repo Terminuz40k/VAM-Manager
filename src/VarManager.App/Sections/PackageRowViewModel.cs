@@ -324,6 +324,12 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public bool IsUnreadable => Record.Unreadable;
 
+    /// <summary>
+    /// U2-2: the health check's per-package problems (missing dependencies, unreadable, duplicate, flagged
+    /// plugin code) name this file, and none of them is ignored. The Library's Needs review card counts these.
+    /// </summary>
+    public bool NeedsReview { get; set; }
+
     /// <summary>"OK", "2 missing" or "Unreadable".</summary>
     public string DependencyText { get; }
 

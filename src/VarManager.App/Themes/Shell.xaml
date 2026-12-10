@@ -71,6 +71,123 @@
         <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
     </Style>
 
+    <!--
+        The page header on every main screen (U2-2): the sidebar area as a small accent label, the title,
+        one line about the screen (trimmed when narrow; the tooltip has it all), and the screen's buttons on the right,
+        or under the text when the screen is too narrow for both (PageHeaderPanel).
+    -->
+    <Style x:Key="PageHeader" TargetType="shell:PageHeader">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="shell:PageHeader">
+                    <shell:PageHeaderPanel MinTextWidth="{StaticResource PageHeaderMinTextWidth}" Spacing="{StaticResource SpaceL}"
+                                           StackedSpacing="{StaticResource SpaceS}">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{TemplateBinding LabelText}" FontSize="{StaticResource TextSizeCaption}" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Margin="{StaticResource PageHeaderLineMargin}" Text="{TemplateBinding Title}" FontSize="{StaticResource TextSizePageTitle}"
+                                       FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="Description" Margin="{StaticResource PageHeaderLineMargin}" Text="{TemplateBinding Description}"
+                                       ToolTip="{TemplateBinding Description}" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <ContentPresenter Content="{TemplateBinding Actions}" />
+                    </shell:PageHeaderPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Description" Value="">
+                            <Setter TargetName="Description" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A summary card's frame (U2-2): a panel with a line around it, lighter under the mouse, a ring when focused by keyboard. -->
+    <Style x:Key="SummaryCardButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="Bg" CornerRadius="{StaticResource RadiusLarge}" Padding="{StaticResource SummaryCardPadding}"
+                                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <ContentPresenter />
+                        </Border>
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusLarge}" BorderThickness="2" Visibility="Collapsed"
+                                BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <!-- A card that only shows a number takes no tab stop, and doesn't light up either. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsTabStop" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RaisedBackgroundBrush}" />
+                        </MultiTrigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+        One summary card (U2-2): the icon in a square tinted with its colour, the number in the mono font and
+        a short caption. The card whose filter is on has an accent edge; a card that only shows a number doesn't react.
+    -->
+    <DataTemplate x:Key="SummaryCardTemplate" DataType="{x:Type sections:SummaryCardViewModel}">
+        <Button x:Name="Card" Style="{StaticResource SummaryCardButton}" Margin="{StaticResource SummaryCardMargin}"
+                Command="{Binding Command}" ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding AutomationName}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="IconBox" Width="{StaticResource SummaryCardIconSize}" Height="{StaticResource SummaryCardIconSize}"
+                        VerticalAlignment="Center" CornerRadius="{StaticResource RadiusMedium}" Background="{DynamicResource AccentSoftBrush}">
+                    <TextBlock x:Name="Icon" Style="{StaticResource IconText}" HorizontalAlignment="Center" Text="{Binding Glyph}"
+                               Foreground="{DynamicResource AccentBrush}" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="{StaticResource SummaryCardTextMargin}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="{Binding Caption}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+        </Button>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Tone}" Value="neutral">
+                <Setter TargetName="IconBox" Property="Background" Value="{DynamicResource NeutralSoftBrush}" />
+                <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource NeutralBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tone}" Value="healthy">
+                <Setter TargetName="IconBox" Property="Background" Value="{DynamicResource HealthySoftBrush}" />
+                <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource HealthyBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tone}" Value="review">
+                <Setter TargetName="IconBox" Property="Background" Value="{DynamicResource NeedsReviewSoftBrush}" />
+                <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsClickable}" Value="False">
+                <Setter TargetName="Card" Property="Cursor" Value="Arrow" />
+                <Setter TargetName="Card" Property="Focusable" Value="False" />
+                <Setter TargetName="Card" Property="IsTabStop" Value="False" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
     <!-- A sidebar entry: icon, title and an optional count badge; the selected entry gets an accent bar. -->
     <Style x:Key="NavItem" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />

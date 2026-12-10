@@ -133,6 +133,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Func<string, string?, string?>? pickFile = null)
         : base(SectionKey, "Texture Studio", "")
     {
+        Description = "Skin texture tools: body swap that keeps the face, cleanup, eyebrows and DAZ skin conversion.";
         _buildCatalog = buildCatalog;
         User = user;
         _checkDazAgain = checkDazAgain;

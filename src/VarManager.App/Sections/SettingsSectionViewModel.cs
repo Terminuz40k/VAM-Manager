@@ -50,6 +50,7 @@ public sealed class SettingsSectionViewModel : SectionViewModel
     public SettingsSectionViewModel(AppSettings settings, Action<AppSettings> save, Func<string?, string?> pickFolder, string dataDirectory)
         : base(SectionKey, "Settings", "", pinnedToBottom: true)
     {
+        Description = "Folders, tags, collections, stripping, backup and where the app keeps its data.";
         _settings = settings;
         _save = save;
         DataDirectory = dataDirectory;

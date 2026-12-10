@@ -310,6 +310,21 @@
     </UserControl.Resources>
     <DockPanel>
         <!--
+            U2-2: the summary cards under the page header: Total packages, Library size, Healthy, Needs review.
+            Four in a row, two per row on a narrow window. Library only (Looks has none).
+        -->
+        <ItemsControl DockPanel.Dock="Top" Margin="{StaticResource SummaryCardsMargin}" ItemsSource="{Binding Cards}"
+                      ItemTemplate="{StaticResource SummaryCardTemplate}" Focusable="False"
+                      Visibility="{Binding HasCards, Converter={StaticResource BoolToVisibility}}"
+                      SizeChanged="OnCardsSizeChanged" AutomationProperties.Name="Library summary">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Columns="{Binding CardColumns}" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+        </ItemsControl>
+
+        <!--
             Toolbar, first row: search (Ctrl+F), the Filters dropdown and the Folders toggle; tile
             size (grid only) and the grid/list toggle on the right. Second row: the Installed / Archived / All
             location presets (R1-7), the active filters as removable chips,

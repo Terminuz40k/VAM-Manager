@@ -32,6 +32,7 @@ public sealed class ReportSectionViewModel : SectionViewModel
         Action<IndexRecord>? openInLibrary = null)
         : base(SectionKey, "Report", "")
     {
+        Description = "Counts and sizes for AddonPackages and the archive, missing dependencies and the largest installed packages.";
         _source = source;
         _restore = restore;
         _openInLibrary = openInLibrary;

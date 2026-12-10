@@ -73,6 +73,7 @@ public sealed class PendingSectionViewModel : SectionViewModel
     public PendingSectionViewModel(PendingQueue queue, Func<QueueRunReport, Task<string?>>? applied = null, Func<QueueLocations>? locations = null)
         : base(SectionKey, "Pending", "\uE823")
     {
+        Description = "Every staged file change. Nothing touches the disk until you apply it here.";
         _queue = queue;
         _applied = applied;
         _shorten = path => ShortPath(path, locations?.Invoke());

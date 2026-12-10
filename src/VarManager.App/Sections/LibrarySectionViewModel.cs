@@ -5,6 +5,7 @@ using VarManager.App.Mvvm;
 using VarManager.App.Selection;
 using VarManager.App.Shell;
 using VarManager.App.Thumbnails;
+using VarManager.Core.Health;
 using VarManager.Core.Index;
 using VarManager.Core.OwnContent;
 using VarManager.Core.Security;
@@ -52,6 +53,19 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     /// <summary>Space between tiles, right and below each one.</summary>
     public const double TileGap = 12;
+
+    /// <summary>U2-2: the summary cards' filters (<see cref="StatusFilter"/>).</summary>
+    public const string HealthyFilter = "healthy";
+    public const string NeedsReviewFilter = "review";
+
+    /// <summary>U2-2: keys of the four summary cards, in order.</summary>
+    public const string TotalCard = "total";
+    public const string SizeCard = "size";
+    public const string HealthyCard = "healthy";
+    public const string NeedsReviewCard = "review";
+
+    /// <summary>Below this width the four summary cards go two to a row (U2-2).</summary>
+    public const double NarrowCardsWidth = 720;
 
     private static readonly StringComparer Text = StringComparer.OrdinalIgnoreCase;
 
@@ -104,6 +118,10 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private IReadOnlyList<TileRow> _tileRows = [];
     private double _gridWidth;
     private int _gridColumns = 1;
+    private string? _statusFilter;
+    private HashSet<string> _reviewKeys = new(StringComparer.OrdinalIgnoreCase);
+    private double _cardsWidth;
+    private int _cardColumns = 4;
 
     public LibrarySectionViewModel(
         ListViewState state,
@@ -121,6 +139,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Func<BulkGroup, bool, Task<string>>? bulk = null)
         : base(looksOnly ? LooksSectionKey : SectionKey, looksOnly ? "Looks" : "Library", looksOnly ? "" : "")
     {
+        Description = looksOnly
+            ? "Packages with an appearance preset or a scene of a person: installed, kept or archived."
+            : "Every package in AddonPackages, the archive and the inbox, one row per package.";
         _looks = looks;
         _setLook = setLook;
         LooksOnly = looksOnly && looks is not null;
@@ -131,6 +152,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         if (user is not null)
         {
             user.Changed += (_, ids) => OnUserChanged(ids);
+            // U2-2: ignoring a problem in the health check takes its packages off the Needs review card.
+            user.HealthIgnoredChanged += (_, _) => OnHealthIgnoredChanged();
             RefreshTags();
         }
         _state = state;
@@ -199,6 +222,29 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
+        OpenInboxCommand = new RelayCommand(() => Navigate(InboxSectionViewModel.SectionKey));
+        // U2-2: the summary cards, on the Library only. Total clears the card filter; Healthy and Needs
+        // review filter the list, and clicking the one that is on turns it off.
+        Cards = LooksOnly ? [] :
+        [
+            new SummaryCardViewModel(TotalCard, "Total packages", "\uE8F1", SummaryCardViewModel.AccentTone, new RelayCommand(() => StatusFilter = null))
+            {
+                ToolTip = "Packages in the locations the list shows, before search and other filters. Click to show them all.",
+            },
+            new SummaryCardViewModel(SizeCard, "Library size", "\uEDA2", SummaryCardViewModel.NeutralTone)
+            {
+                ToolTip = "Disk space the files of those packages take.",
+            },
+            new SummaryCardViewModel(HealthyCard, "Healthy", "\uE73E", SummaryCardViewModel.HealthyTone, new RelayCommand(() => ToggleStatus(HealthyFilter)))
+            {
+                ToolTip = "Packages with none of the problems counted under Needs review. Click to show only these.",
+            },
+            new SummaryCardViewModel(NeedsReviewCard, "Needs review", "\uE7BA", SummaryCardViewModel.ReviewTone, new RelayCommand(() => ToggleStatus(NeedsReviewFilter)))
+            {
+                ToolTip = "Packages with missing dependencies, an unreadable file, a second installed copy or flagged plugin code, as the health check finds them. Problems you marked Ignore there don't count. Click to show only these.",
+            },
+        ];
+        UpdateCardStates();
         MarkLookCommand = new RelayCommand(() => SetLook(LookOverride.Look), () => CanSetLook);
         MarkNotLookCommand = new RelayCommand(() => SetLook(LookOverride.NotLook), () => CanSetLook);
         ClearLookCommand = new RelayCommand(() => SetLook(LookOverride.None), () => CanSetLook && Selection.SelectedItems.Any(r => r.Look?.Overridden == true));
@@ -1197,6 +1243,110 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
 
     public ICommand OpenSettingsCommand { get; }
 
+    /// <summary>U2-2: the page header's Open Inbox button.</summary>
+    public ICommand OpenInboxCommand { get; }
+
+    /// <summary>
+    /// U2-2: Total packages, Library size, Healthy and Needs review, under the page header; empty on Looks.
+    /// They count what the location filter lists (Installed, Archived, All or your own choice), before
+    /// search and the other filters, one per package unless every version is shown.
+    /// </summary>
+    public IReadOnlyList<SummaryCardViewModel> Cards { get; }
+
+    public bool HasCards => Cards.Count > 0;
+
+    /// <summary>The cards' filter: <see cref="HealthyFilter"/>, <see cref="NeedsReviewFilter"/> or null for none.</summary>
+    public string? StatusFilter
+    {
+        get => _statusFilter;
+        set
+        {
+            if (value is not (HealthyFilter or NeedsReviewFilter))
+                value = null;
+            if (!SetProperty(ref _statusFilter, value))
+                return;
+            UpdateCardStates();
+            FiltersChanged();
+        }
+    }
+
+    private void ToggleStatus(string filter) => StatusFilter = _statusFilter == filter ? null : filter;
+
+    /// <summary>The cards' width, set by the view; below <see cref="NarrowCardsWidth"/> they go two to a row.</summary>
+    public double CardsWidth
+    {
+        get => _cardsWidth;
+        set
+        {
+            if (SetProperty(ref _cardsWidth, value))
+                CardColumns = value > 0 && value < NarrowCardsWidth ? 2 : 4;
+        }
+    }
+
+    public int CardColumns
+    {
+        get => _cardColumns;
+        private set => SetProperty(ref _cardColumns, value);
+    }
+
+    private void UpdateCardStates()
+    {
+        foreach (var card in Cards)
+        {
+            card.IsActive = card.Key switch
+            {
+                TotalCard => _statusFilter is null,
+                HealthyCard => _statusFilter == HealthyFilter,
+                NeedsReviewCard => _statusFilter == NeedsReviewFilter,
+                _ => false,
+            };
+        }
+    }
+
+    /// <summary>
+    /// Marks the rows the health check's per-package problems name (<see cref="HealthProblemTypes.PerPackage"/>),
+    /// ignored problems left out. Runs the check's own gathering over the index this list was built from,
+    /// with the graph it already has; the morph and bloat checks aren't run. Library only.
+    /// </summary>
+    private void UpdateHealth()
+    {
+        if (Cards.Count == 0)
+            return;
+        var paths = HealthCheck.PackagesNeedingReview(new HealthInputs
+        {
+            Index = _index,
+            Graph = _graph,
+            Ignored = _user?.HealthIgnored() ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        });
+        foreach (var row in _all)
+            row.NeedsReview = paths.Contains(row.Path);
+    }
+
+    /// <summary>The numbers on the cards, over the rows the location filter lists.</summary>
+    private void RecountCards()
+    {
+        if (Cards.Count == 0)
+            return;
+        var scoped = _all.Where(InScope).ToList();
+        var review = scoped.Where(r => r.NeedsReview).ToList();
+        _reviewKeys = review.Select(PackageKey).ToHashSet(Text);
+        var total = AllVersions ? scoped.Count : scoped.Select(PackageKey).Distinct(Text).Count();
+        var needs = AllVersions ? review.Count : _reviewKeys.Count;
+        Cards[0].Value = total.ToString("N0");
+        Cards[1].Value = Formatting.Bytes(scoped.Sum(r => r.Size));
+        Cards[2].Value = (total - needs).ToString("N0");
+        Cards[3].Value = needs.ToString("N0");
+    }
+
+    private void OnHealthIgnoredChanged()
+    {
+        if (Cards.Count == 0)
+            return;
+        UpdateHealth();
+        RecountCards();
+        ApplyFilter();
+    }
+
     /// <summary>Nothing scanned yet; the Library points to Settings.</summary>
     public bool IsEmpty => TotalCount == 0;
 
@@ -1538,7 +1688,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         (_missingOnly ? 1 : 0) + (_unreadableOnly ? 1 : 0) + (IsLocationFiltered ? 1 : 0) + (_archiveFilter is not null ? 1 : 0)
         + (_favoritesOnly ? 1 : 0) + (_notesOnly ? 1 : 0) + (_ratingFilter is not null ? 1 : 0) + (_tagFilter is not null ? 1 : 0)
         + (_collectionFilter is not null ? 1 : 0) + (_disabledOnly ? 1 : 0) + (_bloatOnly ? 1 : 0)
-        + (_securityFilter is not null ? 1 : 0);
+        + (_securityFilter is not null ? 1 : 0) + (_statusFilter is not null ? 1 : 0);
 
     /// <summary>"Filters" or "Filters · 2".</summary>
     public string FiltersButtonText => ActiveFilterCount == 0 ? "Filters" : $"Filters · {ActiveFilterCount}";
@@ -1621,6 +1771,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 return;
             _state.AllVersions = value;
             OnPropertyChanged();
+            RecountCards();
             ApplyFilter();
         }
     }
@@ -1801,6 +1952,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             row.UsedByCount = _dependents.Count(row.Record, includeStored);
         HasKept = _all.Any(r => r.IsKept);
         RecountLocations();
+        UpdateHealth();
+        RecountCards();
         BuildFolderTree();
         Apply();
         UpdateRedoOffers(index);
@@ -1950,14 +2103,12 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return false;
         if (_collectionFilter is not null && !row.InCollection(_collectionFilter))
             return false;
-        if (HidesLooks && row.IsHidden)
+        if (_statusFilter == NeedsReviewFilter && !row.NeedsReview)
             return false;
-        if (row.IsKept && !row.IsInstalled)
-        {
-            if (!_state.ShowKept)
-                return false;
-        }
-        else if (IsLocationFiltered && !row.Locations.Any(IsShown))
+        // One row per package: a package is healthy only when none of its listed files needs review.
+        if (_statusFilter == HealthyFilter && (AllVersions ? row.NeedsReview : _reviewKeys.Contains(PackageKey(row))))
+            return false;
+        if (!InScope(row))
             return false;
         if (IsFolderFiltered && !InSelectedFolder(row))
             return false;
@@ -1969,8 +2120,22 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         return _filter?.Invoke(row) ?? true;
     }
 
+    /// <summary>
+    /// What the location filter lists: hidden looks left out while they are hidden, kept-only packages
+    /// while the Keep folder isn't shown, and the unticked locations. The summary cards count these.
+    /// </summary>
+    private bool InScope(PackageRowViewModel row)
+    {
+        if (HidesLooks && row.IsHidden)
+            return false;
+        if (row.IsKept && !row.IsInstalled)
+            return _state.ShowKept;
+        return !IsLocationFiltered || row.Locations.Any(IsShown);
+    }
+
     private void FiltersChanged()
     {
+        RecountCards();
         OnPropertyChanged(nameof(ActiveFilterCount));
         OnPropertyChanged(nameof(FiltersButtonText));
         UpdateChips();
@@ -1988,6 +2153,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             var label = shown.Count == 0 ? "Location: none" : "Location: " + string.Join(", ", shown);
             Chips.Add(new FilterChip(label, new RelayCommand(ShowAllLocationsNow)));
         }
+        if (_statusFilter is not null)
+            Chips.Add(new FilterChip(_statusFilter == HealthyFilter ? "Healthy" : "Needs review", new RelayCommand(() => StatusFilter = null)));
         if (_missingOnly)
             Chips.Add(new FilterChip("Missing dependencies", new RelayCommand(() => MissingOnly = false)));
         if (_unreadableOnly)
@@ -2015,6 +2182,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private void ClearFilters()
     {
         _missingOnly = _unreadableOnly = _favoritesOnly = _notesOnly = _disabledOnly = _bloatOnly = false;
+        _statusFilter = null;
+        OnPropertyChanged(nameof(StatusFilter));
+        UpdateCardStates();
         OnPropertyChanged(nameof(NotesOnly));
         OnPropertyChanged(nameof(DisabledOnly));
         OnPropertyChanged(nameof(BloatOnly));

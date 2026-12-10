@@ -32,6 +32,7 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     public PackageBuilderSectionViewModel(PackageProjectStore store, Func<string?> vamRoot, Func<DateTimeOffset>? now = null)
         : base(SectionKey, "Package Builder", "")
     {
+        Description = "Your own package projects: the metadata and the files each .var you build will hold.";
         _store = store;
         _vamRoot = vamRoot;
         _now = now ?? (() => DateTimeOffset.Now);

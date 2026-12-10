@@ -61,6 +61,68 @@
             <studio:TextureStudioView />
         </DataTemplate>
 
+        <!--
+            U2-2: each screen's main buttons in the page header, keyed "HeaderActions." plus the section's key;
+            a screen without one shows none. The DataContext is the section.
+        -->
+        <shell:HeaderActionsTemplateSelector x:Key="HeaderActionsSelector" />
+        <DataTemplate x:Key="HeaderActions.library">
+            <StackPanel Orientation="Horizontal">
+                <Button Padding="12,5" Command="{Binding DataContext.Scan.RefreshCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        ToolTip="Scan the folders again (F5)" AutomationProperties.Name="Refresh library">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE72C;" />
+                        <TextBlock Margin="8,0,0,0" Text="Refresh" />
+                    </StackPanel>
+                </Button>
+                <Button Margin="8,0,0,0" Padding="12,5" Style="{DynamicResource AccentButtonStyle}" Command="{Binding OpenInboxCommand}"
+                        ToolTip="New downloads waiting in your Inbox folder" AutomationProperties.Name="Open Inbox">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE896;" />
+                        <TextBlock Margin="8,0,0,0" Text="Open Inbox" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="HeaderActions.looks">
+            <Button Padding="12,5" Command="{Binding DataContext.Scan.RefreshCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                    ToolTip="Scan the folders again (F5)" AutomationProperties.Name="Refresh library">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE72C;" />
+                    <TextBlock Margin="8,0,0,0" Text="Refresh" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="HeaderActions.health-check">
+            <Button Padding="12,5" Style="{DynamicResource AccentButtonStyle}" Content="{Binding RunText}" Command="{Binding RunCommand}"
+                    ToolTip="Gather every problem again. Reads the index and checks the installed packages' morphs; changes nothing." />
+        </DataTemplate>
+        <DataTemplate x:Key="HeaderActions.pending">
+            <StackPanel Orientation="Horizontal">
+                <Button Padding="12,5" Content="Clear queue" Command="{Binding ClearCommand}" />
+                <Button Margin="8,0,0,0" Padding="12,5" Content="Dry-run" Command="{Binding DryRunCommand}" />
+                <Button Margin="8,0,0,0" Padding="12,5" Content="Apply" Command="{Binding ApplyCommand}" Style="{DynamicResource AccentButtonStyle}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="HeaderActions.log">
+            <StackPanel Orientation="Horizontal">
+                <Button Padding="12,5" Command="{Binding UndoLastCommand}" AutomationProperties.Name="Undo the last Apply"
+                        ToolTip="Stages the undo of the newest Apply in Pending, with a dry run. Nothing changes until you apply it."
+                        Visibility="{Binding HasUndo, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE7A7;" />
+                        <TextBlock Margin="8,0,0,0" Text="Undo last Apply" />
+                    </StackPanel>
+                </Button>
+                <Button Margin="8,0,0,0" Padding="12,5" Command="{Binding RefreshCommand}" AutomationProperties.Name="Reload the log">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE72C;" />
+                        <TextBlock Margin="8,0,0,0" Text="Reload" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- Detail pane content, chosen by what the current section's selection is. -->
         <DataTemplate DataType="{x:Type sections:PackageDetailViewModel}">
             <sections:PackageDetailView />
@@ -405,24 +467,32 @@
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1,1,0,0" CornerRadius="{StaticResource RadiusContentPane}">
             <DockPanel Margin="24,20,24,16">
-                <Grid DockPanel.Dock="Top" Margin="0,0,0,16">
-                    <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding SelectedSection.Title}" />
-                    <ToggleButton x:Name="DetailToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                  Padding="8,6" IsChecked="{Binding IsDetailPaneOpen, Mode=TwoWay}"
-                                  AutomationProperties.Name="Detail pane">
-                        <ToggleButton.Style>
-                            <Style TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
-                                <Setter Property="ToolTip" Value="Show the detail pane" />
-                                <Style.Triggers>
-                                    <Trigger Property="IsChecked" Value="True">
-                                        <Setter Property="ToolTip" Value="Hide the detail pane" />
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ToggleButton.Style>
-                        <TextBlock Style="{StaticResource IconText}" Text="&#xE8A0;" />
-                    </ToggleButton>
-                </Grid>
+                <!-- U2-2: the page header: area, title, one line, the screen's main buttons and the detail pane toggle. -->
+                <shell:PageHeader DockPanel.Dock="Top" Margin="{StaticResource PageHeaderMargin}" Style="{StaticResource PageHeader}"
+                                  Label="{Binding SelectedSection.Area}" Title="{Binding SelectedSection.Title}"
+                                  Description="{Binding SelectedSection.Description}">
+                    <shell:PageHeader.Actions>
+                        <StackPanel Orientation="Horizontal">
+                            <ContentControl VerticalAlignment="Center" Content="{Binding SelectedSection}" Focusable="False"
+                                            ContentTemplateSelector="{StaticResource HeaderActionsSelector}" />
+                            <ToggleButton x:Name="DetailToggle" Margin="8,0,0,0" VerticalAlignment="Center"
+                                          Padding="8,6" IsChecked="{Binding IsDetailPaneOpen, Mode=TwoWay}"
+                                          AutomationProperties.Name="Detail pane">
+                                <ToggleButton.Style>
+                                    <Style TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+                                        <Setter Property="ToolTip" Value="Show the detail pane" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter Property="ToolTip" Value="Hide the detail pane" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ToggleButton.Style>
+                                <TextBlock Style="{StaticResource IconText}" Text="&#xE8A0;" />
+                            </ToggleButton>
+                        </StackPanel>
+                    </shell:PageHeader.Actions>
+                </shell:PageHeader>
                 <ContentControl Content="{Binding SelectedSection}" Focusable="False" />
             </DockPanel>
         </Border>

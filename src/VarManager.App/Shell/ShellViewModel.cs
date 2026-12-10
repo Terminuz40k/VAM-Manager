@@ -16,6 +16,9 @@ public sealed class ShellViewModel : ObservableObject
     public const double MinDetailPaneWidth = 240;
     public const double MaxDetailPaneWidth = 640;
 
+    /// <summary>The page header's label for the shared screens pinned to the bottom of the sidebar (U2-2).</summary>
+    public const string BottomArea = "Var Manager";
+
     private readonly UiState _ui;
     private SectionViewModel _selectedSection;
     private bool _isDetailPaneOpen;
@@ -73,6 +76,12 @@ public sealed class ShellViewModel : ObservableObject
             groups.Add((definition, entries));
         }
         groups[0].Entries.AddRange(all.Where(s => !placed.Contains(s)));
+        // U2-2: the page header's small label is the area the screen sits in; the shared screens at the bottom say the app's name.
+        foreach (var (definition, entries) in groups)
+            foreach (var section in entries.OfType<SectionViewModel>())
+                section.Area = definition.Title;
+        foreach (var section in bottom)
+            section.Area = BottomArea;
 
         Groups = new ReadOnlyObservableCollection<SidebarGroupViewModel>(new(groups
             .Where(g => g.Entries.Count > 0)
