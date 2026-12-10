@@ -136,8 +136,81 @@ public sealed class PackageBuilderCheckTests : IDisposable
         await editor.LastWork;
 
         Assert.Equal(Skin, project.ReferenceFixes[written]);
-        Assert.Empty(editor.CheckIssues);
+        Assert.DoesNotContain(editor.CheckIssues, i => !i.IsFixed);
         Assert.Equal(before, File.ReadAllText(Path.Combine(_vam, Scene)));
+
+        // The stored fix shows as fixed, and Undo fix takes it out and brings the warning back.
+        var shown = Assert.Single(editor.CheckIssues);
+        Assert.True(shown.IsFixed);
+        Assert.False(shown.CanFix);
+        Assert.False(shown.CanAdd);
+        Assert.Equal($"Fixed: {written} is built as {Skin}", shown.Title);
+        Assert.Contains("1 fixed reference", editor.CheckSummary);
+        Assert.Contains("no reference problems", editor.CheckSummary);
+
+        shown.UndoFixCommand.Execute(null);
+        await editor.LastWork;
+
+        Assert.Empty(project.ReferenceFixes);
+        Assert.Same(project, _saved[^1]);
+        var again = Assert.Single(editor.CheckIssues);
+        Assert.False(again.IsFixed);
+        Assert.True(again.CanFix);
+    }
+
+    [Fact]
+    public async Task A_check_that_fails_shows_an_error_notice_and_stops_checking()
+    {
+        WriteScene(("faceDiffuseUrl", Skin));
+        var section = new PackageBuilderSectionViewModel(new PackageProjectStore(_temp.Combine("Data")), () => _vam,
+            catalogue: () => throw new ArgumentException("the index is damaged"));
+        section.OnActivated();
+        section.NewProjectCommand.Execute(null);
+        var editor = section.Editor!;
+
+        await Check(editor);
+
+        Assert.False(editor.IsChecking);
+        Assert.False(editor.HasCheck);
+        Assert.Equal("The check couldn't finish.", editor.CheckSummary);
+        Assert.True(section.NoticeIsError);
+        Assert.Contains("the index is damaged", section.Notice);
+        Assert.True(editor.CheckCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_second_check_replaces_the_first_and_checking_ends_once()
+    {
+        WriteScene(("faceDiffuseUrl", Skin));
+        var editor = Editor(Project(Scene));
+        await editor.LastWork;
+
+        editor.CheckCommand.Execute(null);
+        var first = editor.LastWork;
+        editor.CheckCommand.Execute(null); // CanExecute is false while checking; Execute still runs, as a re-check after Add it would
+        await Task.WhenAll(first, editor.LastWork);
+
+        Assert.False(editor.IsChecking);
+        Assert.True(editor.HasCheck);
+        Assert.Single(editor.CheckIssues);
+    }
+
+    [Fact]
+    public async Task A_library_refresh_marks_a_shown_check_out_of_date()
+    {
+        WriteScene(("faceDiffuseUrl", Skin));
+        var section = new PackageBuilderSectionViewModel(new PackageProjectStore(_temp.Combine("Data")), () => _vam);
+        section.OnActivated();
+        section.NewProjectCommand.Execute(null);
+        var editor = section.Editor!;
+
+        section.LibraryChanged();
+        Assert.False(editor.IsCheckStale); // nothing shown yet
+
+        await Check(editor);
+        section.LibraryChanged();
+
+        Assert.True(editor.IsCheckStale);
     }
 
     [Fact]

@@ -715,6 +715,8 @@ public partial class App : Application
             () => settingsSection.Validation.Vam?.Root,
             catalogue: () => Core.Builder.BuildCatalogue.FromIndex(library.Current.Records)); // D17-3: the check list's installed packages
         _packageBuilder = packageBuilderSection;
+        // D17-3: a refresh (also the one after Apply) changes the installed packages, so a shown check may be out of date.
+        library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(packageBuilderSection.LibraryChanged);
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(

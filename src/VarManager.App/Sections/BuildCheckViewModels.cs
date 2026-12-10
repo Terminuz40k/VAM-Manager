@@ -55,17 +55,33 @@ public sealed class BuildDependencyViewModel(BuildDependency dependency)
     }
 }
 
-/// <summary>An issue in the check list, with "Add it" or "Fix" when there is one.</summary>
+/// <summary>
+/// An issue in the check list, with "Add it" or "Fix" when there is one; or a reference fixed earlier
+/// (a stored <see cref="PackageProject.ReferenceFixes"/> entry), with "Undo fix".
+/// </summary>
 public sealed class BuildIssueViewModel
 {
+    /// <summary>The kind of a line that shows a stored fix; the check list's own, not one of <see cref="BuildIssueKinds"/>.</summary>
+    public const string FixedKind = "Fixed";
+
     public BuildIssueViewModel(PackageProjectEditorViewModel owner, BuildIssue issue)
     {
         Issue = issue;
         AddCommand = new RelayCommand(() => owner.AddIssueFile(this), () => CanAdd);
         FixCommand = new RelayCommand(() => owner.FixIssue(this), () => CanFix);
+        UndoFixCommand = new RelayCommand(() => owner.UndoFix(this), () => IsFixed);
     }
 
+    /// <summary>A stored fix: <paramref name="reference"/> as the source file writes it, built as <paramref name="path"/>.</summary>
+    public static BuildIssueViewModel Fixed(PackageProjectEditorViewModel owner, string reference, string path) =>
+        new(owner, new BuildIssue(FixedKind, reference, "", path, path, false, []));
+
     public BuildIssue Issue { get; }
+
+    /// <summary>A reference fixed earlier: shown as fixed, with "Undo fix".</summary>
+    public bool IsFixed => Issue.Kind == FixedKind;
+
+    public ICommand UndoFixCommand { get; }
 
     /// <summary>VaM would call it BROKEN: the package would be missing something.</summary>
     public bool IsBroken => Issue.IsBroken || Issue.Kind == BuildIssueKinds.Unreadable;
@@ -94,6 +110,7 @@ public sealed class BuildIssueViewModel
                 BuildIssueKinds.Outside => $"{Issue.Reference} is outside the VaM folder",
                 BuildIssueKinds.CaseMismatch => $"{Issue.Reference} doesn't match the file's case or slashes: {Issue.FixPath}",
                 BuildIssueKinds.Unreadable => $"{file} couldn't be read, so its references weren't checked",
+                FixedKind => $"Fixed: {Issue.Reference} is built as {Issue.FixPath}",
                 _ => Issue.Message,
             };
         }
@@ -104,14 +121,18 @@ public sealed class BuildIssueViewModel
     {
         get
         {
+            if (IsFixed)
+                return "Your source file isn't changed. Undo fix builds it as the source writes it again.";
             var used = Issue.UsedBy;
             var first = used.Count == 0 ? "" : $"Used by {used[0]}";
             return used.Count > 1 ? $"{first} and {used.Count - 1:N0} more" : first;
         }
     }
 
-    public string ToolTip => $"{Issue.Message}\n\nUsed by:\n{string.Join("\n", Issue.UsedBy)}";
+    public string ToolTip => IsFixed
+        ? $"{Issue.Reference}\nis built as\n{Issue.FixPath}"
+        : $"{Issue.Message}\n\nUsed by:\n{string.Join("\n", Issue.UsedBy)}";
 
-    /// <summary>The icon: a critical mark for a problem, a warning triangle otherwise.</summary>
-    public string Glyph => IsBroken ? "" : "";
+    /// <summary>The icon: a check mark for a fixed reference, a critical mark for a problem, a warning triangle otherwise.</summary>
+    public string Glyph => IsFixed ? "" : IsBroken ?"" : "";
 }

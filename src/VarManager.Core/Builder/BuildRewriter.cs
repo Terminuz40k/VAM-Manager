@@ -222,7 +222,10 @@ public sealed record BuildDependency(string Key, string Id, string VersionRefere
 /// <param name="UsedBy">The included files that hold the reference, in the order met.</param>
 public sealed record BuildIssue(string Kind, string Reference, string Message, string? File, string? FixPath, bool CanAdd, IReadOnlyList<string> UsedBy)
 {
-    /// <summary>VaM would record it in meta.json's referenceIssues (a case mismatch VaM records as FIXABLE).</summary>
+    /// <summary>
+    /// A BROKEN issue in VaM's terms: the package would lack the file or package. FIXABLE issues, case
+    /// mismatches (VaM would record those as FIXABLE) and unreadable files are not broken by this test.
+    /// </summary>
     public bool IsBroken => Message.StartsWith("BROKEN", StringComparison.Ordinal);
 }
 
@@ -447,8 +450,12 @@ public static class BuildRewriter
                     if (_included.Contains(path))
                         return prefix + Self + path;
                     var real = _input.Disk.Find(path);
-                    Issue(real is null ? BuildIssueKinds.MissingFile : BuildIssueKinds.NotIncluded, value, real is null ? BrokenOlder : FixableOlder,
-                        real ?? path, null, CanAdd(real), file);
+                    if (real is null)
+                        Issue(BuildIssueKinds.MissingFile, value, BrokenOlder, path, null, false, file);
+                    else if (real != path)
+                        Issue(BuildIssueKinds.CaseMismatch, value, Mismatch(value, real), real, real, false, file);
+                    else
+                        Issue(BuildIssueKinds.NotIncluded, value, FixableOlder, real, null, CanAdd(real), file);
                     return prefix + value;
                 }
                 var written = trigger ? reference.Version : ApplyOption(reference);
@@ -515,7 +522,8 @@ public static class BuildRewriter
             string.Equals(reference.Creator, _input.Creator, StringComparison.Ordinal)
             && string.Equals(reference.Package, _input.PackageName, StringComparison.Ordinal);
 
-        private static bool CanAdd(string? path) => path is not null && ProjectFiles.IsAllowed(path);
+        /// <summary>"Add it" only for a file under Custom or Saves that isn't in the package already.</summary>
+        private bool CanAdd(string? path) => path is not null && ProjectFiles.IsAllowed(path) && !_included.Contains(path);
 
         private static string Mismatch(string written, string real) =>
             $"Written as {written}, but the file is {real}: the case or slashes differ, so VaM wouldn't match it to the package's files.";

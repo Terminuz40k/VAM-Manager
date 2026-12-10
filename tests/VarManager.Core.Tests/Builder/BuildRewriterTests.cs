@@ -150,6 +150,38 @@ public sealed class BuildRewriterTests
     }
 
     [Fact]
+    public void An_earlier_version_whose_path_differs_in_case_from_an_included_file_is_a_mismatch_with_Fix_not_Add_it()
+    {
+        var value = $"Alice.Sample.4:/{Skin.ToLowerInvariant()}";
+        var json = new Dictionary<string, string> { [Scene] = VamJson.Lines(("faceDiffuseUrl", value)) };
+
+        var check = Check(json, included: [Skin]);
+
+        Assert.Equal(value, Written(check));
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal(BuildIssueKinds.CaseMismatch, issue.Kind);
+        Assert.Equal(value, issue.Reference);
+        Assert.Equal(Skin, issue.FixPath);
+        Assert.False(issue.CanAdd);
+
+        var fixedCheck = Check(json, included: [Skin], fixes: new Dictionary<string, string> { [value] = Skin });
+        Assert.Equal("SELF:/" + Skin, Written(fixedCheck));
+        Assert.Empty(fixedCheck.Issues);
+    }
+
+    [Fact]
+    public void Add_it_is_never_offered_for_a_file_already_in_the_package()
+    {
+        var check = Check(new Dictionary<string, string>
+        {
+            [Scene] = VamJson.Lines(("faceDiffuseUrl", Skin.ToLowerInvariant()), ("torsoDiffuseUrl", $"Alice.Sample.2:/{Skin.ToUpperInvariant()}")),
+        }, included: [Skin]);
+
+        Assert.Equal(2, check.Issues.Count);
+        Assert.All(check.Issues, i => Assert.False(i.CanAdd));
+    }
+
+    [Fact]
     public void An_earlier_version_whose_file_isnt_included_is_fixable_or_broken()
     {
         var notIncluded = CheckScene("faceDiffuseUrl", $"Alice.Sample.4:/{Skin}", onDiskOnly: [Skin]);

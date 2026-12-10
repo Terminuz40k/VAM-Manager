@@ -410,6 +410,10 @@
                                                                 Command="{Binding FixCommand}" AutomationProperties.Name="Fix"
                                                                 ToolTip="Write the file's real path in the package. Your file in Custom or Saves isn't changed."
                                                                 Visibility="{Binding CanFix, Converter={StaticResource BoolToVisibility}}" />
+                                                        <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,3" VerticalAlignment="Center" Content="Undo fix"
+                                                                Command="{Binding UndoFixCommand}" AutomationProperties.Name="Undo fix"
+                                                                ToolTip="Build this reference as your source file writes it again."
+                                                                Visibility="{Binding IsFixed, Converter={StaticResource BoolToVisibility}}" />
                                                         <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,3" VerticalAlignment="Center" Content="Add it"
                                                                 Command="{Binding AddCommand}" AutomationProperties.Name="Add it"
                                                                 ToolTip="Add this file to the project, with the files that go with it."
@@ -421,6 +425,9 @@
                                                                     <Style.Triggers>
                                                                         <DataTrigger Binding="{Binding IsBroken}" Value="True">
                                                                             <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding IsFixed}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource HealthyBrush}" />
                                                                         </DataTrigger>
                                                                     </Style.Triggers>
                                                                 </Style>

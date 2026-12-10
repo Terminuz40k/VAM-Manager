@@ -67,7 +67,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
             SetProperty(ref _selected, value);
             ConfirmingDelete = false;
             Editor = value is null ? null : new PackageProjectEditorViewModel(
-                value.Project, _vamRoot(), Save, () => Projects.Select(p => p.Project), value.Refresh, _catalogue);
+                value.Project, _vamRoot(), Save, () => Projects.Select(p => p.Project), value.Refresh, _catalogue,
+                message => ShowNotice(message, isError: true));
             RelayCommand.RaiseCanExecuteChanged();
         }
     }
@@ -94,6 +95,9 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
 
     /// <summary>Saves a typed change still waiting for its delay; the app calls it when it closes.</summary>
     public void Flush() => _editor?.Flush();
+
+    /// <summary>The library was refreshed (also after Apply): the open project's check may be out of date (D17-3).</summary>
+    public void LibraryChanged() => _editor?.LibraryChanged();
 
     /// <summary>Reads the projects the first time the screen is shown.</summary>
     public override void OnActivated()

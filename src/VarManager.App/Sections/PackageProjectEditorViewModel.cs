@@ -41,6 +41,8 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     private bool _hasCheck;
     private bool _isCheckStale;
     private string _checkSummary = "";
+    private int _checkRun;
+    private readonly Action<string>? _showError;
 
     /// <summary>How long after the last keystroke a typed field is saved.</summary>
     public static TimeSpan SaveDelay { get; set; } = TimeSpan.FromMilliseconds(600);
@@ -50,15 +52,18 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     /// <param name="allProjects">Every project, to warn when another one builds the same package.</param>
     /// <param name="changed">Called at once on every change, before the (delayed) save; the list shows the new name.</param>
     /// <param name="catalogue">The installed packages, for the reference check (D17-3); none when null.</param>
+    /// <param name="showError">Shows an error notice (the section's toast); the check reports a failure through it.</param>
     public PackageProjectEditorViewModel(
         PackageProject project, string? vamRoot, Func<PackageProject, bool> save,
-        Func<IEnumerable<PackageProject>>? allProjects = null, Action? changed = null, Func<BuildCatalogue>? catalogue = null)
+        Func<IEnumerable<PackageProject>>? allProjects = null, Action? changed = null, Func<BuildCatalogue>? catalogue = null,
+        Action<string>? showError = null)
     {
         _project = project;
         _save = save;
         _allProjects = allProjects ?? (() => []);
         _changed = changed;
         _catalogue = catalogue;
+        _showError = showError;
         CheckCommand = new RelayCommand(() => LastWork = CheckAsync(), () => VamRoot is not null && !_isChecking);
         VamRoot = string.IsNullOrEmpty(vamRoot) || !Directory.Exists(vamRoot) ? null : vamRoot;
         if (VamRoot is not null)
@@ -252,14 +257,30 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
         OnPropertyChanged(name);
     }
 
+    /// <summary>"Undo fix": the build writes the reference as the source file has it again, and checks again.</summary>
+    internal void UndoFix(BuildIssueViewModel item)
+    {
+        if (!item.IsFixed || !_project.ReferenceFixes.Remove(item.Issue.Reference))
+            return;
+        Changed();
+        LastWork = CheckAsync();
+    }
+
+    /// <summary>The installed packages changed (a library refresh, which Apply also runs): an earlier check may be out of date.</summary>
+    public void LibraryChanged()
+    {
+        if (_hasCheck)
+            IsCheckStale = true;
+    }
+
     private async Task CheckAsync()
     {
-        _checkCancel?.Cancel();
         if (VamRoot is not { } root)
         {
             CheckSummary = "Set the VaM folder in Settings to check the package.";
             return;
         }
+        // The catalogue first: if it can't be read, the check that may be running keeps going.
         BuildCatalogue catalogue;
         try
         {
@@ -271,7 +292,14 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             CheckSummary = "The library is being refreshed. Check again when it's done.";
             return;
         }
+        catch (Exception ex)
+        {
+            Fail(ex);
+            return;
+        }
+        _checkCancel?.Cancel();
         var cancel = _checkCancel = new CancellationTokenSource();
+        var run = ++_checkRun;
         IsChecking = true;
         CheckSummary = "Checking…";
         var snapshot = new PackageProject
@@ -285,39 +313,48 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             ScriptReferenceOption = _project.ScriptReferenceOption,
             ReferenceFixes = new Dictionary<string, string>(_project.ReferenceFixes),
         };
-        BuildCheck check;
         try
         {
-            check = await Task.Run(() => BuildChecker.Run(snapshot, root, catalogue, cancel.Token), cancel.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            if (!cancel.IsCancellationRequested)
-            {
-                IsChecking = false;
-                CheckSummary = $"The check couldn't finish: {ex.Message}";
-            }
-            return;
-        }
-        if (cancel.IsCancellationRequested)
-            return;
+            var check = await Task.Run(() => BuildChecker.Run(snapshot, root, catalogue, cancel.Token), cancel.Token);
+            if (run != _checkRun)
+                return; // a later check replaced this one
 
-        CheckDependencies.Clear();
-        foreach (var dependency in check.Dependencies)
-            CheckDependencies.Add(new BuildDependencyViewModel(dependency));
-        CheckIssues.Clear();
-        foreach (var issue in check.Issues.Where(i => i.Kind != BuildIssueKinds.MissingPackage).OrderBy(i => i.IsBroken ? 0 : 1))
-            CheckIssues.Add(new BuildIssueViewModel(this, issue));
-        OnPropertyChanged(nameof(HasCheckDependencies));
-        OnPropertyChanged(nameof(HasCheckIssues));
-        CheckSummary = Summarize(check);
-        IsCheckStale = false;
-        HasCheck = true;
-        IsChecking = false;
+            CheckDependencies.Clear();
+            foreach (var dependency in check.Dependencies)
+                CheckDependencies.Add(new BuildDependencyViewModel(dependency));
+            CheckIssues.Clear();
+            foreach (var issue in check.Issues.Where(i => i.Kind != BuildIssueKinds.MissingPackage).OrderBy(i => i.IsBroken ? 0 : 1))
+                CheckIssues.Add(new BuildIssueViewModel(this, issue));
+            // The stored fixes, each shown as fixed with "Undo fix".
+            foreach (var (reference, path) in snapshot.ReferenceFixes.OrderBy(f => f.Key, StringComparer.Ordinal))
+                CheckIssues.Add(BuildIssueViewModel.Fixed(this, reference, path));
+            OnPropertyChanged(nameof(HasCheckDependencies));
+            OnPropertyChanged(nameof(HasCheckIssues));
+            CheckSummary = Summarize(check);
+            IsCheckStale = false;
+            HasCheck = true;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // Replaced by a later check.
+        }
+        catch (Exception ex)
+        {
+            if (run == _checkRun)
+                Fail(ex);
+        }
+        finally
+        {
+            if (run == _checkRun)
+                IsChecking = false;
+        }
+    }
+
+    /// <summary>A check that failed: said in the summary and as an error notice, never lost.</summary>
+    private void Fail(Exception ex)
+    {
+        CheckSummary = "The check couldn't finish.";
+        _showError?.Invoke($"The package check couldn't finish: {ex.Message}");
     }
 
     private string Summarize(BuildCheck check)
@@ -334,13 +371,16 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
         if (other > 0)
             parts[0] += $", {other:N0} in another version";
         var broken = CheckIssues.Count(i => i.IsBroken);
-        var warnings = CheckIssues.Count - broken;
+        var warnings = CheckIssues.Count(i => !i.IsBroken && !i.IsFixed);
         if (broken > 0)
             parts.Add(broken == 1 ? "1 problem" : $"{broken:N0} problems");
         if (warnings > 0)
             parts.Add(warnings == 1 ? "1 warning" : $"{warnings:N0} warnings");
         if (broken == 0 && warnings == 0)
             parts.Add("no reference problems");
+        var fixes = CheckIssues.Count(i => i.IsFixed);
+        if (fixes > 0)
+            parts.Add(fixes == 1 ? "1 fixed reference" : $"{fixes:N0} fixed references");
         var files = check.Files.Count(f => f.Changed);
         parts.Add(files == 1 ? "1 file gets SELF:/ or version changes" : $"{files:N0} files get SELF:/ or version changes");
         return string.Join(" · ", parts);
