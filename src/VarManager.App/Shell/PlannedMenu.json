@@ -14,7 +14,7 @@
 {
   "schemaVersion": 1,
   "items": [
-    { "id": "package-builder", "title": "Package Builder", "group": "var-management", "phase": "Additions", "backlog": "D17", "glyph": "E7B8", "enabled": false },
+    { "id": "package-builder", "title": "Package Builder", "group": "var-management", "phase": "Additions", "backlog": "D17", "glyph": "E7B8", "enabled": true },
 
     { "id": "texture-studio", "title": "Texture Studio", "group": "texture-studio", "phase": "Phase 2", "backlog": "T9", "glyph": "E790", "enabled": true },
     { "id": "texture-convert-to-daz", "title": "Convert to DAZ", "group": "texture-studio", "phase": "Phase 3", "backlog": "T12", "glyph": "E72A", "enabled": false },

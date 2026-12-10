@@ -59,8 +59,9 @@ All app data lives in a `VarManagerData\` folder next to the exe, so the app is 
 | `studiohistory.json` | Texture Studio job history (T9-4): each run's job.json, time, result and outputs; not precious (outputs can be regenerated), so `UpgradeBackup` leaves it out |
 | `cleanupchoices.json` | Texture Studio Cleanup choices per look and tile (T9-2): the detected spots the user unticked; precious (can't be rebuilt), so the D18-4 backup includes it |
 | `CleanupMasks\` | the Cleanup tab's painted masks (T9-2b): PNGs named by content hash, never rewritten; included in the D18-4 backup |
+| `PackageProjects\` | Package Builder projects (D17-2): one `<id>.json` per project (names, metadata, included folders and files, exclusions, last build version); precious, so the D18-4 backup includes it |
 | `version.json` | the app version that last used the folder (R0-9) |
-| `backups\` | copies of settings, user, pending, actions and own-content files, made before a different app version uses the folder; never deleted by the app |
+| `backups\` | copies of settings, user, pending, actions, own-content and Cleanup choices files, plus `PackageProjects\*.json*` and `CleanupMasks\*.png` in the same sub-folders, made before a different app version uses the folder; never deleted by the app |
 
 Rules for every data file:
 

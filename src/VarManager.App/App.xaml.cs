@@ -43,6 +43,7 @@ public partial class App : Application
     /// <summary>Set after a restore (D18-4): the restored settings.json must not be overwritten on exit.</summary>
     private bool _skipSettingsSaveOnExit;
     private System.Windows.Threading.DispatcherTimer? _dailyBackupTimer;
+    private PackageBuilderSectionViewModel? _packageBuilder;
 
     /// <summary>The argument a restarted app gets after a restore: wait for the old process to close first.</summary>
     private const string AfterRestoreArgument = "--after-restore";
@@ -705,6 +706,12 @@ public partial class App : Application
         // Notes, look choices and the de-bloat badge choice change what the list would show.
         user.Changed += (_, _) => Dispatcher.BeginInvoke(healthSection.Invalidate);
 
+        // Package Builder (D17-2): saved package projects, their metadata and files. Building is D17-4.
+        var packageBuilderSection = new PackageBuilderSectionViewModel(
+            new Core.Builder.PackageProjectStore(dataDirectory, new WindowsRecycleBin()),
+            () => settingsSection.Validation.Vam?.Root);
+        _packageBuilder = packageBuilderSection;
+
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(
             () => (library.Current, record => LookDetection.For(record, user)),
@@ -935,7 +942,7 @@ public partial class App : Application
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, packageBuilderSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
@@ -974,6 +981,10 @@ public partial class App : Application
         _studioRuns?.CancelAndWait(TimeSpan.FromSeconds(5));
         _vamIndicator?.Dispose();
         _dailyBackupTimer?.Stop();
+        // D17-2: a name typed in the Package Builder in the last moment before closing. Not after a restore,
+        // which has just put the backed-up projects back.
+        if (!_skipSettingsSaveOnExit)
+            _packageBuilder?.Flush();
         if (_settingsStore is not null && _settings is not null && !_skipSettingsSaveOnExit)
         {
             try

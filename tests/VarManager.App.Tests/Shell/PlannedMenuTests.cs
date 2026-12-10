@@ -17,7 +17,7 @@ public class PlannedMenuTests
     [
         LibrarySectionViewModel.SectionKey, LibrarySectionViewModel.LooksSectionKey, AssetsSectionViewModel.SectionKey,
         InboxSectionViewModel.SectionKey, CleanupSectionViewModel.SectionKey, ReportSectionViewModel.SectionKey,
-        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, DuplicateMorphsSectionViewModel.SectionKey, HealthCheckSectionViewModel.SectionKey, TextureStudioSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
+        MissingSectionViewModel.SectionKey, PackageBuilderSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, DuplicateMorphsSectionViewModel.SectionKey, HealthCheckSectionViewModel.SectionKey, TextureStudioSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
         SettingsSectionViewModel.SectionKey,
     ];
 
@@ -97,9 +97,11 @@ public class PlannedMenuTests
         Assert.Equal(["security-scan", "strip-dependencies", "bulk-strip", "debloat", "duplicate-morphs", "extract", "health-check"],
             shell.Groups[3].Entries.Select(e => e is SectionViewModel s ? s.Key : ((PlannedMenuEntryViewModel)e).Key));
 
+        // D17-2 shipped: the real Package Builder screen ends Var Management in place of its planned entry.
         var varManagement = shell.Groups[0];
         Assert.Equal(["looks", "library", "assets", "inbox", "cleanup", "report", "missing", "package-builder"],
             varManagement.Entries.Select(e => e is SectionViewModel s ? s.Key : ((PlannedMenuEntryViewModel)e).Key));
+        Assert.Empty(varManagement.Planned);
     }
 
     [Fact]
@@ -121,7 +123,7 @@ public class PlannedMenuTests
 
         Assert.Equal("Planned · Phase 3", entries.Single(p => p.Title == "Convert to DAZ").ToolTip);
         Assert.Equal("Planned · Phase 3", entries.Single(p => p.Title == "Export to DAZ").ToolTip);
-        Assert.Equal("Planned · Additions", entries.Single(p => p.Title == "Package Builder").ToolTip);
+        Assert.DoesNotContain(entries, p => p.Title == "Package Builder");
         Assert.StartsWith("Planned · Additions\n", entries.Single(p => p.Title == "Bulk strip").ToolTip);
     }
 

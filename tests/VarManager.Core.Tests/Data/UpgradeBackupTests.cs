@@ -54,6 +54,28 @@ public class UpgradeBackupTests : IDisposable
     }
 
     [Fact]
+    public void Package_projects_and_painted_masks_are_copied_into_their_own_sub_folders()
+    {
+        var folder = _temp.Combine("VarManagerData");
+        Directory.CreateDirectory(Path.Combine(folder, "PackageProjects"));
+        Directory.CreateDirectory(Path.Combine(folder, "CleanupMasks", "sub"));
+        File.WriteAllText(Path.Combine(folder, "PackageProjects", "abc.json"), "{ \"creator\": \"Wren\" }");
+        File.WriteAllText(Path.Combine(folder, "PackageProjects", "abc.json.bak"), "{ }");
+        File.WriteAllText(Path.Combine(folder, "PackageProjects", "notes.txt"), "x");
+        File.WriteAllText(Path.Combine(folder, "CleanupMasks", "fix_01.png"), "png");
+        File.WriteAllText(Path.Combine(folder, "CleanupMasks", "sub", "deep.png"), "png");
+        File.WriteAllText(Path.Combine(folder, DataFolderVersion.FileName), "{ \"schemaVersion\": 1, \"appVersion\": \"0.9.9\" }");
+
+        var backup = UpgradeBackup.Run(folder, "1.0.0", When);
+
+        Assert.NotNull(backup);
+        Assert.Equal(["abc.json", "abc.json.bak"], Directory.GetFiles(Path.Combine(backup, "PackageProjects")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal("{ \"creator\": \"Wren\" }", File.ReadAllText(Path.Combine(backup, "PackageProjects", "abc.json")));
+        Assert.Equal(["fix_01.png"], Directory.GetFiles(Path.Combine(backup, "CleanupMasks")).Select(Path.GetFileName));
+        Assert.False(Directory.Exists(Path.Combine(backup, "CleanupMasks", "sub")));
+    }
+
+    [Fact]
     public void Going_back_to_an_older_version_is_backed_up_too_and_names_never_clash()
     {
         var folder = _temp.Combine("VarManagerData");
