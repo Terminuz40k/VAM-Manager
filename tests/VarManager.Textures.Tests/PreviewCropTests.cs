@@ -157,6 +157,61 @@ public class PreviewCropTests
         Assert.Equal(2L * 32 * 32 * 3 * sizeof(float), cache.Bytes);
     }
 
+    [Theory]
+    [InlineData(4096, 2048, 1024, 1024, 1024, 512)]
+    [InlineData(100, 3000, 500, 500, 17, 500)]
+    [InlineData(300, 200, 1024, 100, 150, 100)]
+    public void OutputSize_keeps_the_aspect_of_a_non_square_crop(int tw, int th, int vw, int vh, int ew, int eh)
+    {
+        Assert.Equal((ew, eh), PreviewCrop.OutputSize(tw, th, vw, vh));
+    }
+
+    [Fact]
+    public void A_rect_past_the_edge_is_moved_inside_the_image_keeping_its_size()
+    {
+        Assert.Equal((75, 0, 25, 25), new PreviewRect(0.9, -0.2, 0.25, 0.25).Texels(100, 100));
+        Assert.Equal((0, 50, 100, 50), new PreviewRect(-0.5, 0.7, 1.5, 0.5).Texels(100, 100));
+        var image = Albedo(100);
+        var sampled = PreviewCrop.Sample(image, new PreviewRect(0.9, -0.2, 0.25, 0.25), 25, 25);
+        var expected = SheetImages.Crop(image, 75, 0, 25, 25);
+        for (var c = 0; c < 3; c++)
+            Assert.Equal(expected[c], sampled[c]);
+    }
+
+    [Fact]
+    public void A_render_needing_more_than_the_budget_keeps_its_maps_for_the_next_render()
+    {
+        // The budget holds one 32 × 32 image; a render needs two (before and after).
+        var cache = new PreviewImageCache(32 * 32 * 3 * sizeof(float));
+        PlanarImage Make() => Albedo(32);
+        for (var drag = 0; drag < 5; drag++)
+        {
+            using var lease = cache.Use();
+            lease.Image("before", Make);
+            lease.Image("after", Make);
+        }
+        Assert.Equal(2, cache.Loads); // each decoded once over five light changes
+        Assert.Equal(2, cache.Count);
+
+        // A render that no longer needs them lets the cache meet its budget again.
+        using (var lease = cache.Use())
+            lease.Image("other", Make);
+        Assert.Equal(1, cache.Count);
+        Assert.True(cache.ContainsImage("other"));
+        Assert.Equal(32L * 32 * 3 * sizeof(float), cache.Bytes);
+    }
+
+    [Fact]
+    public void Cache_drops_alpha()
+    {
+        var cache = new PreviewImageCache();
+        var rgba = new PlanarImage(8, 8, 4);
+        var kept = cache.Image("rgba", () => rgba);
+        Assert.Equal(3, kept.Channels);
+        Assert.Same(rgba[0], kept[0]);
+        Assert.Equal(8L * 8 * 3 * sizeof(float), cache.Bytes);
+    }
+
     [Fact]
     public void Cache_keeps_slopes_not_colours_and_never_keeps_a_failed_load()
     {

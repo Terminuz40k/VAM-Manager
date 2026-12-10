@@ -371,9 +371,15 @@ public abstract partial class StudioTabViewModel : ObservableObject
         {
             sources = await Studio.Work.Run(() => PreviewSourceBuilder.Build(job, known, PreviewSourceBuilder.OutputFiles(folder, null), pattern));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
-            sources = PreviewSources.Empty;
+            // Never unobserved and never a crash: the preview says what went wrong.
+            if (version == _previewVersion)
+            {
+                Preview.Update(PreviewSources.Empty);
+                Preview.ShowProblem($"The preview couldn't read the job's files: {e.Message}");
+            }
+            return;
         }
         if (version == _previewVersion)
             Preview.Update(sources);

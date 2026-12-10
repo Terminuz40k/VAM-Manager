@@ -51,10 +51,10 @@ public sealed class StudioPreviewViewModel : ObservableObject
         var modes = new List<StudioChoice>
         {
             new(PreviewModes.Compare, "Before / after", "One map before and after the run; drag on the preview to move the split."),
-            new(PreviewModes.Relit, "Relit", "The normal map lit as a surface; drag on the preview to move the light (towards the edge is lower)."),
+            new(PreviewModes.Relit, "Relit", "The normal map lit as a surface; drag on the preview to move the light (towards the edge is lower). The split moves by its handle at the bottom."),
         };
         if (hasSeamStrip)
-            modes.Add(new StudioChoice(PreviewModes.SeamStrip, "Seam strip", "The neck seam straightened: the face band above the torso band, before and after the last run."));
+            modes.Add(new StudioChoice(PreviewModes.SeamStrip, "Seam strip", StudioPreviewRenderer.SeamStripText));
         Modes = StudioChoice.Group(OnModeChanged, [.. modes]);
         ResetViewCommand = new RelayCommand(ResetView);
     }
@@ -68,6 +68,9 @@ public sealed class StudioPreviewViewModel : ObservableObject
     public bool IsRelit => Mode == PreviewModes.Relit;
 
     public bool IsSeamStrip => Mode == PreviewModes.SeamStrip;
+
+    /// <summary>What the preview can show now (the last <see cref="Update"/>).</summary>
+    public PreviewSources Sources => _sources;
 
     /// <summary>The tiles the job reads (or Convert wrote), one selected.</summary>
     public ObservableCollection<StudioChoice> Tiles { get; } = [];
@@ -199,6 +202,21 @@ public sealed class StudioPreviewViewModel : ObservableObject
         OnPropertyChanged(nameof(HasTiles));
         OnPropertyChanged(nameof(SelectedTile));
         Render();
+    }
+
+    /// <summary>
+    /// Shows a problem in place of the preview (the job's folder couldn't be read, say): the frame is
+    /// cleared and the line says why. A render still running is dropped.
+    /// </summary>
+    public void ShowProblem(string text)
+    {
+        _cancel?.Cancel();
+        ++_generation;
+        IsRendering = false;
+        Before = null;
+        After = null;
+        Message = text;
+        Status = text;
     }
 
     /// <summary>Selects a mode by id (tests, and the view's buttons through the choices).</summary>
@@ -409,12 +427,13 @@ public sealed class StudioPreviewViewModel : ObservableObject
         if (frame.Message is not null || shown is null)
             Status = "";
         else if (request.Mode == PreviewModes.SeamStrip)
-            Status = "The last run's seam strip: before above, after below.";
+            Status = frame.Detail ?? StudioPreviewRenderer.SeamStripText;
         else
         {
-            var what = frame.Before is null ? "After only (Convert writes new tiles)"
+            var what = frame.Detail
+                ?? (frame.Before is null ? "After only (Convert writes new tiles)"
                 : frame.After is null ? "Before only: run the job to see the result"
-                : "Before on the left, after on the right";
+                : "Before on the left, after on the right");
             Status = string.Create(CultureInfo.InvariantCulture,
                 $"{what}. {shown.PixelWidth} × {shown.PixelHeight} px, {Math.Max(1, (int)Math.Round(frame.Elapsed.TotalMilliseconds))} ms.");
         }

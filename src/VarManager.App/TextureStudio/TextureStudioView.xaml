@@ -291,7 +291,7 @@
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                     <Grid Height="560">
                         <studio:PreviewView AutomationProperties.Name="Preview" AutomationProperties.AutomationId="Preview"
-                                            ToolTip="Drag to move the split (Relit: the light). Wheel zooms, right-drag pans, double-click shows the whole tile." />
+                                            ToolTip="Before / after: drag to move the split. Relit: drag to move the light; the split moves by its handle at the bottom. Wheel zooms, right-drag pans, double-click shows the whole tile. Seam strip: wheel or drag scrolls." />
                         <TextBlock Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                                    Text="{Binding Message}" Foreground="White" IsHitTestVisible="False"
                                    Visibility="{Binding HasMessage, Converter={StaticResource BoolToVisibility}}" />

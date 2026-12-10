@@ -119,6 +119,24 @@ public class StudioPreviewReview
         preview.SelectMode(PreviewModes.SeamStrip);
         Snap(root, preview, Path.Combine(outDir, "panel_seam_strip.png"));
 
+        // A run that changed only the diffuse (a tone match): Relit lights the same relief over the new colour.
+        var toned = afterD.Clone();
+        foreach (var plane in toned.Planes)
+        {
+            for (var i = 0; i < plane.Length; i++)
+                plane[i] *= 0.7f;
+        }
+        var diffuseOnly = new StudioPreviewViewModel(false, renderer.Render);
+        var host4 = new ContentControl { Content = diffuseOnly, Width = 760 };
+        host4.Resources.MergedDictionaries.Add(studioView.Resources);
+        var root4 = new Border { Background = Brushes.White, Padding = new Thickness(12), Child = host4 };
+        diffuseOnly.Update(new PreviewSources([new PreviewTile("torso", "Torso",
+            [new PreviewMapSource("diffuse", tile.Maps[0].After, Save("torsoD_tone_dddddd.png", toned)), new PreviewMapSource("normal", tile.Maps[1].After, null)])],
+            null, NormalConvention.DirectX));
+        diffuseOnly.SelectMode(PreviewModes.Relit);
+        diffuseOnly.SetLight(60, 30);
+        Snap(root4, diffuseOnly, Path.Combine(outDir, "panel_relit_diffuse_only.png"));
+
         // Before only (no run yet), and Convert's after only.
         var noRun = new StudioPreviewViewModel(false, renderer.Render);
         var host2 = new ContentControl { Content = noRun, Width = 760 };
@@ -231,7 +249,7 @@ public class StudioPreviewReview
     /// <summary>A stand-in seam strip sheet: two bands, the lower one a shade off before and matched after.</summary>
     private static PlanarImage Strip()
     {
-        const int w = 1024, h = 260;
+        const int w = 1024, h = 1300;
         var image = new PlanarImage(w, h, 3);
         for (var y = 0; y < h; y++)
         {

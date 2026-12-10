@@ -339,6 +339,181 @@ public class StudioPreviewTests(ITestOutputHelper output) : IDisposable
         Assert.Contains("Neck seam", strip.Message);
     }
 
+    private string Png(string name, PlanarImage image)
+    {
+        var path = _temp.Combine(name);
+        ImageIO.SavePng(image, path);
+        return path;
+    }
+
+    private static PlanarImage Flat(int size, float r, float g, float b)
+    {
+        var image = new PlanarImage(size, size, 3);
+        Array.Fill(image[0], r);
+        Array.Fill(image[1], g);
+        Array.Fill(image[2], b);
+        return image;
+    }
+
+    private static PlanarImage Bumps(int size)
+    {
+        var height = new float[size * size];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+                height[y * size + x] = MathF.Sin(x * 0.5f) * MathF.Cos(y * 0.35f);
+        }
+        return NormalSlopes.Encode(NormalSlopes.FromHeight(height, size, size, 4f));
+    }
+
+    [Fact]
+    public async Task Relit_lights_the_unchanged_normal_map_over_the_new_diffuse_when_a_run_changed_only_the_diffuse()
+    {
+        const int size = 32;
+        var normal = Png("torsoN.png", Bumps(size));
+        var oldDiffuse = Png("torsoD.png", Flat(size, 0.8f, 0.6f, 0.5f));
+        var newDiffuse = Png("torsoD_tone_aaaaaa.png", Flat(size, 0.5f, 0.4f, 0.3f));
+        var tile = new PreviewTile("torso", "Torso", [new PreviewMapSource("diffuse", oldDiffuse, newDiffuse), new PreviewMapSource("normal", normal, null)]);
+        var renderer = new StudioPreviewRenderer(new PreviewImageCache());
+        PreviewRequest Request(string mode, string map, bool albedo) =>
+            new(tile, mode, map, PreviewRect.Whole, 512, 512, 135, 35, albedo, NormalConvention.DirectX, null);
+
+        var frame = renderer.Render(Request(PreviewModes.Relit, "diffuse", true), default);
+        Assert.NotNull(frame.After);
+        var slopes = NormalSlopes.Decode(ImageIO.Load(normal).Image);
+        var options = new RelightOptions { ElevationDegrees = 35 };
+        Assert.Equal(ImageIO.ToBitmap(Relight.Render(slopes, 135, ImageIO.Load(newDiffuse).Image, options)).CopyPixelsByte(), frame.After!.CopyPixelsByte());
+        Assert.Equal(ImageIO.ToBitmap(Relight.Render(slopes, 135, ImageIO.Load(oldDiffuse).Image, options)).CopyPixelsByte(), frame.Before!.CopyPixelsByte());
+        Assert.Contains("same relief lit over the new diffuse", frame.Detail);
+
+        var grey = renderer.Render(Request(PreviewModes.Relit, "diffuse", false), default);
+        Assert.Null(grey.After);
+        Assert.Contains("tick Diffuse as colour", grey.Detail);
+
+        var normalCompare = renderer.Render(Request(PreviewModes.Compare, "normal", true), default);
+        Assert.Null(normalCompare.After);
+        Assert.Contains("left the normal map as it was", normalCompare.Detail);
+
+        // The panel's status says so, never "run the job".
+        var preview = new StudioPreviewViewModel(false, renderer.Render);
+        preview.Update(new PreviewSources([tile], null, NormalConvention.DirectX));
+        preview.SelectMode(PreviewModes.Relit);
+        await preview.Pending.WaitAsync(Limit);
+        Assert.NotNull(preview.After);
+        Assert.StartsWith("The run left the normal map as it was", preview.Status);
+        Assert.DoesNotContain("run the job", preview.Status);
+
+        // A tile the run didn't touch at all still says to run the job.
+        var untouched = renderer.Render(Request(PreviewModes.Compare, "diffuse", true) with { Tile = tile with { Maps = [new PreviewMapSource("diffuse", oldDiffuse, null)] } }, default);
+        Assert.Null(untouched.Detail);
+    }
+
+    [Fact]
+    public void A_file_edited_on_disk_is_decoded_again()
+    {
+        var file = Png("faceD.png", Flat(16, 0.2f, 0.2f, 0.2f));
+        var tile = new PreviewTile("face", "Face", [new PreviewMapSource("diffuse", file, null)]);
+        var cache = new PreviewImageCache();
+        var renderer = new StudioPreviewRenderer(cache);
+        var request = new PreviewRequest(tile, PreviewModes.Compare, "diffuse", PreviewRect.Whole, 512, 512, 135, 35, true, NormalConvention.DirectX, null);
+        var first = renderer.Render(request, default).Before!.CopyPixelsByte();
+        renderer.Render(request, default);
+        Assert.Equal(1, cache.Loads);
+
+        // Another size on disk.
+        ImageIO.SavePng(Flat(32, 0.9f, 0.9f, 0.9f), file);
+        var second = renderer.Render(request, default).Before!;
+        Assert.Equal(2, cache.Loads);
+        Assert.Equal(32, second.PixelWidth);
+        Assert.NotEqual(first[0], second.CopyPixelsByte()[0]);
+
+        // Same size, only the time changed.
+        File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-5));
+        renderer.Render(request, default);
+        Assert.Equal(3, cache.Loads);
+    }
+
+    [Fact]
+    public void The_seam_strip_is_the_run_s_sheet_as_it_is()
+    {
+        var strip = Png("neck-seam_strip_aaaaaa.png", SheetImages.Crop(Flat(40, 0.3f, 0.5f, 0.7f), 0, 0, 40, 12));
+        var renderer = new StudioPreviewRenderer(new PreviewImageCache());
+        var frame = renderer.Render(new PreviewRequest(null, PreviewModes.SeamStrip, "diffuse", PreviewRect.Whole, 16, 16, 135, 35, true, NormalConvention.DirectX, strip), default);
+        Assert.Null(frame.Message);
+        Assert.Null(frame.Before);
+        Assert.Equal((40, 12), (frame.After!.PixelWidth, frame.After.PixelHeight)); // never cropped to the view
+        Assert.Equal(StudioPreviewRenderer.SeamStripText, frame.Detail);
+        Assert.Equal(ImageIO.ToBitmap(ImageIO.Load(strip).Image).CopyPixelsByte(), frame.After.CopyPixelsByte());
+    }
+
+    [Fact]
+    public void AfterFor_breaks_a_tie_by_the_newest_file()
+    {
+        var older = Png("faceD_clean_aaaaaa.png", Flat(4, 0, 0, 0));
+        var newer = Png("faceD_clean_bbbbbb.png", Flat(4, 0, 0, 0));
+        File.SetLastWriteTimeUtc(older, DateTime.UtcNow.AddHours(-2));
+        File.SetLastWriteTimeUtc(newer, DateTime.UtcNow.AddHours(-1));
+        Assert.Equal(newer, PreviewSourceBuilder.AfterFor("faceD", [older, newer]));
+        Assert.Equal(newer, PreviewSourceBuilder.AfterFor("faceD", [newer, older]));
+        File.SetLastWriteTimeUtc(older, DateTime.UtcNow);
+        Assert.Equal(older, PreviewSourceBuilder.AfterFor("faceD", [newer, older]));
+    }
+
+    [Fact]
+    public async Task A_problem_reading_the_job_s_files_shows_in_the_status_line()
+    {
+        var preview = new StudioPreviewViewModel(false, new Recorder().Render);
+        preview.Update(TwoTiles());
+        await preview.Pending.WaitAsync(Limit);
+        preview.ShowProblem("The preview couldn't read the job's files: denied");
+        Assert.Null(preview.Before);
+        Assert.Null(preview.After);
+        Assert.Equal("The preview couldn't read the job's files: denied", preview.Status);
+        Assert.True(preview.HasMessage);
+    }
+
+    [Fact]
+    public async Task Body_swap_previews_the_set_the_direction_edits()
+    {
+        var fixture = new StudioFixture();
+        _fixtures.Add(fixture);
+        var tab = (BodySwapTabViewModel)TextureStudioJobTests.Arrange(fixture, "body-swap", "both");
+        Assert.True(tab.CanBuild);
+        await tab.Preview.Pending.WaitAsync(Limit);
+        var torso = tab.Preview.Sources.Tiles.Single(t => t.Zone == "torso").Map("diffuse")!;
+        Assert.Contains("Moss.Tan", torso.Before); // body direction: the body set's torso is edited
+
+        tab.SelectDirection(BodySwapTabViewModel.DirectionFace);
+        await tab.Pending.WaitAsync(Limit);
+        await tab.Preview.Pending.WaitAsync(Limit);
+        torso = tab.Preview.Sources.Tiles.Single(t => t.Zone == "torso").Map("diffuse")!;
+        Assert.Contains("Kestrel.Hana", torso.Before); // face direction: the look's maps first
+        Assert.Contains("Kestrel.Hana", tab.Preview.Sources.Tiles.Single(t => t.Zone == "face").Map("diffuse")!.Before);
+    }
+
+    [Fact]
+    public async Task The_preview_cache_is_emptied_on_another_look_and_on_leaving_the_screen()
+    {
+        var fixture = new StudioFixture();
+        _fixtures.Add(fixture);
+        var tab = TextureStudioJobTests.Arrange(fixture, "cleanup", "face");
+        await tab.Preview.Pending.WaitAsync(Limit);
+        var cache = fixture.Studio.PreviewRenderer.Cache;
+        Assert.True(cache.Count > 0);
+
+        fixture.Studio.Looks.Selected = null;
+        Assert.Equal(0, cache.Count);
+        await tab.Preview.Pending.WaitAsync(Limit);
+
+        fixture.PickBoth();
+        await tab.Pending.WaitAsync(Limit);
+        await tab.Preview.Pending.WaitAsync(Limit);
+        Assert.True(cache.Count > 0);
+        fixture.Studio.IsSelected = true;
+        fixture.Studio.IsSelected = false;
+        Assert.Equal(0, cache.Count);
+    }
+
     /// <summary>Stands in for the clean job: writes each map input back as <c>&lt;name&gt;_clean</c>, darker, as the real one names its maps.</summary>
     private sealed class FakeClean : IJobHandler
     {

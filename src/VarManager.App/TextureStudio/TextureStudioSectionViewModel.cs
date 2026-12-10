@@ -145,6 +145,12 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         // A run killed while writing a file leaves a .tmp; only those, only under the studio folder.
         Runs.SweepTempFiles();
         Runs.BusyChanged += (_, _) => OnPropertyChanged(nameof(IsIdle));
+        // Leaving the screen gives the previews' decoded maps back (T9-3); they are decoded again when needed.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(IsSelected) && !IsSelected)
+                PreviewRenderer.Cache.Clear();
+        };
         // A look is the character whose face is kept: a preset or a scene's Person. A body set can be any set.
         Looks = new TextureSetPickerViewModel(() => _sets.Where(s => s.Kind != TextureSetKind.Folder).ToList(), user, loadThumbnail);
         BodySets = new TextureSetPickerViewModel(() => _sets, user, loadThumbnail);
@@ -336,7 +342,11 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         if (e.PropertyName != nameof(TextureSetPickerViewModel.Selected))
             return;
         if (sender == Looks)
+        {
+            // Another look: the maps decoded for the previews belong to the last one (T9-3).
+            PreviewRenderer.Cache.Clear();
             LookMaps.OnPickerChanged(Looks.Selected?.Entry);
+        }
         else
             BodyMaps.OnPickerChanged(BodySets.Selected?.Entry);
         OnPropertyChanged(sender == Looks ? nameof(Look) : nameof(BodySet));
@@ -345,6 +355,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
 
     private void OnLooseChanged(string property)
     {
+        if (property == nameof(Look))
+            PreviewRenderer.Cache.Clear();
         OnPropertyChanged(property);
         RefreshTabs();
     }

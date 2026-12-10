@@ -215,7 +215,8 @@ public sealed record PreviewRequest(
     string? SeamStrip);
 
 /// <summary>A rendered preview: before and after (either may be missing), or a line saying why there is nothing.</summary>
-public sealed record PreviewFrame(BitmapSource? Before, BitmapSource? After, string? Message, TimeSpan Elapsed)
+/// <param name="Detail">What the frame shows when it isn't plain before and after (only the diffuse changed, say); null otherwise.</param>
+public sealed record PreviewFrame(BitmapSource? Before, BitmapSource? After, string? Message, TimeSpan Elapsed, string? Detail = null)
 {
     public static PreviewFrame Note(string message) => new(null, null, message, TimeSpan.Zero);
 }
@@ -227,31 +228,37 @@ public sealed record PreviewFrame(BitmapSource? Before, BitmapSource? After, str
 /// </summary>
 public sealed class StudioPreviewRenderer(PreviewImageCache cache)
 {
+    /// <summary>The status line for the seam strip; the mode's tooltip says the same.</summary>
+    public const string SeamStripText =
+        "The last run's seam strip sheet: for each map the neck band before, then after (face above the line, torso below), and the step along the seam (red before, green after). Wheel or drag to scroll.";
+
     public PreviewImageCache Cache { get; } = cache;
 
     public PreviewFrame Render(PreviewRequest request, CancellationToken cancellation)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var lease = Cache.Use();
         if (request.Mode == PreviewModes.SeamStrip)
         {
             if (request.SeamStrip is null)
-                return PreviewFrame.Note("Run Body swap with Neck seam on to see the seam strip: the neck band from the face and the torso side by side.");
-            var strip = ImageIO.ToBitmap(SheetImages.ToRgb(Cache.Image(Key(request.SeamStrip), () => Load(request.SeamStrip))));
-            return new PreviewFrame(null, strip, null, clock.Elapsed);
+                return PreviewFrame.Note("Run Body swap with Neck seam on to see the seam strip: the neck band from the face and the torso, before and after.");
+            var strip = ImageIO.ToBitmap(SheetImages.ToRgb(lease.Image(Key(request.SeamStrip), () => Load(request.SeamStrip))));
+            return new PreviewFrame(null, strip, null, clock.Elapsed, SeamStripText);
         }
         if (request.Tile is not { } tile)
             return PreviewFrame.Note("The preview shows the tile once the job is built.");
 
-        var relit = request.Mode == PreviewModes.Relit || request.Map == TextureSlots.Normal;
-        var source = request.Mode == PreviewModes.Relit ? tile.Map(TextureSlots.Normal) : tile.Map(request.Map);
+        var isRelitMode = request.Mode == PreviewModes.Relit;
+        var relit = isRelitMode || request.Map == TextureSlots.Normal;
+        var source = isRelitMode ? tile.Map(TextureSlots.Normal) : tile.Map(request.Map);
         if (source is null)
         {
-            return PreviewFrame.Note(request.Mode == PreviewModes.Relit
+            return PreviewFrame.Note(isRelitMode
                 ? $"The {tile.Label.ToLowerInvariant()} has no normal map to light."
                 : $"The {tile.Label.ToLowerInvariant()} has no {request.Map} map.");
         }
         // The diffuse colours the surface only in Relit; a normal map in Before / after is lit grey, so it shows the relief alone.
-        var diffuse = request.Albedo && request.Mode == PreviewModes.Relit ? tile.Map(TextureSlots.Diffuse) : null;
+        var diffuse = request.Albedo && isRelitMode ? tile.Map(TextureSlots.Diffuse) : null;
 
         BitmapSource? Side(string? file, string? albedoFile)
         {
@@ -259,15 +266,15 @@ public sealed class StudioPreviewRenderer(PreviewImageCache cache)
                 return null;
             cancellation.ThrowIfCancellationRequested();
             PlanarImage image = relit
-                ? Cache.Slopes(Key(file), request.Convention, () => Load(file))
-                : Cache.Image(Key(file), () => Load(file));
+                ? lease.Slopes(Key(file), request.Convention, () => Load(file))
+                : lease.Image(Key(file), () => Load(file));
             cancellation.ThrowIfCancellationRequested();
             var (_, _, tw, th) = request.Rect.Texels(image.Width, image.Height);
             var (w, h) = PreviewCrop.OutputSize(tw, th, request.ViewWidth, request.ViewHeight);
             PlanarImage shown;
             if (relit)
             {
-                var albedo = albedoFile is null ? null : Cache.Image(Key(albedoFile), () => Load(albedoFile));
+                var albedo = albedoFile is null ? null : lease.Image(Key(albedoFile), () => Load(albedoFile));
                 cancellation.ThrowIfCancellationRequested();
                 shown = PreviewCrop.Relit(image, request.Rect, w, h, request.Azimuth, request.Elevation, albedo);
             }
@@ -280,12 +287,37 @@ public sealed class StudioPreviewRenderer(PreviewImageCache cache)
         }
 
         var before = Side(source.Before, diffuse?.Before ?? diffuse?.After);
-        var after = Side(source.After, diffuse?.After ?? diffuse?.Before);
-        return new PreviewFrame(before, after, null, clock.Elapsed);
+        string? detail = null;
+        BitmapSource? after;
+        if (source.After is not null)
+        {
+            after = Side(source.After, diffuse?.After ?? diffuse?.Before);
+        }
+        else if (isRelitMode && tile.Map(TextureSlots.Diffuse)?.After is not null)
+        {
+            // The run changed the diffuse only (a tone match, brows on the diffuse): the same relief over the new colour.
+            if (diffuse is not null)
+            {
+                after = Side(source.Before, diffuse.After);
+                detail = "The run left the normal map as it was: after is the same relief lit over the new diffuse";
+            }
+            else
+            {
+                after = null;
+                detail = "The run changed only the diffuse: tick Diffuse as colour to see it lit";
+            }
+        }
+        else
+        {
+            after = null;
+            if (tile.HasAfter)
+                detail = $"The run left the {(isRelitMode ? TextureSlots.Normal : request.Map)} map as it was";
+        }
+        return new PreviewFrame(before, after, null, clock.Elapsed, detail);
     }
 
     /// <summary>The cache key: the input plus its file's size and time, so a loose file changed on disk is read again.</summary>
-    private static string Key(string source)
+    internal static string Key(string source)
     {
         var file = FileOf(source);
         try
