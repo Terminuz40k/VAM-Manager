@@ -367,6 +367,18 @@ Acceptance criteria:
 
 Job `tone-match` parameter `spatialSeams` (`stitch` default, `island` as T5-2) (`ToneSeamStitch` in `src/VarManager.Textures/Tone/`).
 
+### T5-5 Chroma-preserving tone transfer
+
+With a large tone change (a darker skin set onto a pale look) the per-channel a/b offsets of the global transfer push the less saturated parts of the new set (hands, palms, knees) toward grey or blue-grey; the user saw grey areas on the hands in VaM. Add a polar a/b transfer that scales chroma by the ratio of the sets' mean chroma and turns hue by the difference of their circular mean hues, and make it the default (SPEC 6.1, as built T5-5).
+
+Acceptance criteria:
+- [x] On the PaleLook sample the result's mean Lab is within ΔE 2 of the original's, the hands keep at least 90% of the original's hand chroma (83% with the offset transfer), and no skin texel drops below the original's chroma P1 (at most 2% of skin texels below it; the original has 1% there by definition). Measured at 2048 over torso and limbs: ΔE 0.51, hands 98%, 0.04% below P1 (separate: 0.57, 83%, 3.5%). Also on a second pale/darker pair: ΔE 0.19, hands 93%, 1.6% below P1 (separate: 0.27, 88%, 3.0%)
+- [x] The two-skin acceptance of T5-1 still passes (with the hue spread matched; with the chroma ratio alone the b spread moved away from the target, 0.39 → 0.58)
+- [x] abTransfer separate and joint write the T5-1 bytes; a job without abTransfer uses chroma (documented)
+- [x] Review sheets in out/review/T5-5 checked
+
+As built: job `tone-match` (and `body-swap`, and so the Body swap tab) parameter `abTransfer` `chroma` (default), `separate` or `joint`; `ToneTransformOptions.ChromaAb`, `ToneChromaFit`, and `MeanChroma`, `ChromaSpread`, `MeanHue`, `HueSpread` on `ToneStats`. The hand criterion was first worded as "90% of the body's mean chroma". The look's own hands are less saturated than its body (88% on the first pair), so that would ask for hands more saturated than the look's. It is measured against the look's own hand chroma instead (hands/body in the result: 87.1% and 93.6%; the look's own: 88.1% and 97.0%). Tests: `ToneChromaTests` (procedural), `ToneChromaRealSamples` (both pairs, skipped when absent; sheets with `VM_REVIEW=1`).
+
 ## T6 Neck seam
 
 ### T6-1 Seam color leveling and seam strip

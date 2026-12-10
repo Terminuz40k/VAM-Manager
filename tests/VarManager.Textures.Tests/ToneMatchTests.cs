@@ -17,7 +17,7 @@ public class ToneMatchTests : IDisposable
         (float)(Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble()));
 
     /// <summary>A procedural "skin": smooth blotches plus fine noise around a base Lab colour, as sRGB.</summary>
-    private static PlanarImage Skin(int size, int seed, Lab baseColour, double lSpread = 4, double abSpread = 2, double correlation = 0.3)
+    internal static PlanarImage Skin(int size, int seed, Lab baseColour, double lSpread = 4, double abSpread = 2, double correlation = 0.3)
     {
         var random = new Random(seed);
         var image = new PlanarImage(size, size, 3);
@@ -45,7 +45,7 @@ public class ToneMatchTests : IDisposable
     private static float Quantize(float v) => ImageIO.Quantize8(v) / 255f;
 
     /// <summary>Applies a Lab affine "tan" to an sRGB image (8-bit quantized), standing in for a darker set.</summary>
-    private static PlanarImage Tan(PlanarImage source, Func<Lab, Lab> tan)
+    internal static PlanarImage Tan(PlanarImage source, Func<Lab, Lab> tan)
     {
         var result = source.Clone();
         for (var i = 0; i < source.PixelCount; i++)
@@ -365,7 +365,7 @@ public class ToneMatchTests : IDisposable
 
     // ---- the job ----
 
-    private (List<string> Inputs, PlanarImage[] Originals) WriteSets(string folder, int size = 64)
+    internal static (List<string> Inputs, PlanarImage[] Originals) WriteSets(string folder, int size = 64)
     {
         Directory.CreateDirectory(folder);
         var bases = new[] { new Lab(70, 9, 14), new Lab(67, 10, 15), new Lab(62, 12, 13) };

@@ -52,8 +52,14 @@ namespace VarManager.Textures.Jobs;
 /// seams in the UV set's seam table (<see cref="ToneSeamStitch"/>), so the base doesn't step at a seam;
 /// <c>island</c> blurs each island on its own (as T5-2 built it). Needs the UV set; without it, or for a
 /// tile without UV data, islands are blurred on their own.</item>
-/// <item><c>abTransfer</c>: <c>separate</c> (default, one scale per channel) or <c>joint</c>
-/// (Monge–Kantorovich linear map on a and b).</item>
+/// <item><c>abTransfer</c>: <c>chroma</c> (default since T5-5: polar; every texel's chroma scaled by the
+/// ratio of the sets' mean chroma, and its hue moved onto the original's circular mean hue with the hue
+/// spread matched; no a/b offset, so less saturated parts such as palms and knees keep their share of
+/// colour and don't go grey), <c>separate</c> (one scale and offset per channel, the T5-1 default; gives the T5-1 bytes)
+/// or <c>joint</c> (Monge–Kantorovich linear map on a and b). L is matched per channel in all three.
+/// It shapes the global transform: in the spatial mode it applies to the global part of a mix and to
+/// the global fallbacks; the spatial part itself, <c>base(O) + detail(N)</c>, carries the original's
+/// local colour as it is. With direction face the same transfer runs the other way.</item>
 /// <item><c>minScale</c>, <c>maxScale</c>: the clamp on σO/σN, default 0.7 and 1.3.</item>
 /// <item><c>trim</c>: trimmed-mean cut per end, default 0.05. <c>outlierSigma</c>: default 2.5.</item>
 /// <item><c>feather</c>: the nail feather in texels at 4096, scaled with the tile (default 4).</item>
@@ -86,6 +92,9 @@ public sealed class ToneMatchJob : IJobHandler
     /// <summary>The tile edited with <c>direction: face</c>.</summary>
     public const string FaceTile = "face";
 
+    /// <summary>The a/b transfer when the job gives none (T5-5; before it, <c>separate</c>).</summary>
+    public const string DefaultAbTransfer = "chroma";
+
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
@@ -111,15 +120,16 @@ public sealed class ToneMatchJob : IJobHandler
         if (direction is not (DirectionBody or DirectionFace))
             throw new JobException($"{TypeName}: direction is {DirectionBody} (the new body onto the original's tone) or {DirectionFace} (the original's face onto the new body's tone), not \"{direction}\".");
         var toFace = direction == DirectionFace;
-        var abMode = (p.GetString("abTransfer", "separate") ?? "separate").ToLowerInvariant();
-        if (abMode is not ("separate" or "joint"))
-            throw new JobException($"{TypeName}: abTransfer is separate or joint, not \"{abMode}\".");
+        var abMode = (p.GetString("abTransfer", DefaultAbTransfer) ?? DefaultAbTransfer).ToLowerInvariant();
+        if (abMode is not ("separate" or "joint" or "chroma"))
+            throw new JobException($"{TypeName}: abTransfer is chroma (the default), separate or joint, not \"{abMode}\".");
         var transformOptions = new ToneTransformOptions
         {
             Strength = p.GetDouble("strength", 1),
             MinScale = p.GetDouble("minScale", ToneTransformOptions.DefaultMinScale),
             MaxScale = p.GetDouble("maxScale", ToneTransformOptions.DefaultMaxScale),
             JointAb = abMode == "joint",
+            ChromaAb = abMode == "chroma",
         };
         var statsOptions = new ToneStatisticsOptions
         {
@@ -294,7 +304,7 @@ public sealed class ToneMatchJob : IJobHandler
         {
             if (mix > 0)
                 attempts.Add(new(0, transform, transformOptions.MaxScale));
-            if (transformOptions.MaxScale > 1)
+            if (transformOptions.MaxScale > 1 || transformOptions.ChromaAb)
             {
                 var capped = ToneTransform.Fit(target, from, new ToneTransformOptions
                 {
@@ -302,8 +312,10 @@ public sealed class ToneMatchJob : IJobHandler
                     MinScale = transformOptions.MinScale,
                     MaxScale = 1,
                     JointAb = transformOptions.JointAb,
+                    ChromaAb = transformOptions.ChromaAb,
+                    MaxChromaRatio = 1, // nor may the chroma be raised
                 });
-                if (!capped.Matrix.SequenceEqual(transform.Matrix) || !capped.Offset.SequenceEqual(transform.Offset))
+                if (!capped.Matrix.SequenceEqual(transform.Matrix) || !capped.Offset.SequenceEqual(transform.Offset) || !Equals(capped.Chroma, transform.Chroma))
                     attempts.Add(new(0, capped, 1));
             }
         }
@@ -376,6 +388,35 @@ public sealed class ToneMatchJob : IJobHandler
         };
         if (toFace)
             report.Insert(1, "direction", DirectionFace); // only then, so a body run's report stays as it was
+        if (final.Transform.Chroma is { } chromaFit)
+        {
+            // T5-5, only in chroma mode, so a separate or joint run's report stays as T5-1 wrote it.
+            // "from" is the set the transform is fitted from (the new set; the original with direction face).
+            report["chroma"] = new JsonObject
+            {
+                ["ratio"] = Round(chromaFit.Ratio),
+                ["rawRatio"] = Round(chromaFit.RawRatio),
+                ["hueShift"] = Round(chromaFit.HueShift),
+                ["rawHueShift"] = Round(chromaFit.RawHueShift),
+                ["ratioClamped"] = chromaFit.RatioClamped,
+                ["hueClamped"] = chromaFit.HueClamped,
+                ["hueSpreadScale"] = Round(chromaFit.HueScale),
+                ["rawHueSpreadScale"] = Round(chromaFit.RawHueScale),
+                ["hueSpreadScaleClamped"] = chromaFit.HueScaleClamped,
+                ["meanChroma"] = new JsonObject
+                {
+                    ["original"] = RoundOrNull(statsO.MeanChroma),
+                    ["new"] = RoundOrNull(statsN.MeanChroma),
+                    ["result"] = RoundOrNull(produced.Stats.MeanChroma),
+                },
+                ["meanHue"] = new JsonObject
+                {
+                    ["original"] = RoundOrNull(statsO.MeanHue),
+                    ["new"] = RoundOrNull(statsN.MeanHue),
+                    ["result"] = RoundOrNull(produced.Stats.MeanHue),
+                },
+            };
+        }
         if (toFace && produced.Before is { } faceBefore)
         {
             // The face before and after: how far it moved (result above is the face after).
@@ -663,6 +704,9 @@ public sealed class ToneMatchJob : IJobHandler
     private static JsonArray Numbers(IEnumerable<double> values) => new(values.Select(v => (JsonNode)Round(v)).ToArray());
 
     private static double Round(double v) => Math.Round(v, 6);
+
+    /// <summary>A rounded number, or null for NaN (JSON has no NaN): a hue that no texel has.</summary>
+    private static JsonNode? RoundOrNull(double v) => double.IsNaN(v) ? null : Round(v);
 
     /// <summary>
     /// The masks of one tile image. <c>Keep</c> is 1 where the texel is left exactly as in the new set

@@ -18,6 +18,27 @@ public sealed class ToneTransformOptions
     /// </summary>
     public bool JointAb { get; init; }
 
+    /// <summary>
+    /// T5-5: the chroma-preserving (polar) transfer on (a, b): every texel's chroma is scaled by
+    /// <c>k = mean chroma(O) / mean chroma(N)</c>, and its hue is moved onto the original's around the
+    /// circular mean hues, <c>h' = hO + s_h·(h − hN)</c>, with s_h the ratio of the hue spreads (the hue
+    /// stretch in Lab units, k·s_h, clamped like the per-channel spreads). No a/b offset: each texel
+    /// keeps its chroma in proportion, so a less saturated part of the skin (palms, knees) never goes
+    /// grey or past it. L stays per channel. Not with <see cref="JointAb"/>.
+    /// </summary>
+    public bool ChromaAb { get; init; }
+
+    /// <summary>The bounds of the chroma ratio k in the chroma transfer (a sanity clamp: skin sets are never this far apart).</summary>
+    public const double DefaultMinChromaRatio = 0.25, DefaultMaxChromaRatio = 4, DefaultMaxHueShift = 45;
+
+    public double MinChromaRatio { get; init; } = DefaultMinChromaRatio;
+
+    /// <summary>The seam check's capped fallback sets this to 1, so the chroma can't be raised (SPEC 6.3).</summary>
+    public double MaxChromaRatio { get; init; } = DefaultMaxChromaRatio;
+
+    /// <summary>The largest hue turn in degrees, either way.</summary>
+    public double MaxHueShift { get; init; } = DefaultMaxHueShift;
+
     /// <summary>0 keeps the new set as it is, 1 (default) applies the full transform.</summary>
     public double Strength { get; init; } = 1;
 
@@ -29,6 +50,36 @@ public sealed class ToneTransformOptions
             throw new ArgumentException($"maxScale is 1 to 10, not {MaxScale}.");
         if (!(Strength is >= 0 and <= 1))
             throw new ArgumentException($"strength is 0 to 1, not {Strength}.");
+        if (JointAb && ChromaAb)
+            throw new ArgumentException("abTransfer is one of separate, joint or chroma, not joint and chroma together.");
+        if (!(MinChromaRatio is > 0 and <= 1) || !(MaxChromaRatio is >= 1 and <= 100))
+            throw new ArgumentException($"the chroma ratio bounds are above 0 to 1 and 1 to 100, not {MinChromaRatio} and {MaxChromaRatio}.");
+        if (!(MaxHueShift is >= 0 and <= 180))
+            throw new ArgumentException($"the largest hue shift is 0 to 180 degrees, not {MaxHueShift}.");
+    }
+}
+
+/// <summary>
+/// T5-5: the fitted chroma transfer: chroma ratio k and hue turn Δh (degrees), as used and before the
+/// clamp, and the two sets' chroma statistics it came from.
+/// </summary>
+/// <param name="Ratio">k: the ratio of the sets' trimmed mean per-texel chroma, O over N.</param>
+/// <param name="HueShift">Δh: the turn of the circular mean hue, degrees.</param>
+/// <param name="HueScale">s_h: the scale on hue deviations from the mean hue; k·s_h (the stretch in Lab units) is clamped like the spreads.</param>
+/// <param name="HueFrom">The circular mean hue of the set the transform is fitted from, degrees.</param>
+public sealed record ToneChromaFit(double Ratio, double RawRatio, bool RatioClamped, double HueShift, double RawHueShift, bool HueClamped,
+    double HueScale, double RawHueScale, bool HueScaleClamped, double HueFrom)
+{
+    /// <summary>(a, b) of one texel under the full chroma transfer.</summary>
+    public (double A, double B) Apply(double a, double b)
+    {
+        var c = Math.Sqrt(a * a + b * b);
+        if (c < 1e-9)
+            return (0, 0); // grey stays grey
+        var chroma = Ratio * c;
+        var deviation = ToneSampler.WrapDegrees(Math.Atan2(b, a) * (180 / Math.PI) - HueFrom);
+        var hue = (HueFrom + HueShift + HueScale * deviation) * (Math.PI / 180);
+        return (chroma * Math.Cos(hue), chroma * Math.Sin(hue));
     }
 }
 
@@ -38,9 +89,12 @@ public sealed class ToneTransformOptions
 /// </summary>
 public sealed class ToneTransform
 {
-    private ToneTransform(double[] matrix, double[] offset, bool[] clamped, double[] rawScales, bool jointFellBack = false)
+    private ToneTransform(double[] matrix, double[] offset, bool[] clamped, double[] rawScales, bool jointFellBack = false, ToneChromaFit? chroma = null,
+        double chromaStrength = 1)
     {
         JointFellBack = jointFellBack;
+        Chroma = chroma;
+        ChromaStrength = chroma is null ? 0 : chromaStrength;
         Matrix = matrix;
         Offset = offset;
         Clamped = clamped;
@@ -53,21 +107,34 @@ public sealed class ToneTransform
     public double[] Offset { get; }
 
     /// <summary>
-    /// Per channel (separate mode) or per (a, b) eigen-direction (joint mode, entries 1 and 2): whether
-    /// the scale hit the clamp.
+    /// Per channel (separate mode), per (a, b) eigen-direction (joint mode, entries 1 and 2), or the
+    /// chroma ratio and the hue turn (chroma mode, entries 1 and 2): whether the value hit its clamp.
     /// </summary>
     public bool[] Clamped { get; }
 
-    /// <summary>The scales before clamping: σO/σN per channel, or L and the two eigenvalues of the joint map.</summary>
+    /// <summary>
+    /// The scales before clamping: σO/σN per channel, or L and the two eigenvalues of the joint map, or
+    /// L, the chroma ratio k and the hue turn Δh in degrees (chroma mode).
+    /// </summary>
     public double[] RawScales { get; }
 
     /// <summary>True when the joint a/b transfer was asked for but a covariance was degenerate, so separate scales were used.</summary>
     public bool JointFellBack { get; }
 
+    /// <summary>
+    /// The chroma transfer's fit (T5-5), or null for the separate and joint transfers. With it, (a, b)
+    /// come from the fit (blended by <see cref="ChromaStrength"/>), and rows 1 and 2 of
+    /// <see cref="Matrix"/> are only its linear part at the mean (k·R(Δh)), for the report.
+    /// </summary>
+    public ToneChromaFit? Chroma { get; }
+
+    /// <summary>The strength of the chroma transfer on (a, b): <c>x + s·(T(x) − x)</c>; 0 without one.</summary>
+    public double ChromaStrength { get; }
+
     /// <summary>The identity: changes nothing.</summary>
     public static ToneTransform Identity { get; } = new([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0], [false, false, false], [1, 1, 1]);
 
-    public bool IsIdentity => Matrix.SequenceEqual(Identity.Matrix) && Offset.All(o => o == 0);
+    public bool IsIdentity => Matrix.SequenceEqual(Identity.Matrix) && Offset.All(o => o == 0) && ChromaStrength == 0;
 
     /// <summary>Fits the transform that moves the new set's statistics <paramref name="n"/> onto the original's <paramref name="o"/>.</summary>
     public static ToneTransform Fit(ToneStats o, ToneStats n, ToneTransformOptions? options = null)
@@ -79,6 +146,8 @@ public sealed class ToneTransform
         var raw = new double[3];
 
         (m[0], raw[0], clamped[0]) = Scale(o.Spread[0], n.Spread[0], options);
+        if (options.ChromaAb)
+            return FitChroma(o, n, options, m, clamped, raw);
         var joint = options.JointAb ? JointAb(o, n, options) : null;
         var fellBack = options.JointAb && joint is null;
         if (joint is not null)
@@ -122,16 +191,25 @@ public sealed class ToneTransform
         if (strength == 1)
             return this;
         if (strength == 0)
-            return new ToneTransform((double[])Identity.Matrix.Clone(), [0, 0, 0], Clamped, RawScales, JointFellBack);
+            return new ToneTransform((double[])Identity.Matrix.Clone(), [0, 0, 0], Clamped, RawScales, JointFellBack, Chroma, 0);
         var m = new double[9];
         for (var i = 0; i < 9; i++)
             m[i] = (i % 4 == 0 ? 1 - strength : 0) + strength * Matrix[i];
-        return new ToneTransform(m, Offset.Select(v => strength * v).ToArray(), Clamped, RawScales, JointFellBack);
+        return new ToneTransform(m, Offset.Select(v => strength * v).ToArray(), Clamped, RawScales, JointFellBack, Chroma, strength * ChromaStrength);
     }
 
     public Lab Apply(Lab x)
     {
         var m = Matrix;
+        if (Chroma is { } fit)
+        {
+            var l = m[0] * x.L + m[1] * x.A + m[2] * x.B + Offset[0];
+            if (ChromaStrength == 0)
+                return new Lab(l, x.A, x.B);
+            var (a, b) = fit.Apply(x.A, x.B);
+            var s = ChromaStrength;
+            return new Lab(l, x.A + s * (a - x.A), x.B + s * (b - x.B));
+        }
         return new Lab(
             m[0] * x.L + m[1] * x.A + m[2] * x.B + Offset[0],
             m[3] * x.L + m[4] * x.A + m[5] * x.B + Offset[1],
@@ -143,6 +221,46 @@ public sealed class ToneTransform
     {
         var r = Apply(new Lab(lab[0], lab[1], lab[2]));
         return [r.L, r.A, r.B];
+    }
+
+    /// <summary>
+    /// The chroma transfer (T5-5): L as in the separate mode; (a, b) in polar form, see
+    /// <see cref="ToneTransformOptions.ChromaAb"/>. The chroma ratio k is clamped to the chroma ratio
+    /// bounds, the hue turn to ±MaxHueShift, and the hue stretch k·s_h to MinScale..MaxScale.
+    /// In Clamped and RawScales, entries 1 and 2 are k and Δh (degrees). Rows 1 and 2 of the matrix are
+    /// k·R(Δh), the transfer's linear part at the mean, for the report only.
+    /// </summary>
+    private static ToneTransform FitChroma(ToneStats o, ToneStats n, ToneTransformOptions options, double[] m, bool[] clamped, double[] raw)
+    {
+        if (double.IsNaN(o.MeanChroma) || double.IsNaN(n.MeanChroma))
+            throw new ArgumentException("abTransfer chroma needs statistics measured from texels (mean chroma and hue).");
+        // No hue in either set (all grey): nothing to scale or turn.
+        var grey = double.IsNaN(o.MeanHue) || double.IsNaN(n.MeanHue);
+        var rawRatio = grey || !(n.MeanChroma > 1e-6) ? 1 : o.MeanChroma / n.MeanChroma;
+        var ratio = Math.Clamp(rawRatio, options.MinChromaRatio, options.MaxChromaRatio);
+        var rawHue = grey ? 0 : ToneSampler.WrapDegrees(o.MeanHue - n.MeanHue);
+        var hue = Math.Clamp(rawHue, -options.MaxHueShift, options.MaxHueShift);
+        // The hue spread is clamped as the stretch it makes in Lab units (k·s_h: a hue deviation δ moves a
+        // texel C·δ across), like the separate mode's a/b clamp. k itself is a ratio of means, a level
+        // change like the offsets, so the spread clamp doesn't apply to it. The chroma spread isn't matched
+        // apart from k: matching it lowered the less saturated parts again (T5-5 review).
+        var (tangential, _, hueScaleClamped) = grey ? (1.0, 1.0, false) : Scale(o.HueSpread * ratio, n.HueSpread, options);
+        var rawHueScale = grey || !(n.HueSpread > 1e-9) ? 1 : o.HueSpread / n.HueSpread;
+        var hueScale = grey ? 1 : tangential / ratio;
+        var radians = hue * Math.PI / 180;
+        double cos = Math.Cos(radians), sin = Math.Sin(radians);
+        m[4] = ratio * cos;
+        m[5] = -ratio * sin;
+        m[7] = ratio * sin;
+        m[8] = ratio * cos;
+        raw[1] = rawRatio;
+        raw[2] = rawHue;
+        clamped[1] = ratio != rawRatio;
+        clamped[2] = hue != rawHue;
+        var offset = new[] { o.Mean[0] - m[0] * n.Mean[0], 0.0, 0.0 };
+        var fit = new ToneChromaFit(ratio, rawRatio, clamped[1], hue, rawHue, clamped[2],
+            hueScale, rawHueScale, hueScaleClamped, grey ? 0 : n.MeanHue);
+        return new ToneTransform(m, offset, clamped, raw, false, grey ? null : fit).WithStrength(options.Strength);
     }
 
     private static (double Scale, double Raw, bool Clamped) Scale(double sigmaO, double sigmaN, ToneTransformOptions options)
