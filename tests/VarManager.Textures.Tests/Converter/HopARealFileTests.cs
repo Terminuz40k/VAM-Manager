@@ -11,7 +11,7 @@ namespace VarManager.Textures.Tests.Converter;
 /// <summary>
 /// T11-2 hop A on the user's own DAZ files in samples/ (git-ignored): the G2F starter essentials,
 /// the extracted Cayman G3 kit (samples/kits/g3uv-g2f) and the Victoria 4 product zip. Returns early
-/// when they're absent. Writes debug sheets to out/review/T11-2/ (git-ignored).
+/// when they're absent. With VM_REVIEW set, writes debug sheets to out/review/T11-2/ (git-ignored).
 /// </summary>
 [Collection(LargeImages.Name)]
 public class HopARealFileTests(ITestOutputHelper output) : IDisposable, IClassFixture<ReleaseAfterClass<HopARealFileTests>>
@@ -177,6 +177,9 @@ public class HopARealFileTests(ITestOutputHelper output) : IDisposable, IClassFi
     private void WriteSheets(TileCorrespondence c)
     {
         ReportRange(c);
+        // VM-250: the sheets are review output, written only with VM_REVIEW set.
+        if (Environment.GetEnvironmentVariable("VM_REVIEW") is not { Length: > 0 })
+            return;
         var folder = ReviewFolder();
         var prefix = Path.Combine(folder, $"{c.RouteId}_{c.Tile}");
         var factor = Math.Max(1, c.Resolution / 1024);

@@ -115,7 +115,7 @@ internal static class DetailFixture
     }
 }
 
-public class NeckSeamDetailTests(ITestOutputHelper output)
+public class NeckSeamDetailTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NeckSeamDetailTests>>
 {
     private const int Resolution = 1024;
 
@@ -127,8 +127,8 @@ public class NeckSeamDetailTests(ITestOutputHelper output)
 
     private sealed record Neck(UvTileMaps Face, UvTileMaps Torso, SeamTable Table);
 
-    private static readonly Lazy<Neck> Straight = new(() => Build(false));
-    private static readonly Lazy<Neck> Turned = new(() => Build(true));
+    private static readonly ClassCache<Neck> Straight = new(() => Build(false));
+    private static readonly ClassCache<Neck> Turned = new(() => Build(true));
 
     private static Neck Build(bool rotateFace)
     {

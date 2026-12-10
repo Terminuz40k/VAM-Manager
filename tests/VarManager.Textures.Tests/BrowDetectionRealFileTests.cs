@@ -106,20 +106,24 @@ public class BrowDetectionRealFileTests(ITestOutputHelper output) : IClassFixtur
         return file ?? throw new Xunit.Sdk.XunitException($"No face diffuse under samples/{where}.");
     }
 
-    private static readonly CacheDictionary<string, (PlanarImage Diffuse, BrowDetection Detection)> Detections = [];
+    /// <summary>
+    /// Detections per face, kept for the class. VM-250: the 4096 diffuses are not kept with them (five
+    /// of them were 1 GB); a cache hit loads the diffuse again.
+    /// </summary>
+    private static readonly CacheDictionary<string, BrowDetection> Detections = [];
 
     private static (PlanarImage Diffuse, BrowDetection Detection) Detect(string where)
     {
+        var diffuse = ImageIO.Load(FacePath(where)).Image;
+        Assert.Equal(Resolution, diffuse.Width);
         lock (Detections)
         {
-            if (!Detections.TryGetValue(where, out var result))
+            if (!Detections.TryGetValue(where, out var detection))
             {
                 var setup = Shared.Value;
-                var diffuse = ImageIO.Load(FacePath(where)).Image;
-                Assert.Equal(Resolution, diffuse.Width);
-                Detections[where] = result = (diffuse, BrowDetector.Detect(diffuse, setup.Maps, setup.SearchLeft, setup.SearchRight, null, setup.Exclude));
+                Detections[where] = detection = BrowDetector.Detect(diffuse, setup.Maps, setup.SearchLeft, setup.SearchRight, null, setup.Exclude);
             }
-            return result;
+            return (diffuse, detection);
         }
     }
 

@@ -8,7 +8,7 @@ namespace VarManager.Textures.Tests;
 /// <summary>
 /// The seam table on the user's own Genesis 2 Female files in samples/ (git-ignored), checked
 /// through the T2-3 tile maps and drawn over VaM's UV templates (samples/Genesis2female/UV Maps).
-/// Skipped without samples/; fails when samples/ is there but the files are missing. Writes review sheets to out/review/T2-4/ in the repo
+/// Skipped without samples/; fails when samples/ is there but the files are missing. With VM_REVIEW set, writes review sheets to out/review/T2-4/ in the repo
 /// (git-ignored).
 /// </summary>
 [Collection(LargeImages.Name)]
@@ -100,7 +100,7 @@ public class SeamTableRealFileTests(ITestOutputHelper output) : IClassFixture<Re
     /// Review sheets: each figure tile's wireframe and seams over VaM's template, full size and
     /// 1024, plus crops along the face|torso neck seam on both tiles.
     /// </summary>
-    [SamplesTheory]
+    [ReviewTheory(NeedsSamples = true)] // VM-250: review output only, so only with VM_REVIEW set
     [InlineData("face", "FACE")]
     [InlineData("torso", "TORSO")]
     [InlineData("limbs", "LIMBS")]

@@ -660,9 +660,6 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output) : IClassFixtur
         var uvMaps = new UvMapCache(CacheFolder);
         var (diffuse, files) = ConvertRealFileTests.Skin(sample, route);
         var heights = diffuse.ToDictionary(kv => kv.Key, kv => Luminance(kv.Value), StringComparer.OrdinalIgnoreCase);
-        // A normal map made from the same height in the source layout (its own texel units).
-        var normals = heights.ToDictionary(kv => kv.Key, kv => NormalSlopes.Encode(NormalSlopes.FromHeight(kv.Value[0], kv.Value.Width, kv.Value.Height, 4f)),
-            StringComparer.OrdinalIgnoreCase);
 
         var tiles = new Dictionary<string, (ConvertedTile Bump, PlanarImage? Turned, PlanarImage? Control)>();
         void Run(string variant, MapType type, Dictionary<string, PlanarImage> images, bool rotate)
@@ -684,8 +681,17 @@ public class OtherMapTypesRealFileTests(ITestOutputHelper output) : IClassFixtur
             }, cache, uvMaps);
         }
         Run("bump", MapType.Bump, heights, true);
+        // A normal map made from the same height in the source layout (its own texel units).
+        // VM-250: built after the bump run, and every source-size map is dropped once it has been
+        // converted, so the full-size inputs aren't all alive at once (the class peaked at 5.4 GB).
+        var normals = heights.ToDictionary(kv => kv.Key, kv => NormalSlopes.Encode(NormalSlopes.FromHeight(kv.Value[0], kv.Value.Width, kv.Value.Height, 4f)),
+            StringComparer.OrdinalIgnoreCase);
+        heights = null!;
         Run("turned", MapType.Normal, normals, true);
         Run("control", MapType.Normal, normals, false);
+        normals = null!;
+        diffuse = null!;
+        LargeImages.Collect();
 
         var n = Resolution;
         foreach (var (name, (bump, turned, control)) in tiles)
