@@ -274,3 +274,23 @@ internal sealed class ReviewFactAttribute : FactAttribute
         }
     }
 }
+
+/// <summary>A theory that writes review output: skipped unless VM_REVIEW is set (and, if asked, samples/ is there).</summary>
+internal sealed class ReviewTheoryAttribute : TheoryAttribute
+{
+    public ReviewTheoryAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("VM_REVIEW") is not { Length: > 0 })
+            Skip = "Review output: set VM_REVIEW=1 to write it.";
+    }
+
+    public bool NeedsSamples
+    {
+        get => false;
+        set
+        {
+            if (value && Skip is null && Samples.Root is null)
+                Skip = "samples/ not found (set VM_SAMPLES to point at it).";
+        }
+    }
+}

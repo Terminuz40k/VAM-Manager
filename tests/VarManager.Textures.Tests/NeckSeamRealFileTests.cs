@@ -13,13 +13,32 @@ namespace VarManager.Textures.Tests;
 /// and every G2F-layout diffuse set there (VaM's reference skin and the converter's outputs). No
 /// swapped look exists in samples/, so each test pair takes the face tile of one set and the torso
 /// tile of the next: a face kept from one look on a body from another, the case body swap makes.
-/// Skipped without samples/. With VM_REVIEW set it also writes the seam strips and neck close-ups
-/// to out/review/T6-1/ (or VM_REVIEW_OUT/T6-1).
+/// Skipped without samples/. The check runs on the tiles shrunk to 2048 (VM-250: at 4096 the class
+/// alone took over 6 GB). With VM_REVIEW set it runs at the full 4096 and also writes the seam strips
+/// and neck close-ups to out/review/T6-1/ (or VM_REVIEW_OUT/T6-1).
 /// </summary>
 [Collection(LargeImages.Name)]
 public class NeckSeamRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NeckSeamRealFileTests>>
 {
-    private const int Resolution = 4096;
+    private static readonly bool Review = Environment.GetEnvironmentVariable("VM_REVIEW") is { Length: > 0 };
+
+    /// <summary>The tile size the check runs at: the full 4096 for the review sheets, otherwise 2048.</summary>
+    private static readonly int Resolution = Review ? 4096 : 2048;
+
+    /// <summary>A sample diffuse at <see cref="Resolution"/>, quantized to 8 bit as a PNG of that size would be.</summary>
+    private static PlanarImage Load(string path)
+    {
+        var image = ImageIO.Load(path).Image;
+        if (image.Width == Resolution)
+            return image;
+        var small = SheetImages.Shrink(image, image.Width / Resolution);
+        foreach (var plane in small.Planes)
+        {
+            for (var i = 0; i < plane.Length; i++)
+                plane[i] = ImageIO.Quantize8(plane[i]) / 255f;
+        }
+        return small;
+    }
 
     /// <summary>The T6-1 acceptance bound: mean ΔE along the neck seam after leveling.</summary>
     private const double MaxMeanDeltaE = 1.5;
@@ -89,7 +108,7 @@ public class NeckSeamRealFileTests(ITestOutputHelper output) : IClassFixture<Rel
         var torsoMaps = new UvMapCache(cache).GetOrBuild(source, tiles["torso"], Resolution);
         var table = new SeamTableCache(cache).GetOrBuild(source, tiles, Resolution);
         output.WriteLine($"UV maps and seam table: {watch.ElapsedMilliseconds} ms");
-        var review = Environment.GetEnvironmentVariable("VM_REVIEW") is { Length: > 0 } ? ReviewFolder() : null;
+        var review = Review ? ReviewFolder() : null;
         if (review is not null)
             File.Delete(Path.Combine(review, "numbers.txt"));
 
@@ -99,7 +118,7 @@ public class NeckSeamRealFileTests(ITestOutputHelper output) : IClassFixture<Rel
             var faceSet = p;
             var torsoSet = (p + 1) % sets.Count;
             var label = $"face of set {faceSet + 1}, torso of set {torsoSet + 1}";
-            var pair = new SeamMapPair(SeamMapKind.Diffuse, ImageIO.Load(sets[faceSet].Face).Image, ImageIO.Load(sets[torsoSet].Torso).Image);
+            var pair = new SeamMapPair(SeamMapKind.Diffuse, Load(sets[faceSet].Face), Load(sets[torsoSet].Torso));
             watch.Restart();
             var result = NeckSeamLeveler.Level(table, faceMaps, torsoMaps, [pair]);
             var elapsed = watch.ElapsedMilliseconds;
