@@ -18,7 +18,6 @@ public partial class LibraryView : UserControl
         DependencyPropertyDescriptor.FromProperty(DataGridColumn.WidthProperty, typeof(DataGridColumn));
 
     private bool _settingCursor;
-    private Style? _themeRowStyle;
     private Window? _window;
 
     public LibraryView()
@@ -91,25 +90,8 @@ public partial class LibraryView : UserControl
         _revealSource = null;
     }
 
-    /// <summary>
-    /// The row highlight follows our IsSelected. Built at runtime on the row style the Fluent
-    /// theme gives the DataGrid (a RowStyle set in XAML would replace it and lose its colors),
-    /// with a template whose border paints Background (SelectableRowTemplate).
-    /// </summary>
-    private void ApplySelectionStyles()
-    {
-        if (Grid.RowStyle is { } current && current.BasedOn == _themeRowStyle && _themeRowStyle is not null)
-            return;
-
-        _themeRowStyle = Grid.RowStyle ?? TryFindResource(typeof(DataGridRow)) as Style;
-        var row = new Style(typeof(DataGridRow), _themeRowStyle);
-        row.Setters.Add(new Setter(TemplateProperty, FindResource("SelectableRowTemplate")));
-        row.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(PackageRowViewModel.ToolTip))));
-        var selected = new DataTrigger { Binding = new Binding(nameof(PackageRowViewModel.IsSelected)), Value = true };
-        selected.Setters.Add(new Setter(BackgroundProperty, new DynamicResourceExtension("SubtleFillColorSecondaryBrush")));
-        row.Triggers.Add(selected);
-        Grid.RowStyle = row;
-    }
+    /// <summary>The row highlight and the selected row's bar (U2-3) follow our IsSelected (<see cref="PackageRowStyle"/>).</summary>
+    private void ApplySelectionStyles() => PackageRowStyle.Apply(Grid, nameof(PackageRowViewModel.ToolTip));
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
@@ -222,11 +204,26 @@ public partial class LibraryView : UserControl
         ShowSortGlyph(vm);
     }
 
+    /// <summary>
+    /// U2-3: the name column shows the creator under the package name, so its header sorts by either: a click on
+    /// the header sorts by package, a click on its "Creator" part by creator.
+    /// </summary>
+    private void OnSortByCreator(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (ViewModel is not { } vm)
+            return;
+        vm.SortBy(LibrarySectionViewModel.CreatorColumn);
+        ShowSortGlyph(vm);
+    }
+
     private void ShowSortGlyph(LibrarySectionViewModel vm)
     {
         foreach (var column in Grid.Columns)
         {
-            column.SortDirection = column.SortMemberPath == vm.SortColumn
+            var sorted = column.SortMemberPath == vm.SortColumn
+                || (column == NameColumn && vm.SortColumn == LibrarySectionViewModel.CreatorColumn);
+            column.SortDirection = sorted
                 ? vm.SortDescending ? ListSortDirection.Descending : ListSortDirection.Ascending
                 : null;
         }
@@ -317,6 +314,13 @@ public partial class LibraryView : UserControl
             foreach (var tile in row.Items)
                 tile.Thumbnail?.Cancel();
         }
+    }
+
+    /// <summary>U2-3: a list row scrolled out: its thumbnail stops loading if it hasn't arrived yet.</summary>
+    private void OnListRowCleanUp(object sender, CleanUpVirtualizedItemEventArgs e)
+    {
+        if (e.Value is PackageRowViewModel row)
+            row.Thumbnail?.Cancel();
     }
 
     /// <summary>The grid's width (minus the scrollbar) decides how many tiles fit in a row.</summary>

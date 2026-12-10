@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:app="clr-namespace:VarManager.App"
+                    xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
                     xmlns:sections="clr-namespace:VarManager.App.Sections"
                     xmlns:shell="clr-namespace:VarManager.App.Shell">
 
@@ -70,6 +71,138 @@
     <Style x:Key="GridCellNumber" TargetType="TextBlock" BasedOn="{StaticResource GridCellText}">
         <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
     </Style>
+
+    <!--
+        U2-3: the type badge on list rows and tiles. The item's TypeKind (Sections/TypeBadge.cs) picks the
+        colour: the type's colour for the text (inherited by the TextBlock inside), the same at 16% behind it.
+        Plain DataTriggers on a string, no converter, so a recycled row costs a few bindings.
+    -->
+    <Style x:Key="TypeBadge" TargetType="Border">
+        <Setter Property="Padding" Value="{StaticResource TypeBadgePadding}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource TypeOtherSoftBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource TypeOtherBrush}" />
+        <Setter Property="TextElement.FontSize" Value="{StaticResource TextSizeCaption}" />
+        <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding TypeLabel, StringFormat=Type: {0}}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding TypeKind}" Value="look">
+                <Setter Property="Background" Value="{DynamicResource TypeLookSoftBrush}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TypeLookBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TypeKind}" Value="texture">
+                <Setter Property="Background" Value="{DynamicResource TypeTextureSoftBrush}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TypeTextureBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TypeKind}" Value="scene">
+                <Setter Property="Background" Value="{DynamicResource TypeSceneSoftBrush}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TypeSceneBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TypeKind}" Value="clothing">
+                <Setter Property="Background" Value="{DynamicResource TypeClothingSoftBrush}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TypeClothingBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TypeKind}" Value="morph">
+                <Setter Property="Background" Value="{DynamicResource TypeMorphSoftBrush}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TypeMorphBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding TypeKind}" Value="preset">
+                <Setter Property="Background" Value="{DynamicResource TypePresetSoftBrush}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TypePresetBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- U2-3: where a package is, in its colour; the item's LocationKind (Sections/TypeBadge.cs, LocationKinds) picks it. -->
+    <Style x:Key="LocationText" TargetType="TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource LocationInboxBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding LocationKind}" Value="installed">
+                <Setter Property="Foreground" Value="{DynamicResource LocationInstalledBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding LocationKind}" Value="archive">
+                <Setter Property="Foreground" Value="{DynamicResource LocationArchiveBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding LocationKind}" Value="keep">
+                <Setter Property="Foreground" Value="{DynamicResource LocationKeepBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- U2-3: the location column of a list: the same colours, with the DataGrid cell's margin. -->
+    <Style x:Key="GridCellLocation" TargetType="TextBlock" BasedOn="{StaticResource LocationText}">
+        <Setter Property="Margin" Value="4,0" />
+    </Style>
+
+    <!--
+        U2-3: a list row's first column: the thumbnail (or the creator's initials), then the name and "creator · v3"
+        under it. The item has Thumbnail, a name in RowTitle and the second line in RowSubtitle. Reading
+        Thumbnail.Image starts loading it, as on a tile; the list's CleanUpVirtualizedItem stops it again.
+    -->
+    <DataTemplate x:Key="ListNameCellTemplate">
+        <DockPanel VerticalAlignment="Center">
+            <Border DockPanel.Dock="Left" Width="{StaticResource ListThumbSize}" Height="{StaticResource ListThumbSize}" Margin="{StaticResource ListThumbMargin}"
+                    CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
+                <Grid>
+                    <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeCaption}" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                </Grid>
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding RowTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Text="{Binding RowSubtitle}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </DockPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
+                <Setter TargetName="Initials" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!--
+        A list row (Library, Looks, Inbox): the Fluent row template, except that the border paints the row's
+        Background (Fluent's hardcodes transparent and shows selection only through the DataGrid's own cell
+        selection), and U2-3's orange bar on the left of a selected row. Both follow the item's IsSelected; the
+        views build the row style in code on the theme's (Sections/PackageRowStyle.cs).
+    -->
+    <ControlTemplate x:Key="PackageRowTemplate" TargetType="DataGridRow">
+        <Border BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"
+                Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+            <Grid>
+                <primitives:SelectiveScrollingGrid>
+                    <primitives:SelectiveScrollingGrid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </primitives:SelectiveScrollingGrid.ColumnDefinitions>
+                    <primitives:SelectiveScrollingGrid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </primitives:SelectiveScrollingGrid.RowDefinitions>
+                    <primitives:DataGridCellsPresenter Grid.Column="1" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                       SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                    <primitives:DataGridDetailsPresenter Grid.Column="1" Grid.Row="1" Visibility="{TemplateBinding DetailsVisibility}"
+                                                         primitives:SelectiveScrollingGrid.SelectiveScrollingOrientation="Both" />
+                    <!-- No DataGridRowHeader: the lists never show row headers, and it would shift the cells. -->
+                </primitives:SelectiveScrollingGrid>
+                <Border x:Name="SelectionBar" Width="{StaticResource SelectionBarWidth}" HorizontalAlignment="Left" Visibility="Collapsed"
+                        Background="{DynamicResource AccentFillColorDefaultBrush}" />
+            </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="SelectionBar" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
 
     <!--
         The page header on every main screen (U2-2): the sidebar area as a small accent label, the title,

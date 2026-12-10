@@ -726,7 +726,11 @@ public partial class App : Application
             () => settingsSection.Validation.Vam?.AddonPackages,
             path => KnownHash(library.Current, path),
             record => new ThumbnailViewModel(record, (r, ct) => thumbnailLoader.LoadAsync(r, ThumbnailDecodeWidth, ct)),
-            _settings.Ui.List(InboxSectionViewModel.SectionKey));
+            _settings.Ui.List(InboxSectionViewModel.SectionKey))
+        {
+            // U2-3: the type badge on inbox rows and tiles: the Library's type, with the Looks verdict.
+            TypeOf = TypeOf,
+        };
         _ = inboxSection.LoadAsync(library.Current);
         // The plugin's index (D13-1): written after every refresh and whenever your marks change.
         var exportGate = new SemaphoreSlim(1, 1);

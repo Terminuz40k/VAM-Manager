@@ -8,6 +8,7 @@ using VarManager.Core.Index;
 using VarManager.Core.Inbox;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
+using VarManager.Core.Sorting;
 
 namespace VarManager.App.Sections;
 
@@ -52,6 +53,12 @@ public sealed class InboxSectionViewModel : SectionViewModel
     private string? _notice;
     private bool _isLoading;
     private int _loadVersion;
+
+    /// <summary>
+    /// U2-3: a file's D16-1 type (with the Looks verdict and the user's Set type choice), for its type badge;
+    /// unset, the rule runs without a Looks verdict.
+    /// </summary>
+    public Func<IndexRecord, PackageTypeInfo>? TypeOf { get; init; }
 
     /// <param name="classify">Classifies the inbox files of an index; it may hash, so it runs off the UI thread.</param>
     /// <param name="state">Remembers grid or list mode; list when not set.</param>
@@ -211,7 +218,7 @@ public sealed class InboxSectionViewModel : SectionViewModel
             _index = index;
             foreach (var row in _rows)
                 _chosen[row.Path] = row.Action.Action;
-            Rows = items.Select(i => new InboxRowViewModel(i, _chosen.GetValueOrDefault(i.Record.Path, InboxActions.Suggested(i.Class)), OnActionChosen, _thumbnails)).ToList();
+            Rows = items.Select(i => new InboxRowViewModel(i, _chosen.GetValueOrDefault(i.Record.Path, InboxActions.Suggested(i.Class)), OnActionChosen, _thumbnails, TypeOf)).ToList();
             RefreshQueued();
             Selection.Clear();
         }
@@ -299,12 +306,20 @@ public sealed class InboxRowViewModel : ObservableObject, ISelectable
     private InboxActionOption _action;
     private bool _isQueued;
     private bool _isSelected;
+    private readonly Func<IndexRecord, PackageTypeInfo>? _typeOf;
+    private TypeBadge? _badge;
 
-    public InboxRowViewModel(InboxItem item, InboxAction action, Action<InboxRowViewModel>? chosen = null, Func<IndexRecord, ThumbnailViewModel>? thumbnails = null)
+    public InboxRowViewModel(
+        InboxItem item,
+        InboxAction action,
+        Action<InboxRowViewModel>? chosen = null,
+        Func<IndexRecord, ThumbnailViewModel>? thumbnails = null,
+        Func<IndexRecord, PackageTypeInfo>? typeOf = null)
     {
         Item = item;
         _chosen = chosen ?? (_ => { });
         _thumbnails = thumbnails;
+        _typeOf = typeOf;
         Actions = InboxActions.Allowed(item.Class).Select(InboxActionOption.For).ToList();
         _action = InboxActionOption.For(Actions.Any(a => a.Action == action) ? action : InboxActions.Suggested(item.Class));
     }
@@ -327,6 +342,24 @@ public sealed class InboxRowViewModel : ObservableObject, ISelectable
 
     /// <summary>Created when a view first asks for it; null without a thumbnail source.</summary>
     public ThumbnailViewModel? Thumbnail => _thumbnail ??= _thumbnails?.Invoke(Item.Record);
+
+    /// <summary>U2-3: the type badge, as in the Library (<see cref="TypeBadge"/>); worked out when a view first asks.</summary>
+    public TypeBadge Badge => _badge ??= TypeBadge.For(_typeOf?.Invoke(Item.Record) ?? PackageTypeInfo.Of(Item.Record, false, null), Item.Record);
+
+    public string TypeKind => Badge.Kind;
+
+    public string TypeLabel => Badge.Label;
+
+    /// <summary>U2-3: an inbox file is always in the inbox; the tile and list say so in the inbox colour.</summary>
+    public string LocationKind => LocationKinds.Inbox;
+
+    public string LocationLabel => LocationKinds.Label(LocationKinds.Inbox);
+
+    /// <summary>U2-3: the package name (the file name for an unrecognised name), for the list's name cell.</summary>
+    public string RowTitle => Item.Record.Package ?? FileName;
+
+    /// <summary>U2-3: "creator · v3" under the name; for an unrecognised name, the class's explanation.</summary>
+    public string RowSubtitle => Item.Record.Package is null ? Note : TypeBadge.CreatorVersion(Item.Record.Creator, Item.Record.Version);
 
     public bool IsSelected
     {
