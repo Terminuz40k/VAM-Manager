@@ -1112,7 +1112,7 @@ A build for the user to test what was merged since 0.9.9: Body swap with tone ma
 Acceptance criteria:
 - [x] Version 0.9.10 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start, now with package projects and painted Cleanup masks
 - [x] The data files as 0.9.10 writes them are saved in `tests/Fixtures/Data/0.9.10` and loaded by `Compatibility0910Tests` (the 0.9.9 checks plus the backup settings, a material choice, the health check, Cleanup choices with spots and masks, and a package project); the 0.9 to 0.9.9 tests still pass
-- [ ] The single-file exe and the plugin folder are built
+- [x] The single-file exe and the plugin folder are built
 
 ## Additions (user requests, 2026-12-08)
 
