@@ -122,6 +122,23 @@ public static class LocalFiles
     }
 
     /// <summary>
+    /// The loose files <paramref name="relative"/> names directly by plain path (not SELF:/ or another
+    /// package), relative to the VaM folder; none when it isn't a JSON file that reads. For the cleanup of
+    /// loose originals (D17-4): a file a loose scene or preset that stays uses is kept.
+    /// </summary>
+    public static IReadOnlyList<string> Uses(string vamRoot, string relative)
+    {
+        var source = ProjectFiles.Normalize(relative);
+        if (!IsReadable(source))
+            return [];
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var value in StringValues(ProjectFiles.ToFull(vamRoot, source)))
+            if (Resolve(vamRoot, source, value) is { } path && !string.Equals(path, source, StringComparison.OrdinalIgnoreCase))
+                found.Add(path);
+        return found.Order(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
     /// The local file a string value names, relative to the VaM folder, if it is one that exists under
     /// Custom or Saves; null otherwise. "Path.vam:Item" (a wearable with its item id) gives the path.
     /// </summary>

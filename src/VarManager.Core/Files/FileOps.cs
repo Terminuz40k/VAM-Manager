@@ -41,7 +41,11 @@ public interface IFileOps
 }
 
 /// <summary>The protected locations, from settings.</summary>
-public sealed record FileOpsLocations(string? AddonPackages, string? ArchiveRoot);
+/// <param name="VamRoot">
+/// The VaM folder (D17-4): a file taken away or changed in its Custom or Saves folder needs VaM closed,
+/// as in AddonPackages. New files written there don't. Null leaves loose files unchecked.
+/// </param>
+public sealed record FileOpsLocations(string? AddonPackages, string? ArchiveRoot, string? VamRoot = null);
 
 public sealed class FileOps : IFileOps
 {
@@ -69,7 +73,7 @@ public sealed class FileOps : IFileOps
             return r with { Message = "The source file doesn't exist." };
         if (File.Exists(dst))
             return r with { Message = "The destination already exists. Files are never overwritten." };
-        if (BlockedByVam(options, src, dst) is { } vamBlock)
+        if (BlockedByVam(options, null, src, dst) is { } vamBlock)
             return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
 
         var size = new FileInfo(src).Length;
@@ -99,7 +103,7 @@ public sealed class FileOps : IFileOps
             return r with { Message = "The destination already exists. Files are never overwritten." };
         if (IsInArchive(src) && !IsArchiveSort(src, dst))
             return r with { Outcome = FileOpOutcome.Blocked, Message = "Files in the archive are never moved or removed." };
-        if (BlockedByVam(options, src, dst) is { } vamBlock)
+        if (BlockedByVam(options, src, src, dst) is { } vamBlock)
             return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
 
         var size = new FileInfo(src).Length;
@@ -139,7 +143,7 @@ public sealed class FileOps : IFileOps
             return r with { Message = "The file doesn't exist." };
         if (IsInArchive(target))
             return r with { Outcome = FileOpOutcome.Blocked, Message = "Files in the archive are never deleted." };
-        if (BlockedByVam(options, target) is { } vamBlock)
+        if (BlockedByVam(options, target, target) is { } vamBlock)
             return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
 
         var size = new FileInfo(target).Length;
@@ -195,7 +199,7 @@ public sealed class FileOps : IFileOps
             return r with { Message = "The file to replace doesn't exist." };
         if (IsInArchive(target))
             return r with { Outcome = FileOpOutcome.Blocked, Message = "Files in the archive are never modified." };
-        if (BlockedByVam(options, target) is { } vamBlock)
+        if (BlockedByVam(options, target, target) is { } vamBlock)
             return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
         if (options.DryRun)
             return r with { Outcome = FileOpOutcome.WouldRun, Size = new FileInfo(target).Length };
@@ -239,7 +243,7 @@ public sealed class FileOps : IFileOps
             return r with { Message = "The destination already exists. Files are never overwritten." };
         if (IsInArchive(dst))
             return r with { Outcome = FileOpOutcome.Blocked, Message = "Nothing is written into the archive except whole packages." };
-        if (BlockedByVam(options, dst) is { } vamBlock)
+        if (BlockedByVam(options, null, dst) is { } vamBlock)
             return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
 
         var partial = dst + PartialSuffix;
@@ -313,15 +317,17 @@ public sealed class FileOps : IFileOps
     /// <summary>Sort into folders (D16-1) inside the archive, or its undo: see <see cref="PathRules.IsArchiveSortMove"/>.</summary>
     private bool IsArchiveSort(string src, string dst) => PathRules.IsArchiveSortMove(src, dst, _locations().ArchiveRoot);
 
-    private string? BlockedByVam(FileOpOptions options, params string[] paths)
+    /// <param name="removed">The file the operation takes away or changes, if any: in Custom or Saves it needs VaM closed too (D17-4).</param>
+    /// <param name="paths">Every path the operation touches: in AddonPackages they need VaM closed.</param>
+    private string? BlockedByVam(FileOpOptions options, string? removed, params string[] paths)
     {
-        var addon = _locations().AddonPackages;
-        if (options.AllowWhileVamRunning || string.IsNullOrEmpty(addon))
+        if (options.AllowWhileVamRunning)
             return null;
-        if (!paths.Any(p => PathRules.IsSameOrInside(p, addon)))
+        var locations = _locations();
+        if (!PathRules.NeedsVamClosed(paths, removed, locations.AddonPackages, locations.VamRoot))
             return null;
         return _vam.IsVamRunning()
-            ? "VaM is running. Close VaM before changing AddonPackages, or override."
+            ? "VaM is running. Close VaM before changing AddonPackages, Custom or Saves, or override."
             : null;
     }
 

@@ -36,6 +36,23 @@ public static class PathRules
         && string.Equals(Path.GetFileName(source), Path.GetFileName(destination), StringComparison.Ordinal)
         && !InReuploads(source, archiveRoot) && !InReuploads(destination, archiveRoot);
 
+    /// <summary>
+    /// Whether a file action needs VaM closed (hard rule 5): any of <paramref name="touched"/> in AddonPackages,
+    /// or <paramref name="removed"/> (a file taken away or changed) in the VaM folder's Custom or Saves, which
+    /// VaM reads loose (D17-4's cleanup of loose originals). Writing a new file there doesn't need it.
+    /// </summary>
+    public static bool NeedsVamClosed(IEnumerable<string> touched, string? removed, string? addonPackages, string? vamRoot)
+    {
+        if (!string.IsNullOrEmpty(addonPackages) && touched.Any(p => IsSameOrInside(p, addonPackages)))
+            return true;
+        return removed is not null && IsLoose(removed, vamRoot);
+    }
+
+    /// <summary>True for a path in the VaM folder's Custom or Saves folder.</summary>
+    public static bool IsLoose(string path, string? vamRoot) =>
+        !string.IsNullOrEmpty(vamRoot)
+        && (IsSameOrInside(path, Path.Combine(vamRoot, "Custom")) || IsSameOrInside(path, Path.Combine(vamRoot, "Saves")));
+
     private static bool InReuploads(string path, string archiveRoot)
     {
         var relative = Path.GetRelativePath(Path.GetFullPath(archiveRoot), Path.GetFullPath(path));
