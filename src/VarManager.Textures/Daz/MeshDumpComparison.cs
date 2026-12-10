@@ -55,12 +55,11 @@ public static class MeshDumpComparison
             else if (b < vertexCount)
                 (dumpUvs[b] ??= []).Add(i);
         }
-        if (unmapped > 0)
-            notes.Add($"{unmapped} UV vertices in the dump have no base vertex and were not compared");
 
         var plain = CompareUvs(dump.Uvs, uvSet, dsfUvs, dumpUvs, flipV: false);
         var flipped = CompareUvs(dump.Uvs, uvSet, dsfUvs, dumpUvs, flipV: true);
-        var uv = flipped.Max < plain.Max ? flipped : plain;
+        // Pick by the worse of the two directions, so a flip can't hide a missing seam.
+        var uv = Math.Max(flipped.Max, flipped.MaxMissing) < Math.Max(plain.Max, plain.MaxMissing) ? flipped : plain;
 
         return new MeshDumpComparisonResult
         {
@@ -84,6 +83,7 @@ public static class MeshDumpComparison
             MaxUvMissing = uv.MaxMissing,
             WorstMissingVertex = uv.WorstMissingVertex,
             ComparedUvVertices = uv.Compared,
+            UnmappedUvVertices = unmapped,
             Notes = notes,
         };
     }
@@ -224,13 +224,31 @@ public sealed class MeshDumpComparisonResult
 
     public int ComparedUvVertices { get; init; }
 
+    /// <summary>UV vertices in the dump without a base vertex: they can't be compared, so the result is DIFFERENT.</summary>
+    public int UnmappedUvVertices { get; init; }
+
     public IReadOnlyList<string> Notes { get; init; } = [];
 
     /// <summary>The larger of the two UV differences.</summary>
     public double MaxUvBothWays => Math.Max(MaxUvDifference, MaxUvMissing);
 
     public bool Matches(double maxPositionCm, double maxUv) =>
-        MaxPositionDifference <= maxPositionCm && MaxUvBothWays <= maxUv;
+        MaxPositionDifference <= maxPositionCm && MaxUvBothWays <= maxUv && UnmappedUvVertices == 0 && ComparedUvVertices > 0;
+
+    /// <summary>Why the result is DIFFERENT, or null when it matches.</summary>
+    public string? DifferenceReason(double maxPositionCm, double maxUv)
+    {
+        var reasons = new List<string>();
+        if (MaxPositionDifference > maxPositionCm)
+            reasons.Add("positions differ");
+        if (ComparedUvVertices == 0)
+            reasons.Add("the dump has no UVs to compare");
+        else if (MaxUvBothWays > maxUv)
+            reasons.Add("UVs differ");
+        if (UnmappedUvVertices > 0)
+            reasons.Add($"{UnmappedUvVertices} UV vertices in the dump have no base vertex and could not be compared");
+        return reasons.Count == 0 ? null : string.Join("; ", reasons);
+    }
 
     /// <summary>The report: what was compared, the differences, and a RESULT line.</summary>
     public string Describe(double maxPositionCm = MeshDumpComparison.DefaultMaxPositionCm, double maxUv = MeshDumpComparison.DefaultMaxUv)
@@ -247,9 +265,11 @@ public sealed class MeshDumpComparisonResult
         Line($"Max UV difference, .dsf to dump: {(double.IsPositiveInfinity(MaxUvMissing) ? "a vertex has no UV in the dump" : MaxUvMissing.ToString("0.########", CultureInfo.InvariantCulture))}{(WorstMissingVertex < 0 ? "" : $" (vertex {WorstMissingVertex})")}");
         foreach (var note in Notes)
             Line($"note: {note}");
-        Line(Matches(maxPositionCm, maxUv)
+        Line($"(The check compares the UVs at each vertex, not which face uses which UV. A flipped v or mirrored axes still count as a match; they are named above.)");
+        var reason = DifferenceReason(maxPositionCm, maxUv);
+        Line(reason is null
             ? (FormattableString)$"RESULT: MATCH (limits: position {maxPositionCm} cm, UV {maxUv})"
-            : $"{MeshDumpComparison.DifferentLine} (limits: position {maxPositionCm} cm, UV {maxUv}): the VaM mesh and the .dsf UV set are not the same");
+            : $"{MeshDumpComparison.DifferentLine} (limits: position {maxPositionCm} cm, UV {maxUv}): {reason}");
         return text.ToString();
     }
 }

@@ -57,7 +57,7 @@ public sealed class MeshDumpFile
     /// <summary>Reads a dump from its text; throws <see cref="InvalidDataException"/> naming <paramref name="source"/> when it can't be used.</summary>
     public static MeshDumpFile Parse(string json, string source)
     {
-        json = json.TrimStart('﻿');
+        json = json.TrimStart('\uFEFF');
         JsonDocument document;
         try
         {
@@ -94,6 +94,9 @@ public sealed class MeshDumpFile
                 throw new InvalidDataException($"{source}: \"uvs\" must hold u, v for every UV vertex ({dump.Uvs.Length} numbers).");
             if (Get(root, "baseVertexCount") is { } count && (int)Number(count, source, "baseVertexCount") != dump.BaseVertexCount)
                 throw new InvalidDataException($"{source}: baseVertexCount says {(int)Number(count, source, "baseVertexCount")}, \"positions\" holds {dump.BaseVertexCount}; the file is cut short or damaged.");
+
+            if (Get(root, "uvVertexCount") is { } uvCount && (int)Number(uvCount, source, "uvVertexCount") != dump.UvVertexCount)
+                throw new InvalidDataException($"{source}: uvVertexCount says {(int)Number(uvCount, source, "uvVertexCount")}, \"uvs\" holds {dump.UvVertexCount}; the file is cut short or damaged.");
 
             // Missing or short: the first BaseVertexCount UV vertices are the base vertices themselves.
             var bases = Get(root, "uvBaseVertex") is { } b ? FloatList(b, source, "uvBaseVertex") : [];

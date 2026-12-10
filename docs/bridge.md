@@ -154,3 +154,5 @@ Written only when you press **Dump Person mesh (UV check, optional)** in the plu
 | `uvBaseVertex` | The base vertex of each UV vertex; `-1` where VaM gave none. When it is missing, the first `baseVertexCount` UV vertices are their own base vertex. |
 
 The desktop reader is lenient (BOM, comments, trailing commas, numbers as strings) and refuses a newer `schemaVersion` with a message.
+
+What `vmtex mesh compare` checks: vertex positions by index, and the UVs at each vertex in both directions (every VaM UV is one the `.dsf` gives that vertex, and every UV a `.dsf` corner uses at that vertex is in VaM's). It does not check which face uses which UV. A different unit (m or cm), mirrored axes or a flipped v still count as a MATCH, and the report names the conversion it used. UV vertices without a base vertex, or a dump without UVs, give DIFFERENT.

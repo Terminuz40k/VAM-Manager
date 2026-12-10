@@ -146,8 +146,9 @@ public class MeshDumpTests
         data.UvBaseVertex = data.UvBaseVertex[..figure.VertexCount];
         var result = MeshDumpComparison.Compare(RoundTrip(data), figure, uvSet);
 
-        Assert.InRange(result.MaxUvDifference, 0, 1e-6);
-        Assert.True(result.MaxUvMissing > 0.1, $"missing seam UV gives {result.MaxUvMissing}");
+        // As is, every VaM UV is in the .dsf set, but the .dsf's second UV at the seam has no match.
+        // (The orientation is picked by the worse direction, so neither one hides the gap.)
+        Assert.True(result.MaxUvBothWays > 0.1, $"missing seam UV gives {result.MaxUvBothWays}");
         Assert.Contains(MeshDumpComparison.DifferentLine, result.Describe());
     }
 
@@ -173,7 +174,7 @@ public class MeshDumpTests
     [Fact]
     public void Reader_is_lenient_with_what_the_plugin_or_SimpleJSON_might_write()
     {
-        const string json = "﻿{ // written by hand\n \"schemaVersion\": \"1\", \"character\": \"X\",\n"
+        const string json = "\uFEFF{ // written by hand\n \"schemaVersion\": \"1\", \"character\": \"X\",\n"
             + " \"positions\": [\"0.01\", 0, 0, 0, 0.01, 0,],\n \"uvs\": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],\n}";
         var dump = MeshDumpFile.Parse(json, "hand.json");
         Assert.Equal(2, dump.BaseVertexCount);
@@ -192,6 +193,8 @@ public class MeshDumpTests
     [InlineData("{ \"schemaVersion\": 1, \"positions\": [0, 0, \"a\"], \"uvs\": [] }", "not a number")]
     [InlineData("{ \"schemaVersion\": 1, \"positions\": [0, 0, 0] }", "no \"uvs\"")]
     [InlineData("{ \"schemaVersion\": 1, \"baseVertexCount\": 2, \"positions\": [0, 0, 0], \"uvs\": [] }", "cut short")]
+    [InlineData("{ \"schemaVersion\": 1, \"positions\": [0, 0, 0], \"uvs\": [0.1, 0.2, 0.3] }", "u, v for every UV vertex")]
+    [InlineData("{ \"schemaVersion\": 1, \"uvVertexCount\": 3, \"positions\": [0, 0, 0], \"uvs\": [0.1, 0.2] }", "uvVertexCount says 3")]
     public void Reader_names_the_file_and_the_problem(string json, string expected)
     {
         var e = Assert.Throws<InvalidDataException>(() => MeshDumpFile.Parse(json, "meshdump-bad.json"));
@@ -220,14 +223,84 @@ public class MeshDumpTests
     {
         var json = MeshDump.ToJson(new MeshDumpData
         {
-            Character = "A \"quoted\" \\ name é",
+            Character = "A \"quoted\" \\ name \u00E9",
             BaseVertexCount = 1,
             Positions = [1, 2, 3],
             Uvs = [0.5f, 0.25f],
             UvBaseVertex = [0],
         });
         Assert.All(json, c => Assert.True(c < 0x80, "ASCII only"));
-        Assert.Equal("A \"quoted\" \\ name é", MeshDumpFile.Parse(json, "x.json").Character);
+        Assert.Equal("A \"quoted\" \\ name \u00E9", MeshDumpFile.Parse(json, "x.json").Character);
+    }
+
+    [Fact]
+    public void Writer_escapes_control_characters()
+    {
+        const string name = "line one\nline two\ttab\u0001";
+        var json = MeshDump.ToJson(new MeshDumpData { Character = name, BaseVertexCount = 1, Positions = [1, 2, 3], Uvs = [], UvBaseVertex = [] });
+        Assert.Contains("\\u000a", json);
+        Assert.Contains("\\u0009", json);
+        Assert.Contains("\\u0001", json);
+        Assert.All(json.Split("\"character\"")[1].Split('\n')[0], c => Assert.True(c >= ' ', "no raw control character in the name"));
+        Assert.Equal(name, MeshDumpFile.Parse(json, "x.json").Character);
+    }
+
+    [Fact]
+    public void Unmapped_UV_vertices_give_DIFFERENT_with_their_count()
+    {
+        var (figure, uvSet) = SeamBody();
+        var data = VamStyleDump(figure, uvSet);
+        var last = data.UvBaseVertex.Length - 1;
+        data.UvBaseVertex[last] = -1;
+        data.UvBaseVertex[last - 1] = -1;
+        var result = MeshDumpComparison.Compare(RoundTrip(data), figure, uvSet);
+
+        Assert.Equal(2, result.UnmappedUvVertices);
+        Assert.False(result.Matches(1, 1));
+        var report = result.Describe(1, 1); // generous limits: only the unmapped vertices fail it
+        Assert.Contains(MeshDumpComparison.DifferentLine, report);
+        Assert.Contains("2 UV vertices in the dump have no base vertex", report);
+    }
+
+    [Fact]
+    public void A_dump_without_UVs_gives_DIFFERENT()
+    {
+        var (figure, uvSet) = SeamBody();
+        var data = VamStyleDump(figure, uvSet);
+        data.Uvs = [];
+        data.UvBaseVertex = [];
+        var result = MeshDumpComparison.Compare(RoundTrip(data), figure, uvSet);
+
+        Assert.Equal(0, result.ComparedUvVertices);
+        Assert.True(double.IsPositiveInfinity(result.MaxUvMissing));
+        Assert.False(result.Matches(1, 1));
+        var report = result.Describe(1, 1);
+        Assert.Contains(MeshDumpComparison.DifferentLine, report);
+        Assert.Contains("a vertex has no UV in the dump", report);
+    }
+
+    [Fact]
+    public void A_difference_exactly_at_the_limit_still_matches()
+    {
+        var (figure, uvSet) = SeamBody();
+        var result = MeshDumpComparison.Compare(RoundTrip(VamStyleDump(figure, uvSet)), figure, uvSet);
+        var (position, uv) = (result.MaxPositionDifference, result.MaxUvBothWays);
+        Assert.True(position > 0, "metres to cm leaves a tiny rounding difference to test with");
+
+        Assert.True(result.Matches(position, uv));
+        Assert.Contains("RESULT: MATCH", result.Describe(position, uv));
+        Assert.False(result.Matches(position * 0.5, uv));
+    }
+
+    [Fact]
+    public void The_report_says_what_the_check_compares()
+    {
+        var (figure, uvSet) = SeamBody();
+        var report = MeshDumpComparison.Compare(RoundTrip(VamStyleDump(figure, uvSet, flipV: true)), figure, uvSet).Describe();
+        Assert.Contains("compares the UVs at each vertex, not which face uses which UV", report);
+        Assert.Contains("still count as a match", report);
+        Assert.Contains("v flipped", report);
+        Assert.Contains("x mirrored", report);
     }
 
     // ---- the job ----
@@ -253,6 +326,19 @@ public class MeshDumpTests
         job.Parameters["maxUv"] = -1;
         Assert.Throws<JobException>(() => JobRunner.Run(job, dir.Path));
         job.Parameters.Remove("maxUv");
+        job.Parameters["maxPosition"] = -0.5;
+        Assert.Contains("can't be negative", Assert.Throws<JobException>(() => JobRunner.Run(job, dir.Path)).Message);
+        job.Parameters.Remove("maxPosition");
+
+        // A dump inside a package isn't a plain file.
+        var varPath = dir.File(Path.Combine("vam", "Someone.Dump.1.var"));
+        using (var zip = System.IO.Compression.ZipFile.Open(varPath, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(zip.CreateEntry("meshdump.json").Open());
+            writer.Write(MeshDump.ToJson(VamStyleDump(figure, uvSet)));
+        }
+        job.Inputs = [varPath + ":/meshdump.json", figurePath, uvPath];
+        Assert.Contains("must be a plain file", Assert.Throws<JobException>(() => JobRunner.Run(job, dir.Path)).Message);
         job.Inputs = [dumpPath, figurePath];
         Assert.Throws<JobException>(() => JobRunner.Run(job, dir.Path));
         job.Inputs = [figurePath, figurePath, uvPath]; // a .dsf where the dump goes
@@ -289,6 +375,16 @@ public class MeshDumpCliTests
                 "--save", dir.File("compare-job.json")]));
             Assert.Contains(MeshDumpComparison.DifferentLine, captured.ToString());
             Assert.True(File.Exists(dir.File("compare-job.json")));
+            // --save never overwrites a job file.
+            Assert.Equal(Cli.Program.ExitRefused, Cli.Program.Main(["mesh", "compare", good, "--figure", figurePath, "--uv", uvPath, "--out", dir.File("out"),
+                "--save", dir.File("compare-job.json")]));
+            // A moved vertex: DIFFERENT with the default limit, MATCH with a generous --max-position.
+            var moved = MeshDumpTests.VamStyleDump(figure, uvSet);
+            moved.Positions[1] += 0.01f; // 1 cm
+            var movedPath = dir.File(Path.Combine("vam", "meshdump-moved.json"));
+            File.WriteAllText(movedPath, MeshDump.ToJson(moved));
+            Assert.Equal(Cli.Program.ExitFlagged, Cli.Program.Main(["mesh", "compare", movedPath, "--figure", figurePath, "--uv", uvPath, "--out", dir.File("out")]));
+            Assert.Equal(0, Cli.Program.Main(["mesh", "compare", movedPath, "--figure", figurePath, "--uv", uvPath, "--out", dir.File("out"), "--max-position", "2"]));
             // Generous limits: the same dump passes.
             Assert.Equal(0, Cli.Program.Main(["mesh", "compare", bad, "--figure", figurePath, "--uv", uvPath, "--out", dir.File("out"), "--max-uv", "0.1"]));
             Assert.Equal(Cli.Program.ExitError, Cli.Program.Main(["mesh", "compare", good, "--uv", uvPath, "--out", dir.File("out")]));
@@ -302,22 +398,43 @@ public class MeshDumpCliTests
 }
 
 /// <summary>
+/// A test that needs Genesis2Female.dsf and its Base Female UV set under samples/: skipped, not
+/// failed, when samples/ or either file is missing (the comparison is optional).
+/// </summary>
+internal sealed class G2FSamplesFactAttribute : FactAttribute
+{
+    public const string FigureSuffix = "Genesis 2/Female/Genesis2Female.dsf";
+    public const string UvSetSuffix = "Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf";
+
+    public G2FSamplesFactAttribute()
+    {
+        if (Samples.Root is null)
+            Skip = "samples/ not found (set VM_SAMPLES to point at it).";
+        else if (Find(FigureSuffix) is null || Find(UvSetSuffix) is null)
+            Skip = $"samples/ has no {FigureSuffix} and {UvSetSuffix}.";
+    }
+
+    /// <summary>The first file under samples/ whose path ends with <paramref name="suffix"/>, or null.</summary>
+    public static string? Find(string suffix) => Samples.Root is not { } root
+        ? null
+        : Directory.EnumerateFiles(root, Path.GetFileName(suffix), SearchOption.AllDirectories)
+            .Where(p => p.Replace('\\', '/').EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+}
+
+/// <summary>
 /// The comparison at full size on the user's own G2F files in samples/ (skipped when absent): a
 /// dump built from the .dsf itself in VaM's layout must match it. Nothing derived is kept.
 /// </summary>
 [Collection(LargeImages.Name)]
 public class MeshDumpRealFileTests(ITestOutputHelper output)
 {
-    [SamplesFact]
+    [G2FSamplesFact]
     public void A_dump_built_from_Genesis2Female_Base_Female_matches_it()
     {
-        static string Find(string suffix) =>
-            Directory.EnumerateFiles(Samples.Root!, Path.GetFileName(suffix), SearchOption.AllDirectories)
-                .Where(p => p.Replace('\\', '/').EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                .Order(StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault() ?? throw new Xunit.Sdk.XunitException($"\"{suffix}\" not found under samples/.");
-        var figure = DsfReader.LoadGeometry(Find("Genesis 2/Female/Genesis2Female.dsf"));
-        var uvSet = DsfReader.LoadUvSet(Find("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf"));
+        var figure = DsfReader.LoadGeometry(G2FSamplesFactAttribute.Find(G2FSamplesFactAttribute.FigureSuffix)!);
+        var uvSet = DsfReader.LoadUvSet(G2FSamplesFactAttribute.Find(G2FSamplesFactAttribute.UvSetSuffix)!);
         var dump = MeshDumpFile.Parse(MeshDump.ToJson(MeshDumpTests.VamStyleDump(figure, uvSet)), "meshdump-Base_Female.json");
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
