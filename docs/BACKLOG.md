@@ -1367,12 +1367,14 @@ Switch the app to dark only, with the concept's palette:
 All colours, spacing, corner radius and text sizes go in one resource dictionary that every screen uses; no screen writes a colour directly. Fonts: Segoe UI Variable for text, Cascadia Mono for sizes, versions and counts.
 
 Acceptance criteria:
-- [ ] The app is dark whatever the Windows setting
-- [ ] Every screen and dialog uses the theme file; a search for hex colours outside it finds none
-- [ ] Changing the accent in the theme file changes it everywhere (manual check, noted in the PR)
-- [ ] Text meets readable contrast on the dark backgrounds
-- [ ] CLAUDE.md's tech stack line says dark only, with the theme file's path
-- [ ] Screenshots of each screen before and after in the PR
+- [x] The app is dark whatever the Windows setting
+- [x] Every screen and dialog uses the theme file; a search for hex colours outside it finds none
+- [x] Changing the accent in the theme file changes it everywhere (manual check, noted in the PR)
+- [x] Text meets readable contrast on the dark backgrounds
+- [x] CLAUDE.md's tech stack line says dark only, with the theme file's path
+- [x] Screenshots of each screen before and after in the PR (as local offscreen renders on synthetic data, listed in the PR and kept out of git: no screenshots in the repo)
+
+As built (U2-1): the theme is `src/VarManager.App/Themes/Theme.xaml`, merged by `Themes/Shell.xaml`, which App.xaml merges; App.xaml forces `ThemeMode="Dark"`. It holds the palette (the colours above, plus #1F2226 for menus and tooltips, #6B6F76 for control borders that must be seen, subtle #8C8F95 and disabled #6B6E74 text, healthy green #5DC27E, needs-review amber #F2C14E, problem red #FF8A80, neutral #9EA3AB, and #111315 for text on the accent), the app's own brush keys, the fonts (Segoe UI Variable Text, Cascadia Mono, the icon font), ten text sizes, the corner radii and a spacing scale. It also sets about 250 of Fluent's dark brush keys, each built from a palette colour, so built-in controls and the screens' existing Fluent key names follow the palette; every accent brush uses `AccentColor`. Contrast on panels: text 15.3:1, muted 8.0:1, subtle 5.4:1, accent 7.7:1, status colours above 7:1, text on the accent 8.3:1; disabled text is 3.4:1. Lines (#2B2E32) are decoration; control borders use Fluent's strokes or #6B6F76 (3.4:1). Every literal font size and corner radius in the screens now uses a theme key; sizes, versions and counts use Cascadia Mono. Margins inside each screen stay where they are (this item changes looks, not layout); they move onto the spacing scale as U2-2 to U2-5 restyle the screens. The Texture Studio preview's backdrop comes from the theme; the overlays drawn on a texture keep their own colours. `ThemeTests` fails on a hex or named colour in any XAML file but the theme, on a colour made in App code outside the listed Texture Studio overlays (each with a reason and a count), on a colour key the screens use that the theme doesn't define, and on a window that doesn't take its background, text colour and font from the theme. Native message boxes and folder pickers are drawn by Windows and follow its setting.
 
 #### U2-2 Page headers and summary cards
 

@@ -10,7 +10,7 @@
     <UserControl.Resources>
         <!-- Headings inside the screen: smaller than the section title. -->
         <Style x:Key="StudioHeading" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeSubtitle}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
         </Style>
@@ -18,10 +18,10 @@
         <!-- One texture set in a picker: thumbnail or initials, name, where it is from, zones and size, star. -->
         <DataTemplate x:Key="SetItemTemplate" DataType="{x:Type sets:TextureSetItemViewModel}">
             <DockPanel Margin="0,3" ToolTip="{Binding Key}">
-                <Border DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,10,0" CornerRadius="4" ClipToBounds="True"
+                <Border DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,10,0" CornerRadius="{StaticResource RadiusSmall}" ClipToBounds="True"
                         Background="{DynamicResource SubtleFillColorSecondaryBrush}">
                     <Grid>
-                        <TextBlock Text="{Binding Thumbnail.Initials}" FontSize="16" FontWeight="SemiBold"
+                        <TextBlock Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                         <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" />
@@ -31,13 +31,13 @@
                         Background="Transparent" BorderThickness="0"
                         Command="{Binding ToggleFavoriteCommand}" ToolTip="Favorite: favorites are listed first"
                         AutomationProperties.Name="{Binding Label, StringFormat=Favorite {0}}">
-                    <TextBlock x:Name="Star" Style="{StaticResource IconText}" FontSize="14" Text="&#xE734;"
+                    <TextBlock x:Name="Star" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE734;"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </Button>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="{Binding Origin}" FontSize="12" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}" />
-                    <TextBlock FontSize="12" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}">
+                    <TextBlock Text="{Binding Origin}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}" />
+                    <TextBlock FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}">
                         <Run Text="{Binding ZonesText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding ResolutionText, Mode=OneWay}" />
                     </TextBlock>
                 </StackPanel>
@@ -65,12 +65,12 @@
         <DataTemplate x:Key="TabHeaderTemplate" DataType="{x:Type studio:StudioTabViewModel}">
             <StackPanel>
                 <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Border Margin="0,0,0,12" Padding="12,8" CornerRadius="6" BorderThickness="1" DataContext="{Binding DazFiles}"
+                <Border Margin="0,0,0,12" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" DataContext="{Binding DazFiles}"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         AutomationProperties.Name="DAZ files" AutomationProperties.AutomationId="DazFiles">
                     <StackPanel>
                         <DockPanel>
-                            <TextBlock x:Name="DazIcon" DockPanel.Dock="Left" Margin="0,1,10,0" VerticalAlignment="Center" Style="{StaticResource IconText}" FontSize="16"
+                            <TextBlock x:Name="DazIcon" DockPanel.Dock="Left" Margin="0,1,10,0" VerticalAlignment="Center" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSubtitle}"
                                        Text="&#xE7BA;" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Margin="8,0,0,0" Padding="12,5" Content="{Binding ToggleText}" Command="{Binding ToggleCommand}"
@@ -104,7 +104,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type studio:DazFileRow}">
                                     <DockPanel Margin="0,8,0,0">
-                                        <TextBlock x:Name="RowIcon" DockPanel.Dock="Left" Margin="0,2,10,0" VerticalAlignment="Top" Style="{StaticResource IconText}" FontSize="14"
+                                        <TextBlock x:Name="RowIcon" DockPanel.Dock="Left" Margin="0,2,10,0" VerticalAlignment="Top" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}"
                                                    Text="&#xE73E;" Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
                                         <Button x:Name="RowOpen" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" VerticalAlignment="Top" Content="Open folder"
                                                 Command="{Binding DataContext.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
@@ -166,7 +166,7 @@
         <!-- Loose map files (T9-6): each slot of the look (or body set) can be a file picked anywhere on disk,
              or a whole folder can be the set. Loose slots are marked; x puts a slot back to the set's map. -->
         <DataTemplate DataType="{x:Type studio:LooseMapsViewModel}">
-            <Border Margin="0,0,0,12" Padding="12,8" CornerRadius="6" BorderThickness="1"
+            <Border Margin="0,0,0,12" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     AutomationProperties.Name="{Binding Title}">
                 <StackPanel>
@@ -201,7 +201,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding}" FontSize="12" Style="{StaticResource SecondaryText}" />
+                                    <TextBlock Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -223,7 +223,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type studio:LooseSlotViewModel}">
-                                                <Border x:Name="Cell" Margin="0,2,6,2" Padding="6,0,0,0" CornerRadius="4" BorderThickness="1" ToolTip="{Binding Path}"
+                                                <Border x:Name="Cell" Margin="0,2,6,2" Padding="6,0,0,0" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="1" ToolTip="{Binding Path}"
                                                         Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
                                                     <DockPanel>
                                                         <Button DockPanel.Dock="Right" Padding="6,1" MinWidth="0" MinHeight="0" Content="…" Background="Transparent" BorderThickness="0"
@@ -232,11 +232,11 @@
                                                         <Button x:Name="Clear" DockPanel.Dock="Right" Padding="4,1" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
                                                                 Command="{Binding ClearCommand}" ToolTip="Back to the set's map" Visibility="Collapsed"
                                                                 AutomationProperties.Name="{Binding Name, StringFormat=Clear the loose file for the {0} map}">
-                                                            <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="&#xE711;" />
+                                                            <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeTiny}" Text="&#xE711;" />
                                                         </Button>
-                                                        <TextBlock x:Name="Icon" DockPanel.Dock="Left" Margin="0,0,4,0" VerticalAlignment="Center" Style="{StaticResource IconText}" FontSize="12"
+                                                        <TextBlock x:Name="Icon" DockPanel.Dock="Left" Margin="0,0,4,0" VerticalAlignment="Center" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}"
                                                                    Text="&#xE8E5;" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed" />
-                                                        <TextBlock x:Name="Text" Text="{Binding Text}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                        <TextBlock x:Name="Text" Text="{Binding Text}" FontSize="{StaticResource TextSizeSmall}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                     </DockPanel>
                                                 </Border>
@@ -287,13 +287,13 @@
                               ToolTip="Light the skin's own colour; off lights a plain grey surface, which shows the relief alone." />
                     <TextBlock Margin="16,0,0,0" VerticalAlignment="Center" Text="{Binding LightText}" Style="{StaticResource SecondaryText}" />
                 </StackPanel>
-                <Border CornerRadius="6" BorderThickness="1" ClipToBounds="True"
+                <Border CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" ClipToBounds="True"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                     <Grid Height="560">
                         <studio:PreviewView AutomationProperties.Name="Preview" AutomationProperties.AutomationId="Preview"
                                             ToolTip="Before / after: drag to move the split. Relit: drag to move the light; the split moves by its handle at the bottom. Wheel zooms, right-drag pans, double-click shows the whole tile. Seam strip: wheel or drag scrolls." />
                         <TextBlock Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                                   Text="{Binding Message}" Foreground="White" IsHitTestVisible="False"
+                                   Text="{Binding Message}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" IsHitTestVisible="False"
                                    Visibility="{Binding HasMessage, Converter={StaticResource BoolToVisibility}}" />
                     </Grid>
                 </Border>
@@ -347,7 +347,7 @@
                                 ToolTip="Saves the job in the staging folder, for running it outside the app with vmtex run. Run does the same here." />
                         <TextBlock Text="Job" Style="{StaticResource StudioHeading}" VerticalAlignment="Center" />
                     </DockPanel>
-                    <TextBox Text="{Binding JobJson, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                    <TextBox Text="{Binding JobJson, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}"
                              TextWrapping="NoWrap" MinHeight="80" MaxHeight="280" AcceptsReturn="True"
                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                              AutomationProperties.Name="Job file" AutomationProperties.AutomationId="JobJson"
@@ -392,7 +392,7 @@
 
                 <StackPanel Margin="0,16,0,0">
                     <TextBlock Text="Review sheet" Style="{StaticResource StudioHeading}" Margin="0,4,0,6" />
-                    <Border CornerRadius="6" BorderThickness="1" MinHeight="180"
+                    <Border CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" MinHeight="180"
                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                         <Grid>
                             <Image Source="{Binding ReviewSheet}" Stretch="Uniform" StretchDirection="DownOnly" Margin="6" ToolTip="{Binding ReviewSheetPath}"
@@ -415,7 +415,7 @@
                                   Visibility="{Binding HasHistory, Converter={StaticResource BoolToVisibility}}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type studio:StudioHistoryItem}">
-                                <Border Margin="0,0,0,6" Padding="10,6" CornerRadius="6" BorderThickness="1"
+                                <Border Margin="0,0,0,6" Padding="10,6" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
                                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -550,7 +550,7 @@
                         <ColumnDefinition Width="*" MinWidth="320" />
                         <ColumnDefinition Width="300" />
                     </Grid.ColumnDefinitions>
-                    <Border CornerRadius="6" BorderThickness="1" Height="520" ClipToBounds="True"
+                    <Border CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" Height="520" ClipToBounds="True"
                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                         <Grid>
                             <studio:TileView Margin="1" Source="{Binding TileImage}" Resolution="{Binding Resolution}" Candidates="{Binding Candidates}"
@@ -561,7 +561,7 @@
                             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" TextAlignment="Center" TextWrapping="Wrap"
                                        Text="The tile shows here once a look with this tile is picked." Style="{StaticResource SecondaryText}" IsHitTestVisible="False"
                                        Visibility="{Binding HasTileImage, Converter={StaticResource InverseBoolToVisibility}}" />
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Padding="4" CornerRadius="4"
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Padding="4" CornerRadius="{StaticResource RadiusSmall}"
                                     Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Opacity="0.92">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Padding="8,2" Content="&#x2212;" Command="{Binding ZoomOutCommand}" ToolTip="Zoom out" AutomationProperties.Name="Zoom out" />
@@ -733,7 +733,7 @@
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" Margin="0,0,0,6" Style="{StaticResource StudioHeading}">
-                <Run Text="Look" /><Run Text="{Binding Looks.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="12" />
+                <Run Text="Look" /><Run Text="{Binding Looks.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="{StaticResource TextSizeSmall}" />
             </TextBlock>
             <TextBox Grid.Row="1" Margin="0,0,0,6" Text="{Binding Looks.Filter, UpdateSourceTrigger=PropertyChanged}"
                      ToolTip="Filter by name, package, character or zones" AutomationProperties.Name="Filter looks" />
@@ -744,7 +744,7 @@
 
             <TextBlock Grid.Row="3" Margin="0,14,0,6" Style="{StaticResource StudioHeading}"
                        Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}">
-                <Run Text="Body set" /><Run Text="{Binding BodySets.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="12" />
+                <Run Text="Body set" /><Run Text="{Binding BodySets.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="{StaticResource TextSizeSmall}" />
             </TextBlock>
             <TextBox Grid.Row="4" Margin="0,0,0,6" Text="{Binding BodySets.Filter, UpdateSourceTrigger=PropertyChanged}"
                      ToolTip="Filter by name, package, character or zones" AutomationProperties.Name="Filter body sets"

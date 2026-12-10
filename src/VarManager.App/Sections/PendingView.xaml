@@ -10,13 +10,13 @@
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Margin" Value="0,0,0,12" />
             <Setter Property="Padding" Value="16,12" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusMedium}" />
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
         <Style x:Key="StepText" TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeSmall}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <!-- A step, then what it changed one item per line (D14-6). Long lines wrap, never cut off. -->
@@ -55,7 +55,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    <TextBlock Text="{Binding Note}" Style="{StaticResource CollapsedWhenEmpty}" FontSize="12"
+                                    <TextBlock Text="{Binding Note}" Style="{StaticResource CollapsedWhenEmpty}" FontSize="{StaticResource TextSizeSmall}"
                                                Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                                 </StackPanel>
                                 <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,4" Content="Accept" Command="{Binding AcceptCommand}"
@@ -87,7 +87,7 @@
         </Grid>
 
         <!-- D18-4: the backup before Apply couldn't be made; Apply went ahead. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="10,8" CornerRadius="4" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="10,8" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                 Visibility="{Binding HasBackupWarning, Converter={StaticResource BoolToVisibility}}">
             <TextBlock Text="{Binding BackupWarning}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
         </Border>
@@ -102,7 +102,7 @@
                     <TextBlock Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ProgressBar Margin="0,8,0,0" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}" />
-                    <TextBlock Margin="0,6,0,0" FontSize="12" Style="{StaticResource SecondaryText}"
+                    <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}"
                                Text="Cancel stops after the entry that is running." />
                 </StackPanel>
             </DockPanel>
@@ -133,7 +133,7 @@
                         <Button Margin="0,10,0,0" Padding="12,5" HorizontalAlignment="Left" Content="Apply anyway while VaM is running"
                                 Command="{Binding DataContext.ApplyAnywayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 Visibility="{Binding BlockedByVam, Converter={StaticResource BoolToVisibility}}" />
-                        <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="4" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                        <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                                 Visibility="{Binding HasFollowUp, Converter={StaticResource BoolToVisibility}}">
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Margin="10,0,0,0" Padding="10,4" VerticalAlignment="Center" Content="Missing dependencies"
@@ -152,7 +152,7 @@
                                             <TextBlock Text="{Binding Title}" TextWrapping="Wrap"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                         </DockPanel>
-                                        <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" FontSize="12" Style="{StaticResource CollapsedWhenEmpty}"
+                                        <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource CollapsedWhenEmpty}"
                                                    Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
                                         <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepLine}" Focusable="False" />
                                     </StackPanel>
@@ -170,7 +170,7 @@
                 <!-- Empty queue. -->
                 <StackPanel Margin="0,48,0,0" HorizontalAlignment="Center" MaxWidth="420"
                             Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Text="Nothing staged" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                    <TextBlock Text="Nothing staged" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                                Text="File actions such as archiving or disabling are staged here first. Nothing changes on disk until you press Apply." />
@@ -204,18 +204,18 @@
                                                         <ItemsControl ItemsSource="{Binding Warnings}" Focusable="False">
                                                             <ItemsControl.ItemTemplate>
                                                                 <DataTemplate>
-                                                                    <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource WarningText}" />
+                                                                    <TextBlock Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource WarningText}" />
                                                                 </DataTemplate>
                                                             </ItemsControl.ItemTemplate>
                                                         </ItemsControl>
-                                                        <TextBlock Text="{Binding Conflict}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
+                                                        <TextBlock Text="{Binding Conflict}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
                                                                    Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
                                                     </StackPanel>
                                                     <TextBlock Grid.Column="1" Margin="12,0" VerticalAlignment="Top" Text="{Binding SizeText}"
-                                                               Style="{StaticResource SecondaryText}" />
+                                                               FontFamily="{StaticResource MonoFont}" Style="{StaticResource SecondaryText}" />
                                                     <Button Grid.Column="2" VerticalAlignment="Top" Padding="8,4" Command="{Binding RemoveCommand}"
                                                             ToolTip="Remove from the queue" AutomationProperties.Name="{Binding Title, StringFormat=Remove {0}}">
-                                                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                                                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                                                     </Button>
                                                 </Grid>
                                             </DataTemplate>

@@ -4,7 +4,7 @@ How the desktop app looks and behaves. Scope is in `SPEC.md`; build order is in 
 
 ## Mockups
 
-Layout and behaviour reference. They show structure, not exact pixels: WPF's Fluent theme decides the final look. Package and creator names are made up, and thumbnails are placeholders.
+Layout and behaviour reference. They show structure, not exact pixels: the theme file decides the final look (dark only since U2-1; the light mockup is out of date for colours). Package and creator names are made up, and thumbnails are placeholders.
 
 | Screen | Image |
 | --- | --- |
@@ -127,10 +127,16 @@ Rules:
 
 ## Look and feel
 
-- WPF's built-in Fluent theme (`ThemeMode="System"`), following Windows light or dark mode. No third-party theme or control libraries.
+- Dark only, whatever the Windows setting (U2-1). WPF's built-in Fluent theme is the base, forced to dark (`ThemeMode="Dark"`). No third-party theme or control libraries.
   - If the compiler flags `ThemeMode` as experimental (warning WPF0001), suppress that warning for the App project only.
   - If the Fluent theme hurts virtualization or scrolling performance in the grid, report it in the PR instead of working around it silently.
-- Colors come from theme resources only, so both modes work. The red for missing dependencies and the VaM indicator, and the amber for warnings, are defined once as resources.
+- One theme file, `src/VarManager.App/Themes/Theme.xaml`, holds every colour, font, text size, corner radius and spacing step. `Themes/Shell.xaml` merges it, and App.xaml merges Shell.xaml.
+  - Palette: window #111315, sidebar #15171A, panels and cards #181A1D, raised surfaces (menus, tooltips) #1F2226, lines #2B2E32, strong control borders #6B6F76; text #F1F0EF, muted #AEB0B5, subtle #8C8F95, disabled #6B6E74; one accent #FA9257 with #111315 text on it; healthy green #5DC27E, needs-review amber #F2C14E, problem red #FF8A80, neutral badges #9EA3AB. Body text is at least 4.5:1 on every background (muted 8:1 on panels); the accent and the status colours are above 7:1.
+  - The theme file also sets Fluent's own brush keys (text, backgrounds, strokes, accent, status), so built-in controls follow the palette. Every accent brush is built from `AccentColor`, so changing that one value changes the accent everywhere.
+  - Fonts: Segoe UI Variable for text; Cascadia Mono for sizes, versions and counts (list columns, the detail pane's version line, the sidebar counts, the Report numbers).
+- Screens, dialogs, code-behind and view models never write a colour: they use the theme's keys (`ThemeTests` fails on a hex or named colour anywhere else). The only exceptions are the overlays Texture Studio draws on a texture (spot outlines, mask layers, split line, light handle, labels), which keep their own colours so they show on any skin; texture images and review sheets keep their own pixels.
+- The red for missing dependencies and the VaM indicator, and the amber for warnings, are defined once (`DangerText`, `WarningText` in Shell.xaml), from the theme's status colours.
+- Native Windows message boxes and folder pickers are drawn by Windows and follow its own setting.
 - Long-running work (scan, Apply, de-bloat analysis) never blocks the window. It shows progress in the status bar or on the Pending screen.
 
 ## Remembered UI state

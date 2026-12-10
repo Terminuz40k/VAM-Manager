@@ -8,7 +8,7 @@
              d:DataContext="{d:DesignInstance sections:AssetsSectionViewModel}">
     <UserControl.Resources>
         <Style x:Key="AssetBadgeText" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeCaption}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
         </Style>
@@ -18,7 +18,7 @@
             packages use it top left, then the item's name, its creator and its kind.
         -->
         <DataTemplate x:Key="AssetTileTemplate" DataType="{x:Type sections:AssetTileViewModel}">
-            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="6" BorderThickness="2"
+            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="2"
                     Width="{x:Static sections:AssetsSectionViewModel.TileSize}"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -30,9 +30,9 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border CornerRadius="4,4,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
+                    <Border CornerRadius="{StaticResource RadiusSmallTop}" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
                         <Grid>
-                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="34" FontWeight="SemiBold"
+                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeDisplay}" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -40,17 +40,17 @@
                     </Border>
 
                     <!-- R1-11: what it is, "Hair" or "Clothing (bundled)"; bundled items in a neutral colour. -->
-                    <Border x:Name="LabelBadge" Margin="8" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    <Border x:Name="LabelBadge" Margin="8" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}" HorizontalAlignment="Left" VerticalAlignment="Top"
                             Background="{DynamicResource AccentFillColorDefaultBrush}">
                         <TextBlock x:Name="LabelText" Style="{StaticResource AssetBadgeText}" Text="{Binding Label}" />
                     </Border>
 
                     <StackPanel Grid.Row="1" Margin="10,6,10,8">
-                        <TextBlock Text="{Binding Creator}" FontSize="12" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding Creator}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Margin="0,2,0,0" Text="{Binding KindText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                        <TextBlock Margin="0,2,0,0" Text="{Binding KindText}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Grid>
@@ -72,14 +72,14 @@
 
     <DockPanel>
         <!-- What the last Disable staged (D15-6), with a way to the Pending screen. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
                         ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
@@ -99,7 +99,7 @@
                         <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
                     </TextBox.InputBindings>
                 </TextBox>
-                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
                            HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Text="Search name, creator, tag" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}">
@@ -175,7 +175,7 @@
 
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="No items" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                <TextBlock Text="No items" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                            Text="{Binding EmptyText}" />

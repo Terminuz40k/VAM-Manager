@@ -7,14 +7,14 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance sections:MissingSectionViewModel}">
     <DockPanel>
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
                         ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
@@ -38,7 +38,7 @@
                         <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
                     </TextBox.InputBindings>
                 </TextBox>
-                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
                            HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Text="Search dependency or package" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}">
@@ -71,7 +71,7 @@
                     <DataGridTextColumn Header="Dependency" Binding="{Binding Name}" Width="*" MinWidth="200"
                                         ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Needed by" Binding="{Binding NeededByCount, StringFormat=N0}" SortMemberPath="NeededByCount"
-                                        Width="110" MinWidth="90" ElementStyle="{StaticResource GridCellText}" />
+                                        Width="110" MinWidth="90" ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTemplateColumn Header="Copy" SortMemberPath="Available" Width="130" MinWidth="100">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type sections:MissingRowViewModel}">
@@ -85,7 +85,7 @@
 
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="No missing dependencies" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                <TextBlock Text="No missing dependencies" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                            Text="Every dependency of the packages in AddonPackages is installed." />

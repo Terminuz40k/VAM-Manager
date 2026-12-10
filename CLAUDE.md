@@ -38,7 +38,7 @@ The app must be standalone with minimal dependencies. That rules out any databas
   - System.Text.Json for all JSON, with lenient options (see below)
   - MVVM through a few small base classes of our own (an `ObservableObject` and a `RelayCommand`), no toolkit
   - The thumbnail grid uses WPF's built-in `VirtualizingStackPanel` over rows of tiles, no third-party panel
-  - The look is WPF's built-in Fluent theme following Windows light/dark (`ThemeMode="System"`). No third-party theme or control libraries
+  - The look is dark only (user decision, U2): WPF's built-in Fluent theme forced to dark (`ThemeMode="Dark"`), with every colour, font, text size and corner radius in one theme file, `src/VarManager.App/Themes/Theme.xaml`. No third-party theme or control libraries
 - **Test-only:** xUnit. It is a development dependency and is never shipped.
 - **Distribution:** one self-contained single-file exe (`dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true`). No installer, and no .NET install needed on the machine.
 - **Runtime NuGet packages: none.** Adding one requires the user's explicit approval. Propose it in the PR description with the reason, and never add one silently.

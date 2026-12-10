@@ -13,7 +13,7 @@
         </Style>
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Padding" Value="12,10" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusMedium}" />
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -21,7 +21,7 @@
         <!-- A name that VaM wouldn't accept; takes no space when there is nothing to say. -->
         <Style x:Key="ErrorText" TargetType="TextBlock" BasedOn="{StaticResource CollapsedWhenEmpty}">
             <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeSmall}" />
             <Setter Property="Margin" Value="0,4,0,0" />
         </Style>
         <!-- One file or folder in the picker, tree or search results. -->
@@ -30,11 +30,11 @@
                 <CheckBox IsChecked="{Binding CheckState}" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,6,0" VerticalAlignment="Center"
                           AutomationProperties.Name="{Binding Name}"
                           Visibility="{Binding IsPlaceholder, Converter={StaticResource InverseBoolToVisibility}}" />
-                <TextBlock Style="{StaticResource IconText}" FontSize="13" Margin="0,0,6,0" Text="{Binding Glyph}"
+                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeCompact}" Margin="0,0,6,0" Text="{Binding Glyph}"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            Visibility="{Binding IsPlaceholder, Converter={StaticResource InverseBoolToVisibility}}" />
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Text="  · offers its files" FontSize="11" VerticalAlignment="Center" Style="{StaticResource SecondaryText}"
+                <TextBlock Text="  · offers its files" FontSize="{StaticResource TextSizeCaption}" VerticalAlignment="Center" Style="{StaticResource SecondaryText}"
                            Visibility="{Binding OffersUses, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </DataTemplate>
@@ -64,7 +64,7 @@
                         Style="{DynamicResource AccentButtonStyle}" Command="{Binding NewProjectCommand}"
                         ToolTip="Start a new package project. It is saved with your own data and can be reopened any time.">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE710;" Margin="0,0,8,0" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE710;" Margin="0,0,8,0" />
                         <TextBlock Text="New project" />
                     </StackPanel>
                 </Button>
@@ -91,7 +91,7 @@
                             <DataTemplate DataType="{x:Type sections:PackageProjectItemViewModel}">
                                 <StackPanel Margin="0,2">
                                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    <TextBlock Text="{Binding LastBuildText}" FontSize="12" Style="{StaticResource SecondaryText}" />
+                                    <TextBlock Text="{Binding LastBuildText}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -119,7 +119,7 @@
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding LastBuildText}" Style="{StaticResource SecondaryText}" />
-                                <TextBlock Text="Package" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="Package" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             </DockPanel>
                             <Grid Margin="0,2,0,0">
                                 <Grid.ColumnDefinitions>
@@ -143,11 +143,11 @@
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Licence" />
                                     <ComboBox ItemsSource="{Binding Licenses}" SelectedItem="{Binding License}" HorizontalAlignment="Stretch"
                                               ToolTip="{Binding LicenseDescription}" AutomationProperties.Name="Licence" />
-                                    <TextBlock Margin="0,4,0,0" FontSize="12" Style="{StaticResource SecondaryText}" Text="{Binding LicenseDescription}" />
+                                    <TextBlock Margin="0,4,0,0" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" Text="{Binding LicenseDescription}" />
                                 </StackPanel>
                             </Grid>
-                            <TextBlock Margin="0,6,0,0" FontSize="12" Style="{StaticResource SecondaryText}" Text="{Binding FullNameText}" />
-                            <TextBlock Style="{StaticResource WarningText}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding DuplicateWarning}"
+                            <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" Text="{Binding FullNameText}" />
+                            <TextBlock Style="{StaticResource WarningText}" FontSize="{StaticResource TextSizeSmall}" Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding DuplicateWarning}"
                                        Visibility="{Binding HasDuplicateWarning, Converter={StaticResource BoolToVisibility}}" />
 
                             <TextBlock Style="{StaticResource FieldLabel}" Text="Description" />
@@ -180,9 +180,9 @@
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top">
                                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding IncludedSummary}" Style="{StaticResource SecondaryText}" />
-                                <TextBlock Text="Files" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="Files" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             </DockPanel>
-                            <TextBlock DockPanel.Dock="Top" Margin="0,4,0,8" FontSize="12" Style="{StaticResource SecondaryText}"
+                            <TextBlock DockPanel.Dock="Top" Margin="0,4,0,8" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}"
                                        Text="Tick files and folders from your VaM folder's Custom and Saves. A ticked folder includes files you add to it later. Ticking a scene, look or preset offers the local files it uses." />
                             <TextBlock DockPanel.Dock="Top" Style="{StaticResource WarningText}" TextWrapping="Wrap" Margin="0,0,0,8"
                                        Visibility="{Binding HasVamRoot, Converter={StaticResource InverseBoolToVisibility}}"
@@ -192,7 +192,7 @@
                             <ContentControl DockPanel.Dock="Top" Content="{Binding Offer}" Focusable="False">
                                 <ContentControl.ContentTemplate>
                                     <DataTemplate DataType="{x:Type sections:LocalFileOfferViewModel}">
-                            <Border Margin="0,0,0,10" Padding="10,8" CornerRadius="6" BorderThickness="1"
+                            <Border Margin="0,0,0,10" Padding="10,8" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
                                     BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
                                     Background="{DynamicResource LayerFillColorDefaultBrush}"
                                     >
@@ -204,7 +204,7 @@
                                                 Content="{Binding AddText}" Command="{Binding AddCommand}" ToolTip="Add the ticked files to the project" />
                                         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Title}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                     </DockPanel>
-                                    <TextBlock Margin="0,2,0,6" FontSize="12" Style="{StaticResource SecondaryText}" Text="Untick any you don't want in the package." />
+                                    <TextBlock Margin="0,2,0,6" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" Text="Untick any you don't want in the package." />
                                     <ItemsControl ItemsSource="{Binding Files}" MaxHeight="112" Focusable="False">
                                         <ItemsControl.Template>
                                             <ControlTemplate TargetType="ItemsControl">
@@ -249,10 +249,10 @@
                                         <TextBlock Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Text="Search Custom and Saves"
                                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                                    Visibility="{Binding HasSearchText, Converter={StaticResource InverseBoolToVisibility}}" />
-                                        <TextBlock Style="{StaticResource IconText}" FontSize="13" Text="&#xE721;" Margin="10,0,0,0" HorizontalAlignment="Left"
+                                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeCompact}" Text="&#xE721;" Margin="10,0,0,0" HorizontalAlignment="Left"
                                                    IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     </Grid>
-                                    <TextBlock DockPanel.Dock="Top" Margin="2,0,0,4" FontSize="12" Style="{StaticResource SecondaryText}" Text="{Binding SearchStatus}"
+                                    <TextBlock DockPanel.Dock="Top" Margin="2,0,0,4" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" Text="{Binding SearchStatus}"
                                                Visibility="{Binding ShowSearch, Converter={StaticResource BoolToVisibility}}" />
                                     <Grid>
                                         <TreeView ItemsSource="{Binding Roots}" AutomationProperties.Name="Custom and Saves"
@@ -287,7 +287,7 @@
                                 <DockPanel Grid.Column="2">
                                     <TextBlock DockPanel.Dock="Top" Margin="0,4,0,6" FontWeight="SemiBold" Text="In this project" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                     <Grid>
-                                        <TextBlock FontSize="12" Style="{StaticResource SecondaryText}" Text="Nothing ticked yet."
+                                        <TextBlock FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" Text="Nothing ticked yet."
                                                    Visibility="{Binding HasIncluded, Converter={StaticResource InverseBoolToVisibility}}" />
                                         <ListBox ItemsSource="{Binding Included}" AutomationProperties.Name="In this project"
                                                  HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -298,13 +298,13 @@
                                                         <Button DockPanel.Dock="Right" Padding="4,2" Margin="6,0,0,0" VerticalAlignment="Center"
                                                                 Command="{Binding DataContext.RemoveIncludedCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                                 CommandParameter="{Binding}" ToolTip="{Binding RemoveToolTip}" AutomationProperties.Name="{Binding RemoveToolTip}">
-                                                            <TextBlock Style="{StaticResource IconText}" FontSize="11" Text="&#xE711;" />
+                                                            <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeCaption}" Text="&#xE711;" />
                                                         </Button>
-                                                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="13" Margin="0,0,8,0" Text="{Binding Glyph}"
+                                                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeCompact}" Margin="0,0,8,0" Text="{Binding Glyph}"
                                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                         <StackPanel>
                                                             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                            <TextBlock Text="{Binding Detail}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                            <TextBlock Text="{Binding Detail}" FontSize="{StaticResource TextSizeCaption}" TextTrimming="CharacterEllipsis"
                                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                         </StackPanel>
                                                     </DockPanel>

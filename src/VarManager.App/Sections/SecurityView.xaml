@@ -8,11 +8,11 @@
              d:DataContext="{d:DesignInstance sections:SecuritySectionViewModel}">
     <DockPanel>
         <!-- U1-4: always visible. A clean result is no proof of safety. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="16" Text="&#xE946;" Margin="0,1,10,0"
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSubtitle}" Text="&#xE946;" Margin="0,1,10,0"
                            VerticalAlignment="Top" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                 <TextBlock Text="{Binding NotProof}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                            AutomationProperties.Name="About the security scan" />
@@ -32,7 +32,7 @@
                         <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
                     </TextBox.InputBindings>
                 </TextBox>
-                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
                            HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Text="Search package, file or reason" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}">
@@ -60,7 +60,7 @@
                     ToolTip="Stage removing the flagged files from every listed installed package, each original archived first. Nothing changes until you apply it on the Pending screen." />
             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource SecondaryText}" />
         </DockPanel>
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
@@ -85,7 +85,7 @@
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type sections:SecurityRowViewModel}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="Glyph" Style="{StaticResource IconText}" FontSize="12" Text="&#xEA18;" Margin="4,0,6,0"
+                                    <TextBlock x:Name="Glyph" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xEA18;" Margin="4,0,6,0"
                                                VerticalAlignment="Center" Visibility="Collapsed" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                                     <TextBlock x:Name="Text" Text="{Binding VerdictText}" Style="{StaticResource GridCellText}" />
                                 </StackPanel>
@@ -108,7 +108,7 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Flags" Binding="{Binding FlagCount, StringFormat=N0}" SortMemberPath="FlagCount"
-                                        Width="70" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
+                                        Width="70" MinWidth="60" ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" Width="140" MinWidth="90"
                                         ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Main reason" Binding="{Binding TopReason}" Width="*" MinWidth="200"
@@ -118,7 +118,7 @@
 
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="400"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="{Binding EmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                <TextBlock Text="{Binding EmptyTitle}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                            Text="{Binding EmptyText}" />

@@ -22,13 +22,13 @@
                         ToolTip="Stages the undo of the newest Apply in Pending, with a dry run. Nothing changes until you apply it."
                         Visibility="{Binding HasUndo, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE7A7;" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE7A7;" />
                         <TextBlock Margin="8,0,0,0" Text="Undo last Apply" />
                     </StackPanel>
                 </Button>
                 <Button Margin="8,0,0,0" Padding="12,5" Command="{Binding RefreshCommand}" AutomationProperties.Name="Reload the log">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE72C;" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE72C;" />
                         <TextBlock Margin="8,0,0,0" Text="Reload" />
                     </StackPanel>
                 </Button>
@@ -43,7 +43,7 @@
         </DockPanel>
 
         <!-- Earlier Applies, newest first, and the undo of the chosen one (D18-1). -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12" CornerRadius="6" BorderThickness="1"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                 Visibility="{Binding ShowApplies, Converter={StaticResource BoolToVisibility}}">
             <Grid MaxHeight="280">
@@ -59,9 +59,9 @@
                             <DataTemplate DataType="{x:Type sections:AppliedRunViewModel}">
                                 <StackPanel Margin="0,2">
                                     <TextBlock Text="{Binding Time}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    <TextBlock Text="{Binding Summary}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}"
+                                    <TextBlock Text="{Binding Summary}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}"
                                                Style="{StaticResource SecondaryText}" />
-                                    <TextBlock Text="{Binding Note}" FontSize="12" Style="{StaticResource CollapsedWhenEmpty}"
+                                    <TextBlock Text="{Binding Note}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource CollapsedWhenEmpty}"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                 </StackPanel>
                             </DataTemplate>
@@ -82,33 +82,33 @@
                     </Grid>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel DataContext="{Binding Preview}">
-                            <TextBlock Margin="0,0,0,4" Text="{Binding Note}" TextWrapping="Wrap" FontSize="12" Style="{StaticResource CollapsedWhenEmpty}"
+                            <TextBlock Margin="0,0,0,4" Text="{Binding Note}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource CollapsedWhenEmpty}"
                                        Foreground="{DynamicResource SystemFillColorCautionBrush}" />
-                            <TextBlock Margin="0,4,0,2" Text="Undone" FontWeight="SemiBold" FontSize="12"
+                            <TextBlock Margin="0,4,0,2" Text="Undone" FontWeight="SemiBold" FontSize="{StaticResource TextSizeSmall}"
                                        Visibility="{Binding HasUndone, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                             <ItemsControl ItemsSource="{Binding Undone}" Focusable="False" AutomationProperties.Name="Steps undone">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Style="{StaticResource SecondaryText}" />
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Margin="0,8,0,2" Text="Can't be undone" FontWeight="SemiBold" FontSize="12"
+                            <TextBlock Margin="0,8,0,2" Text="Can't be undone" FontWeight="SemiBold" FontSize="{StaticResource TextSizeSmall}"
                                        Visibility="{Binding HasNotReversible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                             <ItemsControl ItemsSource="{Binding NotReversible}" Focusable="False" AutomationProperties.Name="Steps that can't be undone">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Style="{StaticResource SecondaryText}" />
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Margin="0,8,0,2" Text="Changed since the Apply: skipped, never forced" FontWeight="SemiBold" FontSize="12"
+                            <TextBlock Margin="0,8,0,2" Text="Changed since the Apply: skipped, never forced" FontWeight="SemiBold" FontSize="{StaticResource TextSizeSmall}"
                                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
                                        Visibility="{Binding HasSkipped, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                             <ItemsControl ItemsSource="{Binding Skipped}" Focusable="False" AutomationProperties.Name="Steps skipped">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -168,7 +168,7 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Size" Binding="{Binding Size}" SortMemberPath="Entry.Size" Width="80" MinWidth="80"
-                                    ElementStyle="{StaticResource GridCellText}" />
+                                    ElementStyle="{StaticResource GridCellNumber}" />
                 <DataGridTemplateColumn Header="SHA-256" SortMemberPath="FullHash" Width="100" MinWidth="100">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:LogRowViewModel}">

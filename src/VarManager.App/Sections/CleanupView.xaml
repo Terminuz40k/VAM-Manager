@@ -7,14 +7,14 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance sections:CleanupSectionViewModel}">
     <DockPanel>
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
                         ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
@@ -26,7 +26,7 @@
         </Border>
 
         <!-- D16-1: sort the whole library into type and creator folders, through Pending. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding CanSortLibrary, Converter={StaticResource BoolToVisibility}}">
@@ -78,7 +78,7 @@
                     <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="260" MinWidth="140" IsReadOnly="True"
                                         ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Item.Size" Width="90" MinWidth="70" IsReadOnly="True"
-                                        ElementStyle="{StaticResource GridCellText}" />
+                                        ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTemplateColumn Header="Reason" Width="*" MinWidth="200" IsReadOnly="True">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type sections:CleanupRowViewModel}">
@@ -96,7 +96,7 @@
                 <ItemsControl ItemsSource="{Binding Duplicates}" Focusable="False" AutomationProperties.Name="Duplicates list">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type sections:DuplicateRowViewModel}">
-                            <Border Margin="0,0,0,8" Padding="12,10" CornerRadius="6"
+                            <Border Margin="0,0,0,8" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}"
                                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                 <DockPanel>
@@ -109,11 +109,11 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type sections:DuplicateCopyLine}">
                                                     <DockPanel Margin="0,1,0,1">
-                                                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" FontSize="12" MinWidth="0"
+                                                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" FontSize="{StaticResource TextSizeSmall}" MinWidth="0"
                                                                 Content="{Binding KeepText}" Command="{Binding KeepCommand}"
                                                                 Visibility="{Binding CanKeep, Converter={StaticResource BoolToVisibility}}"
                                                                 AutomationProperties.Name="{Binding Path, StringFormat=Keep {0}}" />
-                                                        <TextBlock x:Name="Line" Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                        <TextBlock x:Name="Line" Text="{Binding Text}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                                    ToolTip="{Binding Path}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                     </DockPanel>
                                                     <DataTemplate.Triggers>

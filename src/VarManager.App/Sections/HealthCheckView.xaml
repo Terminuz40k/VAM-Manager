@@ -8,11 +8,11 @@
              d:DataContext="{d:DesignInstance sections:HealthCheckSectionViewModel}">
     <DockPanel>
         <!-- D18-5: what the check does. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="16" Text="&#xE946;" Margin="0,1,10,0"
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSubtitle}" Text="&#xE946;" Margin="0,1,10,0"
                            VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                            Text="One list of what the other screens find: missing dependencies, unreadable packages, duplicates, old versions, security warnings, looks that can be de-bloated, duplicate morphs, preload morphs and your notes. Fix stages that screen's own fix; nothing changes until you apply it on the Pending screen. Ignore hides a line on later runs too." />
@@ -28,14 +28,14 @@
                       IsChecked="{Binding ShowIgnored}"
                       Visibility="{Binding HasIgnored, Converter={StaticResource BoolToVisibility}}" />
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="{Binding Summary}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                <TextBlock Text="{Binding Summary}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
                 <TextBlock Margin="0,2,0,0" Text="{Binding LastRunText}" Style="{StaticResource SecondaryText}" />
             </StackPanel>
         </DockPanel>
 
         <!-- Progress while the check runs; Cancel stops it. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
@@ -49,7 +49,7 @@
         </Border>
 
         <!-- The library changed since the run. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding IsStale, Converter={StaticResource BoolToVisibility}}">
@@ -57,7 +57,7 @@
                        Text="Your library changed since this run (a Refresh, an Apply or a change to your notes or look choices). Fix waits until you run the check again." />
         </Border>
 
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
@@ -76,7 +76,7 @@
             <!-- Before the first run in this session. -->
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"
                         Visibility="{Binding ShowIntro, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="Check your library" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                <TextBlock Text="Check your library" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                            Text="Press Run health check. It reads what the app already knows about your packages and checks the installed packages' morphs, which can take a minute the first time." />
@@ -102,10 +102,10 @@
                                                     Visibility="{Binding CanIgnoreAll, Converter={StaticResource BoolToVisibility}}"
                                                     ToolTip="Hide every line of this group, on later runs too. Show ignored brings them back." />
                                             <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding CountText}"
-                                                       FontFamily="Cascadia Mono, Consolas" Style="{StaticResource SecondaryText}" />
+                                                       FontFamily="{StaticResource MonoFont}" Style="{StaticResource SecondaryText}" />
                                             <StackPanel VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                <TextBlock Text="{Binding Description}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                                                <TextBlock Text="{Binding Description}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                                             </StackPanel>
                                         </DockPanel>
                                     </Expander.Header>
@@ -126,7 +126,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type sections:HealthRowViewModel}">
-                                                <Border x:Name="RowBorder" Padding="8,6" CornerRadius="4" Background="Transparent" Cursor="Hand">
+                                                <Border x:Name="RowBorder" Padding="8,6" CornerRadius="{StaticResource RadiusSmall}" Background="Transparent" Cursor="Hand">
                                                     <Border.InputBindings>
                                                         <MouseBinding MouseAction="LeftClick" Command="{Binding SelectCommand}" />
                                                     </Border.InputBindings>
@@ -141,10 +141,10 @@
                                                                 Content="Open" Command="{Binding OpenCommand}" ToolTip="Show the package in the Library."
                                                                 Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}" />
                                                         <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding SizeText}"
-                                                                   FontFamily="Cascadia Mono, Consolas" Style="{StaticResource SecondaryText}" />
+                                                                   FontFamily="{StaticResource MonoFont}" Style="{StaticResource SecondaryText}" />
                                                         <StackPanel VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                            <TextBlock Text="{Binding Detail}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"
+                                                            <TextBlock Text="{Binding Detail}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"
                                                                        Style="{StaticResource SecondaryText}" />
                                                         </StackPanel>
                                                     </DockPanel>

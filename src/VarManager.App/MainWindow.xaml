@@ -7,7 +7,10 @@
         Title="Var Manager"
         Width="1280" Height="800"
         MinWidth="900" MinHeight="560"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource TextBrush}"
+        FontFamily="{DynamicResource TextFont}">
 
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{Binding Scan.RefreshCommand}" />
@@ -66,7 +69,7 @@
         <DataTemplate DataType="{x:Type sections:SecurityDetailViewModel}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="20">
-                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock x:Name="Subtitle" Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Show in Library" Command="{Binding OpenCommand}"
@@ -75,25 +78,25 @@
                     <StackPanel Visibility="{Binding HasStrip, Converter={StaticResource BoolToVisibility}}">
                         <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip flagged code" Command="{Binding StripCommand}"
                                 ToolTip="Stage removing the flagged files from this package. Nothing changes until you apply it on the Pending screen; its dry-run lists every file and what uses it." />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding StripText}" />
+                        <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding StripText}" />
                     </StackPanel>
                     <StackPanel Visibility="{Binding HasFlags, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Margin="0,18,0,6" Text="{Binding FlagsHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <ItemsControl ItemsSource="{Binding Flags}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type sections:SecurityFlagViewModel}">
-                                    <Border Margin="0,0,0,8" Padding="10,8" CornerRadius="6"
+                                    <Border Margin="0,0,0,8" Padding="10,8" CornerRadius="{StaticResource RadiusMedium}"
                                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                         <StackPanel>
-                                            <TextBlock x:Name="Level" Text="{Binding Level}" FontSize="12" FontWeight="SemiBold"
+                                            <TextBlock x:Name="Level" Text="{Binding Level}" FontSize="{StaticResource TextSizeSmall}" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                                             <TextBlock Margin="0,2,0,0" Text="{Binding Reason}" TextWrapping="Wrap"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                            <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}">
+                                            <TextBlock Margin="0,4,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}">
                                                 <Run Text="{Binding File, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding Where, Mode=OneWay}" />
                                             </TextBlock>
-                                            <TextBlock Margin="0,4,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap"
+                                            <TextBlock Margin="0,4,0,0" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
                                                        Text="{Binding Excerpt}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                        Visibility="{Binding HasExcerpt, Converter={StaticResource BoolToVisibility}}" />
                                         </StackPanel>
@@ -111,11 +114,11 @@
                     <ItemsControl ItemsSource="{Binding CodeFiles}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,2" Style="{StaticResource SecondaryText}" />
+                                <TextBlock Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Margin="0,0,0,2" Style="{StaticResource SecondaryText}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Margin="0,18,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding NotProof}" />
+                    <TextBlock Margin="0,18,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding NotProof}" />
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
@@ -123,19 +126,19 @@
         <DataTemplate DataType="{x:Type sections:MorphGroupDetailViewModel}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="20">
-                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <StackPanel Visibility="{Binding HasDebloat, Converter={StaticResource BoolToVisibility}}">
                         <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="{Binding SendText}" Command="{Binding SendCommand}"
                                 ToolTip="Stage de-bloat for the packages holding a byte-identical copy of the original. Nothing changes until you apply it on the Pending screen." />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding SendNote}" />
+                        <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding SendNote}" />
                     </StackPanel>
                     <TextBlock Margin="0,18,0,6" Text="Copies" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ItemsControl ItemsSource="{Binding Copies}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type sections:MorphCopyViewModel}">
-                                <Border Margin="0,0,0,8" Padding="10,8" CornerRadius="6"
+                                <Border Margin="0,0,0,8" Padding="10,8" CornerRadius="{StaticResource RadiusMedium}"
                                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                     <StackPanel>
@@ -145,13 +148,13 @@
                                             <TextBlock Text="{Binding Package}" FontWeight="SemiBold" TextWrapping="Wrap"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                         </DockPanel>
-                                        <TextBlock x:Name="Status" Margin="0,2,0,0" Text="{Binding Status}" FontSize="12" TextWrapping="Wrap"
+                                        <TextBlock x:Name="Status" Margin="0,2,0,0" Text="{Binding Status}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                        <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}">
+                                        <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}">
                                             <Run Text="{Binding Name, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Size, Mode=OneWay}" />
                                         </TextBlock>
-                                        <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding Path}" />
-                                        <TextBlock Margin="0,2,0,0" FontSize="12" Text="Preload morphs on: loaded at every startup" TextWrapping="Wrap"
+                                        <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding Path}" />
+                                        <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" Text="Preload morphs on: loaded at every startup" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource SystemFillColorCautionBrush}"
                                                    Visibility="{Binding Preload, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
@@ -165,14 +168,14 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Margin="0,12,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding OriginalRule}" />
+                    <TextBlock Margin="0,12,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding OriginalRule}" />
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:MorphPackageDetailViewModel}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="20">
-                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <TextBlock Margin="0,6,0,0" Text="{Binding DuplicatesText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
@@ -181,7 +184,7 @@
                     <ItemsControl ItemsSource="{Binding Morphs}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,2" Style="{StaticResource SecondaryText}" />
+                                <TextBlock Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Margin="0,0,0,2" Style="{StaticResource SecondaryText}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -192,7 +195,7 @@
         <DataTemplate DataType="{x:Type sections:HealthDetailViewModel}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="20">
-                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <TextBlock Margin="0,12,0,0" Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -201,7 +204,7 @@
                         <Button Margin="0,0,0,6" Padding="10,4" HorizontalAlignment="Left" Content="{Binding Row.FixText}" Command="{Binding Row.FixCommand}"
                                 Visibility="{Binding Row.HasFix, Converter={StaticResource BoolToVisibility}}"
                                 ToolTip="Stage the fix. Nothing changes until you apply it on the Pending screen." />
-                        <TextBlock FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding FixNote}" />
+                        <TextBlock FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding FixNote}" />
                     </StackPanel>
                     <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="{Binding Row.IgnoreText}" Command="{Binding Row.IgnoreCommand}"
                             ToolTip="Ignore hides this line on later runs too; it is stored with your own data." />
@@ -216,7 +219,7 @@
         <DataTemplate DataType="{x:Type sections:MissingDetailViewModel}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="20">
-                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <StackPanel Visibility="{Binding HasCopy, Converter={StaticResource BoolToVisibility}}">
@@ -226,7 +229,7 @@
                                 Command="{Binding RestoreCommand}"
                                 Visibility="{Binding CanRestore, Converter={StaticResource BoolToVisibility}}"
                                 ToolTip="Stage a copy into AddonPackages. Nothing is copied until you apply it on the Pending screen." />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                        <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                    Text="{Binding CopyNote}" />
                     </StackPanel>
                     <!-- Bulk strip (D11-4): remove it from every package that lists it. -->
@@ -234,7 +237,7 @@
                         <TextBlock Margin="0,18,0,6" Text="Strip" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <Button Padding="10,4" HorizontalAlignment="Left" Content="{Binding StripText}" Command="{Binding StripCommand}"
                                 ToolTip="Stage removing it from these packages' meta.json, the originals archived first. Nothing changes until you apply it on the Pending screen." />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                        <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                    Text="{Binding StripNote}" />
                     </StackPanel>
                     <TextBlock Margin="0,18,0,6" Text="{Binding NeededByHeader}" FontWeight="SemiBold"
@@ -250,7 +253,7 @@
                     <Image Margin="0,0,0,12" MaxHeight="360" HorizontalAlignment="Left" Stretch="Uniform"
                            Source="{Binding Row.Thumbnail.Image}" RenderOptions.BitmapScalingMode="HighQuality"
                            Visibility="{Binding Row.Thumbnail.HasImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                    <TextBlock Text="{Binding Row.FileName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Row.FileName}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Row.SizeText}" Style="{StaticResource SecondaryText}" />
                     <TextBlock Margin="0,18,0,4" Text="{Binding Row.ClassText}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -260,17 +263,17 @@
                         <ItemsControl ItemsSource="{Binding Copies}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type sections:InboxCopyViewModel}">
-                                    <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="4" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                    <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
                                         <StackPanel>
                                             <DockPanel>
                                                 <TextBlock x:Name="Same" DockPanel.Dock="Right" Text="identical" Visibility="Collapsed"
                                                            Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
                                                 <TextBlock Text="{Binding Where}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                             </DockPanel>
-                                            <TextBlock Text="{Binding SizeText}" FontSize="12" Style="{StaticResource SecondaryText}" />
-                                            <TextBlock Text="{Binding Modified, StringFormat=Modified {0}}" FontSize="12" Style="{StaticResource SecondaryText}" />
-                                            <TextBlock Text="{Binding HashText, StringFormat=SHA-256 {0}}" ToolTip="{Binding HashToolTip}" FontSize="12"
-                                                       FontFamily="Consolas" Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Text="{Binding SizeText}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Text="{Binding Modified, StringFormat=Modified {0}}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Text="{Binding HashText, StringFormat=SHA-256 {0}}" ToolTip="{Binding HashToolTip}" FontSize="{StaticResource TextSizeSmall}"
+                                                       FontFamily="{StaticResource MonoFont}" Style="{StaticResource SecondaryText}" />
                                         </StackPanel>
                                     </Border>
                                     <DataTemplate.Triggers>
@@ -285,7 +288,7 @@
                     <TextBlock Margin="0,18,0,6" Text="Action" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Row.Actions}" DisplayMemberPath="Name"
                               SelectedItem="{Binding Row.Action}" AutomationProperties.Name="Action" />
-                    <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                    <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                Text="Keep both archives the re-upload under _reuploads; switching also puts it in place of the installed file. Nothing runs until you apply it on the Pending screen." />
                 </StackPanel>
             </ScrollViewer>
@@ -297,16 +300,16 @@
                     <Image Margin="0,0,0,12" MaxHeight="360" HorizontalAlignment="Left" Stretch="Uniform"
                            Source="{Binding Tile.Thumbnail.Image}" RenderOptions.BitmapScalingMode="HighQuality"
                            Visibility="{Binding Tile.Thumbnail.HasImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                    <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock Text="{Binding Name}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
-                    <TextBlock Margin="0,2,0,0" Text="{Binding Path}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Path}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                     <TextBlock Margin="0,18,0,6" Text="Package" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ContentControl Content="{Binding Package}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
                     <StackPanel Visibility="{Binding CanDisable, Converter={StaticResource BoolToVisibility}}">
                         <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Archive package" Command="{Binding DisableCommand}"
                                 ToolTip="Stage taking the whole package out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" Text="{Binding DisableNote}" Style="{StaticResource SecondaryText}" />
+                        <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" Text="{Binding DisableNote}" Style="{StaticResource SecondaryText}" />
                     </StackPanel>
                     <StackPanel Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Margin="0,18,0,6" Text="Tags" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -318,7 +321,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="4" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                    <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
                                         <TextBlock Text="{Binding}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                     </Border>
                                 </DataTemplate>
@@ -337,18 +340,18 @@
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:InboxSelectionViewModel}">
             <StackPanel Margin="20">
-                <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,2,0,0" Text="{Binding SizeText, StringFormat=Total size {0}}" Style="{StaticResource SecondaryText}" />
                 <TextBlock Margin="0,18,0,6" Text="Action for all of them" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Actions}" DisplayMemberPath="Name"
                           SelectedItem="{Binding Action}" AutomationProperties.Name="Action for all selected" />
-                <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                            Text="Only actions every selected file allows are listed; Keep both only when all are re-uploads." />
             </StackPanel>
         </DataTemplate>
         <DataTemplate DataType="{x:Type sections:SelectionDetailViewModel}">
             <StackPanel Margin="20">
-                <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
+                <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,2,0,0" Text="{Binding SizeText, StringFormat=Total size {0}}" Style="{StaticResource SecondaryText}" />
                 <WrapPanel Margin="0,12,0,0">
@@ -382,6 +385,7 @@
         </Grid.ColumnDefinitions>
 
         <!-- Sidebar (U1-1): collapsible groups, with the shared screens pinned to the bottom -->
+        <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource SidebarBackgroundBrush}" />
         <Grid Grid.Row="0" Grid.Column="0" Margin="0,6,0,8">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
@@ -399,7 +403,7 @@
         <Border Grid.Row="0" Grid.Column="1"
                 Background="{DynamicResource LayerFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1,1,0,0" CornerRadius="8,0,0,0">
+                BorderThickness="1,1,0,0" CornerRadius="{StaticResource RadiusContentPane}">
             <DockPanel Margin="24,20,24,16">
                 <Grid DockPanel.Dock="Top" Margin="0,0,0,16">
                     <TextBlock Style="{StaticResource SectionTitle}" Text="{Binding SelectedSection.Title}" />
@@ -434,7 +438,7 @@
             <Grid>
                 <StackPanel Margin="20"
                             Visibility="{Binding SelectedSection.HasDetail, Converter={StaticResource InverseBoolToVisibility}}">
-                    <TextBlock Text="Details" FontSize="16" FontWeight="SemiBold"
+                    <TextBlock Text="Details" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock Style="{StaticResource SecondaryText}" Margin="0,8,0,0"
                                Text="Select a package to see its details here." />
@@ -446,7 +450,7 @@
         <!-- Status bar (docs/UI.md): scan and Refresh, library totals, selection, VaM indicator, problems -->
         <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4"
                 BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid Margin="12,3" TextElement.FontSize="12">
+            <Grid Margin="12,3" TextElement.FontSize="{StaticResource TextSizeSmall}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -464,7 +468,7 @@
                         ToolTip="Scan the folders again (F5)" AutomationProperties.Name="Refresh"
                         Visibility="{Binding Scan.IsScanning, Converter={StaticResource InverseBoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE72C;" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE72C;" />
                         <TextBlock Margin="6,0,0,0" Text="Refresh" />
                     </StackPanel>
                 </Button>
@@ -472,7 +476,7 @@
                         ToolTip="Stop the scan; the previous index is kept" AutomationProperties.Name="Cancel scan"
                         Visibility="{Binding Scan.IsScanning, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                         <TextBlock Margin="6,0,0,0" Text="Cancel" />
                     </StackPanel>
                 </Button>
