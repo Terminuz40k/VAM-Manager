@@ -24,3 +24,6 @@ out/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Local real-package test inputs (builder samples, alt normals, ...); may hold third-party content
+/test vars/
