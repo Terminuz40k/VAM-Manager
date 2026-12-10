@@ -10,7 +10,7 @@ using VarManager.Core.User;
 namespace VarManager.App.TextureSets;
 
 /// <summary>
-/// What a Texture Studio tab reads of a look (T9-5): the zones it shows and the one map a look must
+/// What a Texture Studio tab reads of a look (T9-7): the zones it shows and the one map a look must
 /// have to be listed. The Brows tab uses the face only, and lists looks with a face diffuse.
 /// </summary>
 /// <param name="Zones">The zones a row shows, with their maps and resolution ("face: diffuse, normal").</param>
@@ -52,7 +52,7 @@ public sealed class TextureSetItemViewModel : ObservableObject
     public string Origin => Entry.Package?.PackageId ?? "Your files";
 
     /// <summary>
-    /// "face, torso, limbs, genitals": the zones it has maps for. With a scope (T9-5), the scope's zones
+    /// "face, torso, limbs, genitals": the zones it has maps for. With a scope (T9-7), the scope's zones
     /// with their maps instead: "face: diffuse, normal", and what is missing ("no face diffuse").
     /// </summary>
     public string ZonesText
@@ -151,7 +151,7 @@ public sealed class TextureSetPickerViewModel : ObservableObject
     public int Total => _all.Count;
 
     /// <summary>
-    /// What the tab on screen reads of a look (T9-5), or null for every zone. With a scope the rows show
+    /// What the tab on screen reads of a look (T9-7), or null for every zone. With a scope the rows show
     /// only its zones, and sets without its required map are hidden, except the selected one, which
     /// stays (marked) so moving between tabs never drops the pick.
     /// </summary>

@@ -69,7 +69,7 @@ public sealed class LooseMapsViewModel : ObservableObject
     private IReadOnlyList<string>? _shownZones;
 
     /// <summary>
-    /// The zones the tab on screen reads (T9-5: Brows reads the face only), or null for all. Only the card's
+    /// The zones the tab on screen reads (T9-7: Brows reads the face only), or null for all. Only the card's
     /// rows change; loose files in the other zones are kept for the other tabs.
     /// </summary>
     public IReadOnlyList<string>? ShownZones

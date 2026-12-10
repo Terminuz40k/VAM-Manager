@@ -127,7 +127,7 @@ public abstract partial class StudioTabViewModel
 
     /// <summary>
     /// A second job that Run starts when the tab's job has finished for the look on screen, or null (every
-    /// tab but Brows). Brows draws the hair flow (<c>brow-flow</c>) after finding the brows (T9-5). It is
+    /// tab but Brows). Brows draws the hair flow (<c>brow-flow</c>) after finding the brows (T9-7). It is
     /// a job of its own, with its own folder and history entry, as the tab would build it.
     /// </summary>
     protected virtual JobFile? FollowUpJob(JobFile ran) => null;

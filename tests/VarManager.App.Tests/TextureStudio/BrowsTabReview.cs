@@ -10,11 +10,11 @@ using VarManager.App.TextureStudio;
 namespace VarManager.App.Tests.TextureStudio;
 
 /// <summary>
-/// Review output for T9-5: the Texture Studio screen on the Brows tab, rendered offscreen with
+/// Review output for T9-7: the Texture Studio screen on the Brows tab, rendered offscreen with
 /// RenderTargetBitmap from the real XAML (dark theme) in a message-only HwndSource (never shown), over
 /// the synthetic studio library. With the samples' G2F files, Find and Remove and regrow run with the
 /// real handlers on a procedural face with painted brows, so the result and the preview show real
-/// outputs. Writes PNGs to out/review/T9-5/ only when VM_REVIEW is set.
+/// outputs. Writes PNGs to out/review/T9-7/ only when VM_REVIEW is set.
 /// </summary>
 [Collection(LargeImages.Name)]
 public class BrowsTabReview
@@ -70,7 +70,7 @@ public class BrowsTabReview
 #pragma warning restore WPF0001
         Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/{typeof(TextureStudioView).Assembly.GetName().Name};component/Themes/Shell.xaml") });
 
-        var outDir = Path.Combine(RepoRoot(), "out", "review", "T9-5");
+        var outDir = Path.Combine(RepoRoot(), "out", "review", "T9-7");
         Directory.CreateDirectory(outDir);
 
         var g2f = Samples.G2fFolder;
@@ -88,7 +88,7 @@ public class BrowsTabReview
         host.SetResourceReference(TextElement.ForegroundProperty, "TextBrush");
         host.SetResourceReference(TextElement.FontFamilyProperty, "TextFont");
         const int width = 1400, height = 2400;
-        using var source = new HwndSource(new HwndSourceParameters("T9-5 review") { ParentWindow = new IntPtr(-3), WindowStyle = 0, Width = width, Height = height })
+        using var source = new HwndSource(new HwndSourceParameters("T9-7 review") { ParentWindow = new IntPtr(-3), WindowStyle = 0, Width = width, Height = height })
         {
             RootVisual = host,
         };

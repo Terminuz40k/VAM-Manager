@@ -132,13 +132,13 @@ public abstract partial class StudioTabViewModel : ObservableObject
     protected virtual bool UsesBodySet => false;
 
     /// <summary>
-    /// What the tab reads of a look, for the look picker (T9-5): null lists every look with all its zones
+    /// What the tab reads of a look, for the look picker (T9-7): null lists every look with all its zones
     /// (every tab but Brows); Brows lists only looks with a face diffuse, by their face maps.
     /// </summary>
     public virtual TextureSetScope? LookScope => null;
 
     /// <summary>
-    /// True when the tab lays out its own run controls, result and preview (Brows, T9-5); the shared
+    /// True when the tab lays out its own run controls, result and preview (Brows, T9-7); the shared
     /// body then shows only the sources, the job and the history.
     /// </summary>
     public virtual bool HasOwnResultLayout => false;

@@ -276,7 +276,7 @@ public sealed class StudioPreviewViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Shows a part of the tile (T9-5: the brows): zoomed so the larger side of <paramref name="area"/>
+    /// Shows a part of the tile (T9-7: the brows): zoomed so the larger side of <paramref name="area"/>
     /// fills the view, centred on it, within the zoom limits.
     /// </summary>
     public void ShowRegion(PreviewRect area)

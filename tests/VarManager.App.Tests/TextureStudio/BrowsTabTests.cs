@@ -10,7 +10,7 @@ using VarManager.Textures.Jobs;
 namespace VarManager.App.Tests.TextureStudio;
 
 /// <summary>
-/// T9-5: the Brows tab as numbered steps in plain words, over the face maps only. The look list on
+/// T9-7: the Brows tab as numbered steps in plain words, over the face maps only. The look list on
 /// Brows shows only looks with a face diffuse, by their face maps; the jobs are the ones the tab built
 /// before for the same choices; Find runs the hair flow job after it; the result shows the outline or
 /// the hair flow, and the preview zooms on the brows.
@@ -116,7 +116,7 @@ public class BrowsTabTests : IDisposable
         Assert.False(brows.FindChoice.IsSelected);
     }
 
-    /// <summary>The job.json for each choice, field by field, as the tab wrote it before T9-5.</summary>
+    /// <summary>The job.json for each choice, field by field, as the tab wrote it before T9-7.</summary>
     [Theory]
     [InlineData(BrowsTabViewModel.Detect, "brow-detect", null)]
     [InlineData(BrowsTabViewModel.Remove, "brow-remove", BrowRemoveJob.RemoveOnly)]

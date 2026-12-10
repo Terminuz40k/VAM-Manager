@@ -358,7 +358,7 @@
                 </StackPanel>
 
                 <!-- Run (T9-4): runs the job here, with progress and cancel; a run that doesn't finish keeps nothing.
-                     Run, review sheet and preview are hidden on a tab that lays them out itself (Brows, T9-5). -->
+                     Run, review sheet and preview are hidden on a tab that lays them out itself (Brows, T9-7). -->
                 <StackPanel Margin="0,16,0,0" Visibility="{Binding HasOwnResultLayout, Converter={StaticResource InverseBoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <Button Padding="20,5" Content="{Binding RunLabel}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding RunCommand}"
@@ -650,7 +650,7 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- Brows (T9-5): three numbered steps in plain words (find, choose, run and compare), then the result:
+        <!-- Brows (T9-7): three numbered steps in plain words (find, choose, run and compare), then the result:
              the brows found (or their hair flow) and before / after zoomed on the brows. The shared body below
              shows the sources, the job and the history. -->
         <DataTemplate DataType="{x:Type studio:BrowsTabViewModel}">

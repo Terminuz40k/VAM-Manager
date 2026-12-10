@@ -14,12 +14,12 @@ using VarManager.Textures.Review;
 namespace VarManager.App.TextureStudio;
 
 /// <summary>
-/// Brows (SPEC goal 3c, section 9) on the look's face tile, as three steps in plain words (T9-5):
+/// Brows (SPEC goal 3c, section 9) on the look's face tile, as three steps in plain words (T9-7):
 /// (1) find the brows (<c>brow-detect</c>, then <c>brow-flow</c> for the hair flow overlay),
 /// (2) choose to remove them, or to remove them and grow new hairs (<c>brow-remove</c>, mode
 /// <c>removeOnly</c> or <c>generate</c>), (3) run and compare before and after, zoomed on the brows.
 /// Only the face maps are read, so the look picker lists only looks with a face diffuse.
-/// For the same choices the jobs are the ones the tab built before T9-5; tool names stay in tooltips and job.json.
+/// For the same choices the jobs are the ones the tab built before T9-7; tool names stay in tooltips and job.json.
 /// </summary>
 public sealed partial class BrowsTabViewModel : StudioTabViewModel
 {
@@ -173,7 +173,7 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
         return (sources, problems) => Build(look, operation, g2f, cache, sources, problems);
     }
 
-    /// <summary>The job for an operation, as the tab built it before T9-5, so old jobs, folders and history stay the same.</summary>
+    /// <summary>The job for an operation, as the tab built it before T9-7, so old jobs, folders and history stay the same.</summary>
     internal static JobFile? Build(TextureSetEntry? look, string operation, G2fFiles g2f, string cache, List<StudioSourceRow> sources, List<string> problems)
     {
         var needsNormal = operation is Remove or Generate;
@@ -338,7 +338,7 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
 }
 
 /// <summary>
-/// Where to look at the brows on the face tile (T9-5), as a part of the tile for the preview to zoom on:
+/// Where to look at the brows on the face tile (T9-7), as a part of the tile for the preview to zoom on:
 /// a square round one brow (the one on the tile's left, so its hairs show at a size to judge; the
 /// outline above shows both), with a margin, from Find's <c>face_brow.json</c> (the spine samples) or
 /// from an edit mask image (<c>face_brow_edit</c>). Null when neither shows a brow.
