@@ -10,6 +10,20 @@ using VarManager.Core.User;
 namespace VarManager.App.TextureSets;
 
 /// <summary>
+/// What a Texture Studio tab reads of a look (T9-7): the zones it shows and the one map a look must
+/// have to be listed. The Brows tab uses the face only, and lists looks with a face diffuse.
+/// </summary>
+/// <param name="Zones">The zones a row shows, with their maps and resolution ("face: diffuse, normal").</param>
+/// <param name="RequiredZone">The zone of the map a set must have to be listed.</param>
+/// <param name="RequiredMap">The map type it must have there (a readable file).</param>
+public sealed record TextureSetScope(IReadOnlyList<string> Zones, string RequiredZone, string RequiredMap)
+{
+    /// <summary>Whether a set has a readable file for the required map.</summary>
+    public bool Fits(TextureSetEntry entry) =>
+        entry.Maps.Any(m => m.Input is not null && m.Zone == RequiredZone && m.Map == RequiredMap);
+}
+
+/// <summary>
 /// One texture set in a picker (T8-1, for T9-1's body set picker): name, package, zones, resolution,
 /// a lazily loaded thumbnail and a favorite star that is saved in user.json at once.
 /// </summary>
@@ -17,6 +31,7 @@ public sealed class TextureSetItemViewModel : ObservableObject
 {
     private readonly UserStore _user;
     private bool _isFavorite;
+    private TextureSetScope? _scope;
 
     public TextureSetItemViewModel(TextureSetEntry entry, UserStore user, Func<TextureSetEntry, CancellationToken, Task<ImageSource?>> loadThumbnail)
     {
@@ -36,11 +51,50 @@ public sealed class TextureSetItemViewModel : ObservableObject
     /// <summary>"Creator.Package" for a set in a package; "Your files" for your own loose content.</summary>
     public string Origin => Entry.Package?.PackageId ?? "Your files";
 
-    /// <summary>"face, torso, limbs, genitals": the zones it has maps for.</summary>
-    public string ZonesText => string.Join(", ", Entry.Zones);
+    /// <summary>
+    /// "face, torso, limbs, genitals": the zones it has maps for. With a scope (T9-7), the scope's zones
+    /// with their maps instead: "face: diffuse, normal", and what is missing ("no face diffuse").
+    /// </summary>
+    public string ZonesText
+    {
+        get
+        {
+            if (_scope is null)
+                return string.Join(", ", Entry.Zones);
+            var parts = new List<string>();
+            foreach (var zone in _scope.Zones)
+            {
+                var maps = TextureSlots.Maps.Where(m => Entry.Maps.Any(e => e.Zone == zone && e.Map == m)).ToList();
+                parts.Add(maps.Count > 0 ? $"{zone}: {string.Join(", ", maps)}" : $"no {zone} maps");
+            }
+            if (!_scope.Fits(Entry) && Entry.Maps.Any(m => _scope.Zones.Contains(m.Zone)))
+                parts.Add($"no {_scope.RequiredZone} {_scope.RequiredMap}");
+            return string.Join(" · ", parts);
+        }
+    }
 
-    /// <summary>"4096 px", or empty when no map's size is known.</summary>
-    public string ResolutionText => Entry.Resolution is { } r ? r.ToString(CultureInfo.InvariantCulture) + " px" : "";
+    /// <summary>"4096 px", or empty when no map's size is known; with a scope, the largest of the scope's zones only.</summary>
+    public string ResolutionText
+    {
+        get
+        {
+            var resolution = _scope is null ? Entry.Resolution : Entry.Maps.Where(m => _scope.Zones.Contains(m.Zone)).Max(m => m.Width);
+            return resolution is { } r ? r.ToString(CultureInfo.InvariantCulture) + " px" : "";
+        }
+    }
+
+    /// <summary>Whether the set has what the picker's scope asks for (always, without a scope).</summary>
+    public bool FitsScope => _scope?.Fits(Entry) ?? true;
+
+    internal void SetScope(TextureSetScope? scope)
+    {
+        if (_scope == scope)
+            return;
+        _scope = scope;
+        OnPropertyChanged(nameof(ZonesText));
+        OnPropertyChanged(nameof(ResolutionText));
+        OnPropertyChanged(nameof(FitsScope));
+    }
 
     public ThumbnailViewModel Thumbnail { get; }
 
@@ -75,6 +129,7 @@ public sealed class TextureSetPickerViewModel : ObservableObject
     private List<TextureSetItemViewModel> _all = [];
     private string _filter = "";
     private TextureSetItemViewModel? _selected;
+    private TextureSetScope? _scope;
 
     /// <param name="load">Builds the current sets (<see cref="TextureSetCatalog.Build"/> over the index and your own content).</param>
     public TextureSetPickerViewModel(
@@ -95,6 +150,33 @@ public sealed class TextureSetPickerViewModel : ObservableObject
     /// <summary>Every set, unfiltered.</summary>
     public int Total => _all.Count;
 
+    /// <summary>
+    /// What the tab on screen reads of a look (T9-7), or null for every zone. With a scope the rows show
+    /// only its zones, and sets without its required map are hidden, except the selected one, which
+    /// stays (marked) so moving between tabs never drops the pick.
+    /// </summary>
+    public TextureSetScope? Scope
+    {
+        get => _scope;
+        set
+        {
+            if (_scope == value)
+                return;
+            _scope = value;
+            foreach (var item in _all)
+                item.SetScope(value);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HiddenCount));
+            Apply();
+        }
+    }
+
+    /// <summary>How many sets the scope hides (0 without one); the selected set, still listed, isn't counted.</summary>
+    public int HiddenCount => _scope is null ? 0 : _all.Count(i => !i.FitsScope && !IsSelected(i));
+
+    private bool IsSelected(TextureSetItemViewModel item) =>
+        _selected is not null && string.Equals(item.Key, _selected.Key, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Text to match in the name, package, character or zones; empty shows all.</summary>
     public string Filter
     {
@@ -109,7 +191,11 @@ public sealed class TextureSetPickerViewModel : ObservableObject
     public TextureSetItemViewModel? Selected
     {
         get => _selected;
-        set => SetProperty(ref _selected, value);
+        set
+        {
+            if (SetProperty(ref _selected, value))
+                OnPropertyChanged(nameof(HiddenCount));
+        }
     }
 
     /// <summary>Builds the list again (after a refresh), keeping the selection when the set is still there.</summary>
@@ -119,7 +205,10 @@ public sealed class TextureSetPickerViewModel : ObservableObject
         _all = _load()
             .Select(e => new TextureSetItemViewModel(e with { IsFavorite = _user.IsTextureSetFavorite(e.Key) }, _user, _loadThumbnail))
             .ToList();
+        foreach (var item in _all)
+            item.SetScope(_scope);
         OnPropertyChanged(nameof(Total));
+        OnPropertyChanged(nameof(HiddenCount));
         Apply();
         Selected = selectedKey is null ? null : Items.FirstOrDefault(i => string.Equals(i.Key, selectedKey, StringComparison.OrdinalIgnoreCase));
     }
@@ -136,6 +225,7 @@ public sealed class TextureSetPickerViewModel : ObservableObject
     {
         var selected = _selected;
         var shown = _all
+            .Where(i => i.FitsScope || (selected is not null && string.Equals(i.Key, selected.Key, StringComparison.OrdinalIgnoreCase)))
             .Where(Matches)
             .OrderByDescending(i => i.IsFavorite)
             .ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase)

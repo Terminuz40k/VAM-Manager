@@ -28,7 +28,6 @@ public class TextureStudioJobTests : IDisposable
         { "cleanup", "torso" },
         { "cleanup", "limbs" },
         { "brows", BrowsTabViewModel.Detect },
-        { "brows", BrowsTabViewModel.Flow },
         { "brows", BrowsTabViewModel.Remove },
         { "brows", BrowsTabViewModel.Generate },
         { "convert", "v4" },
@@ -94,7 +93,6 @@ public class TextureStudioJobTests : IDisposable
     [InlineData("body-swap", "face", "body-swap")]
     [InlineData("cleanup", "torso", "clean")]
     [InlineData("brows", BrowsTabViewModel.Detect, "brow-detect")]
-    [InlineData("brows", BrowsTabViewModel.Flow, "brow-flow")]
     [InlineData("brows", BrowsTabViewModel.Remove, "brow-remove")]
     [InlineData("brows", BrowsTabViewModel.Generate, "brow-remove")]
     [InlineData("convert", "v4", "convert")]

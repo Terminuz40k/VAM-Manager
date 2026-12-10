@@ -77,7 +77,7 @@ public class CleanupBrushTests : IDisposable
         var result = new Dictionary<string, string>();
         for (var k = 0; k < roles.Length; k++)
         {
-            if (roles[k] is MaskRoles.Fix or MaskRoles.Hair or MaskRoles.Protect or MaskRoles.Region)
+            if (roles[k] is MaskRoles.Fix or MaskRoles.Hair or MaskRoles.Protect or MaskRoles.Region or CleanupTabViewModel.HairAreaRole)
                 result[roles[k]] = job.Inputs[2 + k];
         }
         return result;
@@ -536,6 +536,55 @@ public class CleanupBrushTests : IDisposable
         // The region and op are kept with the painting.
         var stored = Assert.Single(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(fixture.Studio.Look!.Key, "face"));
         Assert.Equal(("test_patch", "replace"), (stored.Region, stored.Op));
+    }
+
+    /// <summary>
+    /// T7-6: a hair layer over a generated region never makes the region the fill mask. The region
+    /// goes to the job as a hair area (only the strands inside it are filled); a painting added to
+    /// it is a hair mask of its own (filled as painted); replace sends the painting alone as hair.
+    /// </summary>
+    [Fact]
+    public async Task A_hair_layer_over_a_region_sends_the_region_as_a_hair_area_not_as_hair()
+    {
+        var (fixture, _, tab) = Arrange(symmetric: true);
+        var rules = fixture.Combine("rules.json");
+        File.WriteAllText(rules, Rules);
+        tab.RegionRules = rules;
+        await FindSpots(tab);
+
+        tab.SelectTool(CleanupTabViewModel.Tools.Hair);
+        tab.ActiveLayer.Region = "test_patch";
+        await tab.Pending.WaitAsync(Limit);
+        Assert.True(tab.CanBuild, tab.ProblemsText);
+        var inputs = MaskInputs(Job(tab));
+        Assert.DoesNotContain(MaskRoles.Hair, inputs.Keys);
+        var area = Png(inputs[CleanupTabViewModel.HairAreaRole]);
+        Assert.Equal((255, 0), (area[128 * 256 + 128], area[128 * 256 + 160]));
+
+        // Add: the painting is a hair mask of its own; the area holds the region and the painting.
+        tab.BrushSize = 8;
+        tab.Paint((40, 40));
+        await tab.Pending.WaitAsync(Limit);
+        inputs = MaskInputs(Job(tab));
+        var hair = Png(inputs[MaskRoles.Hair]);
+        Assert.Equal((255, 0), (hair[40 * 256 + 40], hair[128 * 256 + 128]));
+        area = Png(inputs[CleanupTabViewModel.HairAreaRole]);
+        Assert.Equal((255, 255), (area[128 * 256 + 128], area[40 * 256 + 40]));
+
+        // Subtract: the area only, without the painting.
+        tab.ActiveLayer.Op = MaskOps.Subtract;
+        await tab.Pending.WaitAsync(Limit);
+        inputs = MaskInputs(Job(tab));
+        Assert.DoesNotContain(MaskRoles.Hair, inputs.Keys);
+        Assert.Contains(CleanupTabViewModel.HairAreaRole, inputs.Keys);
+
+        // Replace: the painting alone, as hair.
+        tab.ActiveLayer.Op = MaskOps.Replace;
+        await tab.Pending.WaitAsync(Limit);
+        inputs = MaskInputs(Job(tab));
+        Assert.DoesNotContain(CleanupTabViewModel.HairAreaRole, inputs.Keys);
+        hair = Png(inputs[MaskRoles.Hair]);
+        Assert.Equal((255, 0), (hair[40 * 256 + 40], hair[128 * 256 + 128]));
     }
 
     [Fact]

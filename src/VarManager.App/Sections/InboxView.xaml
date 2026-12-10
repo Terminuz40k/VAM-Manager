@@ -103,7 +103,11 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                <TextBlock Margin="0,2,0,0" Text="{x:Static sections:InboxSectionViewModel.DropHint}" TextWrapping="Wrap"
+                           FontSize="{StaticResource TextSizeCaption}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <ToggleButton Padding="8,6" IsChecked="{Binding IsGridMode, Mode=TwoWay}" ToolTip="Tiles" AutomationProperties.Name="Grid view">
                     <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xF0E2;" />
@@ -111,6 +115,9 @@
                 <ToggleButton Margin="4,0,16,0" Padding="8,6" IsChecked="{Binding IsListMode, Mode=TwoWay}" ToolTip="List" AutomationProperties.Name="List view">
                     <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8FD;" />
                 </ToggleButton>
+                <Button Margin="0,0,8,0" Padding="12,5" Content="Open folder" Command="{Binding OpenFolderCommand}"
+                        ToolTip="{Binding OpenFolderToolTip}" ToolTipService.ShowOnDisabled="True"
+                        AutomationProperties.AutomationId="OpenInboxFolder" />
                 <Button Padding="12,5" Content="Add selected to queue" Command="{Binding AddSelectedCommand}" />
                 <Button Margin="8,0,0,0" Padding="12,5" Content="Add all to queue" Command="{Binding AddAllCommand}"
                         Style="{DynamicResource AccentButtonStyle}"
@@ -222,7 +229,7 @@
                 <TextBlock Text="The inbox is empty" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
-                           Text="New .var files in your inbox folder show up here after a scan." />
+                           Text="New .var files in your inbox folder show up here after a scan. Drop .var files here to copy them in; hold Shift to move them." />
             </StackPanel>
         </Grid>
     </DockPanel>

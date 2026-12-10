@@ -738,6 +738,9 @@ public partial class App : Application
             TypeOf = TypeOf,
             // U2-4: a dependency in the inbox file's pane opens in the Library.
             OpenInLibrary = librarySection.Open,
+            // U2-6: Open folder.
+            InboxFolder = () => settingsSection.Validation.InboxFolder ?? _settings.Folders.InboxFolder,
+            OpenFolder = OpenFolderInExplorer,
         };
         _ = inboxSection.LoadAsync(library.Current);
         // U2-3: Set type and the look marks change the inbox badges too; they are worked out again.
@@ -982,12 +985,18 @@ public partial class App : Application
         {
             var problem = settingsSection.Validation.ProblemFor(FolderField.InboxFolder);
             return (settingsSection.Validation.InboxFolder ?? _settings.Folders.InboxFolder, problem);
-        }, () => pendingSection.IsRunning);
+        }, () => pendingSection.IsRunning,
+            // U2-6: a Shift+drop never moves a file out of AddonPackages or the archive; it copies it.
+            // The raw settings too, in case validation hasn't confirmed a folder yet.
+            copyOnlyFolders: () => [settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot,
+                _settings.Folders.ArchiveRoot, _settings.Folders.VamRoot is { Length: > 0 } vamRoot ? Path.Combine(vamRoot, "AddonPackages") : null]);
 
         settingsSection.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(SettingsSectionViewModel.CanScan))
                 _scan.OnFoldersChanged();
+            // U2-6: the Open folder tooltip follows the Inbox folder in Settings.
+            inboxSection.FolderChanged();
         };
 
         MainWindow = new MainWindow(shell, _settings.Ui);

@@ -234,6 +234,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         {
             if (value is not null && SetProperty(ref _selectedTab, value))
             {
+                // What the tab reads of a look (T9-7): Brows lists only looks with a face diffuse, by their face maps.
+                Looks.Scope = value.LookScope;
+                LookMaps.ShownZones = value.LookScope?.Zones;
                 OnPropertyChanged(nameof(ShowsBodySet));
                 OnPropertyChanged(nameof(ShowsPickers));
                 value.Refresh();
