@@ -92,7 +92,7 @@ public class TextureStudioRealFileTests
     /// A face diffuse with dark brows painted into the brow search areas of the real figure (made at run
     /// time from the user's files, never stored), so the brow jobs find something to remove.
     /// </summary>
-    private static byte[] FaceWithBrows(string dazRoot, int size)
+    internal static byte[] FaceWithBrows(string dazRoot, int size)
     {
         var files = StudioDaz.G2f(DazLibraryScanner.Scan(dazRoot));
         var source = MaskSourceFiles.Open(files.Figure!, files.UvSet!);

@@ -60,6 +60,9 @@ internal sealed class MaskPlan(
 
     public string Folder => folder;
 
+    /// <summary>The layer of <paramref name="role"/> as the refresh took it, or null.</summary>
+    public LayerState? State(string role) => layers.FirstOrDefault(l => string.Equals(l.Role, role, StringComparison.OrdinalIgnoreCase));
+
     public static string LabelOf(string role) => role == MaskRoles.Region ? "donor area" : role;
 
     public MaskResult Run(int resolution, string figure, string uvSet, string tile, string cache, List<string> problems)

@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
+using VarManager.App.TextureSets;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Jobs;
 
@@ -134,6 +135,18 @@ public abstract partial class StudioTabViewModel : ObservableObject
     /// <summary>Whether the tab's job reads the body set's maps (Body swap).</summary>
     protected virtual bool UsesBodySet => false;
 
+    /// <summary>
+    /// What the tab reads of a look, for the look picker (T9-7): null lists every look with all its zones
+    /// (every tab but Brows); Brows lists only looks with a face diffuse, by their face maps.
+    /// </summary>
+    public virtual TextureSetScope? LookScope => null;
+
+    /// <summary>
+    /// True when the tab lays out its own run controls, result and preview (Brows, T9-7); the shared
+    /// body then shows only the sources, the job and the history.
+    /// </summary>
+    public virtual bool HasOwnResultLayout => false;
+
     /// <summary>The routes whose DAZ files the tab needs (the card adds the routes they build on): the G2F figure and UV set.</summary>
     protected virtual IReadOnlyList<string> DazRouteIds => [StudioDaz.G2fRouteId];
 
@@ -235,8 +248,11 @@ public abstract partial class StudioTabViewModel : ObservableObject
 
     public bool HasReviewSheet => _reviewSheetPath is not null;
 
-    /// <summary>The review sheet image, decoded on first read; null when there is none or it can't be read.</summary>
-    public ImageSource? ReviewSheet => _reviewSheet ??= LoadSheet(_reviewSheetPath);
+    /// <summary>
+    /// The review sheet image, decoded on first read; null when there is none or it can't be read, and on
+    /// a tab that lays out its own result (<see cref="HasOwnResultLayout"/>), whose hidden sheet is never decoded.
+    /// </summary>
+    public ImageSource? ReviewSheet => HasOwnResultLayout ? null : _reviewSheet ??= LoadSheet(_reviewSheetPath);
 
     /// <summary>A line after Save, or null.</summary>
     public string? Notice
@@ -568,7 +584,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
         return null;
     }
 
-    private static ImageSource? LoadSheet(string? path)
+    protected static ImageSource? LoadSheet(string? path)
     {
         if (path is null)
             return null;
