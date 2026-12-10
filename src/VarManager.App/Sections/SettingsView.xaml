@@ -146,6 +146,59 @@
                 </StackPanel>
             </Border>
 
+            <StackPanel Visibility="{Binding HasBackup, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,12">
+                <TextBlock Text="Backup" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8" TextWrapping="Wrap"
+                           Text="Backs up what can't be downloaded again: settings, your tags, favorites, ratings, collections and notes, pending changes, the action log, and Texture Studio jobs and history. Not packages, the index or thumbnails. For Google Drive, choose a folder that Google Drive for desktop syncs." />
+                <Border Padding="16,12" CornerRadius="6" DataContext="{Binding Backup}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="Backup folder" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Style="{StaticResource SecondaryText}" Margin="0,2,0,8" TextWrapping="Wrap"
+                                   Text="Backups are off until you choose a folder. Var Manager only deletes its own older backups here, never anything else." />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{Binding Folder, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Backup folder" />
+                            <Button Grid.Column="1" Margin="8,0,0,0" Content="Browse…" Padding="14,5" Command="{Binding BrowseCommand}"
+                                    AutomationProperties.Name="Browse for the backup folder" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBlock VerticalAlignment="Center" Text="Keep the last" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBox Margin="8,0" Width="64" Text="{Binding KeepCount, UpdateSourceTrigger=LostFocus}"
+                                     AutomationProperties.Name="Number of backups to keep" />
+                            <TextBlock VerticalAlignment="Center" Text="backups" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                        <CheckBox Margin="0,10,0,0" Content="Back up once a day" IsChecked="{Binding Daily}" />
+                        <CheckBox Content="Back up before each Apply" IsChecked="{Binding BeforeApply}" />
+                        <TextBlock Style="{StaticResource SecondaryText}" Margin="28,0,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Text="If the folder can't be reached, Apply still goes ahead and Pending shows a warning." />
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button Padding="12,5" Content="Back up now" Command="{Binding BackUpNowCommand}" Style="{DynamicResource AccentButtonStyle}" />
+                            <Button Margin="8,0,0,0" Padding="12,5" Content="Restore…" Command="{Binding RestoreCommand}"
+                                    ToolTip="Choose a backup to restore. Your current data is backed up first." />
+                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding LastBackupText}" Style="{StaticResource SecondaryText}" />
+                        </StackPanel>
+                        <TextBlock Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource CollapsedWhenEmpty}">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StatusIsError}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
             <TextBlock Text="App data" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,4"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Style="{StaticResource SecondaryText}"

@@ -117,6 +117,29 @@ public static class DataFile
             File.Move(tempPath, path);
     }
 
+    /// <summary>
+    /// Writes a file's bytes the way <see cref="Save{T}"/> does: to a temp file, then atomically replacing
+    /// the old one and keeping it as .bak. For restoring a backed-up data file exactly as it was (D18-4).
+    /// </summary>
+    public static void SaveBytes(string path, byte[] content)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        var tempPath = path + TempSuffix;
+        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.WriteThrough))
+        {
+            stream.Write(content);
+            stream.Flush(flushToDisk: true);
+        }
+
+        if (File.Exists(path))
+            File.Replace(tempPath, path, path + BackupSuffix, ignoreMetadataErrors: true);
+        else
+            File.Move(tempPath, path);
+    }
+
     private static bool TryRead<T>(
         string path,
         int currentVersion,

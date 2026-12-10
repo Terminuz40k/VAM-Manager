@@ -40,12 +40,19 @@ public partial class App : Application
     private ScanStatusViewModel? _scan;
     private VamIndicator? _vamIndicator;
     private StudioRunner? _studioRuns;
+    /// <summary>Set after a restore (D18-4): the restored settings.json must not be overwritten on exit.</summary>
+    private bool _skipSettingsSaveOnExit;
+    private System.Windows.Threading.DispatcherTimer? _dailyBackupTimer;
+
+    /// <summary>The argument a restarted app gets after a restore: wait for the old process to close first.</summary>
+    private const string AfterRestoreArgument = "--after-restore";
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
         var dataDirectory = AppDataLocation.DefaultDirectory;
+        WaitForRestartedProcess(e.Args);
         // A different version than last time: copy what can't be rebuilt before anything reads or saves it (R0-9).
         try
         {
@@ -64,11 +71,52 @@ public partial class App : Application
         // user.json: looks overrides, favorites, ratings, tags and collections. They apply at once, not through the queue.
         var user = new UserStore(dataDirectory);
         var userLoad = user.Load();
+        // D18-4: back up your own data to a folder you pick; off until one is chosen.
+        var backupService = new BackupService(dataDirectory, () => _settings!.Backup, AppVersion.Current);
+        SettingsSectionViewModel? settingsRef = null;
+        PendingSectionViewModel? pendingRef = null;
+        var backupCard = new BackupCardViewModel(
+            _settings.Backup,
+            () => settingsRef?.SaveSettings(),
+            PickFolder,
+            backupService,
+            backups =>
+            {
+                var dialog = new RestoreBackupWindow(new RestoreBackupViewModel(backups, RestoreBackupAsync)) { Owner = MainWindow };
+                dialog.ShowDialog();
+                return Task.CompletedTask;
+            });
+        async Task<string?> RestoreBackupAsync(BackupInfo backup, IReadOnlyCollection<string> files)
+        {
+            if (pendingRef?.IsRunning == true)
+                return "Changes are being applied. Restore once Apply has finished.";
+            if (_studioRuns?.IsBusy == true)
+                return "A Texture Studio job is running. Restore once it has finished, or cancel it.";
+            var when = backup.Created.ToLocalTime().ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+            if (!Confirm($"Restore {BackupCardViewModel.Files(files.Count)} from the backup of {when}?\n\n" +
+                    "Your current data is backed up to the backup folder first. Then Var Manager restarts with the restored data."))
+                return null;
+            RestoreResult result;
+            try
+            {
+                result = await backupService.RestoreAsync(backup.Path, files);
+            }
+            catch (BackupException ex)
+            {
+                return ex.Message;
+            }
+            MessageBox.Show($"Restored {BackupCardViewModel.Files(result.Restored.Count)}. Your data from before the restore is in {result.SafetyBackup.Path}.\n\nVar Manager restarts now.",
+                "Var Manager", MessageBoxButton.OK, MessageBoxImage.Information);
+            RestartAfterRestore();
+            return null;
+        }
         var settingsSection = new SettingsSectionViewModel(_settings, _settingsStore.Save, PickFolder, dataDirectory)
         {
             Tags = NameListViewModel.ForTags(user, Confirm),
             Collections = NameListViewModel.ForCollections(user, Confirm),
+            Backup = backupCard,
         };
+        settingsRef = settingsSection;
 
         // Until the folders are set up there is nothing to scan, so open on Settings.
         if (!settingsSection.CanScan)
@@ -790,7 +838,10 @@ public partial class App : Application
         {
             PluginRequests = pluginRequests,
             UndoApply = UndoApplyAsync,
+            // D18-4: a quick backup before each Apply; a missing folder or a slow one warns and Apply goes ahead.
+            BeforeApply = () => backupService.BackUpBeforeApplyAsync(TimeSpan.FromSeconds(5)),
         };
+        pendingRef = pendingSection;
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() => _ = pluginRequests.ReloadAsync());
 
         // Texture Studio (T9-1): pickers over the texture set index (T8-1), jobs into the staging folder.
@@ -842,6 +893,16 @@ public partial class App : Application
         // Scan on start (docs/UI.md): once the window is up, so it never blocks showing it.
         if (settingsSection.CanScan)
             Dispatcher.BeginInvoke(() => _ = _scan.RefreshAsync(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+        // D18-4: the daily backup, on start once the window is up, and checked every hour while the app runs.
+        Dispatcher.BeginInvoke(async () =>
+        {
+            await backupCard.RefreshAsync();
+            await backupCard.BackUpIfDailyDueAsync();
+        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        _dailyBackupTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        _dailyBackupTimer.Tick += (_, _) => _ = backupCard.BackUpIfDailyDueAsync();
+        _dailyBackupTimer.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -850,7 +911,8 @@ public partial class App : Application
         // T9-4: a Texture Studio job still running is cancelled and given a few seconds to remove what it wrote.
         _studioRuns?.CancelAndWait(TimeSpan.FromSeconds(5));
         _vamIndicator?.Dispose();
-        if (_settingsStore is not null && _settings is not null)
+        _dailyBackupTimer?.Stop();
+        if (_settingsStore is not null && _settings is not null && !_skipSettingsSaveOnExit)
         {
             try
             {
@@ -862,6 +924,43 @@ public partial class App : Application
             }
         }
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// After a restore (D18-4): start the app again, so every screen loads the restored files, and close
+    /// this one without saving its settings over the restored settings.json.
+    /// </summary>
+    private void RestartAfterRestore()
+    {
+        _skipSettingsSaveOnExit = true;
+        try
+        {
+            if (Environment.ProcessPath is { } exe)
+                Process.Start(new ProcessStartInfo(exe, $"{AfterRestoreArgument} {Environment.ProcessId}") { UseShellExecute = false })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            MessageBox.Show("Var Manager couldn't start again by itself. Start it again to use the restored data.",
+                "Var Manager", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        Shutdown();
+    }
+
+    /// <summary>Started by <see cref="RestartAfterRestore"/>: wait for the old window to close before reading the data.</summary>
+    private static void WaitForRestartedProcess(string[] args)
+    {
+        var at = Array.IndexOf(args, AfterRestoreArgument);
+        if (at < 0 || at + 1 >= args.Length || !int.TryParse(args[at + 1], out var pid))
+            return;
+        try
+        {
+            using var old = Process.GetProcessById(pid);
+            old.WaitForExit(TimeSpan.FromSeconds(15));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
+        }
     }
 
     /// <summary>The hash the index already has for an unchanged file; otherwise it is computed now.</summary>
