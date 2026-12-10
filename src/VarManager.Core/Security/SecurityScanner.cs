@@ -82,10 +82,7 @@ public static class SecurityScanner
         {
             var split = CSharpLines.Split(source);
             text = split.Text;
-            // U1-6: a plain namespace import ("using Microsoft.Win32;") does nothing by itself; IDEs add them
-            // unasked. Only code that uses the namespace counts, so these lines are blank in the code view.
-            // An alias ("using R = Microsoft.Win32.Registry;") or "using static" still counts.
-            code = split.Code.Select(l => NamespaceImport.IsMatch(l) ? new string(' ', l.Length) : l).ToList();
+            code = split.Code;
         }
         else
         {
@@ -96,6 +93,12 @@ public static class SecurityScanner
         // ("Process" on one, ".Start(" on the next) still matches; a match counts on the line it starts.
         var joinedText = string.Join('\n', text);
         var joinedCode = ReferenceEquals(text, code) ? joinedText : string.Join('\n', code);
+        // U1-6: for rules marked ignoreImports, the code view without lines that only import a namespace
+        // ("using Microsoft.Win32;" does nothing by itself; IDEs add them unasked). An alias
+        // ("using R = Microsoft.Win32.Registry;") or "using static" is kept.
+        var joinedCodeNoImports = extension == ".cs" && fileRules.Any(r => r.IgnoreImports)
+            ? string.Join('\n', code.Select(l => NamespaceImport.IsMatch(l) ? new string(' ', l.Length) : l))
+            : joinedCode;
         var lineStarts = LineStarts(joinedText);
         var budget = Stopwatch.StartNew();
         var found = new List<SecurityFlag>();
@@ -114,7 +117,7 @@ public static class SecurityScanner
             {
                 try
                 {
-                    var match = rule.Pattern.Match(rule.CodeOnly ? joinedCode : joinedText);
+                    var match = rule.Pattern.Match(!rule.CodeOnly ? joinedText : rule.IgnoreImports ? joinedCodeNoImports : joinedCode);
                     while (match.Success)
                     {
                         lines.Add(LineOf(lineStarts, match.Index));

@@ -1206,12 +1206,12 @@ Built (U1-5): Security screen (one package or every listed one) and the Library'
 User report (2026-12-10): a plugin package was flagged "possible malware: changes the Windows registry" because of an unused `using Microsoft.Win32;` at the top of its script (IDEs add these unasked); nothing in its code touches the registry.
 
 Acceptance criteria:
-- [x] A namespace import alone gives no flag (test)
-- [x] Code using an imported namespace, an alias or `using static` is still flagged (test)
+- [x] A registry or native-code import alone gives no flag (test)
+- [x] Code using an imported namespace, an alias or `using static` is still flagged, and rules that rely on the import (file access, network, reflection) still see it (test)
 - [x] The reported package scans clean (checked once against the user's file, not committed)
 - [ ] User checks in the app
 
-As built (U1-6): `SecurityScanner` blanks lines that only import a namespace (`using A.B;`, `global using A.B;`) in the code view, so rules with scope "code" don't see them; text-scope rules still do. An alias (`using R = Microsoft.Win32.Registry;`) and `using static` are not blanked. Rules version 3 → 4, so every package with plugin code is checked again at the next scan.
+As built (U1-6): a rule can set `"ignoreImports": true` in `SecurityRules.json`; `SecurityScanner` then matches it against the code view with lines that only import a namespace (`using A.B;`, `global using A.B;`) blanked. Only `registry` and `native-code` set it, because they catch every real use by other patterns; file access, network, reflection and the other rules still see imports (review finding). An alias (`using R = Microsoft.Win32.Registry;`) and `using static` are never blanked. Rules version 3 → 4, so every package with plugin code is checked again at the next scan.
 
 ### D16: Library sorting and notes
 
