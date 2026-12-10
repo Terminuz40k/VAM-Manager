@@ -11,6 +11,47 @@ public class MultiMapFillTests(ITestOutputHelper output)
 {
     private const int Size = 256;
 
+    // --- base exclusion (T7-4) -------------------------------------------------------------------
+
+    [Fact]
+    public void A_base_exclusion_keeps_a_bright_neighbour_out_of_the_replace_base()
+    {
+        // Flat grey skin with a hole and a bright disc touching it. Without the exclusion the
+        // membrane takes the disc as boundary and brightens the hole's side next to it; with the
+        // disc excluded the hole fills grey. The disc never donates (exclusion) either way.
+        const float grey = 0.5f;
+        var image = new PlanarImage(Size, Size, 3);
+        foreach (var plane in image.Planes)
+            Array.Fill(plane, grey);
+        var hole = HarmonicFillTests.Disk(Size, Size, 128, 128, 16);
+        var bright = HarmonicFillTests.Disk(Size, Size, 152, 128, 12);
+        for (var i = 0; i < bright.Length; i++)
+        {
+            if (bright[i] > 0.5f && hole[i] <= 0.5f)
+            {
+                foreach (var plane in image.Planes)
+                    plane[i] = 1f;
+            }
+        }
+        var constraints = new DonorConstraints { Exclusion = bright };
+        double Worst(MultiMapFillOptions options)
+        {
+            var result = MultiMapFill.Fill([new FillMap(FillMapKind.Diffuse, image)], hole, constraints, options);
+            var worst = 0.0;
+            for (var i = 0; i < hole.Length; i++)
+            {
+                if (hole[i] > 0.5f && bright[i] <= 0.5f)
+                    worst = Math.Max(worst, Math.Abs(result.Images[0][0][i] - grey));
+            }
+            return worst;
+        }
+        var without = Worst(Options());
+        var with = Worst(Options() with { BaseExclusion = bright });
+        output.WriteLine($"largest change from grey in the hole: {without:0.0000} without the base exclusion, {with:0.0000} with it");
+        Assert.True(without > 0.05, "the bright disc didn't tint the base; the test sets nothing up");
+        Assert.True(with < 0.01, $"the excluded disc still tints the base by {with:0.0000}");
+    }
+
     // --- texture rule 3: nothing outside the grown mask changes ----------------------------------
 
     [Fact]
