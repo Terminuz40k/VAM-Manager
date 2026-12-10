@@ -292,6 +292,27 @@ Before zipping, VaM warns, without blocking, when a dependency is `PC`, `PC EA` 
 3. **No `.depend.txt`** is written.
 4. **Text format.** Rewritten files use CRLF line endings and keep the source's modified date, like VaM. The diff test compares parsed content, not line endings.
 
+**As built (D17-3)**
+
+- **Where.** `Core/Builder/BuildRewriter.cs` is the rewrite as pure logic. It takes the included files, their text, the creator and package name, the two options, the installed packages and the project's fixes. It returns each rewritten `.json`, `.vap` and `.vaj` text, the dependencies and the issues. `Core/Builder/BuildChecker.cs` runs it on a project from disk. Nothing is written: D17-4 builds.
+- **Text.** The rewriter works line by line on the text, as VaM does, and only the first `"key" : "value"` with a listed extension on a line is rewritten. On a minified line, the later references stay as they are (tested). The output is the lines joined with CRLF, with a final CRLF. `BuildText.Decode` drops a BOM and `BuildText.Encode` writes UTF-8 without one. Keeping the modified date is D17-4's job. Values are the raw JSON text, so a backslash is seen as written (`\\`).
+- **Where Var Manager differs from VaM.**
+  - **`SELF:/`.** Var Manager removes `SELF:/` only from the value it checks. VaM removes it from the whole line, which would break a `SELF:/` value without a listed extension.
+  - **Version options.** Decision 2: Var Manager never writes `.minlatest` or `.minmin`. Under Minimum, a `.latest` reference to a package that isn't installed stays `.latest`.
+  - **Case and slashes.** Decision 1: a mismatch is a warning, `CaseMismatch`, for VaM-relative paths, relative paths and paths in an earlier version of the package being built alike. **Fix** stores the real path in the project's `referenceFixes`, and the rewrite uses that path instead, so an included file becomes `SELF:/`. A relative path whose case differs is fixed to the file's VaM-relative path. A stored fix shows in the check list as fixed, with **Undo fix**, which removes it and checks again. **Add it** is never offered for a file that is already in the package.
+  - **`../` paths.** A value starting with `../` is read relative to the file's folder, like `./`, and resolved from there. It stays as written, even when the file it names is included. The only exception is a path that climbs above the VaM folder: the `..` is dropped, so the path stays inside it, as `ProjectFiles.Normalize` does.
+  - **Drive paths with backslashes.** VaM's test for "outside the install directory" looks for `:/`. Var Manager also reports a value starting with a drive letter, a colon and a backslash (`C:\\Users\\…` in the JSON text) as `BROKEN: References file outside of install directory`. VaM would read it as a relative path and report it as a missing file. Either way the reference is broken; this message says why.
+- **Installed packages.** The catalogue is the readable packages in AddonPackages, from the index. A package has scripts when its security scan found code under `Custom/Scripts/`. A record from before that scan counts as having none.
+- **Dependencies.** Each dependency has a status:
+  - `Installed`: the reference resolves;
+  - `OtherVersion`: an exact or `.minN` version isn't installed, but another version is;
+  - `Missing`: no version is installed.
+
+  The licence is that of the version the reference resolves to, else of the newest installed version, else `MISSING`. A missing package is also a `BROKEN: Missing package that is referenced` issue, for meta.json. The check list shows that package under Dependencies, not again as an issue.
+- **Issues.** VaM's issue texts are used word for word. Each issue lists every included file that uses the reference. An issue offers **Add it** when the file exists under Custom or Saves. Add it adds the file with its companions: the `.jpg` of a `.json`, `.vap` or `.vam`, the `.vaj` and `.vab` of a `.vam`, and the `.vmb` of a `.vmi`.
+- **Project fields** (additive; schema 1 is unchanged): `standardReferenceOption` (default `Latest`), `scriptReferenceOption` (default `Exact`) and `referenceFixes`. An older project reads with VaM's defaults.
+- **Diff test** (`BuilderSampleDiffTests`). The test strips `SELF:/` from each sample's JSON before the rewrite, so the rewriter has to put every one back. It then compares each string value of the parsed JSON, the top-level dependency keys and the `referenceIssues` texts with the sample's own. All six samples match: 50 JSON files and 195 references in all, 4 dependency keys, and no issues, as VaM recorded. The samples show local references becoming `SELF:/` and the rewrite being idempotent. They don't exercise the version options: every package reference in them is already in its final form, and `.latest` and exact references come out unchanged. The Latest, Minimum and Exact transforms are covered by the version-grid unit tests (`BuildRewriterTests`) instead. A synthetic package checks that the comparison runs, and a second one checks that it catches a wrong reference. Both run without the samples.
+
 **Evidence.**
 - **Seen in the samples and prep folders:**
   - local texture, morph, image and sub-scene paths becoming `SELF:/`;
