@@ -47,6 +47,9 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     private readonly Func<IReadOnlyList<IndexRecord>, bool, Task<string>>? _stagePreload;
     private readonly Func<IReadOnlySet<string>> _queuedPaths;
     private IReadOnlyList<MorphPackageRowViewModel> _selectedPackages = [];
+    // Packages that had a queued change since the report was made: once it leaves the queue (applied or
+    // removed) the row's state may be out of date until the next check.
+    private readonly HashSet<string> _touched = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="run">Builds the report off the UI thread, reporting progress; cancellable.</param>
     /// <param name="openInLibrary">Shows a package in the Library; the section switches there first.</param>
@@ -112,7 +115,10 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     {
         var queued = _queuedPaths();
         foreach (var row in _packageRows)
+        {
             row.IsQueued = IsQueued(queued, row.Record);
+            row.ChangedSinceCheck = ChangedSinceCheck(queued, row.Record);
+        }
         RaiseSelectedTexts();
     }
 
@@ -126,6 +132,18 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     private static bool IsQueued(IReadOnlySet<string> queued, IndexRecord record) =>
         queued.Count > 0 && queued.Contains(Path.GetFullPath(record.Path));
 
+    /// <summary>Not queued now, but queued at some point since the report was made: it may have been applied.</summary>
+    private bool ChangedSinceCheck(IReadOnlySet<string> queued, IndexRecord record)
+    {
+        var path = Path.GetFullPath(record.Path);
+        if (queued.Contains(path))
+        {
+            _touched.Add(path);
+            return false;
+        }
+        return _touched.Contains(path);
+    }
+
     private async Task StagePreloadAsync(IReadOnlyList<MorphPackageRowViewModel> rows, bool turnOn)
     {
         if (_stagePreload is null || rows.Count == 0 || _isStaging)
@@ -135,6 +153,11 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
         try
         {
             Notice = await _stagePreload(rows.Select(r => r.Record).ToList(), turnOn);
+        }
+        catch (Exception ex)
+        {
+            // Started from a button without waiting: nothing else would see the failure.
+            ShowNotice($"Preload morphs couldn't be staged: {ex.Message}", isError: true);
         }
         finally
         {
@@ -396,6 +419,8 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     {
         var selected = _selected;
         _report = report;
+        // A new report reads the packages as they are now.
+        _touched.Clear();
         OnPropertyChanged(nameof(Report));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(SendAllText));
@@ -446,7 +471,8 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     private MorphPackageRowViewModel.Toggle? PreloadToggle(IReadOnlySet<string> queued, MorphPackage package) =>
         _stagePreload is null
             ? null
-            : new MorphPackageRowViewModel.Toggle(IsQueued(queued, package.Package), (row, turnOn) => _ = StagePreloadAsync([row], turnOn), () => CanStagePreload);
+            : new MorphPackageRowViewModel.Toggle(IsQueued(queued, package.Package), (row, turnOn) => _ = StagePreloadAsync([row], turnOn), () => CanStagePreload,
+                ChangedSinceCheck(queued, package.Package));
 
     private void Open(IndexRecord record)
     {
@@ -528,9 +554,10 @@ public sealed class MorphContentRowViewModel
 public sealed class MorphPackageRowViewModel : ObservableObject
 {
     /// <summary>The Turn off/on preload button (D18-3): whether the package has a queued change, what staging does, and whether it can now.</summary>
-    public sealed record Toggle(bool IsQueued, Action<MorphPackageRowViewModel, bool> Stage, Func<bool> CanStage);
+    public sealed record Toggle(bool IsQueued, Action<MorphPackageRowViewModel, bool> Stage, Func<bool> CanStage, bool ChangedSinceCheck = false);
 
     private bool _isQueued;
+    private bool _changedSinceCheck;
 
     public MorphPackageRowViewModel(int rank, MorphPackage package, Toggle? toggle = null)
     {
@@ -538,7 +565,8 @@ public sealed class MorphPackageRowViewModel : ObservableObject
         Package = package;
         HasToggle = toggle is not null;
         _isQueued = toggle?.IsQueued ?? false;
-        ToggleCommand = new RelayCommand(() => toggle?.Stage(this, !Preload), () => toggle is not null && !_isQueued && toggle.CanStage());
+        _changedSinceCheck = toggle?.ChangedSinceCheck ?? false;
+        ToggleCommand = new RelayCommand(() => toggle?.Stage(this, !Preload), () => toggle is not null && !_isQueued && !_changedSinceCheck && toggle.CanStage());
     }
 
     /// <summary>The Turn off/on preload button is shown (D18-3).</summary>
@@ -559,11 +587,32 @@ public sealed class MorphPackageRowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Its queued change left the Pending queue (applied, most likely) after the check: the state shown may be out
+    /// of date, so the button waits for the next check (after the Refresh, or Check again).
+    /// </summary>
+    public bool ChangedSinceCheck
+    {
+        get => _changedSinceCheck;
+        set
+        {
+            if (SetProperty(ref _changedSinceCheck, value))
+            {
+                OnPropertyChanged(nameof(ToggleToolTip));
+                OnPropertyChanged(nameof(CanTurnOff));
+                OnPropertyChanged(nameof(CanTurnOn));
+                OnPropertyChanged(nameof(PreloadText));
+            }
+        }
+    }
+
     /// <summary>"Turn off preload" for a package that preloads its morphs, else "Turn on preload".</summary>
     public string ToggleText => Preload ? "Turn off preload" : "Turn on preload";
 
     public string ToggleToolTip => _isQueued
         ? "This package has a change in the Pending queue. Apply or remove it there first."
+        : _changedSinceCheck
+        ? "This package's change left the Pending queue since the check, so the state shown may be out of date. It is checked again after the Refresh; or press Check again."
         : Preload
             ? "Set preload morphs to off in this package's meta.json, so VaM stops loading all its morphs at startup. The archive keeps the original. Nothing changes until you apply it on the Pending screen."
             : "Set preload morphs to on in this package's meta.json, so VaM loads all its morphs at every startup. The archive keeps the original. Nothing changes until you apply it on the Pending screen.";
@@ -571,9 +620,9 @@ public sealed class MorphPackageRowViewModel : ObservableObject
     /// <summary>Turns preload morphs off (it is on) or on (it is off or not set).</summary>
     public ICommand ToggleCommand { get; }
 
-    public bool CanTurnOff => HasToggle && Preload && !_isQueued;
+    public bool CanTurnOff => HasToggle && Preload && !_isQueued && !_changedSinceCheck;
 
-    public bool CanTurnOn => HasToggle && !Preload && !_isQueued;
+    public bool CanTurnOn => HasToggle && !Preload && !_isQueued && !_changedSinceCheck;
 
     public int Rank { get; }
 
@@ -583,8 +632,8 @@ public sealed class MorphPackageRowViewModel : ObservableObject
 
     public string Name => DuplicateMorphsSectionViewModel.PackageName(Record);
 
-    /// <summary>"On", "Off" or "Not set".</summary>
-    public string PreloadText => Package.Info.PreloadMorphs switch
+    /// <summary>"On", "Off" or "Not set"; "Checking…" once its change left the Pending queue since the check (D18-3).</summary>
+    public string PreloadText => _changedSinceCheck ? "Checking…" : Package.Info.PreloadMorphs switch
     {
         true => "On",
         false => "Off",

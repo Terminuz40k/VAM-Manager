@@ -51,7 +51,7 @@ public static class StripLog
             || status.State is not (ArchiveState.Differs or ArchiveState.Unverified)
             || user.ActiveStrip(record.FullName) is not { } strip)
             return status;
-        return new ArchiveStatus(ArchiveState.Stripped, index.ByPath(strip.ArchiveCopy));
+        return new ArchiveStatus(ArchiveState.Stripped, index.ByPath(strip.ArchiveCopy), Morphs.PreloadPlanner.IsPreloadOnly(strip));
     }
 
     /// <summary>
@@ -160,9 +160,11 @@ public static class StripLog
     /// </summary>
     public static RedoOffer? RedoFor(IndexRecord record, UserStore user)
     {
-        if (record.Location != PackageLocation.AddonPackages || record.Unreadable || record.Version is not { } version || user.ActiveStrip(record.FullName) is not null)
+        if (record.Location != PackageLocation.AddonPackages || record.Unreadable || record.Version is not { } version || user.ActiveStrip(record.FullName) is { } active && !Morphs.PreloadPlanner.IsPreloadOnly(active))
             return null;
+        // A preload change only (D18-3) has nothing to redo, and mustn't hide an earlier real strip.
         var earlier = user.Strips(record.PackageId)
+            .Where(s => !Morphs.PreloadPlanner.IsPreloadOnly(s))
             .Where(s => (s.IsActive && VersionOf(s.FullName) < version) || (s.EndedByDisable && VersionOf(s.FullName) == version))
             .OrderBy(s => VersionOf(s.FullName))
             .ThenBy(s => s.StrippedAt)

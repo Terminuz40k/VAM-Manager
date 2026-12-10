@@ -46,9 +46,14 @@ public sealed class PreloadPlanner
     public const string Off = "false";
 
     private readonly ArchivePlanner _archive;
+    private readonly Func<string, string> _hash;
 
     /// <param name="hash">SHA-256 of a file; the app passes one backed by the index's hashes.</param>
-    public PreloadPlanner(Func<string, string>? hash = null) => _archive = new ArchivePlanner(hash);
+    public PreloadPlanner(Func<string, string>? hash = null)
+    {
+        _hash = hash ?? Files.FileHash.Sha256;
+        _archive = new ArchivePlanner(_hash);
+    }
 
     /// <param name="turnOn">True turns preload morphs on ("true"); false turns them off ("false").</param>
     /// <param name="changed">The strip log's record for this version (an earlier strip, code strip or preload change), or null.</param>
@@ -74,8 +79,9 @@ public sealed class PreloadPlanner
         {
             return Problem(package, turnOn, $"The package couldn't be read: {ex.Message}");
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
+            // ArgumentException: a key twice in one object, which JsonNode refuses.
             return Problem(package, turnOn, $"Its meta.json can't be changed: {ex.Message}");
         }
         if (current == turnOn)
@@ -85,7 +91,10 @@ public sealed class PreloadPlanner
         {
             // Var Manager changed this version before: the archive original stays the original, and the
             // changed file is never archived itself.
-            if (IsPreloadOnly(changed) && OriginalHas(changed.ArchiveCopy, turnOn) && SameExceptMeta(package.Path, changed.ArchiveCopy))
+            // Putting the original back is only right while the file is still exactly the change that was logged;
+            // otherwise the repack below checks that at Apply (DerivedFromArchived) and refuses a file changed since.
+            if (IsPreloadOnly(changed) && IsLoggedChange(package.Path, changedSha)
+                && OriginalHas(changed.ArchiveCopy, turnOn) && SameExceptMeta(package.Path, changed.ArchiveCopy))
                 return new PreloadPlan(package, turnOn, null, changed.ArchiveCopy, false, true, null);
             var derived = new RepackSpec { PreloadMorphs = value, ChangedFrom = new RepackDerivation(changed.OriginalSha256, changedSha) };
             return new PreloadPlan(package, turnOn, derived, changed.ArchiveCopy, false, false, null);
@@ -95,6 +104,18 @@ public sealed class PreloadPlanner
         if (problem is not null)
             return Problem(package, turnOn, problem);
         return new PreloadPlan(package, turnOn, new RepackSpec { PreloadMorphs = value }, archiveCopy, needsCopy, false, null);
+    }
+
+    private bool IsLoggedChange(string path, string sha256)
+    {
+        try
+        {
+            return string.Equals(_hash(path), sha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>A strip log record of a preload change and nothing else.</summary>

@@ -142,13 +142,13 @@
                           AutomationProperties.Name="Packages by morphs loaded at startup">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="50" MinWidth="40" ElementStyle="{StaticResource GridCellText}" />
-                        <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="200" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
+                        <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="190" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
                         <!-- The state, with Turn off / Turn on preload next to it (D18-3). -->
-                        <DataGridTemplateColumn Header="Preload morphs" SortMemberPath="PreloadText" Width="220" MinWidth="125">
+                        <DataGridTemplateColumn Header="Preload morphs" SortMemberPath="PreloadText" Width="230" MinWidth="125">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate DataType="sections:MorphPackageRowViewModel">
                                     <DockPanel VerticalAlignment="Center">
-                                        <TextBlock DockPanel.Dock="Left" Width="60" Text="{Binding PreloadText}" Style="{StaticResource GridCellText}" />
+                                        <TextBlock DockPanel.Dock="Left" Width="70" Text="{Binding PreloadText}" Style="{StaticResource GridCellText}" />
                                         <Button Margin="4,2" Padding="10,2" HorizontalAlignment="Left" VerticalAlignment="Center"
                                                 Content="{Binding ToggleText}" Command="{Binding ToggleCommand}"
                                                 ToolTip="{Binding ToggleToolTip}" ToolTipService.ShowOnDisabled="True"

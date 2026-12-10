@@ -157,9 +157,7 @@ public static class ReferenceRewriter
         IReadOnlyCollection<string>? strip = null,
         List<string>? stripped = null)
     {
-        var node = JsonNode.Parse(json.TrimStart('﻿'), new JsonNodeOptions { PropertyNameCaseInsensitive = true },
-            new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
-            ?? throw new JsonException("meta.json doesn't contain a JSON object.");
+        var node = ParseMeta(json);
 
         if (node["dependencies"] is not JsonObject deps)
             node["dependencies"] = deps = [];
@@ -185,7 +183,7 @@ public static class ReferenceRewriter
                     content.RemoveAt(i);
             }
         }
-        return node.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        return Serialize(node);
     }
 
     /// <summary>

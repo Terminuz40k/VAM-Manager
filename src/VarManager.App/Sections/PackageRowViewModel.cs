@@ -242,8 +242,11 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public ArchiveState ArchiveState => Archive.State;
 
-    /// <summary>"Not archived", "Archived", "Differs", "Not checked", "Stripped" or "Archive only".</summary>
-    public string ArchiveText => ArchiveName(Archive.State);
+    /// <summary>"Not archived", "Archived", "Differs", "Not checked", "Stripped", "Changed" (preload morphs only, D18-3) or "Archive only".</summary>
+    public string ArchiveText => Archive is { State: ArchiveState.Stripped, ChangedOnly: true } ? ChangedName : ArchiveName(Archive.State);
+
+    /// <summary>The archive column for a package Var Manager only changed the preload morphs flag of (D18-3).</summary>
+    public const string ChangedName = "Changed";
 
     /// <summary>Sort key: the ones that need attention first (differs, not archived), archive-only last.</summary>
     public int ArchiveRank => Archive.State switch

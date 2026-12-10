@@ -203,6 +203,76 @@ public sealed class PreloadPlannerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_original_is_only_put_back_while_the_file_is_still_the_logged_change()
+    {
+        var package = Faces(preload: true);
+        Apply(await Plan(package, turnOn: false));
+        var index = await Index();
+        var record = index.ByPath(package)!;
+        // The file's SHA-256 isn't the one the strip log has: not Var Manager's logged change any more.
+        var planner = new PreloadPlanner(path => string.Equals(path, package, StringComparison.OrdinalIgnoreCase) ? "0000" : FileHash.Sha256(path));
+
+        var plan = planner.Plan(record, index, _archive, turnOn: true, _user.ActiveStrip(record.FullName));
+
+        Assert.False(plan.RestoresOriginal);
+        Assert.NotNull(plan.Spec!.ChangedFrom);
+        Assert.Equal(_user.ActiveStrip("Lark.Faces.1")!.StrippedSha256, plan.Spec.ChangedFrom!.ChangedSha256);
+    }
+
+    [Fact]
+    public async Task A_meta_json_with_a_key_twice_is_refused_with_a_reason()
+    {
+        var package = new VarBuilder("Lark", "Faces", 1)
+            .WithRawMeta("{ \"creatorName\" : \"Lark\", \"packageName\" : \"Faces\", \"customOptions\" : { \"preloadMorphs\" : \"true\" }, \"packageName\" : \"Faces\" }")
+            .AddFile("Custom/Atom/Person/Morphs/female/Lark/Brow.vmi", "{}")
+            .Build(_addon);
+
+        var plan = await Plan(package, turnOn: false);
+
+        Assert.False(plan.CanStage);
+        Assert.StartsWith("Its meta.json can't be changed", plan.Problem);
+    }
+
+    [Fact]
+    public async Task A_preload_change_does_not_hide_the_redo_of_an_earlier_strip()
+    {
+        var v3 = new VarBuilder("Lark", "Faces", 3).DependsOn("Missing.Skin.1").WithPreloadMorphs(true).Build(_addon);
+        _user.RecordStrip(new StripRecord
+        {
+            FullName = "Lark.Faces.1",
+            StrippedAt = DateTimeOffset.Now.AddDays(-2),
+            Dependencies = [new StrippedDependency { Name = "Missing.Skin.1" }],
+            OriginalSha256 = "aa",
+            StrippedSha256 = "bb",
+        });
+        _user.RecordStrip(new StripRecord { FullName = "Lark.Faces.2", StrippedAt = DateTimeOffset.Now.AddDays(-1), PreloadMorphs = "false", OriginalSha256 = "cc", StrippedSha256 = "dd" });
+        var record = (await Index()).ByPath(v3)!;
+
+        var offer = StripLog.RedoFor(record, _user);
+        Assert.NotNull(offer);
+        Assert.Equal("Lark.Faces.1", offer.From.FullName);
+
+        // A preload change on this very version doesn't hide it either.
+        _user.RecordStrip(new StripRecord { FullName = "Lark.Faces.3", PreloadMorphs = "false", OriginalSha256 = "ee", StrippedSha256 = "ff" });
+        Assert.NotNull(StripLog.RedoFor(record, _user));
+    }
+
+    [Fact]
+    public async Task A_preload_change_only_shows_as_changed_in_the_archive_status()
+    {
+        var package = Faces(preload: true);
+        Apply(await Plan(package, turnOn: false));
+        var index = await Index();
+
+        var status = StripLog.Status(index.ByPath(package)!, index, _user);
+
+        Assert.Equal(ArchiveState.Stripped, status.State);
+        Assert.True(status.ChangedOnly);
+        _user.RecordStrip(new StripRecord { FullName = "Lark.Faces.1", Dependencies = [new StrippedDependency { Name = "Missing.Skin.1" }], StrippedSha256 = FileHash.Sha256(package) });
+        Assert.False(StripLog.Status(index.ByPath(package)!, index, _user).ChangedOnly);
+    }
+
+    [Fact]
     public async Task Undo_of_the_Apply_restores_the_original_bytes()
     {
         var package = Faces(preload: true);

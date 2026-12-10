@@ -103,11 +103,15 @@ public sealed class DuplicateMorphsPreloadTests : IDisposable
         Assert.False(necks.ToggleCommand.CanExecute(null));
         Assert.False(necks.CanTurnOn);
 
+        // The entry left the queue (applied or removed): the row waits for the next check to show its state.
         _queued.Clear();
         vm.RefreshQueued();
 
         Assert.False(necks.IsQueued);
-        Assert.True(necks.ToggleCommand.CanExecute(null));
+        Assert.True(necks.ChangedSinceCheck);
+        Assert.False(necks.ToggleCommand.CanExecute(null));
+        await vm.LoadAsync();
+        Assert.True(Row(vm, "Moss.Necks.1").ToggleCommand.CanExecute(null));
     }
 
     [Fact]
@@ -131,6 +135,54 @@ public sealed class DuplicateMorphsPreloadTests : IDisposable
         Assert.Equal("Turn on preload for 0 selected", vm.TurnOnSelectedText);
         Assert.False(vm.TurnOnSelectedCommand.CanExecute(null));
         Assert.True(vm.TurnOffSelectedCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_row_whose_change_left_the_queue_waits_for_the_next_check()
+    {
+        var vm = await Screen();
+        var faces = Row(vm, "Lark.Faces.1");
+        faces.ToggleCommand.Execute(null);
+        for (var i = 0; i < 100 && !faces.IsQueued; i++)
+            await Task.Delay(10);
+
+        // Applied: the entry leaves the queue before the Refresh has re-read the package.
+        _queued.Clear();
+        vm.RefreshQueued();
+
+        Assert.True(faces.ChangedSinceCheck);
+        Assert.Equal("Checking…", faces.PreloadText);
+        Assert.False(faces.ToggleCommand.CanExecute(null));
+        Assert.False(faces.CanTurnOff);
+        Assert.Contains("out of date", faces.ToggleToolTip);
+
+        // The next check reads it again.
+        await vm.LoadAsync();
+        Assert.False(Row(vm, "Lark.Faces.1").ChangedSinceCheck);
+        Assert.True(Row(vm, "Lark.Faces.1").ToggleCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_staging_failure_is_shown_as_an_error_notice()
+    {
+        Morph(new VarBuilder("Lark", "Faces", 1).WithPreloadMorphs(true), "Brow").Build(_addon);
+        var service = new LibraryService(new IndexStore(_data));
+        await service.RefreshAsync(new ScanLocations(_addon, null, null));
+        var index = service.Current;
+        var finder = new DuplicateMorphFinder(new MorphScanner(), new AssetHashCache(_data));
+        var vm = new DuplicateMorphsSectionViewModel(
+            (progress, cancel) => Task.Run(() => finder.Find(index, _ => false, progress, cancel), cancel),
+            _ => { },
+            stagePreload: (_, _) => Task.FromException<string>(new IOException("disk gone")));
+        await vm.LoadAsync();
+
+        vm.PackageRows[0].ToggleCommand.Execute(null);
+        for (var i = 0; i < 100 && vm.Notice is null; i++)
+            await Task.Delay(10);
+
+        Assert.Equal("Preload morphs couldn't be staged: disk gone", vm.Notice);
+        Assert.True(vm.NoticeIsError);
+        Assert.True(vm.PackageRows[0].ToggleCommand.CanExecute(null));
     }
 
     [Fact]
