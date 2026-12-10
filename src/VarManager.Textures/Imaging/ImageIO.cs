@@ -162,6 +162,9 @@ public static class ImageIO
         return stream.ToArray();
     }
 
+    /// <summary>A frozen 8-bit WPF bitmap of a 1-, 3- or 4-plane image (the previews, T9-3).</summary>
+    public static BitmapSource ToBitmap(PlanarImage image) => ToBitmap(image, 8);
+
     internal static BitmapSource ToBitmap(PlanarImage image, int bitDepth)
     {
         if (bitDepth is not (8 or 16))

@@ -261,6 +261,52 @@
             </Border>
         </DataTemplate>
 
+        <!-- The preview panel (T9-3): before and after with a split, relit with a light dragged on the preview,
+             and the seam strip on Body swap. Renders the part on screen, off the UI thread; the newest render wins. -->
+        <DataTemplate DataType="{x:Type studio:StudioPreviewViewModel}">
+            <StackPanel>
+                <DockPanel Margin="0,4,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsSeamStrip, Converter={StaticResource InverseBoolToVisibility}}">
+                        <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" Text="{Binding ZoomText}" Style="{StaticResource SecondaryText}" />
+                        <Button Padding="10,4" Content="Whole tile" Command="{Binding ResetViewCommand}"
+                                ToolTip="Shows the whole tile again (or double-click the preview)." />
+                    </StackPanel>
+                    <TextBlock Text="Preview" Style="{StaticResource StudioHeading}" VerticalAlignment="Center" />
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
+                              AutomationProperties.Name="Preview mode" />
+                <ItemsControl ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
+                              AutomationProperties.Name="Preview tile"
+                              Visibility="{Binding IsSeamStrip, Converter={StaticResource InverseBoolToVisibility}}" />
+                <StackPanel Visibility="{Binding IsCompare, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl ItemsSource="{Binding Maps}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
+                                  AutomationProperties.Name="Preview map" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" Visibility="{Binding IsRelit, Converter={StaticResource BoolToVisibility}}">
+                    <CheckBox Content="Diffuse as colour" IsChecked="{Binding UseAlbedo}" AutomationProperties.Name="Diffuse as colour"
+                              ToolTip="Light the skin's own colour; off lights a plain grey surface, which shows the relief alone." />
+                    <TextBlock Margin="16,0,0,0" VerticalAlignment="Center" Text="{Binding LightText}" Style="{StaticResource SecondaryText}" />
+                </StackPanel>
+                <Border CornerRadius="6" BorderThickness="1" ClipToBounds="True"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <Grid Height="560">
+                        <studio:PreviewView AutomationProperties.Name="Preview" AutomationProperties.AutomationId="Preview"
+                                            ToolTip="Before / after: drag to move the split. Relit: drag to move the light; the split moves by its handle at the bottom. Wheel zooms, right-drag pans, double-click shows the whole tile. Seam strip: wheel or drag scrolls." />
+                        <TextBlock Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                                   Text="{Binding Message}" Foreground="White" IsHitTestVisible="False"
+                                   Visibility="{Binding HasMessage, Converter={StaticResource BoolToVisibility}}" />
+                    </Grid>
+                </Border>
+                <DockPanel Margin="0,6,0,0" Visibility="{Binding IsSeamStrip, Converter={StaticResource InverseBoolToVisibility}}">
+                    <TextBlock DockPanel.Dock="Left" Width="60" VerticalAlignment="Center" Text="Split" />
+                    <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.25" Width="300" HorizontalAlignment="Left" Value="{Binding Split}"
+                            AutomationProperties.Name="Before and after split"
+                            ToolTip="Where before (left) ends and after (right) starts." />
+                </DockPanel>
+                <TextBlock Margin="0,4,0,0" Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+            </StackPanel>
+        </DataTemplate>
+
         <!-- What every tab shows below its options: the source assignment, the job and the review sheet. -->
         <DataTemplate x:Key="TabBodyTemplate" DataType="{x:Type studio:StudioTabViewModel}">
             <StackPanel>
@@ -357,6 +403,8 @@
                         </Grid>
                     </Border>
                 </StackPanel>
+
+                <ContentControl Margin="0,16,0,0" Content="{Binding Preview}" Focusable="False" />
 
                 <!-- History (T9-4): this tab's runs for the look (Convert: the skin folder), newest first. -->
                 <StackPanel Margin="0,16,0,0">

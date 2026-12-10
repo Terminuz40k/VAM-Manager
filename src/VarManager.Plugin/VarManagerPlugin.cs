@@ -142,6 +142,8 @@ namespace VarManager.Plugin
             CreateScrollablePopup(_sceneChooser);
             CreateButton("Open scene").button.onClick.AddListener(OpenScene);
             CreateButton("Read physics defaults from a Person").button.onClick.AddListener(() => ReadPhysicsDefaults(true));
+            // Optional (T2-5): only for checking a VaM UV set against its .dsf with vmtex mesh compare.
+            CreateButton("Dump Person mesh (UV check, optional)").button.onClick.AddListener(() => VarManagerMeshDump.Dump(TargetPerson()));
 
             // Preset generation (P4-2): from a Person atom in one of the look's scenes.
             _personChooser = new JSONStorableStringChooser("Make a preset from", new List<string>(), "", "Make a preset from");

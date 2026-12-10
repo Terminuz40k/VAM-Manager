@@ -132,8 +132,10 @@ Deferred to O7 (T11-8): `genital_mucosa` and the genitals-tile part of `pubic_se
 Plugin action that dumps the live Person's vertices and UVs to the shared folder, and a desktop check that compares it with the .dsf UV set. Only needed if a UV set exists in VaM but not as a .dsf. Low priority.
 
 Acceptance criteria:
-- Comparison reports max UV and position difference
-- Can be skipped without blocking anything
+- [x] Comparison reports max UV and position difference
+- [x] Can be skipped without blocking anything
+
+As built: the plugin's **Dump Person mesh (UV check, optional)** button writes the selected Person's figure mesh (base vertex positions unmorphed, UVs with VaM's seam-split UV vertices, schemaVersion 1) to `Saves/PluginData/VarManager/meshdump-<uvset>.json` (docs/bridge.md; writer in `Shared/MeshDump.cs`). `vmtex mesh compare <dump> --figure <.dsf> --uv <UV set .dsf>` runs a `mesh-compare` job: it finds the unit and axis conversion (and a flipped v) that fits, and reports the max and mean position difference in cm and the max UV difference both ways (VaM to .dsf, and .dsf to VaM, which catches a missing seam), with a MATCH or DIFFERENT line (exit code 3) against limits of 0.01 cm and 0.0001 UV. Nothing reads the dump or the report, so skipping it blocks nothing. **Verify in VaM:** the dump itself (that VaM's figure mesh keeps the .dsf vertex order) is still to be run in VaM by the user.
 
 ## T11 Legacy skin converter
 
@@ -554,7 +556,9 @@ Review fixes (same PR):
 Relit preview with draggable light, before/after slider, seam strip view.
 
 Acceptance criteria:
-- Preview updates within 1 s for a crop after a parameter change
+- [x] Preview updates within 1 s for a crop after a parameter change (a light, region or mode change on a 4096 tile with its maps decoded: 31–50 ms for a 1024 crop at 1:1 and for the whole tile shrunk to 1024, `PreviewCropTimingTests`; asserted with `VM_PERF=1`)
+
+As built: every tab has a **Preview** panel under its review sheet (`StudioPreviewViewModel`, drawn by `PreviewView`). Modes: **Before / after** (one map of the chosen tile, with a split the user drags on the preview or sets with the Split slider; a normal map is shown lit grey), **Relit** (the normal map lit with Lambert plus Blinn-Phong, `Relight`'s own shading, from a light the user drags on the preview: direction round the middle, lower towards the edge, 10° to 90°; a drag, never a click, moves it, so a double-click doesn't; optionally over the diffuse; before and after split too, the split moved by its handle at the bottom or the slider; when a run changed only the diffuse, after is the same normal map lit over the new diffuse, and the status says so) and, on Body swap, **Seam strip** (the `neck-seam_strip` sheet the last run wrote, SPEC 7.4, filling the panel's width and scrolled with the wheel or a drag). The wheel zooms about the pointer (up to 64×, texels shown as squares past 1:1), right-drag pans, double-click or Whole tile shows the whole tile. Before is the job's input map (look or body set, the edited one first); after is the map the last run of exactly this job wrote for it, found by the handlers' naming (`<input>_tone_…`, `…_neckseam_…`, `_clean`, `_brows` over `_nobrow`; the longest chain wins), so the preview never runs a job. Convert shows the tiles it wrote, after only (no before in the same UV space). Fast path (`src/VarManager.Textures/Review/PreviewCrop.cs`): only the part on screen is sampled, at the size on screen (1:1, or shrunk by a whole factor, box filter, at most 1024 px), and lit with `Relight.Render`; at 1:1 a relit crop is exactly the crop of the relit tile (test). Decoded maps are kept in one `PreviewImageCache` for all tabs (normal maps as slopes only, no alpha planes; least recently used dropped past 768 MB, but never the maps a render holds or the last render used, so a render needing more than the budget doesn't decode again on each light drag; a map is decoded once even when two renders ask at once; a file changed on disk, by size or time, is read again; emptied on another look and on leaving the screen). Renders run on the thread pool; a newer one cancels the older, whose frame is never shown. Plain files are read into memory sharing delete, so a preview never holds a file open. Tests: `PreviewCropTests` (crop and relit math, cache), `StudioPreviewTests` (modes, stale renders, slider, light, zoom, before and after files, the renderer on PNGs, a Cleanup run showing before then after). Review: `out/review/T9-3/` (`StudioPreviewReview`, `VM_REVIEW=1`: the panel rendered offscreen in every mode on procedural maps, and a relit brow crop of a sample face with a pseudo normal map).
 
 ### T9-4 Generate and history
 

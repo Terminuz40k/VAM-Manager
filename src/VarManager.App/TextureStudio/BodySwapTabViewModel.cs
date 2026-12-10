@@ -193,7 +193,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
 
     public override string ReviewSheetText => SeamOn
         ? "A run writes the seam strip sheet (neck-seam_strip): the neck band before and after, side by side."
-        : "A run writes the toned maps; their compare sheet comes with the previews (T9-3).";
+        : "A run writes the toned maps; the preview below shows them before and after.";
 
     protected override IReadOnlyList<string> ReviewSheetPatterns => SeamOn
         ? ["*neck-seam_strip*.png"]
@@ -202,6 +202,20 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
     protected override (bool Available, string Text) Route() => G2fRoute();
 
     protected override bool UsesBodySet => true;
+
+    /// <summary>The neck-seam step writes the seam strip sheet (SPEC 7.4); the preview shows the last run's.</summary>
+    protected override string? SeamStripPattern => "*neck-seam_strip*.png";
+
+    /// <summary>
+    /// The edited set's maps first: the body set's in the body direction, the look's face in the face
+    /// direction (a slot both sets fill shows the one the run wrote an output for anyway).
+    /// </summary>
+    protected override IReadOnlyList<PreviewKnownMap> PreviewMaps()
+    {
+        var look = KnownMaps(Studio.Look);
+        var body = KnownMaps(Studio.BodySet);
+        return IsFaceDirection ? [.. look, .. body] : [.. body, .. look];
+    }
 
     private void OnStepsChanged()
     {
