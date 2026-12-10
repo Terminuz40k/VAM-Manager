@@ -116,6 +116,15 @@ public sealed record MultiMapFillOptions
     public const int DefaultBaseCorrectionPasses = 32;
     public const int MaxBaseCorrectionPasses = 128;
 
+    /// <summary>
+    /// Texels (above 0.5) that never set the base layer of a <see cref="BasePolicy.Replace"/> map:
+    /// the split takes its known texels from the rest of the island, so a protected spot, an
+    /// excluded feature or another task's unfilled texels next to the edit can't tint the membrane.
+    /// An island left with no known texel keeps them all. Null (default): every island texel outside
+    /// the edit is known.
+    /// </summary>
+    public float[]? BaseExclusion { get; init; }
+
     /// <summary>The edge padding width round edited texels; null means <see cref="EdgePadding.RadiusFor"/> the width. Needs islands.</summary>
     public int? PadRadius { get; init; }
 
@@ -315,6 +324,23 @@ public static class MultiMapFill
                 known[i] = onIsland && !target ? 1f : 0f;
             }
         });
+        if (options.BaseExclusion is { } baseExclusion)
+        {
+            if (baseExclusion.Length != n)
+                throw new ArgumentException($"The base exclusion holds {baseExclusion.Length} values; {w}×{h} needs {n}.", nameof(options));
+            // Per island: texels known without the exclusion; an island that would have none keeps them.
+            var left = new Dictionary<int, int>();
+            for (var i = 0; i < n; i++)
+            {
+                if (known[i] > 0 && !(baseExclusion[i] > 0.5f))
+                    left[rules.Island(i)] = left.GetValueOrDefault(rules.Island(i)) + 1;
+            }
+            for (var i = 0; i < n; i++)
+            {
+                if (known[i] > 0 && baseExclusion[i] > 0.5f && left.ContainsKey(rules.Island(i)))
+                    known[i] = 0f;
+            }
+        }
         var baseSigma = options.BaseSigma > 0 ? options.BaseSigma : PatchFillOptions.DefaultBaseSigma(w);
         var shapeSigma = options.ShapeSigma > 0 ? options.ShapeSigma : Math.Max(1f, NormalSlopes.ShapeSigma(w));
         var work = new List<Work>();

@@ -1,0 +1,1007 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using VarManager.Textures.Fill;
+using VarManager.Textures.Filters;
+using VarManager.Textures.Imaging;
+using VarManager.Textures.Jobs;
+using VarManager.Textures.Masks;
+using VarManager.Textures.Normals;
+using VarManager.Textures.Review;
+using VarManager.Textures.Uv;
+
+namespace VarManager.Textures.Cleanup;
+
+/// <summary>
+/// "clean": the cleanup command (docs/phase2/SPEC.md 8, backlog T7-4). Finds blemishes (SPEC 8.2,
+/// 8.3) and pubic hair (8.4) on one tile, merges the candidates that are switched on with the user's
+/// fix masks, and fills every map of the tile together (diffuse, normal, specular, gloss; texture
+/// rule 6) with <see cref="MultiMapFill"/>, one pass per task with that task's fill policies, then
+/// levels the seams the edit touched (<see cref="SeamFixup"/>). Texels under the protect mask are
+/// copied bit-identical on every map, whatever detection, fix masks or region masks say.
+/// </summary>
+/// <remarks>
+/// Inputs: the figure .dsf, the UV set .dsf, then the tile's images in the order <c>roles</c> names
+/// them. All images are square and the same size (the tile resolution).
+/// <para>Parameters:</para>
+/// <list type="bullet">
+/// <item><c>roles</c> (required): one per image input, comma-separated: <c>diffuse</c>, <c>normal</c>,
+/// <c>specular</c>, <c>gloss</c> (at most one each, at least one map); <c>fix</c> (a user mask cleaned
+/// as a blemish or scar, SPEC 8.5), <c>hair</c> (a user mask cleaned as hair), <c>protect</c> (never
+/// changed), <c>exclude</c> (never donates), any number of each; <c>region</c> (the donor region, at
+/// most one). A mask is grey (times alpha) or colour (the mean of R, G and B); above 0.5 counts.</item>
+/// <item><c>tile</c> (required): face, torso or limbs.</item>
+/// <item><c>detect</c>: <c>blemish</c>, <c>pubic</c> (torso only), both comma-separated, or
+/// <c>none</c>; default <c>blemish</c>, plus <c>pubic</c> on the torso. Detection needs the diffuse.
+/// With a normal map the blemish search also runs on it (SPEC 8.3).</item>
+/// <item><c>blemish</c>: an object of <c>blemish-detect</c> parameters (<c>deltaL</c>, <c>exclude</c>,
+/// <c>normalThreshold</c>, …); <c>pubic</c>: an object of <c>pubic-detect</c> parameters
+/// (<c>threshold</c>, <c>search</c>, <c>exclude</c>, <c>seams</c>, …). Defaults as in those jobs.</item>
+/// <item><c>disable</c>: candidate ids switched off, comma-separated (<c>torso-d0003</c> blemish,
+/// <c>torso-n0001</c> normal-map blemish, <c>torso-p0001</c> pubic hair region; the ids are those of the
+/// candidate list, the same as <c>blemish-detect</c> gives). A switched-off candidate's texels are
+/// protected (kept bit-identical on every map) except where the user's own fix or hair masks cover
+/// them. An id this run didn't find is refused, so a stale list can't silently clean a spot.</item>
+/// <item><c>detectOnly</c>: true writes the candidate list and the overlay and no maps.</item>
+/// <item><c>fixRegions</c>, <c>hairRegions</c>, <c>protectRegions</c>: region mask names (comma-separated)
+/// added to the fix, hair and protect masks.</item>
+/// <item><c>blemishPolicies</c>, <c>hairPolicies</c>: the base-layer fill policy per map, written
+/// <c>normal=keep,gloss=replace</c>. Blemishes (detected, <c>fix</c>): every map <c>replace</c> (a mole
+/// is a local bump, SPEC 8.3). Hair (detected, <c>hair</c>): diffuse, specular and gloss
+/// <c>replace</c>, normal <c>keep</c> (the mons stays, SPEC 8.4).</item>
+/// <item><c>blemishGrowPx</c>: growth of the detected blemish footprints, px × s (default 2), so the
+/// spot's soft rim is filled too.</item>
+/// <item>The fill: <c>dilate</c>, <c>feather</c>, <c>padding</c>, <c>patchSize</c>, <c>donorRadius</c>,
+/// <c>emIterations</c>, <c>searchIterations</c>, <c>coarsestSize</c>, <c>baseSigma</c>, <c>shapeSigma</c>,
+/// <c>tolerance</c>, <c>maxAngle</c>, <c>rotateNormals</c>, <c>baseCorrection</c>, as for <c>cleanup-fill</c>.</item>
+/// <item><c>seamFix</c> (default true), <c>seamBand</c>, <c>seamFalloff</c>, <c>seamSmoothing</c>: as for <c>cleanup-fill</c>.</item>
+/// <item><c>normalConvention</c>, <c>rules</c>, <c>cache</c>: as for the detection jobs.</item>
+/// <item><c>review</c>: true (default) writes the review sheets; <c>debug</c>: the fill's footprint per pass.</item>
+/// </list>
+/// Writes <c>&lt;tile&gt;_clean_candidates.json</c> and <c>&lt;tile&gt;_clean_overlay</c> (and
+/// <c>&lt;tile&gt;_clean_normal_overlay</c> with a normal map) always; a clean run also writes each map
+/// as <c>&lt;map&gt;_clean</c> at its own bit depth, <c>&lt;tile&gt;_clean_edit</c> (every texel that
+/// changed on any map), <c>&lt;tile&gt;_clean-report.json</c> and, with <c>review</c>,
+/// <c>&lt;tile&gt;_clean_review</c> (before/after crops with heatmaps) and
+/// <c>&lt;tile&gt;_clean_relit</c> (the largest edits relit from four sides, before and after). The
+/// job's <c>seed</c> drives the fill: same job and seed, same bytes (the sheets carry text and are
+/// byte-identical only on the same machine, SPEC 11).
+/// </remarks>
+public sealed class CleanJob : IJobHandler
+{
+    public const string TypeName = "clean";
+
+    public const string DetectBlemish = "blemish";
+    public const string DetectPubic = "pubic";
+    public const string BlemishTask = "blemish";
+    public const string HairTask = "hair";
+
+    public static readonly IReadOnlyList<string> Roles = ["diffuse", "normal", "specular", "gloss", "fix", "hair", "protect", "exclude", "region"];
+
+    /// <summary>The largest tile this job takes (blemish detection holds about 25 float planes of the tile).</summary>
+    public const int MaxResolution = 8192;
+
+    /// <summary>Default growth of a detected blemish footprint before the fill, px at 4096.</summary>
+    public const float DefaultBlemishGrowPx = 2f;
+
+    private static readonly string[] FillParameters =
+    [
+        "dilate", "feather", "padding", "patchSize", "donorRadius", "emIterations", "searchIterations", "coarsestSize",
+        "baseSigma", "shapeSigma", "tolerance", "maxAngle", "rotateNormals", "baseCorrection",
+        "seamFix", "seamBand", "seamFalloff", "seamSmoothing",
+    ];
+
+    /// <summary>The names the <c>blemish</c> object may hold: <c>blemish-detect</c>'s, less those the clean job sets itself.</summary>
+    public static readonly IReadOnlyList<string> BlemishParameters =
+        new BlemishDetectJob().ParameterNames!.Except(["tile", "rules", "cache", "normalConvention"], StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The names the <c>pubic</c> object may hold: <c>pubic-detect</c>'s, less those the clean job sets itself.</summary>
+    public static readonly IReadOnlyList<string> PubicParameters =
+        new PubicHairDetectJob().ParameterNames!.Except(["tiles", "rules", "cache", "normalConvention"], StringComparer.OrdinalIgnoreCase).ToList();
+
+    public string Type => TypeName;
+
+    public IReadOnlyCollection<string>? ParameterNames { get; } =
+    [
+        "roles", "tile", "detect", "blemish", "pubic", "disable", "detectOnly", "fixRegions", "hairRegions", "protectRegions",
+        "blemishPolicies", "hairPolicies", "blemishGrowPx", "normalConvention", "rules", "cache", "review", "debug",
+        .. FillParameters,
+    ];
+
+    public void Run(JobContext context)
+    {
+        try
+        {
+            RunChecked(context);
+        }
+        catch (Daz.DsfFormatException e)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+    }
+
+    /// <summary>A candidate of this run: a blemish (with the normal-map candidates it matched) or a hair region.</summary>
+    private sealed record Candidate(string Id, string Task, string Source, IReadOnlyList<string> Aliases, int[] Texels,
+        float X, float Y, (int X, int Y, int Width, int Height) Box, float RadiusPx, float Score, string? Channel, string? Relief)
+    {
+        public bool Enabled { get; set; } = true;
+    }
+
+    private sealed record MapInput(FillMapKind Kind, JobInput Input, PlanarImage Image, int BitDepth);
+
+    private static void RunChecked(JobContext context)
+    {
+        var p = context.Parameters;
+        if (context.Inputs.Count < 3)
+            throw new JobException($"{TypeName}: inputs are the figure .dsf, the UV set .dsf, then the tile's images in the order \"roles\" names them.");
+        var source = MaskJobInputs.Source(context, TypeName);
+        var tile = MaskJobInputs.Tile(context, TypeName);
+        var images = context.Inputs.Skip(2).ToList();
+        var roles = ParseRoles(p, images.Count);
+        var convention = (p.GetString("normalConvention", NormalDefaults.VaMName) ?? NormalDefaults.VaMName).ToLowerInvariant() switch
+        {
+            "opengl" => NormalConvention.OpenGL,
+            "directx" => NormalConvention.DirectX,
+            var other => throw new JobException($"{TypeName}: normalConvention is opengl or directx, not \"{other}\"."),
+        };
+        var detect = DetectList(p, tile.Name);
+        var detectOnly = p.GetBool("detectOnly", false);
+        var review = p.GetBool("review", true);
+        var debug = p.GetBool("debug", false);
+        var disable = List(p.GetString("disable", null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var blemishParams = Nested(context, "blemish", BlemishParameters);
+        var pubicParams = Nested(context, "pubic", PubicParameters);
+        // Checked whatever "detect" says, so a job with a bad value fails whatever it runs.
+        var blemishOptions = BlemishDetectJob.Options(blemishParams);
+        var normalOptions = BlemishDetectJob.NormalOptions(blemishParams);
+        var pubicOptions = PubicHairDetectJob.Options(pubicParams);
+        var policies = new Dictionary<string, Dictionary<FillMapKind, BasePolicy>>
+        {
+            [BlemishTask] = Policies(p, "blemishPolicies", hair: false),
+            [HairTask] = Policies(p, "hairPolicies", hair: true),
+        };
+        var growPx = p.GetDouble("blemishGrowPx", DefaultBlemishGrowPx);
+        if (!double.IsFinite(growPx) || growPx is < 0 or > 64)
+            throw new JobException($"{TypeName}: blemishGrowPx is 0 to 64 px, not {growPx}.");
+        var fillOptions = CleanupFillJob.Options(context, TypeName);
+        var maxAngle = p.GetDouble("maxAngle", DonorConstraints.DefaultMaxAngleDegrees);
+        if (!double.IsFinite(maxAngle) || maxAngle is < 0 or > 180)
+            throw new JobException($"{TypeName}: maxAngle is 0 to 180 degrees, not {maxAngle}.");
+        var donorRadius = p.GetDouble("donorRadius", 0);
+        if (!double.IsFinite(donorRadius) || donorRadius < 0 || donorRadius > 1e6)
+            throw new JobException($"{TypeName}: donorRadius is 0 (10% of the width) or a positive number of texels, not {donorRadius}.");
+        var seamFix = p.GetBool("seamFix", true);
+        if (!seamFix && (p.Has("seamBand") || p.Has("seamFalloff") || p.Has("seamSmoothing")))
+            throw new JobException($"{TypeName}: seamBand, seamFalloff and seamSmoothing set the seam fix-up, which is off.");
+        var seamOptions = new SeamFixOptions
+        {
+            Band = p.Has("seamBand") ? SeamRadius(p, "seamBand", 0.5) : null,
+            Falloff = p.Has("seamFalloff") ? SeamRadius(p, "seamFalloff", 1) : null,
+            Smoothing = p.Has("seamSmoothing") ? SeamRadius(p, "seamSmoothing", 0) : null,
+            PadRadius = fillOptions.PadRadius,
+        };
+
+        var rules = Rules(context);
+        var fixRegions = List(p.GetString("fixRegions", null));
+        var hairRegions = List(p.GetString("hairRegions", null));
+        var protectRegions = List(p.GetString("protectRegions", null));
+        foreach (var name in fixRegions.Concat(hairRegions).Concat(protectRegions))
+            CheckMask(rules, name, tile.Name, "region");
+        var blemishExclusions = Exclusions(blemishParams.GetString("exclude", null), BlemishDetectJob.DefaultExclusions(tile.Name));
+        var normalExclusions = blemishParams.GetString("normalExclude", null) is { } normalExcludeText
+            ? Exclusions(normalExcludeText, [])
+            : DefaultNormalExclusions(rules, tile.Name, blemishExclusions);
+        var pubicSearch = pubicParams.GetString("search", PubicHairDetectJob.DefaultSearch)!;
+        var pubicExclusions = Exclusions(pubicParams.GetString("exclude", null), []);
+        if (detect.Contains(DetectBlemish))
+        {
+            foreach (var name in blemishExclusions.Concat(normalExclusions))
+                CheckMask(rules, name, tile.Name, "exclusion");
+        }
+        if (detect.Contains(DetectPubic))
+        {
+            CheckMask(rules, pubicSearch, tile.Name, "search");
+            foreach (var name in pubicExclusions)
+                CheckMask(rules, name, tile.Name, "exclusion");
+        }
+        var cacheFolder = MaskJobInputs.Folder(context, TypeName, "cache");
+
+        // The maps: they set the size every mask must have.
+        context.Report("Reading the maps");
+        var maps = new List<MapInput>();
+        for (var k = 0; k < images.Count; k++)
+        {
+            if (roles[k] is not ("diffuse" or "normal" or "specular" or "gloss"))
+                continue;
+            var loaded = images[k].LoadImage();
+            maps.Add(new MapInput(Enum.Parse<FillMapKind>(roles[k], ignoreCase: true), images[k], loaded.Image, loaded.BitDepth));
+        }
+        var first = maps[0];
+        int w = first.Image.Width, h = first.Image.Height, n = w * h;
+        if (w != h)
+            throw new JobException($"{TypeName}: \"{first.Input.Source}\" is {w}x{h}; a tile is square.");
+        if (w is < MaskJobInputs.MinResolution or > MaxResolution)
+            throw new JobException($"{TypeName}: the maps are {w} px; this job takes tiles of {MaskJobInputs.MinResolution} to {MaxResolution} px (detection holds about 25 float planes of the tile; scale a larger one down first).");
+        foreach (var map in maps)
+        {
+            if (!map.Image.SameSize(first.Image))
+                throw new JobException($"{TypeName}: \"{map.Input.Source}\" is {map.Image.Width}x{map.Image.Height}; \"{first.Input.Source}\" is {w}x{h}. The maps of one tile are cleaned together and must be the same size.");
+            if (map.Kind == FillMapKind.Normal && map.Image.Channels < 3)
+                throw new JobException($"{TypeName}: the normal map \"{map.Input.Source}\" has {map.Image.Channels} channel(s); a normal map has 3 or 4.");
+        }
+        var diffuse = maps.FirstOrDefault(m => m.Kind == FillMapKind.Diffuse);
+        var normal = maps.FirstOrDefault(m => m.Kind == FillMapKind.Normal);
+        if (detect.Count > 0 && diffuse is null)
+            throw new JobException($"{TypeName}: detection ({string.Join(", ", detect)}) needs the diffuse; give it, or set \"detect\": \"none\" and clean with fix masks only.");
+
+        float[] Mask(JobInput input)
+        {
+            var image = input.LoadImage().Image;
+            if (!image.SameSize(first.Image))
+                throw new JobException($"{TypeName}: the mask \"{input.Source}\" is {image.Width}x{image.Height}; the maps are {w}x{h}.");
+            return FillJob.MaskPlane(image);
+        }
+        float[] Union(string role)
+        {
+            var union = new float[n];
+            for (var k = 0; k < images.Count; k++)
+            {
+                if (roles[k] != role)
+                    continue;
+                var plane = Mask(images[k]);
+                for (var i = 0; i < n; i++)
+                    union[i] = Math.Max(union[i], plane[i]);
+            }
+            return union;
+        }
+        var userFix = Union("fix");
+        var userHair = Union("hair");
+        var protect = Union("protect");
+        var exclude = Union("exclude");
+        var regionIndex = Array.IndexOf(roles, "region");
+        var donorRegion = regionIndex >= 0 ? Mask(images[regionIndex]) : null;
+
+        context.Report("Building the UV maps and masks");
+        var tileMaps = MaskJobInputs.Maps(source, tile, w, cacheFolder, TypeName);
+        var islands = tileMaps.Island;
+        var island = tileMaps.IslandMask()[0];
+        var regionMasks = new RegionMasks(source, tile, tileMaps, rules, cacheFolder);
+        Max(userFix, regionMasks.Union(fixRegions));
+        Max(userHair, regionMasks.Union(hairRegions));
+        Max(protect, regionMasks.Union(protectRegions));
+        SeamTable? seamTable = null;
+        SeamTable Seams() => seamTable ??= cacheFolder is null
+            ? SeamTableBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default, w)
+            : new SeamTableCache(cacheFolder).GetOrBuild(source, VamTileTable.Default, w);
+
+        // Detection (SPEC 8.2–8.4): every candidate gets the id the detection jobs give it.
+        var candidates = new List<Candidate>();
+        var scale = w / (float)BlemishOptions.ReferenceResolution;
+        PlanarImage? slopes = normal is null ? null : NormalSlopes.Decode(Sanitized(normal.Image), convention);
+        if (detect.Contains(DetectBlemish))
+        {
+            context.Report("Finding blemishes on the diffuse");
+            var detection = BlemishDetector.Detect(diffuse!.Image, island, regionMasks.Union(blemishExclusions), blemishOptions);
+            BlemishCrossReference? cross = null;
+            if (slopes is not null)
+            {
+                context.Report("Finding blemishes on the normal map");
+                var normalDetection = NormalBlemishDetector.DetectSlopes(slopes, island, regionMasks.Union(normalExclusions), normalOptions);
+                cross = BlemishCrossReference.Build(detection, normalDetection, normalOptions.CrossRadiusPx);
+            }
+            for (var k = 0; k < detection.Candidates.Count; k++)
+            {
+                var c = detection.Candidates[k];
+                var matched = cross?.Matches[k] ?? [];
+                var texels = matched.Count == 0 ? c.Texels : c.Texels.Concat(matched.SelectMany(m => m.Texels)).Distinct().Order().ToArray();
+                candidates.Add(new Candidate($"{tile.Name}-d{c.Index:D4}", BlemishTask, cross?.SourceOf(k) ?? BlemishSource.Diffuse,
+                    matched.Select(m => BlemishDetectJob.NormalId(tile.Name, m)).ToList(), texels, c.X, c.Y,
+                    (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, c.Channel, null));
+            }
+            foreach (var c in cross?.NormalOnly ?? [])
+            {
+                candidates.Add(new Candidate(BlemishDetectJob.NormalId(tile.Name, c), BlemishTask, BlemishSource.Normal, [], c.Texels, c.X, c.Y,
+                    (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, BlemishSource.Normal, c.Relief));
+            }
+        }
+        PubicHairDetection? pubic = null;
+        if (detect.Contains(DetectPubic))
+        {
+            context.Report("Finding pubic hair");
+            var search = regionMasks.Union([pubicSearch]);
+            var links = pubicParams.GetBool("seams", true)
+                ? PubicHairDetector.LinksFromSeamTable(Seams(), [tile.Name], [w])
+                : [];
+            try
+            {
+                pubic = PubicHairDetector.Detect(
+                [
+                    new PubicHairTile
+                    {
+                        Name = tile.Name,
+                        Diffuse = diffuse!.Image,
+                        NormalSlopes = slopes,
+                        Island = island,
+                        Search = search,
+                        Exclude = pubicExclusions.Count == 0 ? null : regionMasks.Union(pubicExclusions),
+                    },
+                ], links, pubicOptions);
+            }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+            {
+                throw new JobException($"{TypeName}: {e.Message}", e);
+            }
+            var ids = pubic.Tiles[0].RegionIds;
+            var texelsOf = new Dictionary<int, List<int>>();
+            for (var i = 0; i < n; i++)
+            {
+                if (ids[i] > 0)
+                {
+                    if (!texelsOf.TryGetValue(ids[i], out var list))
+                        texelsOf[ids[i]] = list = [];
+                    list.Add(i);
+                }
+            }
+            foreach (var region in pubic.Regions)
+            {
+                var texels = texelsOf.TryGetValue(region.Id, out var list) ? list.ToArray() : [];
+                if (texels.Length == 0)
+                    continue;
+                var box = region.Boxes[0] ?? (0, 0, 0, 0);
+                candidates.Add(new Candidate($"{tile.Name}-p{region.Id:D4}", HairTask, "diffuse", [], texels,
+                    (float)texels.Average(i => i % w), (float)texels.Average(i => i / w), box,
+                    MathF.Sqrt(texels.Length / MathF.PI), region.AreaPx, null, null));
+            }
+        }
+        slopes = null;
+
+        // Switch off by id: a candidate's own id or one of its aliases (a matched normal-map id).
+        var known = new HashSet<string>(candidates.SelectMany(c => c.Aliases.Prepend(c.Id)), StringComparer.OrdinalIgnoreCase);
+        var unknown = disable.Where(id => !known.Contains(id)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (unknown.Count > 0)
+            throw new JobException($"{TypeName}: \"disable\" names {string.Join(", ", unknown)}, which this run didn't find; run with detectOnly for the current candidate list (detection parameters change the list).");
+        foreach (var c in candidates)
+            c.Enabled = !disable.Contains(c.Id) && !c.Aliases.Any(disable.Contains);
+
+        // The masks. Protect: the protect masks, plus switched-off candidates where the user's own
+        // fix and hair masks don't cover them.
+        var protectAll = (float[])protect.Clone();
+        foreach (var c in candidates.Where(c => !c.Enabled))
+        {
+            foreach (var i in c.Texels)
+            {
+                if (userFix[i] <= 0.5f && userHair[i] <= 0.5f)
+                    protectAll[i] = 1f;
+            }
+        }
+        var detectedBlemish = new float[n];
+        foreach (var c in candidates.Where(c => c.Enabled && c.Task == BlemishTask))
+        {
+            foreach (var i in c.Texels)
+                detectedBlemish[i] = 1f;
+        }
+        var grow = (float)growPx * scale;
+        if (grow > 0 && candidates.Any(c => c.Enabled && c.Task == BlemishTask))
+            detectedBlemish = Morphology.Dilate(detectedBlemish, w, h, grow);
+        var blemishMask = new float[n];
+        var hairMask = new float[n];
+        foreach (var c in candidates.Where(c => c.Enabled && c.Task == HairTask))
+        {
+            foreach (var i in c.Texels)
+                hairMask[i] = 1f;
+        }
+        for (var i = 0; i < n; i++)
+        {
+            var isProtected = protectAll[i] > 0.5f;
+            blemishMask[i] = !isProtected && (detectedBlemish[i] > 0.5f || userFix[i] > 0.5f) ? 1f : 0f;
+            hairMask[i] = !isProtected && (hairMask[i] > 0.5f || userHair[i] > 0.5f) ? 1f : 0f;
+        }
+        detectedBlemish = null!;
+
+        var userAny = new float[n];
+        for (var i = 0; i < n; i++)
+            userAny[i] = Math.Max(userFix[i], userHair[i]);
+        var files = new Dictionary<string, string>();
+        context.Report("Drawing the overlay");
+        var marks = candidates.Select(c => new CleanOverlay.Mark(c.Texels, c.X, c.Y, c.RadiusPx,
+            c.Source switch
+            {
+                BlemishSource.Normal => BlemishOverlay.NormalColor,
+                _ => BlemishOverlay.ColorOf(c.Channel ?? BlemishChannel.Dark),
+            }, c.Task == HairTask, c.Enabled)).ToList();
+        var background = diffuse?.Image ?? first.Image;
+        files["overlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_overlay", CleanOverlay.Render(background, marks, userAny, protectAll)));
+        if (normal is not null)
+        {
+            var relit = Relight.Render(NormalSlopes.Decode(Sanitized(normal.Image), convention), Relight.CompareAzimuth);
+            files["normalOverlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_normal_overlay", CleanOverlay.Render(relit, marks, userAny, protectAll)));
+        }
+
+        if (detectOnly)
+        {
+            context.Output.Write($"{tile.Name}_clean_candidates", ".json",
+                CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, blemishMask, hairMask, userFix, userHair, files, true));
+            return;
+        }
+
+        if (!blemishMask.Where((v, i) => v > 0.5f && islands[i] >= 0).Any() && !hairMask.Where((v, i) => v > 0.5f && islands[i] >= 0).Any())
+            throw new JobException($"{TypeName}: nothing to clean: no candidate is switched on and no fix or hair mask covers an island texel outside the protect mask; nothing written.");
+
+        // The fills: hair first (its own policies), then blemishes over the result. While one task is
+        // filled, the other task's texels and every protected or excluded texel never donate.
+        var frame = tileMaps.FrameMap();
+        var current = maps.Select(m => m.Image).ToList();
+        var blockedBase = new float[n];
+        for (var i = 0; i < n; i++)
+            blockedBase[i] = Math.Max(exclude[i], protectAll[i]);
+        var passes = new JsonArray();
+        foreach (var (task, mask, other) in new[] { (HairTask, hairMask, blemishMask), (BlemishTask, blemishMask, (float[]?)null) })
+        {
+            if (!mask.Where((v, i) => v > 0.5f && islands[i] >= 0).Any())
+                continue;
+            context.Report(task == HairTask ? "Filling the hair" : "Filling the blemishes");
+            var blocked = (float[])blockedBase.Clone();
+            if (other is not null)
+                Max(blocked, other);
+            var constraints = new DonorConstraints
+            {
+                Islands = islands,
+                Exclusion = blocked,
+                DonorRegion = donorRegion,
+                DonorRadius = (float)donorRadius,
+                Frame = frame,
+                MaxAngleDegrees = (float)maxAngle,
+            };
+            var fillMaps = maps.Select((m, k) => new FillMap(m.Kind, current[k], policies[task][m.Kind], convention)).ToList();
+            MultiMapFillResult result;
+            try
+            {
+                result = MultiMapFill.Fill(fillMaps, mask, constraints, fillOptions with { BaseExclusion = blocked });
+            }
+            catch (ArgumentException ex)
+            {
+                throw new JobException($"{TypeName}: {ex.Message}", ex);
+            }
+            passes.Add(CheckPass(task, result, fillMaps, blocked, frame, maxAngle, fillOptions));
+            current = [.. result.Images];
+            if (debug)
+                context.Output.WritePng($"{tile.Name}_clean_{task}_footprint", PlanarImage.FromPlanes(w, h, result.Footprint));
+        }
+
+        // SPEC 5.3 step 7: level the seams the edit touched, against the untouched source.
+        JsonObject? seamReport = null;
+        if (seamFix)
+        {
+            context.Report("Levelling the seams");
+            var table = Seams();
+            var tileIndex = table.TileIndex(tile.Name);
+            if (tileIndex < 0)
+                throw new JobException($"{TypeName}: the seam table has no {tile.Name} tile.");
+            var edited = maps.Select((m, k) => new FillMap(m.Kind, current[k], BasePolicy.Replace, convention)).ToList();
+            SeamFixResult fix;
+            try
+            {
+                fix = SeamFixup.Fix(table, [new SeamFixTile(tileIndex, islands, edited, maps.Select(m => m.Image).ToList(), frame)], seamOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new JobException($"{TypeName}: seam fix-up: {ex.Message}", ex);
+            }
+            current = [.. fix.Images[0]];
+            seamReport = new JsonObject
+            {
+                ["samples"] = fix.Samples.Length,
+                ["crossTileSkipped"] = fix.SkippedSamples,
+                ["fixedTexels"] = fix.FixedTexels,
+                ["paddedTexels"] = fix.PaddedTexels,
+                ["band"] = fix.Band,
+                ["falloff"] = fix.Falloff,
+                ["smoothing"] = fix.Smoothing,
+            };
+        }
+
+        // Protect: bit-identical on every map, whatever the fills and the seam fix-up did.
+        context.Report("Restoring the protected texels");
+        var restored = 0L;
+        var changed = new float[n];
+        for (var k = 0; k < maps.Count; k++)
+        {
+            var before = maps[k].Image;
+            var after = current[k];
+            if (ReferenceEquals(before, after))
+                continue;
+            for (var c = 0; c < before.Channels; c++)
+            {
+                float[] src = before[c], dst = after[c];
+                if (ReferenceEquals(src, dst))
+                    continue;
+                for (var i = 0; i < n; i++)
+                {
+                    if (BitConverter.SingleToInt32Bits(src[i]) == BitConverter.SingleToInt32Bits(dst[i]))
+                        continue;
+                    if (protectAll[i] > 0.5f)
+                    {
+                        dst[i] = src[i];
+                        restored++;
+                    }
+                    else
+                    {
+                        changed[i] = 1f;
+                    }
+                }
+            }
+        }
+
+        context.Report("Writing the maps");
+        for (var k = 0; k < maps.Count; k++)
+            context.Output.WritePng(maps[k].Input.Name + "_clean", current[k], maps[k].BitDepth);
+        files["edit"] = Name(context.Output.WritePng($"{tile.Name}_clean_edit", PlanarImage.FromPlanes(w, h, changed)));
+
+        if (review)
+        {
+            context.Report("Drawing the review sheets");
+            WriteSheets(context, tile.Name, maps, current, convention, candidates, userAny, changed, files);
+        }
+
+        var report = new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["tile"] = tile.Name,
+            ["resolution"] = w,
+            ["maps"] = new JsonArray(maps.Select(m => (JsonNode)new JsonObject
+            {
+                ["kind"] = KindName(m.Kind),
+                ["input"] = m.Input.Source,
+                ["bitDepth"] = m.BitDepth,
+            }).ToArray()),
+            ["policies"] = new JsonObject
+            {
+                [BlemishTask] = PolicyNode(policies[BlemishTask], maps),
+                [HairTask] = PolicyNode(policies[HairTask], maps),
+            },
+            ["passes"] = passes,
+            ["seamFix"] = seamReport,
+            ["protectedTexels"] = protectAll.Count(v => v > 0.5f),
+            ["protectRestoredValues"] = restored,
+            ["changedTexels"] = changed.Count(v => v > 0),
+            ["files"] = new JsonObject(files.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Value))),
+        };
+        context.Output.Write($"{tile.Name}_clean-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        context.Output.Write($"{tile.Name}_clean_candidates", ".json",
+            CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, blemishMask, hairMask, userFix, userHair, files, false));
+    }
+
+    /// <summary>The fill's own checks, as cleanup-fill makes them; the pass's report entry.</summary>
+    private static JsonObject CheckPass(string task, MultiMapFillResult result, List<FillMap> maps, float[] blocked, PlanarImage frame, double maxAngle, MultiMapFillOptions options)
+    {
+        if (!result.BaseConverged)
+            throw new JobException($"{TypeName}: {task}: the base layer's solve stopped at residual {result.BaseStats.RelativeResidual:g3} after {result.BaseStats.Iterations} iterations, above the tolerance {options.Harmonic.Tolerance:g3}; nothing written.");
+        var match = result.Match;
+        if (match.Check.Violations > 0)
+            throw new JobException($"{TypeName}: {task}: {match.Check.Violations} texels got a donor that breaks a donor rule; nothing written.");
+        if (match.Targets > 0 && match.Unfilled == match.Targets)
+            throw new JobException($"{TypeName}: {task}: none of the {match.Targets} masked texels has a texel that may donate to it (check the protect, exclusion and fix masks, the donor region and donorRadius); nothing written.");
+        var donor = match.Correspondence.Donor;
+        var donorsInMasks = 0;
+        var maxFrameAngle = 0.0;
+        for (var i = 0; i < donor.Length; i++)
+        {
+            var d = donor[i];
+            if (d < 0)
+                continue;
+            if (blocked[d] > 0.5f)
+                donorsInMasks++;
+            maxFrameAngle = Math.Max(maxFrameAngle, CleanupFillJob.FrameAngleDegrees(frame, i, d));
+        }
+        if (donorsInMasks > 0)
+            throw new JobException($"{TypeName}: {task}: {donorsInMasks} texels took their content from a protected, excluded or other task's texel; nothing written.");
+        if (maxFrameAngle > maxAngle + 1e-3)
+            throw new JobException($"{TypeName}: {task}: a donor's frame is {maxFrameAngle:0.###} degrees from its target's, above maxAngle {maxAngle}; nothing written.");
+        return new JsonObject
+        {
+            ["task"] = task,
+            ["policies"] = new JsonObject(maps.Select(m => KeyValuePair.Create(KindName(m.Kind), (JsonNode?)PolicyName(m.Policy)))),
+            ["targets"] = match.Targets,
+            ["filled"] = match.Targets - match.Unfilled,
+            ["unfilled"] = match.Unfilled,
+            ["violations"] = match.Check.Violations,
+            ["donorsInMasks"] = donorsInMasks,
+            ["maxFrameAngle"] = Math.Round(maxFrameAngle, 3),
+            ["normalBaseShift"] = result.NormalBaseShiftDegrees is { } shift ? Math.Round(shift, 4) : null,
+            ["levels"] = match.Levels,
+            ["patchSize"] = match.PatchSize,
+            ["donorRadius"] = match.DonorRadius,
+            ["dilate"] = result.Dilate,
+            ["feather"] = result.Feather,
+            ["padding"] = result.PadRadius,
+            ["paddedTexels"] = result.PaddedTexels,
+            ["baseIterations"] = result.BaseStats.Iterations,
+            ["baseResidual"] = result.BaseStats.RelativeResidual,
+        };
+    }
+
+    /// <summary>
+    /// The review sheets: <c>_clean_review</c>, a comparison (diffuse with ΔE, normal relit with the
+    /// angle) of up to 40 edits, largest hair regions and fix masks first, then blemishes by score;
+    /// <c>_clean_relit</c>, with a normal map, the six largest edits lit from four sides before and
+    /// after (SPEC 11), to look for bald-but-bumpy skin.
+    /// </summary>
+    private static void WriteSheets(JobContext context, string tile, List<MapInput> maps, List<PlanarImage> after, NormalConvention convention,
+        List<Candidate> candidates, float[] userAny, float[] changed, Dictionary<string, string> files)
+    {
+        var first = maps[0].Image;
+        int w = first.Width, h = first.Height;
+        var scale = w / (float)BlemishOptions.ReferenceResolution;
+        var minCrop = Math.Max(24, (int)(96 * scale));
+        ReviewRegion Around(string name, int x, int y, int bw, int bh)
+        {
+            var size = Math.Min(Math.Min(w, h), Math.Max(minCrop, (int)(1.5f * Math.Max(bw, bh)) + 2 * minCrop / 3));
+            int cx = x + bw / 2, cy = y + bh / 2;
+            return new ReviewRegion(name, Math.Clamp(cx - size / 2, 0, w - size), Math.Clamp(cy - size / 2, 0, h - size), size, size);
+        }
+        var regions = new List<(ReviewRegion Region, long Area)>();
+        foreach (var c in candidates.Where(c => c.Enabled && c.Task == HairTask))
+            regions.Add((Around(c.Id, c.Box.X, c.Box.Y, c.Box.Width, c.Box.Height), c.Texels.Length));
+        var components = Morphology.Label(userAny, w, h);
+        if (components.Count > 0)
+        {
+            var boxes = new Dictionary<int, (int X0, int Y0, int X1, int Y1, long Area)>();
+            for (var i = 0; i < components.Labels.Length; i++)
+            {
+                var label = components.Labels[i];
+                if (label == 0)
+                    continue;
+                int x = i % w, y = i / w;
+                boxes[label] = boxes.TryGetValue(label, out var b)
+                    ? (Math.Min(b.X0, x), Math.Min(b.Y0, y), Math.Max(b.X1, x), Math.Max(b.Y1, y), b.Area + 1)
+                    : (x, y, x, y, 1);
+            }
+            foreach (var (label, b) in boxes.OrderByDescending(b => b.Value.Area).ThenBy(b => b.Key).Take(12))
+                regions.Add((Around($"user mask {label}", b.X0, b.Y0, b.X1 - b.X0 + 1, b.Y1 - b.Y0 + 1), b.Area));
+        }
+        var ordered = regions.OrderByDescending(r => r.Area).Select(r => r.Region).ToList();
+        foreach (var c in candidates.Where(c => c.Enabled && c.Task == BlemishTask).OrderByDescending(c => c.Score).ThenBy(c => c.Id, StringComparer.Ordinal))
+        {
+            if (ordered.Count >= ReviewSheets.MaxRegions)
+                break;
+            ordered.Add(Around(c.Id, c.Box.X, c.Box.Y, c.Box.Width, c.Box.Height));
+        }
+        if (ordered.Count > ReviewSheets.MaxRegions)
+            ordered = ordered.Take(ReviewSheets.MaxRegions).ToList();
+        if (ordered.Count == 0)
+            return;
+
+        int D(FillMapKind kind) => maps.FindIndex(m => m.Kind == kind);
+        var di = D(FillMapKind.Diffuse);
+        var ni = D(FillMapKind.Normal);
+        var beforeSlopes = ni >= 0 ? NormalSlopes.Decode(Sanitized(maps[ni].Image), convention) : null;
+        var afterSlopes = ni >= 0 ? NormalSlopes.Decode(Sanitized(after[ni]), convention) : null;
+        var pair = new ComparePair
+        {
+            BeforeDiffuse = di >= 0 ? maps[di].Image : null,
+            AfterDiffuse = di >= 0 ? after[di] : null,
+            BeforeSlopes = beforeSlopes,
+            AfterSlopes = afterSlopes,
+        };
+        if (di >= 0 || ni >= 0)
+        {
+            var sheet = ReviewSheets.Compare($"clean {tile}: {ordered.Count} edits, {changed.Count(v => v > 0)} texels changed", pair, ordered, cellSize: 256);
+            files["review"] = Name(context.Output.WritePng($"{tile}_clean_review", sheet));
+        }
+        if (beforeSlopes is not null && afterSlopes is not null)
+        {
+            var relit = new ReviewSheet($"clean {tile}: the largest edits, normal map relit from four sides, before and after", 1 + Relight.SheetAzimuths.Count, 256);
+            foreach (var region in ordered.Take(6))
+            {
+                foreach (var (label, slopes, albedo) in new[] { ("before", beforeSlopes, pair.BeforeDiffuse), ("after", afterSlopes, pair.AfterDiffuse) })
+                {
+                    var crop = SheetImages.Crop(slopes, region.X, region.Y, region.Width, region.Height);
+                    if (albedo is not null)
+                        relit.Add($"{region.Name} {label}: diffuse", SheetImages.Crop(albedo, region.X, region.Y, region.Width, region.Height));
+                    else
+                        relit.AddEmpty($"{region.Name} {label}");
+                    foreach (var azimuth in Relight.SheetAzimuths)
+                        relit.Add($"{label}: {Relight.Describe(azimuth)}", Relight.Render(crop, azimuth));
+                }
+            }
+            files["relit"] = Name(context.Output.WritePng($"{tile}_clean_relit", relit.Render()));
+        }
+    }
+
+    private static byte[] CandidateRecord(JobContext context, string tile, int resolution, IReadOnlyList<string> detect, HashSet<string> disable,
+        List<Candidate> candidates, float[] protect, float[] blemishMask, float[] hairMask, float[] userFix, float[] userHair,
+        Dictionary<string, string> files, bool detectOnly)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("schemaVersion", 1);
+            json.WriteString("tile", tile);
+            json.WriteNumber("resolution", resolution);
+            json.WriteBoolean("detectOnly", detectOnly);
+            json.WriteString("coordinates", "texels: texel (x, y) is at (x, y), row 0 at the top");
+            json.WriteStartArray("detect");
+            foreach (var d in detect)
+                json.WriteStringValue(d);
+            json.WriteEndArray();
+            json.WriteStartArray("disabled");
+            foreach (var id in disable.Order(StringComparer.OrdinalIgnoreCase))
+                json.WriteStringValue(id);
+            json.WriteEndArray();
+            json.WriteStartObject("counts");
+            json.WriteNumber("blemish", candidates.Count(c => c.Task == BlemishTask));
+            json.WriteNumber("hair", candidates.Count(c => c.Task == HairTask));
+            json.WriteNumber("enabled", candidates.Count(c => c.Enabled));
+            json.WriteNumber("disabled", candidates.Count(c => !c.Enabled));
+            json.WriteEndObject();
+            json.WriteStartObject("masks");
+            json.WriteNumber("fixTexels", userFix.Count(v => v > 0.5f));
+            json.WriteNumber("hairTexels", userHair.Count(v => v > 0.5f));
+            json.WriteNumber("protectTexels", protect.Count(v => v > 0.5f));
+            json.WriteNumber("blemishEditTexels", blemishMask.Count(v => v > 0.5f));
+            json.WriteNumber("hairEditTexels", hairMask.Count(v => v > 0.5f));
+            json.WriteEndObject();
+            json.WriteStartObject("detection");
+            json.WritePropertyName("blemish");
+            (Find(context.Job.Parameters, "blemish") ?? new JsonObject()).WriteTo(json);
+            json.WritePropertyName("pubic");
+            (Find(context.Job.Parameters, "pubic") ?? new JsonObject()).WriteTo(json);
+            json.WriteEndObject();
+            json.WriteStartObject("files");
+            foreach (var (key, value) in files)
+                json.WriteString(key, value);
+            json.WriteEndObject();
+            json.WriteStartArray("candidates");
+            foreach (var c in candidates)
+            {
+                json.WriteStartObject();
+                json.WriteString("id", c.Id);
+                if (c.Aliases.Count > 0)
+                {
+                    json.WriteStartArray("normal");
+                    foreach (var alias in c.Aliases)
+                        json.WriteStringValue(alias);
+                    json.WriteEndArray();
+                }
+                json.WriteString("task", c.Task);
+                json.WriteString("source", c.Source);
+                if (c.Channel is not null)
+                    json.WriteString("channel", c.Channel);
+                if (c.Relief is not null)
+                    json.WriteString("relief", c.Relief);
+                json.WriteBoolean("enabled", c.Enabled);
+                json.WriteNumber("score", Round(c.Score, 3));
+                json.WriteNumber("x", Round(c.X, 2));
+                json.WriteNumber("y", Round(c.Y, 2));
+                json.WriteStartObject("box");
+                json.WriteNumber("x", c.Box.X);
+                json.WriteNumber("y", c.Box.Y);
+                json.WriteNumber("width", c.Box.Width);
+                json.WriteNumber("height", c.Box.Height);
+                json.WriteEndObject();
+                json.WriteNumber("areaPx", c.Texels.Length);
+                json.WriteNumber("radiusPx", Round(c.RadiusPx, 2));
+                json.WriteNumber("protectedTexels", c.Texels.Count(i => protect[i] > 0.5f));
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+        return buffer.ToArray();
+    }
+
+    // Parameters --------------------------------------------------------------------------------
+
+    private static string[] ParseRoles(JobParameters p, int count)
+    {
+        var text = p.GetString("roles", null) ?? throw new JobException($"{TypeName}: set \"roles\": one of {string.Join(", ", Roles)} per image input, in order.");
+        var roles = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(r => r.ToLowerInvariant()).ToArray();
+        if (roles.Length != count)
+            throw new JobException($"{TypeName}: \"roles\" names {roles.Length} roles for {count} image inputs; give one per image, in order.");
+        if (roles.FirstOrDefault(r => !Roles.Contains(r)) is { } unknown)
+            throw new JobException($"{TypeName}: \"{unknown}\" isn't a role; roles are {string.Join(", ", Roles)}.");
+        foreach (var single in new[] { "diffuse", "normal", "specular", "gloss", "region" })
+        {
+            if (roles.Count(r => r == single) > 1)
+                throw new JobException($"{TypeName}: only one input may be the {single}.");
+        }
+        if (!roles.Any(r => r is "diffuse" or "normal" or "specular" or "gloss"))
+            throw new JobException($"{TypeName}: give at least one map (diffuse, normal, specular or gloss).");
+        return roles;
+    }
+
+    /// <summary><c>detect</c>: blemish and/or pubic, or none; default blemish, plus pubic on the torso.</summary>
+    private static List<string> DetectList(JobParameters p, string tile)
+    {
+        if (p.GetString("detect", null) is not { } text)
+            return tile.Equals("torso", StringComparison.OrdinalIgnoreCase) ? [DetectBlemish, DetectPubic] : [DetectBlemish];
+        if (text.Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
+            return [];
+        var list = List(text).Select(t => t.ToLowerInvariant()).Distinct().ToList();
+        if (list.FirstOrDefault(t => t is not (DetectBlemish or DetectPubic)) is { } bad)
+            throw new JobException($"{TypeName}: \"detect\" takes {DetectBlemish}, {DetectPubic} or none, not \"{bad}\".");
+        // A fixed order, so the candidate list doesn't depend on how the job spelt it.
+        return new[] { DetectBlemish, DetectPubic }.Where(list.Contains).ToList();
+    }
+
+    private static List<string> List(string? text) =>
+        text is null ? [] : text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private static IReadOnlyList<string> Exclusions(string? text, IReadOnlyList<string> fallback)
+    {
+        if (text is null)
+            return fallback;
+        if (text.Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
+            return [];
+        return List(text);
+    }
+
+    /// <summary>As blemish-detect: the diffuse exclusions plus <c>normal_features</c> when the rules have it for the tile.</summary>
+    private static IReadOnlyList<string> DefaultNormalExclusions(MaskRuleSet rules, string tile, IReadOnlyList<string> diffuseExclusions)
+    {
+        var list = diffuseExclusions.ToList();
+        if (rules.Masks.FirstOrDefault(m => m.Name.Equals(BlemishDetectJob.NormalFeaturesMask, StringComparison.OrdinalIgnoreCase)) is { } rule
+            && rule.Tiles.Contains(tile, StringComparer.OrdinalIgnoreCase)
+            && !list.Contains(BlemishDetectJob.NormalFeaturesMask, StringComparer.OrdinalIgnoreCase))
+            list.Add(BlemishDetectJob.NormalFeaturesMask);
+        return list;
+    }
+
+    /// <summary>A nested parameter object (<c>blemish</c>, <c>pubic</c>), its names checked against <paramref name="allowed"/>.</summary>
+    private static JobParameters Nested(JobContext context, string name, IReadOnlyList<string> allowed)
+    {
+        var node = Find(context.Job.Parameters, name);
+        if (node is null)
+            return new JobParameters(new JsonObject());
+        if (node is not JsonObject obj)
+            throw new JobException($"{TypeName}: \"{name}\" is an object of detection parameters, such as {{ \"{allowed[0]}\": … }}, not {node.ToJsonString()}.");
+        foreach (var (key, _) in obj)
+        {
+            if (!allowed.Contains(key, StringComparer.OrdinalIgnoreCase))
+                throw new JobException($"{TypeName}: \"{name}\" has no parameter \"{key}\"; it takes {string.Join(", ", allowed)}.");
+        }
+        return new JobParameters(obj);
+    }
+
+    private static JsonNode? Find(JsonObject parameters, string name) =>
+        parameters.FirstOrDefault(kv => kv.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+
+    /// <summary>
+    /// The base-layer policies of one task: every map <c>replace</c>, except a hair task's normal map
+    /// (<c>keep</c>, SPEC 8.4); then the job's <c>map=policy</c> list.
+    /// </summary>
+    private static Dictionary<FillMapKind, BasePolicy> Policies(JobParameters p, string name, bool hair)
+    {
+        var result = new Dictionary<FillMapKind, BasePolicy>
+        {
+            [FillMapKind.Diffuse] = BasePolicy.Replace,
+            [FillMapKind.Normal] = hair ? BasePolicy.Keep : BasePolicy.Replace,
+            [FillMapKind.Specular] = BasePolicy.Replace,
+            [FillMapKind.Gloss] = BasePolicy.Replace,
+        };
+        foreach (var item in List(p.GetString(name, null)))
+        {
+            var parts = item.Split('=', StringSplitOptions.TrimEntries);
+            if (parts.Length != 2 || !Enum.TryParse<FillMapKind>(parts[0], ignoreCase: true, out var kind) || int.TryParse(parts[0], out _))
+                throw new JobException($"{TypeName}: {name} is a list such as \"normal=keep,gloss=replace\" (maps diffuse, normal, specular, gloss), not \"{item}\".");
+            result[kind] = parts[1].ToLowerInvariant() switch
+            {
+                "replace" => BasePolicy.Replace,
+                "keep" => BasePolicy.Keep,
+                var other => throw new JobException($"{TypeName}: {name}: a policy is replace or keep, not \"{other}\"."),
+            };
+        }
+        return result;
+    }
+
+    private static float SeamRadius(JobParameters p, string name, double min)
+    {
+        var value = p.GetDouble(name, 0);
+        if (!double.IsFinite(value) || value < min || value > SeamFixOptions.MaxRadius)
+            throw new JobException($"{TypeName}: {name} is {min} to {SeamFixOptions.MaxRadius} texels, not {value}.");
+        return (float)value;
+    }
+
+    private static MaskRuleSet Rules(JobContext context)
+    {
+        try
+        {
+            return context.Parameters.GetString("rules", null) is { } path
+                ? MaskRuleSet.Load(Path.GetFullPath(path, context.BaseFolder))
+                : MaskRuleSet.Default;
+        }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+    }
+
+    private static void CheckMask(MaskRuleSet rules, string name, string tile, string what)
+    {
+        MaskRule rule;
+        try
+        {
+            rule = rules.Find(name, out _);
+        }
+        catch (KeyNotFoundException e)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+        if (!rule.Tiles.Contains(tile, StringComparer.OrdinalIgnoreCase))
+            throw new JobException($"{TypeName}: {what} mask {name} is on the {string.Join(" and ", rule.Tiles)} tile, not {tile}.");
+        if (rule.Skip is { } why)
+            throw new JobException($"{TypeName}: {what} mask {name} is skipped in the rules ({why}).");
+    }
+
+    /// <summary>Region masks for one tile, generated (or read from the cache) once each.</summary>
+    private sealed class RegionMasks(UvMapSource source, VamTile tile, UvTileMaps maps, MaskRuleSet rules, string? cacheFolder)
+    {
+        private readonly Dictionary<string, float[]> _masks = new(StringComparer.OrdinalIgnoreCase);
+        private readonly RegionMaskCache? _cache = cacheFolder is null ? null : new RegionMaskCache(cacheFolder);
+        private RegionMaskGenerator? _generator;
+
+        /// <summary>The union (texel maximum) of the named masks.</summary>
+        public float[] Union(IReadOnlyList<string> names)
+        {
+            var union = new float[maps.TexelCount];
+            try
+            {
+                foreach (var name in names)
+                {
+                    if (!_masks.TryGetValue(name, out var mask))
+                    {
+                        mask = _cache is not null
+                            ? _cache.GetOrGenerate(source, tile, maps, name, rules)[0]
+                            : (_generator ??= new RegionMaskGenerator(source.Geometry, rules)).Generate(maps, name)[0];
+                        _masks[name] = mask;
+                    }
+                    Max(union, mask);
+                }
+            }
+            catch (Daz.DsfFormatException e)
+            {
+                throw new JobException($"{TypeName}: {e.Message}", e);
+            }
+            catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or ArgumentException)
+            {
+                throw new JobException($"{TypeName}: {e.Message}", e);
+            }
+            return union;
+        }
+    }
+
+    // Helpers -----------------------------------------------------------------------------------
+
+    private static void Max(float[] target, float[] other)
+    {
+        for (var i = 0; i < target.Length; i++)
+            target[i] = Math.Max(target[i], other[i]);
+    }
+
+    /// <summary>A copy of a normal map with NaN and infinity made flat and values clamped to 0..1, for decoding.</summary>
+    private static PlanarImage Sanitized(PlanarImage image)
+    {
+        var copy = new PlanarImage(image.Width, image.Height, 3);
+        for (var c = 0; c < 3; c++)
+        {
+            float[] src = image[c], dst = copy[c];
+            var flat = c == 2 ? 1f : 0.5f;
+            for (var i = 0; i < src.Length; i++)
+                dst[i] = float.IsFinite(src[i]) ? Math.Clamp(src[i], 0f, 1f) : flat;
+        }
+        return copy;
+    }
+
+    private static JsonObject PolicyNode(Dictionary<FillMapKind, BasePolicy> policies, List<MapInput> maps) =>
+        new(maps.Select(m => KeyValuePair.Create(KindName(m.Kind), (JsonNode?)PolicyName(policies[m.Kind]))));
+
+    private static string KindName(FillMapKind kind) => kind.ToString().ToLowerInvariant();
+
+    private static string PolicyName(BasePolicy policy) => policy.ToString().ToLowerInvariant();
+
+    private static string Name(JobOutputFile file) => Path.GetFileName(file.Path);
+
+    private static double Round(double value, int digits) =>
+        double.IsFinite(value) ? Math.Round(value, digits, MidpointRounding.ToEven) : 0;
+}
