@@ -36,6 +36,17 @@ public sealed class SettingsSectionViewModel : SectionViewModel
 
     public bool HasCollections => Collections is not null;
 
+    /// <summary>Backing up your own data (D18-4); set by the app.</summary>
+    public BackupCardViewModel? Backup { get; init; }
+
+    public bool HasBackup => Backup is not null;
+
+    /// <summary>The settings, for cards the app builds over them (D18-4 Backup).</summary>
+    public AppSettings Settings => _settings;
+
+    /// <summary>Saves settings.json, showing an error on the screen when it fails.</summary>
+    public void SaveSettings() => Save();
+
     public SettingsSectionViewModel(AppSettings settings, Action<AppSettings> save, Func<string?, string?> pickFolder, string dataDirectory)
         : base(SectionKey, "Settings", "", pinnedToBottom: true)
     {
