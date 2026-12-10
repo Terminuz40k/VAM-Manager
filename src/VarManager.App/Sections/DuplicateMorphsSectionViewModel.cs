@@ -54,6 +54,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
         Func<IReadOnlyList<IndexRecord>, Task<string>>? stageDebloat = null)
         : base(SectionKey, "Duplicate morphs", "")
     {
+        Description = "Morphs that several installed packages bundle, and packages that load all their morphs at every startup.";
         _run = run;
         _openInLibrary = openInLibrary;
         _stageDebloat = stageDebloat;

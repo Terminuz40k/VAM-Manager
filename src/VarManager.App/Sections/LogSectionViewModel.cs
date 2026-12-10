@@ -42,6 +42,7 @@ public sealed class LogSectionViewModel : SectionViewModel
     public LogSectionViewModel(Func<ActionLogReadResult> read, Func<AppliedRun, Task<UndoPlan>>? planUndo = null, Func<UndoPlan, string>? stageUndo = null)
         : base(SectionKey, "Log", "")
     {
+        Description = "Every change Var Manager applied, newest first. Undo stages the reverse of a whole Apply.";
         _read = read;
         _planUndo = planUndo;
         _stageUndo = stageUndo;

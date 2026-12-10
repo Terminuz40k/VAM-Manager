@@ -326,6 +326,13 @@ public partial class LibraryView : UserControl
             vm.GridWidth = Math.Max(0, e.NewSize.Width - SystemParameters.VerticalScrollBarWidth);
     }
 
+    /// <summary>U2-2: the cards go two to a row when the list is narrow.</summary>
+    private void OnCardsSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ViewModel is { } vm && e.WidthChanged)
+            vm.CardsWidth = e.NewSize.Width;
+    }
+
     private static PackageRowViewModel? TileItem(DependencyObject? source)
     {
         for (var element = source; element is not null; element = ParentOf(element))

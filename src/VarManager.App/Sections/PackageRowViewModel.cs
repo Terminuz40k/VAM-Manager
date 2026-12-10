@@ -324,6 +324,39 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
 
     public bool IsUnreadable => Record.Unreadable;
 
+    /// <summary>
+    /// U2-2: the health check's per-package problems (missing dependencies, unreadable, duplicate, flagged
+    /// plugin code) that name this file and aren't ignored, as <see cref="Core.Health.HealthProblemTypes"/>;
+    /// empty when none. The Library's Needs review card counts the rows that have any.
+    /// </summary>
+    public IReadOnlyList<string> ReviewReasons
+    {
+        get => _reviewReasons;
+        set
+        {
+            if (_reviewReasons.SequenceEqual(value))
+                return;
+            _reviewReasons = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(NeedsReview));
+            OnPropertyChanged(nameof(IsDuplicate));
+            OnPropertyChanged(nameof(ReviewText));
+            OnPropertyChanged(nameof(ToolTip));
+        }
+    }
+
+    private IReadOnlyList<string> _reviewReasons = [];
+
+    public bool NeedsReview => _reviewReasons.Count > 0;
+
+    /// <summary>U2-2: installed more than once (a health check duplicate); the tile's badge says so, as no other badge does.</summary>
+    public bool IsDuplicate => _reviewReasons.Contains(Core.Health.HealthProblemTypes.Duplicate);
+
+    /// <summary>"Needs review: Duplicates · Security warnings", for the tooltip; empty when nothing is flagged.</summary>
+    public string ReviewText => NeedsReview
+        ? "Needs review: " + string.Join(" · ", _reviewReasons.Select(Core.Health.HealthProblemTypes.Title))
+        : "";
+
     /// <summary>"OK", "2 missing" or "Unreadable".</summary>
     public string DependencyText { get; }
 
@@ -363,6 +396,8 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         get
         {
             var name = Record.Unreadable ? Record.Reason ?? "Unreadable" : Record.FullName ?? Record.Path;
+            if (NeedsReview)
+                name += "\n" + ReviewText;
             return _note is null ? name : $"{name}\n\nNote: {_note}";
         }
     }

@@ -42,6 +42,7 @@ public sealed class SecuritySectionViewModel : SectionViewModel
     public SecuritySectionViewModel(Action<IndexRecord> openInLibrary, Func<IReadOnlyList<IndexRecord>, Task<string>>? stageStrip = null)
         : base(SectionKey, "Security scan", "")
     {
+        Description = "Plugin code in installed packages that the scan flagged as suspicious or possible malware.";
         _openInLibrary = openInLibrary;
         _stageStrip = stageStrip;
         _show = ShowOptions[0];

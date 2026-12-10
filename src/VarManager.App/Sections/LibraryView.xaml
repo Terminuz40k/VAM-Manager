@@ -174,6 +174,13 @@
                             <TextBlock Style="{StaticResource BadgeText}" Text="Unreadable"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
+                        <!-- U2-2: installed more than once (the health check's duplicates); the only Needs review reason without a badge of its own. -->
+                        <Border x:Name="DuplicateBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
+                                Background="{DynamicResource SystemFillColorCautionBrush}"
+                                ToolTip="Installed more than once. VaM reports it at startup; Cleanup › Duplicates removes the extra copies.">
+                            <TextBlock Style="{StaticResource BadgeText}" Text="Duplicate"
+                                       Foreground="{DynamicResource TextFillColorInverseBrush}" />
+                        </Border>
                         <Border x:Name="NotInstalledBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorNeutralBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="{Binding NotInstalledText}"
@@ -267,6 +274,9 @@
                 <DataTrigger Binding="{Binding IsUnreadable}" Value="True">
                     <Setter TargetName="UnreadableBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding IsDuplicate}" Value="True">
+                    <Setter TargetName="DuplicateBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsSecurityFlagged}" Value="True">
                     <Setter TargetName="SecurityBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
@@ -309,6 +319,21 @@
         </DataTemplate>
     </UserControl.Resources>
     <DockPanel>
+        <!--
+            U2-2: the summary cards under the page header: Total packages, Library size, Healthy, Needs review.
+            Four in a row, two per row on a narrow window. Library only (Looks has none).
+        -->
+        <ItemsControl DockPanel.Dock="Top" Margin="{StaticResource SummaryCardsMargin}" ItemsSource="{Binding Cards}"
+                      ItemTemplate="{StaticResource SummaryCardTemplate}" Focusable="False"
+                      Visibility="{Binding HasCards, Converter={StaticResource BoolToVisibility}}"
+                      SizeChanged="OnCardsSizeChanged" AutomationProperties.Name="Library summary">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Columns="{Binding CardColumns}" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+        </ItemsControl>
+
         <!--
             Toolbar, first row: search (Ctrl+F), the Filters dropdown and the Folders toggle; tile
             size (grid only) and the grid/list toggle on the right. Second row: the Installed / Archived / All

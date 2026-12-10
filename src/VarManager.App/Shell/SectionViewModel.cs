@@ -24,6 +24,18 @@ public abstract class SectionViewModel : ObservableObject
 
     public string Title { get; }
 
+    /// <summary>U2-2: the one line under the title in the page header: what the screen is for.</summary>
+    public string Description { get; protected init; } = "";
+
+    /// <summary>U2-2: the small label above the title: the sidebar area the screen sits in. Set by the shell.</summary>
+    public string Area
+    {
+        get => _area;
+        internal set => SetProperty(ref _area, value);
+    }
+
+    private string _area = "";
+
     /// <summary>Icon glyph from Segoe Fluent Icons.</summary>
     public string Glyph { get; }
 

@@ -33,6 +33,7 @@ public sealed class MissingSectionViewModel : SectionViewModel
         Func<MissingDependency, Task<string>>? strip = null)
         : base(SectionKey, "Missing dependencies", "")
     {
+        Description = "Packages your installed packages need that nothing in AddonPackages provides. VaM marks those packages red.";
         _openInLibrary = openInLibrary;
         _restore = restore;
         _strip = strip;
