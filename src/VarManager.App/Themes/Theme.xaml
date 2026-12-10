@@ -41,6 +41,21 @@
     <Color x:Key="DangerColor">#FF8A80</Color>
     <Color x:Key="NeutralColor">#9EA3AB</Color>
 
+    <!--
+        U2-3: package types, for the type badge on list rows and tiles (Sections/TypeBadge.cs maps the D16-1
+        types onto these seven). Light tints: the text reads at 4.8:1 or more on its own 12% tint over a panel, a card
+        or a selected row (the light fill on a card is the worst case).
+        Other uses the neutral colour.
+    -->
+    <Color x:Key="TypeLookColor">#F7A3C0</Color>
+    <Color x:Key="TypeTextureColor">#4DD0C4</Color>
+    <Color x:Key="TypeSceneColor">#93B6FF</Color>
+    <Color x:Key="TypeClothingColor">#C0AEFF</Color>
+    <Color x:Key="TypeMorphColor">#C5E17A</Color>
+    <Color x:Key="TypePresetColor">#E8C39E</Color>
+    <!-- U2-3: the Keep folder's colour in the location column; the other places reuse the status colours. -->
+    <Color x:Key="KeepColor">#8BD3FF</Color>
+
     <!-- ============================== App brushes ============================== -->
 
     <SolidColorBrush x:Key="WindowBackgroundBrush" Color="{StaticResource WindowColor}" />
@@ -62,6 +77,32 @@
     <SolidColorBrush x:Key="NeutralSoftBrush" Color="{StaticResource NeutralColor}" Opacity="0.16" />
     <SolidColorBrush x:Key="HealthySoftBrush" Color="{StaticResource HealthyColor}" Opacity="0.16" />
     <SolidColorBrush x:Key="NeedsReviewSoftBrush" Color="{StaticResource NeedsReviewColor}" Opacity="0.16" />
+    <!-- U2-3: the type badge: the type's colour for the text, the same at 12% behind it. Other's text is the muted text colour. -->
+    <sys:Double x:Key="TypeSoftOpacity">0.12</sys:Double>
+    <SolidColorBrush x:Key="TypeLookBrush" Color="{StaticResource TypeLookColor}" />
+    <SolidColorBrush x:Key="TypeTextureBrush" Color="{StaticResource TypeTextureColor}" />
+    <SolidColorBrush x:Key="TypeSceneBrush" Color="{StaticResource TypeSceneColor}" />
+    <SolidColorBrush x:Key="TypeClothingBrush" Color="{StaticResource TypeClothingColor}" />
+    <SolidColorBrush x:Key="TypeMorphBrush" Color="{StaticResource TypeMorphColor}" />
+    <SolidColorBrush x:Key="TypePresetBrush" Color="{StaticResource TypePresetColor}" />
+    <SolidColorBrush x:Key="TypeOtherBrush" Color="{StaticResource MutedTextColor}" />
+    <SolidColorBrush x:Key="TypeLookSoftBrush" Color="{StaticResource TypeLookColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeTextureSoftBrush" Color="{StaticResource TypeTextureColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeSceneSoftBrush" Color="{StaticResource TypeSceneColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeClothingSoftBrush" Color="{StaticResource TypeClothingColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeMorphSoftBrush" Color="{StaticResource TypeMorphColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypePresetSoftBrush" Color="{StaticResource TypePresetColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeOtherSoftBrush" Color="{StaticResource NeutralColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <!--
+        U2-3: what the cells of a selected Inbox row paint (nothing): the row paints the same light fill as the
+        Library's (SubtleFillColorSecondaryBrush) and the orange bar, so badges keep their contrast.
+    -->
+    <SolidColorBrush x:Key="ListSelectedCellBrush" Color="{StaticResource TextColor}" Opacity="0" />
+    <!-- U2-3: where a package is, as coloured text: installed green, archived neutral, kept light blue, inbox amber. -->
+    <SolidColorBrush x:Key="LocationInstalledBrush" Color="{StaticResource HealthyColor}" />
+    <SolidColorBrush x:Key="LocationArchiveBrush" Color="{StaticResource NeutralColor}" />
+    <SolidColorBrush x:Key="LocationKeepBrush" Color="{StaticResource KeepColor}" />
+    <SolidColorBrush x:Key="LocationInboxBrush" Color="{StaticResource NeedsReviewColor}" />
     <!-- U2-2: a toggle that is on without being the main action (the detail pane toggle): a light fill, not the accent. -->
     <sys:Double x:Key="SubtleCheckedOpacity">0.14</sys:Double>
     <sys:Double x:Key="SubtleCheckedPointerOverOpacity">0.18</sys:Double>
@@ -130,6 +171,16 @@
     <Thickness x:Key="SummaryCardPadding">10,8</Thickness>
     <Thickness x:Key="SummaryCardTextMargin">10,0,0,0</Thickness>
     <sys:Double x:Key="SummaryCardIconSize">32</sys:Double>
+
+    <!-- U2-3: list rows and tiles. A list row holds a 32 px thumbnail and two lines of text. -->
+    <sys:Double x:Key="ListRowHeight">46</sys:Double>
+    <sys:Double x:Key="ListThumbSize">32</sys:Double>
+    <Thickness x:Key="ListThumbMargin">4,0,10,0</Thickness>
+    <!-- The orange bar on the left of the selected row. -->
+    <sys:Double x:Key="SelectionBarWidth">3</sys:Double>
+    <Thickness x:Key="TypeBadgePadding">6,1</Thickness>
+    <!-- On a tile: the type badge and location line under the names. -->
+    <Thickness x:Key="TileBadgeLineMargin">0,5,0,0</Thickness>
 
     <!-- ============================== Fluent overrides ============================== -->
 

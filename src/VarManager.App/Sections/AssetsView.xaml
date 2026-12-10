@@ -39,17 +39,29 @@
                         </Grid>
                     </Border>
 
-                    <!-- R1-11: what it is, "Hair" or "Clothing (bundled)"; bundled items in a neutral colour. -->
+                    <!--
+                        R1-11: an item bundled in a look says so on the picture, in a neutral colour. U2-3: what it is
+                        (hair or clothing) moved to the type badge under the picture.
+                    -->
                     <Border x:Name="LabelBadge" Margin="8" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}" HorizontalAlignment="Left" VerticalAlignment="Top"
-                            Background="{DynamicResource AccentFillColorDefaultBrush}">
-                        <TextBlock x:Name="LabelText" Style="{StaticResource AssetBadgeText}" Text="{Binding Label}" />
+                            Background="{DynamicResource SystemFillColorNeutralBrush}" ToolTip="{Binding Label}"
+                            Visibility="{Binding IsBundled, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource AssetBadgeText}" Text="Bundled" Foreground="{DynamicResource TextFillColorInverseBrush}" />
                     </Border>
 
+                    <!-- U2-3: the name, "creator · v3", the type badge and where the package is, then hair or clothing and the gender. -->
                     <StackPanel Grid.Row="1" Margin="10,6,10,8">
-                        <TextBlock Text="{Binding Creator}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{Binding CreatorVersionText}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <DockPanel Margin="{StaticResource TileBadgeLineMargin}">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource TypeBadge}">
+                                <TextBlock Text="{Binding TypeLabel}" TextTrimming="CharacterEllipsis" />
+                            </Border>
+                            <TextBlock Margin="8,0,0,0" HorizontalAlignment="Right" Text="{Binding LocationLabel}" FontSize="{StaticResource TextSizeCaption}"
+                                       Style="{StaticResource LocationText}" />
+                        </DockPanel>
                         <TextBlock Margin="0,2,0,0" Text="{Binding KindText}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
@@ -58,10 +70,6 @@
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
                     <Setter TargetName="Initials" Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsBundled}" Value="True">
-                    <Setter TargetName="LabelBadge" Property="Background" Value="{DynamicResource SystemFillColorNeutralBrush}" />
-                    <Setter TargetName="LabelText" Property="Foreground" Value="{DynamicResource TextFillColorInverseBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />

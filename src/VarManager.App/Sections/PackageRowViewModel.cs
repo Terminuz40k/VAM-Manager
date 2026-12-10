@@ -101,11 +101,38 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
         {
             if (!SetProperty(ref _type, value))
                 return;
+            _badge = null;
             OnPropertyChanged(nameof(TypeText));
             OnPropertyChanged(nameof(TypeDetail));
             OnPropertyChanged(nameof(HasType));
+            OnPropertyChanged(nameof(Badge));
+            OnPropertyChanged(nameof(TypeKind));
+            OnPropertyChanged(nameof(TypeLabel));
         }
     }
+
+    private TypeBadge? _badge;
+
+    /// <summary>
+    /// U2-3: the type badge on the row and tile, from the D16-1 type (see <see cref="TypeBadge"/>); before the
+    /// type is set, from the same rule with the Looks verdict and no choice of the user's.
+    /// </summary>
+    public TypeBadge Badge => _badge ??= TypeBadge.For(_type ?? VarManager.Core.Sorting.PackageTypeInfo.Of(Record, IsLook, null), Record);
+
+    /// <summary>"look", "texture", "scene", "clothing", "morph", "preset" or "other": picks the badge colour.</summary>
+    public string TypeKind => Badge.Kind;
+
+    /// <summary>"Look", "Hair", "Plugin"…: the badge text.</summary>
+    public string TypeLabel => Badge.Label;
+
+    /// <summary>U2-3: "Kestrel · v3", under the package name in the list and on the tile.</summary>
+    public string CreatorVersionText => TypeBadge.CreatorVersion(Creator, Version);
+
+    /// <summary>The list's name cell (Themes/Shell.xaml, ListNameCellTemplate): the package name.</summary>
+    public string RowTitle => Package;
+
+    /// <summary>The list's name cell: "creator · v3".</summary>
+    public string RowSubtitle => CreatorVersionText;
 
     public bool HasType => _type is not null;
 
@@ -170,6 +197,12 @@ public sealed class PackageRowViewModel : ObservableObject, ISelectable
     public string LocationText { get; }
 
     public bool IsInstalled => Locations.Contains(PackageLocation.AddonPackages);
+
+    /// <summary>U2-3: "installed", "archive", "keep" or "inbox": picks the location's colour (<see cref="LocationKinds"/>).</summary>
+    public string LocationKind => LocationKinds.For(Locations, Record.Location);
+
+    /// <summary>U2-3: "Installed", "Archived", "Kept" or "Inbox", under the tile's picture.</summary>
+    public string LocationLabel => LocationKinds.Label(LocationKind);
 
     /// <summary>Tile badge for a package that isn't installed: "Kept", "Archived" or "Inbox".</summary>
     public string NotInstalledText => IsInstalled ? "" : IsKept ? "Kept" : Record.Location == PackageLocation.Archive ? "Archived" : LocationName(Record.Location);

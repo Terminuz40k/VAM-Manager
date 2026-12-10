@@ -20,7 +20,12 @@ public partial class InboxView : UserControl
     {
         InitializeComponent();
         DataContextChanged += (_, _) => Attach();
-        Loaded += (_, _) => Attach();
+        Loaded += (_, _) =>
+        {
+            // U2-3: the shared list row, with the orange bar on the selected rows and the file name as tooltip.
+            PackageRowStyle.Apply(Grid, nameof(InboxRowViewModel.FileName));
+            Attach();
+        };
         Unloaded += (_, _) => Detach();
     }
 
@@ -94,6 +99,13 @@ public partial class InboxView : UserControl
             foreach (var tile in row.Items)
                 tile.Thumbnail?.Cancel();
         }
+    }
+
+    /// <summary>U2-3: a list row scrolled out: its thumbnail stops loading if it hasn't arrived yet.</summary>
+    private void OnListRowCleanUp(object sender, CleanUpVirtualizedItemEventArgs e)
+    {
+        if (e.Value is InboxRowViewModel row)
+            row.Thumbnail?.Cancel();
     }
 
     /// <summary>The tile area's width (minus the scrollbar) decides how many tiles fit in a row.</summary>

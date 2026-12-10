@@ -341,6 +341,19 @@ public sealed class AssetTileViewModel : ObservableObject
 
     public bool IsBundled => Entry.InLook;
 
+    /// <summary>U2-3: the type badge under the picture, as in the Library: "Hair" or "Clothing", in the clothing colour.</summary>
+    public string TypeKind => TypeBadge.ForItem(Entry.Item.IsHair).Kind;
+
+    public string TypeLabel => TypeBadge.ForItem(Entry.Item.IsHair).Label;
+
+    /// <summary>U2-3: "Kestrel · v3": the creator and the version of the package the item is in.</summary>
+    public string CreatorVersionText => TypeBadge.CreatorVersion(Entry.Creator, Entry.Package.Version);
+
+    /// <summary>U2-3: where the package with the item is (<see cref="LocationKinds"/>), in its colour under the picture.</summary>
+    public string LocationKind => LocationKinds.Of(Entry.Package.Location);
+
+    public string LocationLabel => LocationKinds.Label(LocationKind);
+
     public string ToolTip => $"{Name}\n{KindText}\n{PackageText}";
 
     /// <summary>Everything the search box matches: name, creator, package, tags and path.</summary>

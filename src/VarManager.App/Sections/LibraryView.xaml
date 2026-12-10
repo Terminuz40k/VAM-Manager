@@ -4,35 +4,42 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:sections="clr-namespace:VarManager.App.Sections"
-             xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance sections:LibrarySectionViewModel}">
     <UserControl.Resources>
         <!--
-            The Fluent row template, except that the border paints the row's Background (Fluent's
-            hardcodes transparent and shows selection only through the DataGrid's own cell
-            selection). The selection highlight is set on Background from our IsSelected.
+            U2-3: the "Creator" part of the name column's header: a click sorts by creator (the rest of the
+            header sorts by package). Muted text, the accent while the list is sorted by creator. Tab reaches it
+            (Enter or Space sorts); it then shows an accent outline.
         -->
-        <ControlTemplate x:Key="SelectableRowTemplate" TargetType="DataGridRow">
-            <Border BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"
-                    Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
-                <primitives:SelectiveScrollingGrid>
-                    <primitives:SelectiveScrollingGrid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </primitives:SelectiveScrollingGrid.ColumnDefinitions>
-                    <primitives:SelectiveScrollingGrid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </primitives:SelectiveScrollingGrid.RowDefinitions>
-                    <primitives:DataGridCellsPresenter Grid.Column="1" ItemsPanel="{TemplateBinding ItemsPanel}"
-                                                       SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
-                    <primitives:DataGridDetailsPresenter Grid.Column="1" Grid.Row="1" Visibility="{TemplateBinding DetailsVisibility}"
-                                                         primitives:SelectiveScrollingGrid.SelectiveScrollingOrientation="Both" />
-                    <!-- No DataGridRowHeader: the list never shows row headers, and it would shift the cells. -->
-                </primitives:SelectiveScrollingGrid>
-            </Border>
-        </ControlTemplate>
+        <Style x:Key="HeaderLinkButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="Transparent" Padding="2,0" BorderThickness="1" BorderBrush="Transparent"
+                                CornerRadius="{StaticResource RadiusSmall}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                </Trigger>
+                <DataTrigger Binding="{Binding DataContext.SortColumn, RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="creator">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
 
         <!-- One menu for list and grid; not shared, so each owner gets its own instance. -->
         <ContextMenu x:Key="PackageMenu" x:Shared="False">
@@ -232,11 +239,19 @@
                         </CheckBox.Style>
                     </CheckBox>
 
+                    <!-- U2-3: the name, "creator · v3", then the type badge and the location in its colour. -->
                     <StackPanel x:Name="Names" Grid.Row="1" Margin="10,6,10,8">
-                        <TextBlock Text="{Binding Creator}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="{Binding Package}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{Binding CreatorVersionText}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <DockPanel Margin="{StaticResource TileBadgeLineMargin}">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource TypeBadge}">
+                                <TextBlock Text="{Binding TypeLabel}" TextTrimming="CharacterEllipsis" />
+                            </Border>
+                            <TextBlock x:Name="Location" Margin="8,0,0,0" HorizontalAlignment="Right" Text="{Binding LocationLabel}" FontSize="{StaticResource TextSizeCaption}"
+                                       Style="{StaticResource LocationText}" AutomationProperties.Name="{Binding LocationLabel, StringFormat=Location: {0}}" />
+                        </DockPanel>
                         <Grid Height="16" Margin="0,2,0,0">
                             <TextBlock Text="{Binding RatingText}" FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                             <TextBlock Text="{Binding VersionsText}" FontSize="{StaticResource TextSizeCaption}" HorizontalAlignment="Center"
@@ -267,6 +282,8 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsInstalled}" Value="False">
                     <Setter TargetName="NotInstalledBadge" Property="Visibility" Value="Visible" />
+                    <!-- U2-3: the picture's badge already says Archived, Kept or Inbox; the location line doesn't repeat it. -->
+                    <Setter TargetName="Location" Property="Visibility" Value="Collapsed" />
                     <!-- R1-2: archived packages stay in the grid, greyed out. -->
                     <Setter TargetName="Picture" Property="Opacity" Value="0.4" />
                     <Setter TargetName="Names" Property="Opacity" Value="0.55" />
@@ -677,10 +694,11 @@
                   ContextMenu="{StaticResource PackageMenu}"
                   HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single" SelectionUnit="FullRow"
                   CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False"
-                  HorizontalScrollBarVisibility="Auto" MinRowHeight="34"
+                  HorizontalScrollBarVisibility="Auto" MinRowHeight="{StaticResource ListRowHeight}"
                   EnableRowVirtualization="True" EnableColumnVirtualization="False"
                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                   VirtualizingPanel.ScrollUnit="Pixel"
+                  VirtualizingStackPanel.CleanUpVirtualizedItem="OnListRowCleanUp"
                   AutomationProperties.Name="Packages"
                   PreviewMouseLeftButtonDown="OnPreviewMouseLeftButtonDown"
                   PreviewMouseRightButtonDown="OnPreviewMouseRightButtonDown"
@@ -715,12 +733,28 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <DataGridTextColumn Header="Creator" Binding="{Binding Creator}" SortMemberPath="creator" Width="160" MinWidth="80"
-                                    ElementStyle="{StaticResource GridCellText}" />
-                <DataGridTemplateColumn Header="Package" SortMemberPath="package" Width="240" MinWidth="100">
+                <!--
+                    U2-3: the thumbnail, the package name and "creator · v3" (Themes/Shell.xaml, ListNameCellTemplate).
+                    The header sorts by package; its "Creator" part sorts by creator.
+                -->
+                <DataGridTemplateColumn x:Name="NameColumn" SortMemberPath="package" Width="300" MinWidth="200"
+                                        CellTemplate="{StaticResource ListNameCellTemplate}">
+                    <DataGridTemplateColumn.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Package" VerticalAlignment="Center" />
+                            <TextBlock Text=" · " VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <Button Content="Creator" Style="{StaticResource HeaderLinkButton}" Click="OnSortByCreator"
+                                    ToolTip="Sort by creator" AutomationProperties.Name="Sort by creator" />
+                        </StackPanel>
+                    </DataGridTemplateColumn.Header>
+                </DataGridTemplateColumn>
+                <!-- U2-3: the type as a colour-coded badge (Sections/TypeBadge.cs). -->
+                <DataGridTemplateColumn Header="Type" SortMemberPath="type" Width="96" MinWidth="70">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
-                            <TextBlock Style="{StaticResource GridCellText}" FontWeight="SemiBold" Text="{Binding Package}" />
+                            <Border Margin="4,0" Style="{StaticResource TypeBadge}">
+                                <TextBlock Text="{Binding TypeLabel}" TextTrimming="CharacterEllipsis" />
+                            </Border>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -732,8 +766,8 @@
                                     ElementStyle="{StaticResource GridCellNumber}" />
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" SortMemberPath="folder" Width="140" MinWidth="70"
                                     ElementStyle="{StaticResource GridCellText}" />
-                <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" SortMemberPath="location" Width="160" MinWidth="80"
-                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" SortMemberPath="location" Width="160" MinWidth="110"
+                                    ElementStyle="{StaticResource GridCellLocation}" />
                 <DataGridTemplateColumn Header="Archive" SortMemberPath="archive" Width="125" MinWidth="80">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">

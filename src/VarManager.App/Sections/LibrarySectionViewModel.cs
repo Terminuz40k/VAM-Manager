@@ -44,6 +44,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     public const string NoteColumn = "note";
     public const string SecurityColumn = "security";
     public const string UsedByColumn = "usedby";
+    /// <summary>U2-3: the type badge's column, sorted by the badge's text.</summary>
+    public const string TypeColumn = "type";
 
     public const string GridMode = "grid";
     public const string ListMode = "list";
@@ -635,7 +637,8 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         UpdateSelectionTags();
         UpdateSelectionCollections();
         RecountLocations();
-        if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn) || Text.Equals(SortColumn, NoteColumn))
+        if (Text.Equals(SortColumn, FavoriteColumn) || Text.Equals(SortColumn, RatingColumn) || Text.Equals(SortColumn, NoteColumn)
+            || Text.Equals(SortColumn, TypeColumn))
             Apply();
         else if (LooksOnly || _favoritesOnly || _notesOnly || _searchText.Length > 0 || _disabledOnly || _bloatOnly || _ratingFilter is not null || _tagFilter is not null || _collectionFilter is not null)
             ApplyFilter();
@@ -2379,6 +2382,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     {
         CreatorColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.Creator, b.Creator)),
         PackageColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.Package, b.Package)),
+        TypeColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.TypeLabel, b.TypeLabel)),
         VersionColumn => Comparer<PackageRowViewModel>.Create((a, b) => Nullable.Compare(a.Version, b.Version)),
         SizeColumn => Comparer<PackageRowViewModel>.Create((a, b) => a.Size.CompareTo(b.Size)),
         FolderColumn => Comparer<PackageRowViewModel>.Create((a, b) => Text.Compare(a.Folder, b.Folder)),

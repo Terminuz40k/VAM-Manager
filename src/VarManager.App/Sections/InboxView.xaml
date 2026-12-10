@@ -59,11 +59,19 @@
                               CommandParameter="{Binding}"
                               AutomationProperties.Name="{Binding FileName, StringFormat=Select {0}}" />
 
+                    <!-- U2-3: the name, "creator · v3", the type badge and the location (always the inbox), then the action. -->
                     <StackPanel Grid.Row="1" Margin="10,6,10,8">
-                        <TextBlock Text="{Binding Creator}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding RowTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{Binding RowSubtitle}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <DockPanel Margin="{StaticResource TileBadgeLineMargin}">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource TypeBadge}">
+                                <TextBlock Text="{Binding TypeLabel}" TextTrimming="CharacterEllipsis" />
+                            </Border>
+                            <TextBlock Margin="8,0,0,0" HorizontalAlignment="Right" Text="{Binding LocationLabel}" FontSize="{StaticResource TextSizeCaption}"
+                                       Style="{StaticResource LocationText}" />
+                        </DockPanel>
                         <TextBlock Margin="0,2,0,0" Text="{Binding ActionText}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
@@ -172,12 +180,30 @@
             <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}"
                       Visibility="{Binding IsListMode, Converter={StaticResource BoolToVisibility}}" AutoGenerateColumns="False" IsReadOnly="True"
                       HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Extended" SelectionUnit="FullRow"
-                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="38"
+                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="{StaticResource ListRowHeight}"
                       EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      VirtualizingStackPanel.CleanUpVirtualizedItem="OnListRowCleanUp"
                       SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Inbox files">
+                <DataGrid.Resources>
+                    <!--
+                        U2-3: a selected row has the Library's light fill (from the row style) and the orange bar, not the
+                        DataGrid's strong accent fill, so the badges keep their contrast. The cells paint nothing of their own.
+                    -->
+                    <StaticResource x:Key="DataGridRowSelectedBackgroundThemeBrush" ResourceKey="ListSelectedCellBrush" />
+                </DataGrid.Resources>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="*" MinWidth="200"
-                                        ElementStyle="{StaticResource GridCellText}" />
+                    <!-- U2-3: the thumbnail, the package name and "creator · v3"; the row's tooltip has the file name. -->
+                    <DataGridTemplateColumn Header="Package" SortMemberPath="RowTitle" Width="*" MinWidth="220"
+                                            CellTemplate="{StaticResource ListNameCellTemplate}" />
+                    <DataGridTemplateColumn Header="Type" SortMemberPath="TypeLabel" Width="96" MinWidth="70">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
+                                <Border Margin="4,0" Style="{StaticResource TypeBadge}">
+                                    <TextBlock Text="{Binding TypeLabel}" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTemplateColumn Header="Class" SortMemberPath="Class" Width="130" MinWidth="100">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
