@@ -74,6 +74,8 @@ public class PubicHairStrandsTests(ITestOutputHelper output)
         var result = PubicHairStrands.Find(scene.Skin, island, scene.Area, keep);
         output.WriteLine($"strong {result.StrongTexels}, strands {result.StrandTexels}, mucosa {result.MucosaTexels}, spread {result.Spread:0.###}, levels {result.High}/{result.Low}");
 
+        // The strands' growth (1 px × s) may pass the area's edge, no further.
+        var areaRim = Morphology.Dilate(scene.Area, size, size, 1.5f);
         int hairTexels = 0, hairFound = 0, farSkin = 0, farFound = 0;
         var near = Morphology.Dilate(Threshold(scene.Hair, 0.05f), size, size, 3);
         for (var i = 0; i < size * size; i++)
@@ -107,8 +109,8 @@ public class PubicHairStrandsTests(ITestOutputHelper output)
             }
             if (keep[i] > 0.5f)
                 Assert.True(result.Strands[i] <= 0.5f, "a kept texel was marked as hair");
-            if (scene.Area[i] <= 0.5f)
-                Assert.True(result.Strands[i] <= 0.5f, "a texel outside the hair area was marked as hair");
+            if (areaRim[i] <= 0.5f)
+                Assert.True(result.Strands[i] <= 0.5f, "a texel beyond the hair area's rim was marked as hair");
         }
     }
 
@@ -293,6 +295,74 @@ public class PubicHairStrandsTests(ITestOutputHelper output)
         var changedInZone = Enumerable.Range(0, N * N).Count(i => zone[i] > 0.5f && f.Scene.Area[i] > 0.5f && Differs(before, after2, i));
         output.WriteLine($"painted over the kept region: {changedInZone} changed there");
         Assert.True(changedInZone > keptHair);
+    }
+
+    /// <summary>
+    /// The kept regions belong to the hair task (review of T7-6): a torso job with no hair to fill
+    /// (blemishes only, a fix mask only) never makes them, so its output is the same with the default
+    /// <c>hairKeep</c> (a rule named vulva over the spots here) as with none.
+    /// </summary>
+    [Fact]
+    public void Blemish_only_and_fix_only_jobs_are_unchanged_by_the_default_kept_regions()
+    {
+        using var temp = new TempDir();
+        var (figure, uv) = SyntheticBody.Write(temp.File("daz"));
+        var rules = temp.File("rules.json");
+        File.WriteAllText(rules, """
+            {
+              "landmarks": {
+                "navel": { "method": "midlinePit", "polygonGroups": [ "abdomen" ], "midline": 1.0, "inner": 1.5, "outer": 4.0 }
+              },
+              "masks": [
+                { "name": "pubic_search", "tiles": [ "torso" ], "feather": 0.5, "regions": [ [ { "box": "navel", "lateral": [ 0, 4 ], "up": [ -9, -2 ] } ] ] },
+                { "name": "areola", "tiles": [ "torso" ], "feather": 0.5, "regions": [ [ { "group": [ "Nipples" ], "grow": 0.5 } ] ] },
+                { "name": "vulva", "tiles": [ "torso" ], "regions": [ [ { "box": "navel", "lateral": [ -1, 30 ], "up": [ -60, 60 ] } ] ] }
+              ]
+            }
+            """);
+        var skin = BlemishDetectionTests.Skin(N);
+        var (sx, sy) = SyntheticBody.Texel(6f, 14f, N);
+        var spot = HarmonicFillTests.Disk(N, N, sx, sy, 5);
+        for (var i = 0; i < spot.Length; i++)
+        {
+            if (spot[i] <= 0.5f)
+                continue;
+            var lab = ColorSpace.SrgbToLab(skin[0][i], skin[1][i], skin[2][i]);
+            var (r, g, b) = ColorSpace.LabToSrgb(new Lab(lab.L - 14, lab.A + 4, lab.B));
+            (skin[0][i], skin[1][i], skin[2][i]) = ((float)r, (float)g, (float)b);
+        }
+        var folder = Directory.CreateDirectory(temp.File("textures")).FullName;
+        var diffuse = Path.Combine(folder, "torsoD.png");
+        ImageIO.SavePng(skin, diffuse);
+        var (fx, fy) = SyntheticBody.Texel(4f, 20f, N);
+        var fixPath = Path.Combine(folder, "fix.png");
+        ImageIO.SavePng(PlanarImage.FromPlanes(N, N, HarmonicFillTests.Disk(N, N, fx, fy, 12)), fixPath);
+
+        byte[] Run(string name, string detect, bool withFix, bool keepNone)
+        {
+            var job = new JobFile { Type = CleanJob.TypeName, Output = temp.File(name), Inputs = withFix ? [figure, uv, diffuse, fixPath] : [figure, uv, diffuse], Seed = 2 };
+            job.Parameters["roles"] = withFix ? "diffuse,fix" : "diffuse";
+            job.Parameters["tile"] = "torso";
+            job.Parameters["rules"] = rules;
+            job.Parameters["detect"] = detect;
+            job.Parameters["review"] = false;
+            if (keepNone)
+                job.Parameters["hairKeep"] = "none";
+            var result = JobRunner.Run(job, temp.Path);
+            var report = JsonNode.Parse(File.ReadAllText(Output(result, "torso_clean-report_")))!;
+            Assert.Equal(0, report["hair"]!["keptTexels"]!.GetValue<int>());
+            return File.ReadAllBytes(Output(result, "torsoD_clean_"));
+        }
+        var source = File.ReadAllBytes(diffuse);
+        var blemish = Run("b1", "blemish", false, false);
+        Assert.Equal(blemish, Run("b2", "blemish", false, true));
+        var fix = Run("f1", "none", true, false);
+        Assert.Equal(fix, Run("f2", "none", true, true));
+        // Both changed something inside the vulva rule, so applying it would have shown.
+        var before = ImageIO.Load(diffuse).Image;
+        Assert.True(Differs(before, ImageIO.Load(new MemoryStream(blemish)).Image, sy * N + sx), "the spot wasn't cleaned");
+        Assert.True(Differs(before, ImageIO.Load(new MemoryStream(fix)).Image, fy * N + fx), "the fix mask wasn't cleaned");
+        Assert.NotEqual(source, fix);
     }
 
     /// <summary>The kept region keep_box, as the job's mask generator makes it.</summary>

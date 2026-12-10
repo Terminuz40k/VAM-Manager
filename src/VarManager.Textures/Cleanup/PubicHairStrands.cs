@@ -89,7 +89,7 @@ public sealed record PubicStrandOptions
 /// <summary>The strands found by <see cref="PubicHairStrands.Find"/>, over the whole tile.</summary>
 public sealed class PubicStrandResult
 {
-    /// <summary>The strands to fill (0 or 1): inside the bound, grown, never on mucosa or a kept-out texel.</summary>
+    /// <summary>The strands to fill (0 or 1): found inside the bound and grown (the rim may pass the bound by the growth), never on mucosa or a kept-out texel.</summary>
     public required float[] Strands { get; init; }
 
     /// <summary>The mucosa kept out (0 or 1), grown; inside the bound's neighbourhood only.</summary>
@@ -212,7 +212,7 @@ public static class PubicHairStrands
             var skinRed = MaskedGaussian.Blur(red, weight, w, h, mucosaSigma);
             for (var i = 0; i < c; i++)
                 mucosa[i] = valid[i] > 0 && red[i] - skinRed[i] >= options.MucosaDeltaA && dark[i] < high ? 1f : 0f;
-            mucosa = DropSmall(mucosa, w, h, options.MucosaMinAreaPx * s * s);
+            mucosa = DropSmall(mucosa, w, h, options.MucosaMinAreaPx * s * s, keepAtEdge: true);
             var grow = options.MucosaGrowPx * s;
             if (grow > 0)
                 mucosa = Morphology.Dilate(mucosa, w, h, grow);
@@ -270,7 +270,8 @@ public static class PubicHairStrands
             for (var col = 0; col < w; col++)
             {
                 int i = row * w + col, j = (y0 + row) * n + x0 + col;
-                if (strand[i] > 0.5f && inBound[i] && mucosa[i] <= 0.5f)
+                // The grown rim may pass the bound a texel (a strand at its edge), never onto a kept texel or mucosa.
+                if (strand[i] > 0.5f && valid[i] > 0 && mucosa[i] <= 0.5f)
                 {
                     strandsFull[j] = 1f;
                     strandCount++;
@@ -303,17 +304,35 @@ public static class PubicHairStrands
         return plane;
     }
 
-    /// <summary>The mask without its connected groups smaller than <paramref name="minArea"/> texels.</summary>
-    private static float[] DropSmall(float[] mask, int w, int h, float minArea)
+    /// <summary>
+    /// The mask without its connected groups smaller than <paramref name="minArea"/> texels. With
+    /// <paramref name="keepAtEdge"/>, a group touching the crop's edge is kept whatever its size
+    /// (it may go on outside the crop, so its size here says nothing).
+    /// </summary>
+    private static float[] DropSmall(float[] mask, int w, int h, float minArea, bool keepAtEdge = false)
     {
         if (minArea <= 1)
             return mask;
         var components = Morphology.Label(mask, w, h);
+        var atEdge = new bool[components.Count + 1];
+        if (keepAtEdge)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                atEdge[components.Labels[x]] = true;
+                atEdge[components.Labels[(h - 1) * w + x]] = true;
+            }
+            for (var y = 0; y < h; y++)
+            {
+                atEdge[components.Labels[y * w]] = true;
+                atEdge[components.Labels[y * w + w - 1]] = true;
+            }
+        }
         var result = new float[mask.Length];
         for (var i = 0; i < mask.Length; i++)
         {
             var label = components.Labels[i];
-            if (label != 0 && components.Sizes[label] >= minArea)
+            if (label != 0 && (components.Sizes[label] >= minArea || atEdge[label]))
                 result[i] = 1f;
         }
         return result;

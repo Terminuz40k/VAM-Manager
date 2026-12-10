@@ -38,13 +38,16 @@
     {
       "name": "vulva",
       "tiles": [ "torso" ],
-      "about": "Kept out of pubic hair cleaning (T7-6): the vulva many skins draw on the torso tile, from 21 cm below the navel down and under the crotch, 2.4 cm either side of the midline. The top edge sits at the top of the cleft on the review skins, so the hair above it stays fillable. Never filled unless the user paints over it.",
+      "about": "Kept out of pubic hair cleaning (T7-6): the vulva many skins draw on the torso tile. The front of the crotch from 21 to 25 cm below the navel, 2.4 cm either side of the midline, no further back than 10 cm behind the navel, so it never reaches round to the back. Excluded: the inner surfaces under the crotch deeper than 22.6 cm below the navel and more than 1.2 cm from the midline, which the torso UV puts at the tile's left and right edges (the back midline). Where those walls meet the outer lips the 3D positions overlap, so a stub of a few hundred texels stays at the edges; the cut is set there so the outer lips stay kept. The top edge sits at the top of the cleft on the review skin, so the hair above stays fillable. Used by the hair task only; never filled unless the user paints over it.",
       "feather": 0.3,
       "regions": [
         [
-          { "box": "navel", "lateral": [ 0, 2.4 ], "up": [ -45, -21 ], "forward": [ -30, 10 ] },
+          { "box": "navel", "lateral": [ 0, 2.4 ], "up": [ -25, -21 ], "forward": [ -10, 10 ] },
           { "group": [ "Hips", "Torso" ] }
         ]
+      ],
+      "exclude": [
+        [ { "box": "navel", "lateral": [ 1.2, 3 ], "up": [ -40, -22.6 ] } ]
       ]
     },
     {

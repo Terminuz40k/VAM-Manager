@@ -430,8 +430,6 @@ public class CleanJobTests(ITestOutputHelper output)
         job.Parameters["roles"] = "diffuse,fix,protect";
         job.Parameters["tile"] = "torso";
         job.Parameters["detect"] = "none";
-        // The built-in vulva rule needs landmarks this synthetic mesh doesn't have (no eyes).
-        job.Parameters["hairKeep"] = "none";
         job.Parameters["review"] = false;
         job.Parameters["dilate"] = 3;
         job.Parameters["seamBand"] = 4;

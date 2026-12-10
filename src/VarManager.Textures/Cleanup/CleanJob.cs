@@ -402,7 +402,10 @@ public sealed class CleanJob : IJobHandler
             pubic = null;
         }
         slopes = null;
-        var keepZone = regionMasks.Union(hairKeep);
+        // T7-6: the kept regions matter to the hair task only, so they are made only when hair is
+        // filled (pubic detection, hair areas, hair regions); a blemish or fix job never needs them.
+        var hairActive = detect.Contains(DetectPubic) || hairRegions.Count > 0 || hairArea.Any(v => v > 0.5f);
+        var keepZone = hairActive && hairKeep.Count > 0 ? regionMasks.Union(hairKeep) : null;
         regionMasks = null!;
 
         // Switch off by id: a candidate's own id or one of its aliases (a matched normal-map id).
@@ -425,9 +428,9 @@ public sealed class CleanJob : IJobHandler
             }
         }
 
-        // T7-6: the kept regions (the vulva zone) are never changed unless the user's own fix or
-        // hair paint covers them; with hairFill strands, only the strands inside the enabled hair
-        // regions and the hair areas are hair, never pink or red mucosa.
+        // T7-6: the hair task never changes the kept regions (the vulva zone) or pink or red mucosa
+        // unless the user's own fix or hair paint covers them; with hairFill strands, only the
+        // strands inside the enabled hair regions and the hair areas are hair.
         var hairBound = new float[n];
         foreach (var c in candidates.Where(c => c.Enabled && c.Task == HairTask))
         {
@@ -450,15 +453,24 @@ public sealed class CleanJob : IJobHandler
                 throw new JobException($"{TypeName}: {e.Message}", e);
             }
         }
+        // Kept from the hair task: never a hair target, never a donor or base texel of the hair
+        // fill, and copied back after the hair pass (the fill's own growth would reach into them).
+        float[]? hairKept = null;
         var keptTexels = 0;
-        for (var i = 0; i < n; i++)
+        if (keepZone is not null || strands is not null)
         {
-            var keep = keepZone[i] > 0.5f || (strands is not null && strands.Mucosa[i] > 0.5f);
-            if (keep && userFix[i] <= 0.5f && userHair[i] <= 0.5f && protectAll[i] <= 0.5f)
+            hairKept = new float[n];
+            for (var i = 0; i < n; i++)
             {
-                protectAll[i] = 1f;
-                keptTexels++;
+                var keep = (keepZone is not null && keepZone[i] > 0.5f) || (strands is not null && strands.Mucosa[i] > 0.5f);
+                if (keep && userFix[i] <= 0.5f && userHair[i] <= 0.5f && protectAll[i] <= 0.5f)
+                {
+                    hairKept[i] = 1f;
+                    keptTexels++;
+                }
             }
+            if (keptTexels == 0)
+                hairKept = null;
         }
         var detectedBlemish = new float[n];
         foreach (var c in candidates.Where(c => c.Enabled && c.Task == BlemishTask))
@@ -476,7 +488,7 @@ public sealed class CleanJob : IJobHandler
         {
             var isProtected = protectAll[i] > 0.5f;
             blemishMask[i] = !isProtected && (detectedBlemish[i] > 0.5f || userFix[i] > 0.5f) ? 1f : 0f;
-            hairMask[i] = !isProtected && (hairMask[i] > 0.5f || userHair[i] > 0.5f) ? 1f : 0f;
+            hairMask[i] = !isProtected && (hairMask[i] > 0.5f || userHair[i] > 0.5f) && !(hairKept is not null && hairKept[i] > 0.5f) ? 1f : 0f;
         }
         detectedBlemish = null!;
 
@@ -501,11 +513,18 @@ public sealed class CleanJob : IJobHandler
                 _ => BlemishOverlay.ColorOf(c.Channel ?? BlemishChannel.Dark),
             }, c.Task == HairTask, c.Enabled)).ToList();
         var background = diffuse?.Image ?? first.Image;
-        files["overlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_overlay", CleanOverlay.Render(background, marks, userAny, protectAll)));
+        // The overlay shows what the hair task keeps with the protected texels (green).
+        var shownProtect = protectAll;
+        if (hairKept is not null)
+        {
+            shownProtect = (float[])protectAll.Clone();
+            Max(shownProtect, hairKept);
+        }
+        files["overlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_overlay", CleanOverlay.Render(background, marks, userAny, shownProtect)));
         if (normal is not null)
         {
             var relit = Relight.Render(NormalSlopes.Decode(Sanitized(normal.Image), convention), Relight.CompareAzimuth);
-            files["normalOverlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_normal_overlay", CleanOverlay.Render(relit, marks, userAny, protectAll)));
+            files["normalOverlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_normal_overlay", CleanOverlay.Render(relit, marks, userAny, shownProtect)));
         }
 
         if (detectOnly)
@@ -534,6 +553,10 @@ public sealed class CleanJob : IJobHandler
             var blocked = (float[])blockedBase.Clone();
             if (other is not null)
                 Max(blocked, other);
+            var keptHere = task == HairTask ? hairKept : null;
+            if (keptHere is not null)
+                Max(blocked, keptHere);
+            var beforePass = current;
             var constraints = new DonorConstraints
             {
                 Islands = islands,
@@ -555,6 +578,8 @@ public sealed class CleanJob : IJobHandler
             }
             passes.Add(CheckPass(task, result, fillMaps, blocked, frame, maxAngle, fillOptions));
             current = [.. result.Images];
+            if (keptHere is not null)
+                CopyBack(beforePass, current, keptHere);
             if (debug)
                 context.Output.WritePng($"{tile.Name}_clean_{task}_footprint", PlanarImage.FromPlanes(w, h, result.Footprint));
             result = null!;
@@ -1161,6 +1186,27 @@ public sealed class CleanJob : IJobHandler
             }
         }
         return restored;
+    }
+
+    /// <summary>Copies the texels under <paramref name="mask"/> back from <paramref name="from"/> into <paramref name="to"/>, every map and channel.</summary>
+    private static void CopyBack(List<PlanarImage> from, List<PlanarImage> to, float[] mask)
+    {
+        for (var k = 0; k < from.Count; k++)
+        {
+            if (ReferenceEquals(from[k], to[k]))
+                continue;
+            for (var c = 0; c < from[k].Channels; c++)
+            {
+                float[] src = from[k][c], dst = to[k][c];
+                if (ReferenceEquals(src, dst))
+                    continue;
+                for (var i = 0; i < src.Length; i++)
+                {
+                    if (mask[i] > 0.5f)
+                        dst[i] = src[i];
+                }
+            }
+        }
     }
 
     /// <summary>Whether texel <paramref name="i"/> differs from the source on any map and channel.</summary>
