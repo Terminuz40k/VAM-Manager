@@ -470,6 +470,20 @@ USER GATE: clean the user's sample sets (blemishes, a scar via mask, pubic hair)
 Acceptance criteria:
 - User approves in VaM or follow-ups logged
 
+### T7-6 Pubic hair clean: fill only the hair, keep the labia
+
+Bug found by the user in 0.9.11 (Cleanup tab, pubic hair, a real torso diffuse with the vulva drawn on the torso tile): the hair layer's generated `pubic_search` region went to the clean job as the hair mask, so the whole region (about 280,000 texels at 4096, the hips included) was patch-filled, and the labia with it, in blocks. The detected hair region reached into the labia too (closed and hole-filled down to the cleft). T7-4 assumed the crotch lies under the genital graft in VaM, which is wrong for skins that draw the labia on the torso tile.
+
+Acceptance criteria:
+- [x] The pubic hair task fills only detected hair strands (darker than the local skin base, joined by hysteresis, slightly grown), bounded by the detected hair regions and the hair areas; a generated region never becomes the fill mask. The Cleanup tab sends a hair layer's region as a `hairArea` (strands found inside it), a painting added to it as a `hair` mask (filled as painted). The detected strands are their own mask (`<tile>_clean_hair_mask`, and a `hair` block in the candidate list and report), drawn in the overlay before anything is cleaned; the user paints additions (hair) and removals (protect)
+- [x] The vulva and mucosa are protected by default: a generated `vulva` zone on the torso tile (3D rule in `region-masks.json`, no DAZ values in code; `hairKeep`) is left out of detection and kept bit-identical by the hair task, and pink or red mucosa (a* above the skin's around it) never counts as hair and is kept; both change only where the user paints fix or hair over them. They apply only when hair is filled: blemish-only and fix-only jobs are unchanged
+- [x] The fill keeps the skin underneath: on the user's sample no blocks or smears, the skin tone continues and the strands' L* comes back to the skin's (49.3 → 58.0 against 59.0 round them)
+- [x] On the user's sample: 32,584 texels change (0.9.11: 293,363), all within the strands' fill reach, the vulva zone (34,010 texels, front of the crotch plus a 763-texel stub at the tile edges) bit-identical. Test `PubicHairCleanRealFileTests` (Large images, skips without the sample) and procedural `PubicHairStrandsTests` (synthetic skin, dark strands, a pink blob: strands only, mucosa and kept regions bit-identical, same job same bytes)
+- [x] Reachable from vmtex and job.json, additive only: role `hairArea`, parameters `hairFill` (`strands` default, `region` for the T7-4 behaviour), `hairKeep`, `strand…`, `mucosa…`. Old jobs load; an explicit `hair` mask is still filled as given (user intent), so the fix is where the tab builds the job
+- [ ] User checks in VaM: clean a skin with pubic hair and labia on the torso tile; hair gone, labia unchanged
+
+As built: SPEC 8.6 "As built T7-6".
+
 ## T8 Texture sets and preset output
 
 ### T8-1 Texture set index

@@ -70,13 +70,15 @@ public static partial class Program
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
                      --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
                      assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
-          vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,protect --tile <face|torso|limbs>
+          vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
                      clean blemishes, pubic hair and the user's fix masks on every map of a tile together;
                      protect masks are never changed. --detect-only writes the candidate list and overlay
                      only; --disable switches candidates off by id; --param blemish.deltaL=5 sets a value
-                     in the blemish (or pubic) detection object
+                     in the blemish (or pubic) detection object; hair is filled strand by strand inside the
+                     detected hair and hairArea masks (--param hairFill=region fills them whole), and the
+                     vulva zone and pink mucosa are kept unless a fix or hair mask covers them
           vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
           vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
           vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
