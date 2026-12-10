@@ -106,12 +106,16 @@
             <TextBlock Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource SecondaryText}"
                        Visibility="{Binding HasEditor, Converter={StaticResource InverseBoolToVisibility}}"
                        Text="Pick a project, or start a new one." />
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          DataContext="{Binding Editor}"
-                          Visibility="{Binding DataContext.HasEditor, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel Margin="0,0,8,0" d:DataContext="{d:DesignInstance sections:PackageProjectEditorViewModel}">
+            <!-- The form on top; the files card takes the rest of the height, so the tree fills it. -->
+            <Grid Grid.Column="2" DataContext="{Binding Editor}"
+                  Visibility="{Binding DataContext.HasEditor, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                  d:DataContext="{d:DesignInstance sections:PackageProjectEditorViewModel}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" MinHeight="200" />
+                </Grid.RowDefinitions>
                     <!-- Metadata -->
-                    <Border Style="{StaticResource Card}">
+                    <Border Grid.Row="0" Style="{StaticResource Card}">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding LastBuildText}" Style="{StaticResource SecondaryText}" />
@@ -127,28 +131,27 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Creator" />
-                                    <TextBox Text="{Binding Creator}" AutomationProperties.Name="Creator" />
+                                    <TextBox Text="{Binding Creator, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Creator" />
                                     <TextBlock Style="{StaticResource ErrorText}" Text="{Binding CreatorError}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Package name" />
-                                    <TextBox Text="{Binding PackageName}" AutomationProperties.Name="Package name" />
+                                    <TextBox Text="{Binding PackageName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Package name" />
                                     <TextBlock Style="{StaticResource ErrorText}" Text="{Binding PackageNameError}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Licence" />
                                     <ComboBox ItemsSource="{Binding Licenses}" SelectedItem="{Binding License}" HorizontalAlignment="Stretch"
                                               ToolTip="{Binding LicenseDescription}" AutomationProperties.Name="Licence" />
+                                    <TextBlock Margin="0,4,0,0" FontSize="12" Style="{StaticResource SecondaryText}" Text="{Binding LicenseDescription}" />
                                 </StackPanel>
                             </Grid>
-                            <TextBlock Margin="0,6,0,0" FontSize="12" Style="{StaticResource SecondaryText}">
-                                <Run Text="{Binding FullNameText, Mode=OneWay}" />
-                                <Run Text=" · " />
-                                <Run Text="{Binding LicenseDescription, Mode=OneWay}" />
-                            </TextBlock>
+                            <TextBlock Margin="0,6,0,0" FontSize="12" Style="{StaticResource SecondaryText}" Text="{Binding FullNameText}" />
+                            <TextBlock Style="{StaticResource WarningText}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding DuplicateWarning}"
+                                       Visibility="{Binding HasDuplicateWarning, Converter={StaticResource BoolToVisibility}}" />
 
                             <TextBlock Style="{StaticResource FieldLabel}" Text="Description" />
-                            <TextBox Text="{Binding Description}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="120"
+                            <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="120"
                                      VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Description" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -158,39 +161,39 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Credits" />
-                                    <TextBox Text="{Binding Credits}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="36" MaxHeight="100"
+                                    <TextBox Text="{Binding Credits, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="36" MaxHeight="100"
                                              VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Credits" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="Instructions" />
-                                    <TextBox Text="{Binding Instructions}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="36" MaxHeight="100"
+                                    <TextBox Text="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="36" MaxHeight="100"
                                              VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Instructions" />
                                 </StackPanel>
                             </Grid>
                             <TextBlock Style="{StaticResource FieldLabel}" Text="Promotional link" />
-                            <TextBox Text="{Binding PromotionalLink}" AutomationProperties.Name="Promotional link" />
+                            <TextBox Text="{Binding PromotionalLink, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Promotional link" />
                         </StackPanel>
                     </Border>
 
                     <!-- Files -->
-                    <Border Margin="0,12,0,0" Style="{StaticResource Card}">
-                        <StackPanel>
-                            <DockPanel>
+                    <Border Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource Card}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
                                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding IncludedSummary}" Style="{StaticResource SecondaryText}" />
                                 <TextBlock Text="Files" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             </DockPanel>
-                            <TextBlock Margin="0,4,0,8" FontSize="12" Style="{StaticResource SecondaryText}"
+                            <TextBlock DockPanel.Dock="Top" Margin="0,4,0,8" FontSize="12" Style="{StaticResource SecondaryText}"
                                        Text="Tick files and folders from your VaM folder's Custom and Saves. A ticked folder includes files you add to it later. Ticking a scene, look or preset offers the local files it uses." />
-                            <TextBlock Style="{StaticResource WarningText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource WarningText}" TextWrapping="Wrap" Margin="0,0,0,8"
                                        Visibility="{Binding HasVamRoot, Converter={StaticResource InverseBoolToVisibility}}"
                                        Text="Set the VaM folder in Settings to pick files." />
 
                             <!-- The local files a just-ticked scene, look or preset uses. -->
-                            <ContentControl Content="{Binding Offer}" Focusable="False">
+                            <ContentControl DockPanel.Dock="Top" Content="{Binding Offer}" Focusable="False">
                                 <ContentControl.ContentTemplate>
                                     <DataTemplate DataType="{x:Type sections:LocalFileOfferViewModel}">
                             <Border Margin="0,0,0,10" Padding="10,8" CornerRadius="6" BorderThickness="1"
-                                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
                                     Background="{DynamicResource LayerFillColorDefaultBrush}"
                                     >
                                 <StackPanel>
@@ -202,7 +205,7 @@
                                         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Title}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                     </DockPanel>
                                     <TextBlock Margin="0,2,0,6" FontSize="12" Style="{StaticResource SecondaryText}" Text="Untick any you don't want in the package." />
-                                    <ItemsControl ItemsSource="{Binding Files}" MaxHeight="200" Focusable="False">
+                                    <ItemsControl ItemsSource="{Binding Files}" MaxHeight="112" Focusable="False">
                                         <ItemsControl.Template>
                                             <ControlTemplate TargetType="ItemsControl">
                                                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
@@ -231,7 +234,7 @@
                                 </ContentControl.ContentTemplate>
                             </ContentControl>
 
-                            <Grid Height="380">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="3*" />
                                     <ColumnDefinition Width="12" />
@@ -243,6 +246,9 @@
                                     <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
                                         <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search files"
                                                  Padding="30,5,8,5" />
+                                        <TextBlock Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Text="Search Custom and Saves"
+                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                   Visibility="{Binding HasSearchText, Converter={StaticResource InverseBoolToVisibility}}" />
                                         <TextBlock Style="{StaticResource IconText}" FontSize="13" Text="&#xE721;" Margin="10,0,0,0" HorizontalAlignment="Left"
                                                    IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     </Grid>
@@ -297,8 +303,9 @@
                                                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="13" Margin="0,0,8,0" Text="{Binding Glyph}"
                                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                         <StackPanel>
-                                                            <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                            <TextBlock Text="{Binding RoleText}" FontSize="11" Style="{StaticResource SecondaryText}" />
+                                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                            <TextBlock Text="{Binding Detail}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                         </StackPanel>
                                                     </DockPanel>
                                                 </DataTemplate>
@@ -307,10 +314,9 @@
                                     </Grid>
                                 </DockPanel>
                             </Grid>
-                        </StackPanel>
+                        </DockPanel>
                     </Border>
-                </StackPanel>
-            </ScrollViewer>
+            </Grid>
         </Grid>
     </DockPanel>
 </UserControl>

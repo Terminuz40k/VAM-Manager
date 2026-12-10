@@ -13,8 +13,9 @@ public sealed record PackageProjectLoad(IReadOnlyList<PackageProject> Projects, 
 /// Keeps the Package Builder's projects (D17-2): one file per project in
 /// <c>VarManagerData\PackageProjects\&lt;id&gt;.json</c>, saved and loaded with the rules of every data file
 /// (<see cref="DataFile"/>): a temp file and an atomic replace with a .bak, a schemaVersion, a corrupt file
-/// moved aside and its .bak used, never a crash. A project that can't be read at all is reported and its
-/// file left where it is; it is never overwritten or deleted.
+/// renamed aside (<c>&lt;id&gt;.json.corrupt-&lt;time&gt;</c>) and its .bak used, never a crash. A project
+/// with no readable copy is reported; its damaged file keeps that .corrupt- name next to the others and is
+/// never overwritten or deleted.
 /// </summary>
 public sealed class PackageProjectStore
 {
@@ -71,6 +72,10 @@ public sealed class PackageProjectStore
             project.Folders ??= [];
             project.Files ??= [];
             project.Excluded ??= [];
+            // A hand-edited file may hold nulls or blanks in its lists.
+            project.Folders.RemoveAll(string.IsNullOrWhiteSpace);
+            project.Files.RemoveAll(string.IsNullOrWhiteSpace);
+            project.Excluded.RemoveAll(string.IsNullOrWhiteSpace);
             project.Creator ??= "";
             project.PackageName ??= "";
             project.License ??= PackageLicenses.Default;
@@ -104,7 +109,8 @@ public sealed class PackageProjectStore
     {
         if (_recycleBin is null || !IsSafeId(id))
             return false;
-        foreach (var path in new[] { PathOf(id), PathOf(id) + DataFile.BackupSuffix })
+        // The .bak first: if the main file then can't go, the project is still there as it was.
+        foreach (var path in new[] { PathOf(id) + DataFile.BackupSuffix, PathOf(id) })
         {
             if (File.Exists(path))
                 _recycleBin.Send(path);

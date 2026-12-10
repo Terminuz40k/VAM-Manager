@@ -137,6 +137,23 @@ public sealed class PackageProjectTests : IDisposable
     }
 
     [Fact]
+    public void Null_and_blank_list_entries_in_a_hand_edited_file_are_dropped()
+    {
+        var store = new PackageProjectStore(_data);
+        Directory.CreateDirectory(store.Folder);
+        File.WriteAllText(store.PathOf("hand"), """{ "schemaVersion": 1, "creator": null, "folders": [null, "Saves/scene", ""], "files": null, "excluded": [null] }""");
+
+        var project = Assert.Single(store.LoadAll().Projects);
+
+        Assert.Equal(["Saves/scene"], project.Folders);
+        Assert.Empty(project.Files);
+        Assert.Empty(project.Excluded);
+        Assert.Equal("", project.Creator);
+        Assert.True(ProjectFiles.IsIncluded(project, "Saves/scene/a.json"));
+        Assert.False(ProjectFiles.IsIncluded(new PackageProject { Folders = [null!], Files = [null!], Excluded = [null!] }, "Saves/a.json"));
+    }
+
+    [Fact]
     public void An_empty_or_missing_folder_loads_no_projects()
     {
         var load = new PackageProjectStore(_data).LoadAll();
@@ -155,7 +172,7 @@ public sealed class PackageProjectTests : IDisposable
 
         Assert.True(store.Delete(project.Id));
 
-        Assert.Equal([store.PathOf(project.Id), store.PathOf(project.Id) + DataFile.BackupSuffix], bin.Sent);
+        Assert.Equal([store.PathOf(project.Id) + DataFile.BackupSuffix, store.PathOf(project.Id)], bin.Sent);
         Assert.False(new PackageProjectStore(_data).Delete(project.Id)); // no Recycle Bin: nothing happens
     }
 

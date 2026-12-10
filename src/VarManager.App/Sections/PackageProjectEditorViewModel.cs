@@ -28,13 +28,29 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     private string _searchStatus = "";
     private string _includedSummary = "";
     private LocalFileOfferViewModel? _offer;
+    private readonly Func<IEnumerable<PackageProject>> _allProjects;
+    private readonly Action? _changed;
+    private CancellationTokenSource? _saveDelay;
+    private bool _dirty;
+    /// <summary>Raised by each offer started and each untick of the file an offer is for; a stale offer is dropped.</summary>
+    private int _offerGeneration;
+    private string? _pendingOffer;
+
+    /// <summary>How long after the last keystroke a typed field is saved.</summary>
+    public static TimeSpan SaveDelay { get; set; } = TimeSpan.FromMilliseconds(600);
 
     /// <param name="vamRoot">The VaM folder; null when Settings has none (the picker then says so).</param>
     /// <param name="save">Saves the project; false when the save failed (the section shows why).</param>
-    public PackageProjectEditorViewModel(PackageProject project, string? vamRoot, Func<PackageProject, bool> save)
+    /// <param name="allProjects">Every project, to warn when another one builds the same package.</param>
+    /// <param name="changed">Called at once on every change, before the (delayed) save; the list shows the new name.</param>
+    public PackageProjectEditorViewModel(
+        PackageProject project, string? vamRoot, Func<PackageProject, bool> save,
+        Func<IEnumerable<PackageProject>>? allProjects = null, Action? changed = null)
     {
         _project = project;
         _save = save;
+        _allProjects = allProjects ?? (() => []);
+        _changed = changed;
         VamRoot = string.IsNullOrEmpty(vamRoot) || !Directory.Exists(vamRoot) ? null : vamRoot;
         if (VamRoot is not null)
         {
@@ -63,13 +79,13 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     public string Creator
     {
         get => _project.Creator;
-        set => SetField(_project.Creator, (value ?? "").Trim(), v => _project.Creator = v, nameof(Creator), nameof(CreatorError), nameof(FullNameText));
+        set => SetField(_project.Creator, value ?? "", v => _project.Creator = v, nameof(Creator), nameof(CreatorError), nameof(FullNameText), nameof(DuplicateWarning), nameof(HasDuplicateWarning));
     }
 
     public string PackageName
     {
         get => _project.PackageName;
-        set => SetField(_project.PackageName, (value ?? "").Trim(), v => _project.PackageName = v, nameof(PackageName), nameof(PackageNameError), nameof(FullNameText));
+        set => SetField(_project.PackageName, value ?? "", v => _project.PackageName = v, nameof(PackageName), nameof(PackageNameError), nameof(FullNameText), nameof(DuplicateWarning), nameof(HasDuplicateWarning));
     }
 
     /// <summary>Why the creator can't be used; null when it can.</summary>
@@ -78,6 +94,22 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     public string? PackageNameError => PackageNameRules.Check(_project.PackageName, "package name");
 
     public bool NamesAreValid => CreatorError is null && PackageNameError is null;
+
+    public bool HasDuplicateWarning => DuplicateWarning is not null;
+
+    /// <summary>"Another project builds Creator.Package too" when one does; null otherwise.</summary>
+    public string? DuplicateWarning
+    {
+        get
+        {
+            if (_project.Creator.Length == 0 || _project.PackageName.Length == 0)
+                return null;
+            var other = _allProjects().FirstOrDefault(p => !ReferenceEquals(p, _project) && p.Id != _project.Id
+                && string.Equals(p.Creator, _project.Creator, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(p.PackageName, _project.PackageName, StringComparison.OrdinalIgnoreCase));
+            return other is null ? null : $"Another project also builds {_project.Creator}.{_project.PackageName}; their versions would clash.";
+        }
+    }
 
     /// <summary>"Builds as Creator.Package.1.var", or what still needs filling in.</summary>
     public string FullNameText => NamesAreValid
@@ -154,9 +186,12 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             if (!SetProperty(ref _searchText, value))
                 return;
             OnPropertyChanged(nameof(ShowSearch));
+            OnPropertyChanged(nameof(HasSearchText));
             LastWork = SearchAsync(value);
         }
     }
+
+    public bool HasSearchText => _searchText.Length > 0;
 
     /// <summary>The search results replace the tree while there is a search.</summary>
     public bool ShowSearch => _searchText.Trim().Length >= 2;
@@ -209,8 +244,21 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             ProjectFiles.Exclude(_project, path, isFolder);
         Changed();
 
-        if (include && !isFolder && VamRoot is not null && LocalFiles.HasUses(path))
+        if (!include)
+        {
+            // Unticked before its offer arrived, or while it shows: the offer is for nothing now.
+            if (_pendingOffer is { } pending && ProjectFiles.IsUnder(pending, path))
+            {
+                _offerGeneration++;
+                _pendingOffer = null;
+            }
+            if (_offer is { } shown && ProjectFiles.IsUnder(shown.Source, path))
+                Offer = null;
+        }
+        else if (!isFolder && VamRoot is not null && LocalFiles.HasUses(path))
+        {
             LastWork = OfferAsync(path);
+        }
     }
 
     /// <summary>Adds the ticked files of the offer as single files; the unticked ones stay out.</summary>
@@ -235,11 +283,17 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             _ => _project.Excluded,
         };
         list.RemoveAll(p => string.Equals(p, item.Path, StringComparison.OrdinalIgnoreCase));
+        // A folder taken out takes its left-out parts with it, unless another included folder still holds them.
+        if (item.Role == IncludedItemViewModel.Folder)
+            _project.Excluded.RemoveAll(e => ProjectFiles.IsUnder(e, item.Path) && !_project.Folders.Any(f => ProjectFiles.IsUnder(e, f)));
         Changed();
     }
 
     private async Task OfferAsync(string path)
     {
+        // A later tick replaces an offer still being worked out.
+        var generation = ++_offerGeneration;
+        _pendingOffer = path;
         var root = VamRoot!;
         IReadOnlyList<LocalFileUse> uses;
         try
@@ -250,6 +304,9 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
         {
             return;
         }
+        if (generation != _offerGeneration || !IsIncluded(path))
+            return; // replaced by a later tick, or unticked meanwhile
+        _pendingOffer = null;
         var offered = uses.Where(u => !IsIncluded(u.Path)).ToList();
         Offer = offered.Count == 0 ? null : new LocalFileOfferViewModel(this, path, offered);
     }
@@ -283,7 +340,7 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
         if (cancel.IsCancellationRequested)
             return;
         foreach (var (path, isFolder) in found)
-            SearchResults.Add(Track(new PickerNodeViewModel(this, path, path, isFolder, lazy: false)));
+            SearchResults.Add(new PickerNodeViewModel(this, path, path, isFolder, lazy: false));
         SearchStatus = found.Count == 0 ? "Nothing found" : more ? $"Showing the first {SearchLimit:N0}" : $"{found.Count:N0} found";
         IsSearching = false;
     }
@@ -350,17 +407,53 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
         if (string.Equals(current, value, StringComparison.Ordinal))
             return;
         apply(value);
-        _save(_project);
+        ScheduleSave();
         OnPropertyChanged(name);
         foreach (var other in alsoChanged)
             OnPropertyChanged(other);
         OnPropertyChanged(nameof(NamesAreValid));
     }
 
+    /// <summary>Saves a typed change a moment after the last keystroke (<see cref="SaveDelay"/>).</summary>
+    private void ScheduleSave()
+    {
+        _dirty = true;
+        _changed?.Invoke();
+        _saveDelay?.Cancel();
+        var cancel = _saveDelay = new CancellationTokenSource();
+        _ = SaveLaterAsync(cancel.Token);
+    }
+
+    private async Task SaveLaterAsync(CancellationToken cancel)
+    {
+        try
+        {
+            await Task.Delay(SaveDelay, cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        Flush();
+    }
+
+    /// <summary>Saves a change still waiting for its delay: when another project opens and when the app closes.</summary>
+    public void Flush()
+    {
+        _saveDelay?.Cancel();
+        if (!_dirty)
+            return;
+        _dirty = false;
+        _save(_project);
+    }
+
     private void Changed()
     {
+        _saveDelay?.Cancel();
+        _dirty = false;
+        _changed?.Invoke();
         _save(_project);
-        foreach (var node in _loadedNodes.Concat(Roots))
+        foreach (var node in _loadedNodes.Concat(Roots).Concat(SearchResults))
             node.RefreshChecked();
         RebuildIncluded();
         LastWork = RecountAsync();
@@ -502,7 +595,13 @@ public sealed class PickerNodeViewModel : ObservableObject
                 return true;
             return IsFolder && _owner.HasIncludedInside(Path) ? null : false;
         }
-        set => IsChecked = value == true;
+        set
+        {
+            // The box isn't three-state, so WPF turns a click on a half-ticked box into false: any click
+            // on a half-ticked folder includes all of it.
+            var wasHalf = CheckState is null;
+            IsChecked = wasHalf || value == true;
+        }
     }
 
     internal void RefreshChecked()
@@ -537,6 +636,19 @@ public sealed class IncludedItemViewModel(string path, string role)
         File => "",
         _ => "",
     };
+
+    /// <summary>The last part of the path, shown first so a long path still says what it is.</summary>
+    public string Name => Path[(Path.LastIndexOf('/') + 1)..];
+
+    /// <summary>"Left out · Custom/Atom/Person/Textures/Me".</summary>
+    public string Detail
+    {
+        get
+        {
+            var slash = Path.LastIndexOf('/');
+            return slash > 0 ? $"{RoleText} · {Path[..slash]}" : RoleText;
+        }
+    }
 
     public string RemoveToolTip => Role == Excluded ? "Stop leaving this out" : "Take this out of the project";
 }

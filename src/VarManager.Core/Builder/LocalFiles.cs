@@ -48,8 +48,8 @@ public sealed record LocalFileUse(string Path, string Kind, string UsedBy);
 
 /// <summary>
 /// The loose files a scene, look or preset uses (D17-2): the textures, morphs, hair, clothing, audio and
-/// presets it names by a path in Custom or Saves, and the files that go with those (a morph's .vmb, the
-/// rest of a hair or clothing item's folder, thumbnails). Hair, clothing and presets it finds are read in
+/// presets it names by a path in Custom or Saves, and the files that go with those (a morph's .vmb, a
+/// hair or clothing item's .vab, .vaj and thumbnail, a preset's thumbnail). Hair, clothing and presets it finds are read in
 /// turn, so a clothing item's own textures are offered too.
 /// <para>
 /// The path forms are the ones the rest of the app already sorts out (<see cref="TexturePaths"/>): a path
@@ -68,6 +68,9 @@ public static class LocalFiles
     {
         [".vmi"] = [".vmb"],
         [".vmb"] = [".vmi"],
+        // A hair or clothing item: its geometry, settings and thumbnail. Its textures are the ones its
+        // .vam and .vaj name, read in turn; other items in the same folder aren't offered.
+        [".vam"] = [".vab", ".vaj", ".jpg"],
         [".vap"] = [".jpg"],
         [".json"] = [".jpg"],
     };
@@ -122,7 +125,7 @@ public static class LocalFiles
     /// The local file a string value names, relative to the VaM folder, if it is one that exists under
     /// Custom or Saves; null otherwise. "Path.vam:Item" (a wearable with its item id) gives the path.
     /// </summary>
-    internal static string? Resolve(string vamRoot, string source, string value)
+    public static string? Resolve(string vamRoot, string source, string value)
     {
         if (value.Length < 5 || value.Length > 400 || value.IndexOfAny(['\n', '\r', '\t', '"', '<', '>', '|', '*', '?']) >= 0)
             return null;
@@ -155,23 +158,9 @@ public static class LocalFiles
     {
         var ext = Path.GetExtension(path);
         var stem = path[..^ext.Length];
-        IEnumerable<string> companions;
-        if (ext.Equals(".vam", StringComparison.OrdinalIgnoreCase))
-        {
-            // A hair or clothing item is its folder: geometry, settings, textures and thumbnail.
-            var folder = Path.GetDirectoryName(ProjectFiles.ToFull(vamRoot, path))!;
-            companions = Directory.Exists(folder)
-                ? Directory.EnumerateFiles(folder).Select(f => ProjectFiles.ToRelative(vamRoot, f)).Order(StringComparer.OrdinalIgnoreCase).ToList()
-                : [];
-        }
-        else if (Companions.TryGetValue(ext, out var extensions))
-        {
-            companions = extensions.Select(e => stem + e).Where(c => File.Exists(ProjectFiles.ToFull(vamRoot, c)));
-        }
-        else
-        {
+        if (!Companions.TryGetValue(ext, out var extensions))
             return;
-        }
+        var companions = extensions.Select(e => stem + e).Where(c => File.Exists(ProjectFiles.ToFull(vamRoot, c)));
 
         foreach (var companion in companions)
         {

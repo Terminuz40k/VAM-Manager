@@ -61,10 +61,13 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         get => _selected;
         set
         {
-            if (!SetProperty(ref _selected, value))
+            if (ReferenceEquals(_selected, value))
                 return;
+            _editor?.Flush();
+            SetProperty(ref _selected, value);
             ConfirmingDelete = false;
-            Editor = value is null ? null : new PackageProjectEditorViewModel(value.Project, _vamRoot(), Save);
+            Editor = value is null ? null : new PackageProjectEditorViewModel(
+                value.Project, _vamRoot(), Save, () => Projects.Select(p => p.Project), value.Refresh);
             RelayCommand.RaiseCanExecuteChanged();
         }
     }
@@ -103,6 +106,9 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     public bool HasNotice => !string.IsNullOrEmpty(_notice);
 
     protected override void ShowNotice(string text) => Notice = text;
+
+    /// <summary>Saves a typed change still waiting for its delay; the app calls it when it closes.</summary>
+    public void Flush() => _editor?.Flush();
 
     /// <summary>Reads the projects the first time the screen is shown.</summary>
     public override void OnActivated()

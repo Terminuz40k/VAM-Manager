@@ -43,6 +43,7 @@ public partial class App : Application
     /// <summary>Set after a restore (D18-4): the restored settings.json must not be overwritten on exit.</summary>
     private bool _skipSettingsSaveOnExit;
     private System.Windows.Threading.DispatcherTimer? _dailyBackupTimer;
+    private PackageBuilderSectionViewModel? _packageBuilder;
 
     /// <summary>The argument a restarted app gets after a restore: wait for the old process to close first.</summary>
     private const string AfterRestoreArgument = "--after-restore";
@@ -709,6 +710,7 @@ public partial class App : Application
         var packageBuilderSection = new PackageBuilderSectionViewModel(
             new Core.Builder.PackageProjectStore(dataDirectory, new WindowsRecycleBin()),
             () => settingsSection.Validation.Vam?.Root);
+        _packageBuilder = packageBuilderSection;
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(
@@ -979,6 +981,10 @@ public partial class App : Application
         _studioRuns?.CancelAndWait(TimeSpan.FromSeconds(5));
         _vamIndicator?.Dispose();
         _dailyBackupTimer?.Stop();
+        // D17-2: a name typed in the Package Builder in the last moment before closing. Not after a restore,
+        // which has just put the backed-up projects back.
+        if (!_skipSettingsSaveOnExit)
+            _packageBuilder?.Flush();
         if (_settingsStore is not null && _settings is not null && !_skipSettingsSaveOnExit)
         {
             try

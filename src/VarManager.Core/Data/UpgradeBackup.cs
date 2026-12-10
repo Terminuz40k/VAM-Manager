@@ -40,8 +40,8 @@ public sealed class DataFolderVersion : IVersionedData
 
 /// <summary>
 /// Before a different version of the app uses an existing VarManagerData folder, copy the files that
-/// can't be rebuilt from the disk (R0-9): settings, your tags and marks, the pending queue and the
-/// action log. They go to VarManagerData\backups\&lt;date&gt; &lt;old&gt; to &lt;new&gt;\ and are never deleted
+/// can't be rebuilt from the disk (R0-9): settings, your tags and marks, the pending queue, the
+/// action log, the Package Builder's projects and the Cleanup tab's choices and painted masks. They go to VarManagerData\backups\&lt;date&gt; &lt;old&gt; to &lt;new&gt;\ and are never deleted
 /// by the app. The index, thumbnails and caches are left out: a Refresh rebuilds them.
 /// </summary>
 public static class UpgradeBackup
@@ -54,6 +54,16 @@ public static class UpgradeBackup
         "settings.json", "user.json", "pending.json", "actions.jsonl", "owncontent.json",
         // The Cleanup tab's choices (T9-2): what the user unticked can't be rebuilt.
         TextureSets.CleanupChoicesStore.FileName,
+    ];
+
+    /// <summary>
+    /// Folders whose files (one pattern, top level only) are copied into the same sub-folder of the backup:
+    /// the Package Builder's projects with their .bak copies (D17-2) and the Cleanup tab's painted masks (T9-2b).
+    /// </summary>
+    public static readonly (string Folder, string Pattern)[] Folders =
+    [
+        (Builder.PackageProjectStore.FolderName, "*.json*"),
+        (TextureSets.CleanupChoicesStore.MasksFolderName, "*.png"),
     ];
 
     /// <summary>
@@ -74,6 +84,12 @@ public static class UpgradeBackup
         var existing = Files.SelectMany(f => new[] { f, f + DataFile.BackupSuffix })
             .Where(f => File.Exists(Path.Combine(dataDirectory, f)))
             .ToList();
+        foreach (var (folder, pattern) in Folders)
+        {
+            var path = Path.Combine(dataDirectory, folder);
+            if (Directory.Exists(path))
+                existing.AddRange(Directory.GetFiles(path, pattern, SearchOption.TopDirectoryOnly).Select(f => Path.Combine(folder, Path.GetFileName(f))));
+        }
         if (existing.Count > 0)
         {
             var from = string.IsNullOrEmpty(last) ? "before 0.9" : last;
@@ -83,7 +99,11 @@ public static class UpgradeBackup
                 backup = Path.Combine(dataDirectory, FolderName, $"{name} ({n})");
             Directory.CreateDirectory(backup);
             foreach (var file in existing)
-                File.Copy(Path.Combine(dataDirectory, file), Path.Combine(backup, file));
+            {
+                var target = Path.Combine(backup, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(Path.Combine(dataDirectory, file), target);
+            }
         }
 
         Directory.CreateDirectory(dataDirectory);

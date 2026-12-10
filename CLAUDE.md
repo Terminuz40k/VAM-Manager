@@ -61,7 +61,7 @@ All app data lives in a `VarManagerData\` folder next to the exe, so the app is 
 | `CleanupMasks\` | the Cleanup tab's painted masks (T9-2b): PNGs named by content hash, never rewritten; included in the D18-4 backup |
 | `PackageProjects\` | Package Builder projects (D17-2): one `<id>.json` per project (names, metadata, included folders and files, exclusions, last build version); precious, so the D18-4 backup includes it |
 | `version.json` | the app version that last used the folder (R0-9) |
-| `backups\` | copies of settings, user, pending, actions and own-content files, made before a different app version uses the folder; never deleted by the app |
+| `backups\` | copies of settings, user, pending, actions, own-content and Cleanup choices files, plus `PackageProjects\*.json*` and `CleanupMasks\*.png` in the same sub-folders, made before a different app version uses the folder; never deleted by the app |
 
 Rules for every data file:
 

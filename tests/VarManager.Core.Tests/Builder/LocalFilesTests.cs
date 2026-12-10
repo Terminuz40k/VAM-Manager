@@ -56,8 +56,9 @@ public sealed class LocalFilesTests : IDisposable
 
         Assert.Equal(
         [
-            "Custom/Hair/Female/Wren/Bob/Bob.vab", "Custom/Hair/Female/Wren/Bob/Bob.vaj", "Custom/Hair/Female/Wren/Bob/Bob.vam", "Custom/Hair/Female/Wren/Bob/Bob_D.jpg",
-            "Custom/Clothing/Female/Wren/Dress/Dress.vab", "Custom/Clothing/Female/Wren/Dress/Dress.vaj", "Custom/Clothing/Female/Wren/Dress/Dress.vam", "Custom/Clothing/Female/Wren/Dress/Dress_D.jpg",
+            // The fixture's .vaj names no texture, so the items' _D.jpg files aren't offered.
+            "Custom/Hair/Female/Wren/Bob/Bob.vab", "Custom/Hair/Female/Wren/Bob/Bob.vaj", "Custom/Hair/Female/Wren/Bob/Bob.vam",
+            "Custom/Clothing/Female/Wren/Dress/Dress.vab", "Custom/Clothing/Female/Wren/Dress/Dress.vaj", "Custom/Clothing/Female/Wren/Dress/Dress.vam",
             "Custom/Atom/Person/Morphs/female/Wren/Smile.vmb", "Custom/Atom/Person/Morphs/female/Wren/Smile.vmi",
             "Saves/scene/Wren/Beach.jpg",
         ], offered.Select(f => f.Path));
@@ -104,6 +105,46 @@ public sealed class LocalFilesTests : IDisposable
             ("Custom/Atom/Person/Textures/Wren/Shared/coatD.png", LocalFileKinds.Texture),
             ("Saves/scene/Wren/audio/waves.mp3", LocalFileKinds.Audio),
         ], offered);
+    }
+
+    [Fact]
+    public void A_wearable_brings_only_its_own_files_and_the_textures_its_settings_name()
+    {
+        Write("Saves/scene/Wren/Two.json", """{ "hair": [ { "id": "Custom/Hair/Female/Wren/Pack/Bob.vam" } ] }""");
+        Write("Custom/Hair/Female/Wren/Pack/Bob.vam", "{}");
+        Write("Custom/Hair/Female/Wren/Pack/Bob.vab");
+        // A bare name in the settings is relative to the item's folder.
+        Write("Custom/Hair/Female/Wren/Pack/Bob.vaj", """{ "storables": [ { "_MainTex": "Bob_D.png" } ] }""");
+        Write("Custom/Hair/Female/Wren/Pack/Bob.jpg");
+        Write("Custom/Hair/Female/Wren/Pack/Bob_D.png");
+        // Another item in the same folder.
+        Write("Custom/Hair/Female/Wren/Pack/Bun.vam", "{}");
+        Write("Custom/Hair/Female/Wren/Pack/Bun.vab");
+        Write("Custom/Hair/Female/Wren/Pack/Bun_D.png");
+
+        Assert.Equal(
+            ["Custom/Hair/Female/Wren/Pack/Bob.jpg", "Custom/Hair/Female/Wren/Pack/Bob.vab", "Custom/Hair/Female/Wren/Pack/Bob.vaj", "Custom/Hair/Female/Wren/Pack/Bob.vam", "Custom/Hair/Female/Wren/Pack/Bob_D.png"],
+            LocalFiles.Find(_vam, "Saves/scene/Wren/Two.json").Select(f => f.Path).Order(StringComparer.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void References_into_packages_and_drive_paths_are_skipped_even_when_the_file_exists_locally()
+    {
+        Write("Custom/x.png");
+        Write("Custom/y.png");
+        Write("Custom/z.png");
+        Write("Custom/w.png");
+        Write("Saves/scene/Refs.json", """{ "a": "SELF:/Custom/x.png", "b": "Other.Pack.1:/Custom/y.png", "c": "C:/Custom/z.png", "d": "Other.Pack.latest:/Custom/w.png" }""");
+
+        Assert.Empty(LocalFiles.Find(_vam, "Saves/scene/Refs.json"));
+        Assert.Null(LocalFiles.Resolve(_vam, "Saves/scene/Refs.json", "SELF:/Custom/x.png"));
+        Assert.Null(LocalFiles.Resolve(_vam, "Saves/scene/Refs.json", "Other.Pack.1:/Custom/y.png"));
+        Assert.Null(LocalFiles.Resolve(_vam, "Saves/scene/Refs.json", "C:/Custom/z.png"));
+        // The same files named locally are found.
+        Assert.Equal("Custom/x.png", LocalFiles.Resolve(_vam, "Saves/scene/Refs.json", "Custom/x.png"));
+        Assert.Equal("Custom/y.png", LocalFiles.Resolve(_vam, "Saves/scene/Refs.json", "../../Custom/y.png"));
+        Assert.Equal("Custom/z.png", LocalFiles.Resolve(_vam, "Saves/scene/Refs.json", "Custom/Atom/../z.png"));
+        Assert.Null(LocalFiles.Resolve(_vam, "Saves/scene/Refs.json", "Custom/../../z.png"));
     }
 
     [Fact]

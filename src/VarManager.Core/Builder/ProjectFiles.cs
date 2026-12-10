@@ -21,7 +21,7 @@ public static class ProjectFiles
         var missing = new List<string>();
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
 
-        foreach (var folder in project.Folders.Select(Normalize).Where(IsAllowed).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var folder in project.Folders.Where(f => f is not null).Select(Normalize).Where(IsAllowed).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var full = ToFull(vamRoot, folder);
             if (!Directory.Exists(full))
@@ -36,7 +36,7 @@ public static class ProjectFiles
             }
         }
 
-        foreach (var file in project.Files.Select(Normalize).Where(IsAllowed).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var file in project.Files.Where(f => f is not null).Select(Normalize).Where(IsAllowed).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (File.Exists(ToFull(vamRoot, file)))
                 files.Add(file);
@@ -55,18 +55,22 @@ public static class ProjectFiles
     public static bool IsIncluded(PackageProject project, string path)
     {
         path = Normalize(path);
+        if (path.Length == 0)
+            return false;
         if (project.Files.Any(f => string.Equals(Normalize(f), path, StringComparison.OrdinalIgnoreCase)))
             return true;
         string? folder = null;
         foreach (var candidate in project.Folders.Select(Normalize))
         {
+            if (candidate.Length == 0)
+                continue;
             if (IsUnder(path, candidate) && (folder is null || candidate.Length > folder.Length))
                 folder = candidate;
         }
         if (folder is null)
             return false;
         return !project.Excluded.Select(Normalize).Any(e =>
-            IsUnder(path, e) && IsUnder(e, folder) && !string.Equals(e, folder, StringComparison.OrdinalIgnoreCase));
+            e.Length > 0 && IsUnder(path, e) && IsUnder(e, folder) && !string.Equals(e, folder, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -111,11 +115,26 @@ public static class ProjectFiles
         string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)
         || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Forward slashes, no leading or trailing slash, no "." or ".." parts.</summary>
-    public static string Normalize(string path)
+    /// <summary>
+    /// Forward slashes, no leading or trailing slash, "." dropped and ".." resolved against the part before
+    /// it (a ".." with nothing before it is dropped, so a path never climbs above the VaM folder; whether
+    /// it is still under Custom or Saves is <see cref="IsAllowed"/>'s question). Null gives "".
+    /// </summary>
+    public static string Normalize(string? path)
     {
-        var parts = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
-            .Where(p => p != "." && p != "..");
+        var parts = new List<string>();
+        foreach (var part in (path ?? "").Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".")
+                continue;
+            if (part == "..")
+            {
+                if (parts.Count > 0)
+                    parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            parts.Add(part);
+        }
         return string.Join('/', parts);
     }
 

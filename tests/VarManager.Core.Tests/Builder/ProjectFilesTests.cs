@@ -110,7 +110,17 @@ public sealed class ProjectFilesTests : IDisposable
     [Theory]
     [InlineData("Custom\\Hair\\x.vam", "Custom/Hair/x.vam")]
     [InlineData("/Saves/scene/./a.json/", "Saves/scene/a.json")]
-    [InlineData("Saves/../../etc", "Saves/etc")]
-    public void Paths_are_normalized(string path, string expected) =>
+    [InlineData("Saves/../../etc", "etc")]
+    [InlineData("Custom/Atom/../Hair/x.vam", "Custom/Hair/x.vam")]
+    [InlineData(null, "")]
+    public void Paths_are_normalized(string? path, string expected) =>
         Assert.Equal(expected, ProjectFiles.Normalize(path));
+
+    [Theory]
+    [InlineData("Saves/../../etc/x.png", false)]
+    [InlineData("Custom/../AddonPackages/x.var", false)]
+    [InlineData("Custom/Atom/../../Saves/x.json", true)]
+    [InlineData("../Custom/x.png", true)]
+    public void A_resolved_path_is_allowed_only_under_Custom_or_Saves(string path, bool allowed) =>
+        Assert.Equal(allowed, ProjectFiles.IsAllowed(ProjectFiles.Normalize(path)));
 }
