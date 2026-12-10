@@ -451,8 +451,13 @@
                 <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
 
                 <!-- T9-2: the tile with the spots found, and the list. Nothing is cleaned before the user has seen them. -->
-                <TextBlock Margin="0,8,0,6" Text="{Binding SummaryText}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           AutomationProperties.AutomationId="CleanupSummary" />
+                <DockPanel Margin="0,8,0,6">
+                    <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="16,4" Content="{Binding RunLabel}" Style="{DynamicResource AccentButtonStyle}"
+                            Command="{Binding RunCommand}" AutomationProperties.AutomationId="CleanupRun"
+                            ToolTip="Find spots: finds them and shows them here, changing nothing. Clean: cleans the ticked spots on every map." />
+                    <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               AutomationProperties.AutomationId="CleanupSummary" />
+                </DockPanel>
                 <TextBlock Margin="0,0,0,6" Text="{Binding ChoicesNotice}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
                            Visibility="{Binding HasChoicesNotice, Converter={StaticResource BoolToVisibility}}" />
                 <Grid Margin="0,0,0,8">

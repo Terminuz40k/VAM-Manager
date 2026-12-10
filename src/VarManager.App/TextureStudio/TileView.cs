@@ -50,6 +50,7 @@ public sealed class TileView : FrameworkElement
     {
         ClipToBounds = true;
         Focusable = true;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         Cursor = Cursors.Hand;
     }
 
@@ -225,6 +226,8 @@ public sealed class TileView : FrameworkElement
     private static void OnZoomChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var view = (TileView)d;
+        // Zoomed in, texels show as squares, so a spot's edge is where it really is.
+        RenderOptions.SetBitmapScalingMode(view, (double)e.NewValue >= 4 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
         if ((double)e.NewValue <= 1)
             view._pan = default;
         else

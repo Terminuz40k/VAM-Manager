@@ -507,13 +507,29 @@ User decision (2026-12-09): automatic detection is only a suggestion. Detection 
 - **Click to toggle:** clicking a detected spot on the tile ticks or unticks it, faster than the list for many spots.
 - **Remembered per look:** unticked spots and the fix and protect masks are saved with the look's job, so re-running after a package update keeps the choices.
 
+Split (2026-12-10) into T9-2a (review before running) and T9-2b (brushes), both under VM-195. The criteria are split between them below.
+
+### T9-2a Review before running: tile view, spots and tick boxes
+
+The Cleanup tab runs the `clean` job (T7-4). Nothing found automatically is changed before the user has seen it: the first run only finds the spots (`detectOnly`), the tile view and a list show them, and the next run cleans what is still ticked.
+
+Acceptance criteria:
+- [x] A detected spot that is unticked is bit-identical in the output on every map (test, through the real clean job)
+- [x] Clicking a spot on the tile toggles it, and the list follows
+- [x] Choices reload with the look's job, and a re-run with the same job gives the same output (the tick boxes)
+
+As built: Run says **Find spots** until this job's spot list (`<tile>_clean_candidates`) is in its output folder, then **Clean**; the job reads every map the look has for the tile (diffuse, normal, specular, gloss of the diffuse's size). The tile view (`TileView`) draws the look's diffuse, decoded at most 2048 px wide, and one outline per spot in `OnRender` (diffuse yellow, normal map blue, both magenta, hair regions violet boxes, unticked grey dashed), with wheel zoom about the pointer (100% to 3200%, nearest-neighbour from 400%), drag to pan and click to toggle (the smallest outline under the click wins). The list has a tick box per spot, Tick all and Untick all. Unticked ids are the job's `disable` (only ids this run found; an older choice that doesn't match is kept and named) and are stored per look and tile in `VarManagerData\cleanupchoices.json` (schema version, temp file and atomic replace, .bak). The history keeps each run's job, so a re-run cleans exactly what it cleaned before.
+
+### T9-2b Brushes, mirror and painted masks
+
+Fix, protect and hair brushes, an eraser and brush size; a donor-region brush (the clean job's `region` role); painting over a generated region mask (add, subtract, replace); Mirror (SPEC 4.3, `MaskMirror` through the 3D surface, nothing DAZ-derived in code). Paint into a downscaled preview bitmap and keep the full-resolution mask as a byte array updated per stroke. Masks are PNG files named by a content hash in the studio's own folder in app data, never in an input folder, and go into the job as `fix`, `hair`, `protect` and `region` inputs; the choices file names them per look and tile (additive field).
+
 Acceptance criteria:
 - Brush masks save into the job and reload
 - Mirror copies a painted mask to the other side of the body
-- A detected spot that is unticked, or covered by the protect brush, is bit-identical in the output on every map (test)
+- A detected spot covered by the protect brush is bit-identical in the output on every map (test)
 - The protect mask wins over detection, the fix brush and generated region masks (test)
-- Clicking a spot on the tile toggles it, and the list follows
-- Choices reload with the look's job, and a re-run with the same job gives the same output
+- Painted masks reload with the look's job, and a re-run with the same job gives the same output
 
 ### T9-3 Previews
 

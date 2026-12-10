@@ -172,6 +172,12 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         return hit;
     }
 
+    /// <summary>
+    /// Detection values for the job's <c>blemish</c> object (<c>deltaL</c>, <c>exclude</c>, …), or null for
+    /// the job's defaults. Not on screen: tests set it to run the real job on a figure without landmarks.
+    /// </summary>
+    public JsonObject? BlemishParameters { get; set; }
+
     /// <summary>The choices file, loaded on first use.</summary>
     private CleanupChoicesStore Choices
     {
@@ -201,7 +207,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         var tile = Tile;
         LoadChoices(look, tile);
         var plan = new CleanupPlan(look, tile, G2f(), Studio.Paths.CacheFolder, Path.Combine(Studio.Paths.StudioFolder, Key),
-            _list, _disabled.ToList(), _previewInput, _tileImage);
+            _list, _disabled.ToList(), _previewInput, _tileImage, (JsonObject?)BlemishParameters?.DeepClone());
         _plan = plan;
         return plan.Build;
     }
@@ -334,7 +340,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         CleanupCandidateList? shown,
         IReadOnlyList<string> disabled,
         string? previewInput,
-        ImageSource? previewImage)
+        ImageSource? previewImage,
+        JsonObject? blemish)
     {
         /// <summary>The spot list of this job's detect-only run, or null when the spots aren't found yet.</summary>
         public CleanupCandidateList? List { get; private set; }
@@ -395,6 +402,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                     ["detectOnly"] = true,
                 },
             };
+            if (blemish is not null)
+                detect.Parameters["blemish"] = blemish;
             List = FindList(detect);
             if (List is null)
                 return detect;
