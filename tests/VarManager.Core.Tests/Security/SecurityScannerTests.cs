@@ -104,6 +104,46 @@ public class SecurityScannerTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(flag.Reason));
     }
 
+    [Theory]
+    [InlineData("using Microsoft.Win32;")]
+    [InlineData("using System.Runtime.InteropServices;")]
+    [InlineData("  global using Microsoft . Win32 ;")]
+    public void A_registry_or_native_import_alone_is_not_flagged(string import)
+    {
+        // U1-6: IDEs add imports unasked; the registry and native-code rules catch every real use by
+        // other patterns, so the import alone doesn't count for them (ignoreImports).
+        var source = import + "\n" + Plugin("var x = 1;");
+        var report = ScanPackage(new VarBuilder("Synth", "Imports", 1).AddPlugin("Imports", source));
+
+        Assert.Equal(SecurityVerdict.Clean, report.Verdict);
+        Assert.Empty(report.Flags);
+    }
+
+    [Theory]
+    [InlineData("using System.IO;", "new FileInfo(p).Delete();", "system-io")]
+    [InlineData("using System.Net;", "var l = new HttpListener();", "net-namespace")]
+    [InlineData("using System.Net.Mail;", "var c = new SmtpClient();", "net-namespace")]
+    [InlineData("using System.Reflection;", "t.GetField(\"x\").SetValue(o, 1);", "reflection")]
+    public void Imports_still_count_for_rules_whose_patterns_rely_on_them(string import, string body, string rule)
+    {
+        // U1-6 review: these rules catch some uses only through the import, so they keep seeing it.
+        var report = ScanPackage(new VarBuilder("Synth", "Relies", 1).AddPlugin("Relies", import + Environment.NewLine + Plugin(body)));
+
+        Assert.Contains(report.Flags, f => f.Rule == rule);
+    }
+
+    [Theory]
+    [InlineData("using Microsoft.Win32;", "var k = Registry.CurrentUser;", "registry")]
+    [InlineData("using R = Microsoft.Win32.Registry;", "var x = 1;", "registry")]
+    [InlineData("using static Microsoft.Win32.Registry;", "var x = 1;", "registry")]
+    [InlineData("using System.IO;", "File.WriteAllText(\"a\", \"b\");", "system-io")]
+    public void Code_that_uses_an_imported_namespace_is_still_flagged(string import, string body, string rule)
+    {
+        var report = ScanPackage(new VarBuilder("Synth", "Uses", 1).AddPlugin("Uses", import + "\n" + Plugin(body)));
+
+        Assert.Contains(report.Flags, f => f.Rule == rule);
+    }
+
     [Fact]
     public void A_dll_is_at_least_suspicious_and_flagged_as_a_whole_file()
     {
