@@ -36,6 +36,18 @@
       ]
     },
     {
+      "name": "vulva",
+      "tiles": [ "torso" ],
+      "about": "Kept out of pubic hair cleaning (T7-6): the vulva many skins draw on the torso tile, from 21 cm below the navel down and under the crotch, 2.4 cm either side of the midline. The top edge sits at the top of the cleft on the review skins, so the hair above it stays fillable. Never filled unless the user paints over it.",
+      "feather": 0.3,
+      "regions": [
+        [
+          { "box": "navel", "lateral": [ 0, 2.4 ], "up": [ -45, -21 ], "forward": [ -30, 10 ] },
+          { "group": [ "Hips", "Torso" ] }
+        ]
+      ]
+    },
+    {
       "name": "brow_search",
       "tiles": [ "face" ],
       "sided": true,
