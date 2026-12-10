@@ -388,7 +388,9 @@ As built: job `neck-seam` (SPEC 7.2 "As built"): multi-band detail gain with fix
 Per-group material handling when writing the preset (SPEC 7.3), remembered per favorite set.
 
 Acceptance criteria:
-- Generated preset differs from the original only in texture paths and the chosen material groups (diff test)
+- [x] Generated preset differs from the original only in texture paths and the chosen material groups (diff test: `LookMaterialTests`, with the look's own material and with the body set's)
+
+As built: job `look` parameters `material` (`character` default, `set`) and `setMaterial` (the body set's surface values), `LookMaterial` in `src/VarManager.Textures/Looks/`. The choice is `textureSetMaterials` in user.json, by texture set key; the Body swap tab has the switch (SPEC 7.3, as built).
 
 ### T6-4 Body swap user gate
 
@@ -435,11 +437,13 @@ User decision (2026-12-09): automatic detection is a suggestion and is never app
 - A **detect only** run writes the candidate list and an overlay sheet without changing anything, so the UI can show the spots for review first.
 
 Acceptance criteria:
-- One command cleans diffuse, normal, specular and gloss consistently
-- Relit preview shows no bald-but-bumpy areas
-- Texels under the protect mask are bit-identical on every map, whatever detection, fix masks or region masks say (test)
-- A candidate switched off by id in job.json leaves its texels bit-identical on every map (test)
-- A detect-only run writes the candidate list and overlay sheet and no maps
+- [x] One command cleans diffuse, normal, specular and gloss consistently (job `clean` / `vmtex clean`: one MultiMapFill correspondence per task for all four maps, hair then blemishes, seam fix-up after. Synthetic: every unprotected spot's darkness goes from 0.14–0.16 to at most 0.002 and its mole dome from mean slope 0.13–0.18 to 0.006–0.007, specular and gloss changed at the same spots; nothing changes outside the written edit mask)
+- [x] Relit preview shows no bald-but-bumpy areas (`<tile>_clean_relit` and `out/review/T7-4/torso_hair_1to1.png`, four lights before/after. Real torso at 2048 with painted hair: slope detail on the strands 0.080 → 0.027 against 0.022 on the skin round the patch, L* 38.5 → 68.2 against 69.4; synthetic: relief 0.097 → 0.006)
+- [x] Texels under the protect mask are bit-identical on every map, whatever detection, fix masks or region masks say (test: protect discs under a detected spot and over detected hair, covered by a fix mask and a fixRegions region mask; on the real torso and face 0 of all protected channel values differ)
+- [x] A candidate switched off by id in job.json leaves its texels bit-identical on every map (test: `disable` with a `both` candidate's id; its box is bit-identical on all four maps while the other spots are cleaned; an id the run didn't find is refused)
+- [x] A detect-only run writes the candidate list and overlay sheet and no maps (test: `detectOnly` writes `_clean_candidates`, `_clean_overlay` and `_clean_normal_overlay` only)
+
+As built: SPEC 8.6. One tile per run; the genitals tile and torso|genitals seam wait for O7 (T11-8), and the fill pass then needs the multi-tile job. Hair outside `pubic_search` isn't detected; the user's `hair` mask cleans it. The crotch-notch false positive of T7-3 is filled too unless switched off (it lies under the genital graft in VaM).
 
 ### T7-5 Cleanup user gate
 

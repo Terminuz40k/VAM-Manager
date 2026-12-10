@@ -116,6 +116,16 @@ public sealed record MultiMapFillOptions
     public const int DefaultBaseCorrectionPasses = 32;
     public const int MaxBaseCorrectionPasses = 128;
 
+    /// <summary>
+    /// Texels (above 0.5) that never set the base layer of a <see cref="BasePolicy.Replace"/> map:
+    /// the split takes its known texels from the rest of the island, so a protected spot, an
+    /// excluded feature or another task's unfilled texels next to the edit can't tint the membrane.
+    /// The membrane also solves over the excluded texels connected to the edit (nothing outside the
+    /// edit is written), so they never act as its boundary. An island left with no known texel keeps them all. Null (default): every island texel outside
+    /// the edit is known.
+    /// </summary>
+    public float[]? BaseExclusion { get; init; }
+
     /// <summary>The edge padding width round edited texels; null means <see cref="EdgePadding.RadiusFor"/> the width. Needs islands.</summary>
     public int? PadRadius { get; init; }
 
@@ -302,6 +312,7 @@ public static class MultiMapFill
         // 2. Base and detail of every map. Replace splits from the known texels only, so the blemish
         // doesn't leak into the base round it; keep splits from the whole island, the shape as it is.
         var known = new float[n];
+        float[]? dropped = null; // texels the base exclusion took out of the known set
         var island = new float[n];
         var targetPlane = new float[n];
         Parallel.For(0, h, y =>
@@ -315,6 +326,26 @@ public static class MultiMapFill
                 known[i] = onIsland && !target ? 1f : 0f;
             }
         });
+        if (options.BaseExclusion is { } baseExclusion)
+        {
+            if (baseExclusion.Length != n)
+                throw new ArgumentException($"The base exclusion holds {baseExclusion.Length} values; {w}×{h} needs {n}.", nameof(options));
+            // Per island: texels known without the exclusion; an island that would have none keeps them.
+            var left = new Dictionary<int, int>();
+            for (var i = 0; i < n; i++)
+            {
+                if (known[i] > 0 && !(baseExclusion[i] > 0.5f))
+                    left[rules.Island(i)] = left.GetValueOrDefault(rules.Island(i)) + 1;
+            }
+            for (var i = 0; i < n; i++)
+            {
+                if (known[i] > 0 && baseExclusion[i] > 0.5f && left.ContainsKey(rules.Island(i)))
+                {
+                    known[i] = 0f;
+                    (dropped ??= new float[n])[i] = 1f;
+                }
+            }
+        }
         var baseSigma = options.BaseSigma > 0 ? options.BaseSigma : PatchFillOptions.DefaultBaseSigma(w);
         var shapeSigma = options.ShapeSigma > 0 ? options.ShapeSigma : Math.Max(1f, NormalSlopes.ShapeSigma(w));
         var work = new List<Work>();
@@ -348,7 +379,7 @@ public static class MultiMapFill
                 continue;
             }
             options.PatchMatch.Cancellation.ThrowIfCancellationRequested();
-            membrane ??= HarmonicFill.Create(targetPlane, w, h, island, options.Harmonic);
+            membrane ??= HarmonicFill.Create(dropped is null ? targetPlane : MembraneUnknowns(targetPlane, dropped, rules, w, h, patch), w, h, island, options.Harmonic);
             item.Base = membrane.Fill(item.Layers.Base, out var stats);
             if (!membrane.Converged(stats))
                 converged = false;
@@ -727,6 +758,58 @@ public static class MultiMapFill
     /// source + alpha · (filled base + donor detail − source). For normals the donor's slope detail is
     /// first rotated by <paramref name="angle"/>.
     /// </summary>
+    /// <summary>
+    /// The membrane's unknowns with a base exclusion: the targets plus the excluded texels connected
+    /// to them (4-neighbours), so an excluded texel never holds the membrane's boundary. The masked
+    /// blur gives an excluded texel the known texels' mean only within the Gaussian's reach; deeper
+    /// inside a wide excluded area it keeps its own value, which would otherwise pull the fill
+    /// towards it. The flood stays inside the box the base split writes (the targets' box grown by
+    /// the patch radius and, without a donor region, the donor radius), so every boundary value is
+    /// one the split computed. Only targets are written; the other unknowns are solved and dropped.
+    /// </summary>
+    private static float[] MembraneUnknowns(float[] targets, float[] dropped, DonorRules rules, int w, int h, int patch)
+    {
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        var queue = new Queue<int>();
+        var unknown = (float[])targets.Clone();
+        for (var i = 0; i < unknown.Length; i++)
+        {
+            if (unknown[i] <= 0)
+                continue;
+            queue.Enqueue(i);
+            int x = i % w, y = i / w;
+            minX = Math.Min(minX, x);
+            maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y);
+            maxY = Math.Max(maxY, y);
+        }
+        if (maxX < 0)
+            return unknown;
+        var margin = patch / 2 + 1 + (rules.HasRegion ? 0 : (int)Math.Ceiling(rules.Radius));
+        int x0 = Math.Max(0, minX - margin), y0 = Math.Max(0, minY - margin);
+        int x1 = Math.Min(w - 1, maxX + margin), y1 = Math.Min(h - 1, maxY + margin);
+        while (queue.Count > 0)
+        {
+            var i = queue.Dequeue();
+            int x = i % w, y = i / w;
+            void Visit(int nx, int ny)
+            {
+                if (nx < x0 || nx > x1 || ny < y0 || ny > y1)
+                    return;
+                var j = ny * w + nx;
+                if (unknown[j] > 0 || dropped[j] <= 0 || rules.Island(j) != rules.Island(i))
+                    return;
+                unknown[j] = 1f;
+                queue.Enqueue(j);
+            }
+            Visit(x - 1, y);
+            Visit(x + 1, y);
+            Visit(x, y - 1);
+            Visit(x, y + 1);
+        }
+        return unknown;
+    }
+
     private static PlanarImage Compose(Work item, DonorRules rules, int[] donor, float[] alpha, float[]? angle)
     {
         var source = item.Planes;

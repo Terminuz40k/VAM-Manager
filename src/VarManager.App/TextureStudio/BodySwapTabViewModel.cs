@@ -1,7 +1,10 @@
 using System.Globalization;
+using System.IO;
 using System.Text.Json.Nodes;
+using VarManager.Core.Packages;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Jobs;
+using VarManager.Textures.Looks;
 
 namespace VarManager.App.TextureStudio;
 
@@ -23,6 +26,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
     private double _faceShareFace = BodySwapJob.FaceDirectionFaceShare;
     private bool _toneOn = true;
     private bool _seamOn = true;
+    private bool _loadingMaterial;
 
     public BodySwapTabViewModel(TextureStudioSectionViewModel studio)
         : base(studio, "body-swap", "Body swap")
@@ -33,6 +37,15 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         Modes = StudioChoice.Group(Refresh,
             new StudioChoice("global", "Global", "One colour transform for the whole body (SPEC 6.1)."),
             new StudioChoice("spatial", "Spatial", "Carry the look's tone map (blush, tan lines) across, island by island (SPEC 6.2). Needs both sets at one size; body direction only."));
+        Materials = StudioChoice.Group(OnMaterialChanged,
+            new StudioChoice(LookMaterial.FromCharacter, "Look's specular and gloss", "The generated look keeps the look's own specular, gloss and bump settings (the default)."),
+            new StudioChoice(LookMaterial.FromSet, "Body set's specular and gloss", "The generated look takes the body set's specular, gloss and bump settings, made for its maps."));
+        studio.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TextureStudioSectionViewModel.BodySet))
+                LoadMaterial();
+        };
+        LoadMaterial();
     }
 
     public override string Description =>
@@ -43,6 +56,83 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
     public IReadOnlyList<StudioChoice> Modes { get; }
 
     public string Direction => Directions.First(s => s.IsSelected).Id;
+
+    /// <summary>
+    /// Where the generated look's specular, gloss and bump settings come from (T6-3, SPEC 7.3): the
+    /// look's own (<see cref="LookMaterial.FromCharacter"/>, the default) or the body set's. Remembered
+    /// per body set in user.json; skin colour and tint always stay the look's.
+    /// </summary>
+    public IReadOnlyList<StudioChoice> Materials { get; }
+
+    /// <summary>"character" or "set" (<see cref="LookMaterial"/>).</summary>
+    public string Material => Materials.First(s => s.IsSelected).Id;
+
+    /// <summary>One line under the material choice: what it applies to, or why the set has nothing to give.</summary>
+    public string MaterialText => Studio.BodySet switch
+    {
+        null => "Pick a body set: the choice is remembered for each set.",
+        { Kind: TextureSetKind.Folder } => "This body set is a folder of maps with no preset, so it has no skin settings of its own: the look's are used.",
+        _ => "Used for the generated look's preset, and remembered for this body set. Skin colour and tint always stay the look's.",
+    };
+
+    /// <summary>
+    /// The body set's specular, gloss and bump settings for the generated look's preset
+    /// (<see cref="LookJob.Create"/>'s <c>setMaterial</c>), read from the set's preset or scene. Null
+    /// when the look's own are used: chosen so, no body set, a folder set, or a file with no skin settings.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ReadSetMaterial()
+    {
+        var body = Studio.BodySet;
+        if (Material != LookMaterial.FromSet || body is null || body.Kind == TextureSetKind.Folder)
+            return null;
+        try
+        {
+            string text;
+            if (body.Package is { } package)
+            {
+                using var stream = PackageEntryReader.Open(package.Path, body.Source);
+                text = new StreamReader(stream).ReadToEnd();
+            }
+            else
+            {
+                text = File.ReadAllText(body.Source);
+            }
+            return LookMaterial.ReadSurface(text, body.Atom);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private void LoadMaterial()
+    {
+        var key = Studio.BodySet?.Key;
+        var stored = key is null ? null : Studio.User.TextureSetMaterial(key);
+        var id = string.Equals(stored, LookMaterial.FromSet, StringComparison.OrdinalIgnoreCase) ? LookMaterial.FromSet : LookMaterial.FromCharacter;
+        _loadingMaterial = true;
+        try
+        {
+            Materials.First(m => m.Id == id).IsSelected = true;
+        }
+        finally
+        {
+            _loadingMaterial = false;
+        }
+        OnPropertyChanged(nameof(Material));
+        OnPropertyChanged(nameof(MaterialText));
+    }
+
+    private void OnMaterialChanged()
+    {
+        OnPropertyChanged(nameof(Material));
+        if (_loadingMaterial || Studio.BodySet is not { } body)
+            return;
+        Studio.User.SetTextureSetMaterial(body.Key, Material);
+    }
+
+    /// <summary>Selects where the generated look's specular, gloss and bump settings come from ("character" or "set").</summary>
+    public void SelectMaterial(string id) => Materials.First(s => s.Id == id).IsSelected = true;
 
     public bool IsFaceDirection => Direction == DirectionFace;
 
