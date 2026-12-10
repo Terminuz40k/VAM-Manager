@@ -38,7 +38,8 @@ public sealed class BackupManifest : IVersionedData
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
-    public string Kind { get; set; } = ExpectedKind;
+    /// <summary>Empty unless set: a manifest without the expected kind isn't one Var Manager made.</summary>
+    public string Kind { get; set; } = "";
 
     /// <summary>The app version that made it.</summary>
     public string AppVersion { get; set; } = "";
@@ -155,7 +156,7 @@ public static class DataBackup
             final = Path.Combine(folder, $"{stem} ({n}){Extension}");
         var partial = final + PartialSuffix;
 
-        var manifest = new BackupManifest { AppVersion = appVersion, Created = now, Reason = reason };
+        var manifest = new BackupManifest { Kind = BackupManifest.ExpectedKind, AppVersion = appVersion, Created = now, Reason = reason };
         try
         {
             using (var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
@@ -168,6 +169,8 @@ public static class DataBackup
                         try
                         {
                             content = ReadShared(Path.Combine(dataDirectory, relative));
+                            if (string.Equals(relative, "actions.jsonl", StringComparison.OrdinalIgnoreCase))
+                                content = WholeLines(content);
                         }
                         catch (FileNotFoundException)
                         {
@@ -233,13 +236,19 @@ public static class DataBackup
 
     /// <summary>
     /// Deletes all but the newest <paramref name="keep"/> backups in the folder. Only zips whose manifest
-    /// says Var Manager made them are ever deleted; returns their paths.
+    /// says Var Manager made them are ever deleted; returns their paths. The newest daily backup and the
+    /// newest one made with Back up now are always kept, so a run of Applies can't push them all out.
     /// </summary>
     public static IReadOnlyList<string> Prune(string? folder, int keep)
     {
         keep = Math.Max(1, keep);
+        var all = List(folder);
+        var protectedPaths = new[] { BackupReasons.Daily, BackupReasons.Manual }
+            .Select(reason => all.FirstOrDefault(b => b.Manifest.Reason == reason)?.Path)
+            .Where(p => p is not null)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var deleted = new List<string>();
-        foreach (var backup in List(folder).Skip(keep))
+        foreach (var backup in all.Skip(keep).Where(b => !protectedPaths.Contains(b.Path)))
         {
             try
             {
@@ -397,6 +406,16 @@ public static class DataBackup
         }
     }
 
+    /// <summary>
+    /// The action log up to its last line break: a line being appended while the backup reads it is
+    /// left out rather than stored half-written.
+    /// </summary>
+    public static byte[] WholeLines(byte[] content)
+    {
+        var end = Array.LastIndexOf(content, (byte)'\n');
+        return end == content.Length - 1 ? content : content[..(end + 1)];
+    }
+
     /// <summary>Reads a file another part of the app may be writing (the action log appends).</summary>
     private static byte[] ReadShared(string path)
     {
@@ -430,6 +449,7 @@ public sealed class BackupService
     private readonly string _appVersion;
     private readonly Func<DateTimeOffset> _now;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private string? _lastFolder;
 
     public BackupService(string dataDirectory, Func<BackupSettings> settings, string appVersion, Func<DateTimeOffset>? now = null)
     {
@@ -441,7 +461,10 @@ public sealed class BackupService
 
     public string DataDirectory => _dataDirectory;
 
-    /// <summary>When the last backup this run made or found was made; null before any.</summary>
+    /// <summary>
+    /// When the newest backup in the folder was made, cached: read from the folder once, then kept up to
+    /// date by each backup made here. Null before any.
+    /// </summary>
     public DateTimeOffset? LastBackup { get; private set; }
 
     /// <summary>Raised after a backup is made (on the thread that made it).</summary>
@@ -462,6 +485,8 @@ public sealed class BackupService
                 DataBackup.Prune(folder, keep);
                 return made;
             }).ConfigureAwait(false);
+            // The backup just made is the newest in its folder: no need to read the folder again.
+            _lastFolder = folder;
             LastBackup = backup.Created;
             BackedUp?.Invoke(this, backup);
             return backup;
@@ -473,6 +498,24 @@ public sealed class BackupService
     }
 
     /// <summary>
+    /// The newest backup's time in the chosen folder. Read from the folder once per folder (opening every
+    /// zip would download Google Drive placeholders); after that each backup made here keeps it up to date.
+    /// </summary>
+    public async Task<DateTimeOffset?> LastBackupAsync()
+    {
+        var folder = _settings().Folder;
+        if (string.IsNullOrWhiteSpace(folder))
+            return null;
+        if (!string.Equals(_lastFolder, folder, StringComparison.OrdinalIgnoreCase))
+        {
+            var last = await Task.Run(() => DataBackup.LastBackupTime(folder)).ConfigureAwait(false);
+            _lastFolder = folder;
+            LastBackup = last;
+        }
+        return LastBackup;
+    }
+
+    /// <summary>
     /// The daily backup, if a folder is chosen, daily backups are on and the newest backup is a day old.
     /// Returns null when nothing was due; throws <see cref="BackupException"/> when one was due and failed.
     /// </summary>
@@ -481,9 +524,7 @@ public sealed class BackupService
         var settings = _settings();
         if (string.IsNullOrWhiteSpace(settings.Folder) || !settings.Daily)
             return null;
-        var last = await Task.Run(() => DataBackup.LastBackupTime(settings.Folder)).ConfigureAwait(false);
-        if (last is not null && (LastBackup is null || last > LastBackup))
-            LastBackup = last;
+        await LastBackupAsync().ConfigureAwait(false);
         if (!DataBackup.IsDailyDue(LastBackup, _now()))
             return null;
         return await BackUpAsync(BackupReasons.Daily).ConfigureAwait(false);
@@ -496,12 +537,12 @@ public sealed class BackupService
     /// </summary>
     public async Task<string?> BackUpBeforeApplyAsync(TimeSpan wait)
     {
-        var settings = _settings();
-        if (string.IsNullOrWhiteSpace(settings.Folder) || !settings.BeforeApply)
-            return null;
-        var backup = BackUpAsync(BackupReasons.BeforeApply);
         try
         {
+            var settings = _settings();
+            if (string.IsNullOrWhiteSpace(settings.Folder) || !settings.BeforeApply)
+                return null;
+            var backup = BackUpAsync(BackupReasons.BeforeApply);
             var finished = await Task.WhenAny(backup, Task.Delay(wait)).ConfigureAwait(false);
             if (finished != backup)
             {
@@ -515,6 +556,11 @@ public sealed class BackupService
         {
             return $"No backup was made before this Apply. {ex.Message}";
         }
+        catch (Exception ex)
+        {
+            // Anything else too: a backup never blocks Apply.
+            return $"No backup was made before this Apply: {ex.Message}";
+        }
     }
 
     /// <summary>Restores a backup (see <see cref="DataBackup.Restore"/>), never while another backup runs.</summary>
@@ -525,6 +571,7 @@ public sealed class BackupService
         {
             var folder = _settings().Folder;
             var result = await Task.Run(() => DataBackup.Restore(backupPath, _dataDirectory, folder, _appVersion, _now(), only)).ConfigureAwait(false);
+            _lastFolder = folder;
             LastBackup = result.SafetyBackup.Created;
             return result;
         }

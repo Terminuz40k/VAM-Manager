@@ -152,6 +152,94 @@ public class DataBackupTests : IDisposable
         Assert.True(File.Exists(Path.Combine(sub, Path.GetFileName(made[0].Path))));
     }
 
+    private static void FakeBackup(string path, string? kind, DateTimeOffset created)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        var manifest = new JsonObject { ["schemaVersion"] = 1, ["appVersion"] = "1.0.0", ["created"] = created.ToString("O"), ["reason"] = "daily", ["files"] = new JsonArray() };
+        if (kind is not null)
+            manifest["kind"] = kind;
+        using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+        writer.Write(manifest.ToJsonString());
+    }
+
+    [Fact]
+    public void A_manifest_without_the_expected_kind_is_never_listed_or_pruned()
+    {
+        var data = DataFolder();
+        Write(data, "user.json", "{ }");
+        var target = Target();
+        var noKind = Path.Combine(target, "VarManager backup 2020-01-01 000000.zip");
+        var otherKind = Path.Combine(target, "VarManager backup 2020-01-02 000000.zip");
+        FakeBackup(noKind, null, When.AddYears(-6));
+        FakeBackup(otherKind, "some-other-tool", When.AddYears(-6));
+        Assert.Equal("", new BackupManifest().Kind);
+        for (var i = 0; i < 3; i++)
+            DataBackup.Create(data, target, "1.0.0", BackupReasons.BeforeApply, When.AddMinutes(i));
+
+        Assert.Equal(3, DataBackup.List(target).Count);
+        DataBackup.Prune(target, 1);
+
+        Assert.True(File.Exists(noKind));
+        Assert.True(File.Exists(otherKind));
+        Assert.Null(DataBackup.ReadManifest(noKind));
+        Assert.Null(DataBackup.ReadManifest(otherKind));
+        Assert.Single(DataBackup.List(target));
+    }
+
+    [Fact]
+    public void Pruning_always_keeps_the_newest_daily_and_manual_backups()
+    {
+        var data = DataFolder();
+        Write(data, "user.json", "{ }");
+        var target = Target();
+        var daily = DataBackup.Create(data, target, "1.0.0", BackupReasons.Daily, When);
+        var manual = DataBackup.Create(data, target, "1.0.0", BackupReasons.Manual, When.AddMinutes(1));
+        var olderDaily = DataBackup.Create(data, target, "1.0.0", BackupReasons.Daily, When.AddDays(-1));
+        var applies = Enumerable.Range(0, 5).Select(i => DataBackup.Create(data, target, "1.0.0", BackupReasons.BeforeApply, When.AddHours(1 + i))).ToList();
+
+        var deleted = DataBackup.Prune(target, 2);
+
+        Assert.Equal(
+            new[] { applies[4].Path, applies[3].Path, manual.Path, daily.Path },
+            DataBackup.List(target).Select(b => b.Path));
+        Assert.Contains(olderDaily.Path, deleted);
+    }
+
+    [Fact]
+    public void A_half_appended_action_log_line_is_left_out()
+    {
+        var data = DataFolder();
+        Write(data, "actions.jsonl", "{\"a\":1}\n{\"b\":2}\n{\"c\":");
+        var backup = DataBackup.Create(data, Target(), "1.0.0", BackupReasons.Manual, When);
+
+        using var zip = ZipFile.OpenRead(backup.Path);
+        using var reader = new StreamReader(zip.GetEntry("actions.jsonl")!.Open());
+        Assert.Equal("{\"a\":1}\n{\"b\":2}\n", reader.ReadToEnd());
+        Assert.Equal(16, backup.Manifest.Files.Single().Size);
+        Assert.Empty(DataBackup.WholeLines("{\"c\":"u8.ToArray()));
+    }
+
+    [Fact]
+    public void A_file_changed_in_the_backup_with_the_same_size_restores_nothing()
+    {
+        var data = DataFolder();
+        Write(data, "user.json", "{ \"v\": \"old\" }");
+        var target = Target();
+        var backup = DataBackup.Create(data, target, "1.0.0", BackupReasons.Manual, When);
+        using (var zip = ZipFile.Open(backup.Path, ZipArchiveMode.Update))
+        {
+            zip.GetEntry("user.json")!.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("user.json").Open());
+            writer.Write("{ \"v\": \"bad\" }");
+        }
+        Write(data, "user.json", "{ \"v\": \"new\" }");
+
+        var error = Assert.Throws<BackupException>(() => DataBackup.Restore(backup.Path, data, target, "1.0.0", When.AddHours(1)));
+
+        Assert.Contains("damaged", error.Message);
+        Assert.Contains("new", File.ReadAllText(Path.Combine(data, "user.json")));
+    }
+
     [Fact]
     public void Restore_backs_up_the_current_data_first_then_writes_each_file_atomically_keeping_bak()
     {
@@ -346,6 +434,37 @@ public class DataBackupTests : IDisposable
         Assert.Null(await restarted.BackUpIfDailyDueAsync());
         settings.Daily = false;
         Assert.Null(await new BackupService(data, () => settings, "1.0.0", () => now.AddDays(5)).BackUpIfDailyDueAsync());
+    }
+
+    [Fact]
+    public async Task The_last_backup_time_is_read_from_the_folder_once()
+    {
+        var data = DataFolder();
+        Write(data, "user.json", "{ }");
+        var settings = new BackupSettings { Folder = Target() };
+        var made = DataBackup.Create(data, settings.Folder, "1.0.0", BackupReasons.Daily, When);
+        var now = When.AddHours(1);
+        var service = new BackupService(data, () => settings, "1.0.0", () => now);
+
+        Assert.Equal(When, await service.LastBackupAsync());
+        Assert.Null(await service.BackUpIfDailyDueAsync());
+        // Gone from the folder: the cached time stands, so the folder isn't opened on every check.
+        File.Delete(made.Path);
+        now = When.AddHours(2);
+        Assert.Null(await service.BackUpIfDailyDueAsync());
+        Assert.Equal(When, service.LastBackup);
+    }
+
+    [Fact]
+    public async Task Any_failure_of_the_backup_before_Apply_becomes_a_warning()
+    {
+        var data = DataFolder();
+        var service = new BackupService(data, () => throw new InvalidOperationException("broken settings"), "1.0.0", () => When);
+
+        var warning = await service.BackUpBeforeApplyAsync(TimeSpan.FromSeconds(10));
+
+        Assert.NotNull(warning);
+        Assert.Contains("broken settings", warning);
     }
 
     [Fact]

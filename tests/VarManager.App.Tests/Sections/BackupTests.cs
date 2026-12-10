@@ -145,6 +145,24 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public async Task Restoring_the_action_log_says_what_happens_to_newer_entries()
+    {
+        _settings.Backup.Folder = _target;
+        File.WriteAllText(Path.Combine(_data, "actions.jsonl"), "{}\n");
+        var backup = await Service().BackUpAsync(BackupReasons.Manual);
+        var dialog = new RestoreBackupViewModel([backup], (_, _) => Task.FromResult<string?>(null));
+        var item = dialog.SelectedBackup!;
+        var changed = new List<string?>();
+        item.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        Assert.Contains("before a restore", item.ActionLogNote);
+        item.Files.Single(f => f.Path == "actions.jsonl").IsSelected = false;
+
+        Assert.Null(item.ActionLogNote);
+        Assert.Contains(nameof(BackupItemViewModel.ActionLogNote), changed);
+    }
+
+    [Fact]
     public void The_jobs_folder_backed_up_is_where_Texture_Studio_saves_jobs()
     {
         var paths = TextureStudioPaths.ForDataFolder(_data);

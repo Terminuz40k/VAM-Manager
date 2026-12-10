@@ -50,6 +50,8 @@
                     <TextBlock DockPanel.Dock="Top" Text="{Binding DateText, StringFormat=Backup of {0}}" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock DockPanel.Dock="Top" Margin="0,2,0,10" Text="{Binding Details}" Style="{StaticResource SecondaryText}" />
+                    <TextBlock DockPanel.Dock="Bottom" Margin="0,10,0,0" Text="{Binding ActionLogNote}" TextWrapping="Wrap"
+                               Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <ItemsControl ItemsSource="{Binding Files}" Focusable="False">
                             <ItemsControl.ItemTemplate>

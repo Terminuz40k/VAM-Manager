@@ -162,10 +162,10 @@ public sealed class BackupCardViewModel : ObservableObject
             OnPropertyChanged(nameof(LastBackupText));
             return;
         }
-        var last = await Task.Run(() => DataBackup.LastBackupTime(folder));
+        var last = await _service.LastBackupAsync();
         if (!string.Equals(folder, _settings.Folder, StringComparison.Ordinal))
             return; // the folder changed meanwhile; that refresh reports
-        LastBackup = Max(LastBackup, last);
+        LastBackup = last;
         OnPropertyChanged(nameof(LastBackupText));
         if (!System.IO.Directory.Exists(folder))
             ShowError(() => DataBackup.CheckFolder(folder));

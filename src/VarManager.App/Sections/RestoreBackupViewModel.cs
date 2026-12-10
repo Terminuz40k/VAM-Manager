@@ -82,13 +82,29 @@ public sealed class RestoreBackupViewModel : ObservableObject
 }
 
 /// <summary>One backup in the Restore dialog.</summary>
-public sealed class BackupItemViewModel
+public sealed class BackupItemViewModel : ObservableObject
 {
     public BackupItemViewModel(BackupInfo backup)
     {
         Backup = backup;
         Files = backup.Manifest.Files.Select(f => new BackupFileItemViewModel(f.Path, f.Size)).ToList();
+        foreach (var file in Files)
+            file.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(BackupFileItemViewModel.IsSelected))
+                {
+                    OnPropertyChanged(nameof(ActionLogNote));
+                    OnPropertyChanged(nameof(HasActionLogNote));
+                }
+            };
     }
+
+    /// <summary>Said while the action log is ticked: restoring it drops the entries made since.</summary>
+    public string? ActionLogNote => Files.Any(f => f.IsSelected && string.Equals(f.Path, "actions.jsonl", StringComparison.OrdinalIgnoreCase))
+        ? "The action log goes back to how it was in this backup. Entries made since stay in the \"before a restore\" backup that is made first."
+        : null;
+
+    public bool HasActionLogNote => ActionLogNote is not null;
 
     public BackupInfo Backup { get; }
 
