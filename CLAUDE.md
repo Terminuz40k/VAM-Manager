@@ -57,6 +57,7 @@ All app data lives in a `VarManagerData\` folder next to the exe, so the app is 
 | `assethashes.json` | cache of per-asset hashes for de-bloat, keyed by package path + size + mtime |
 | `thumbs\` | thumbnail cache |
 | `studiohistory.json` | Texture Studio job history (T9-4): each run's job.json, time, result and outputs; not precious (outputs can be regenerated), so `UpgradeBackup` leaves it out |
+| `cleanupchoices.json` | Texture Studio Cleanup choices per look and tile (T9-2): the detected spots the user unticked; precious (can't be rebuilt), so the D18-4 backup includes it |
 | `version.json` | the app version that last used the folder (R0-9) |
 | `backups\` | copies of settings, user, pending, actions and own-content files, made before a different app version uses the folder; never deleted by the app |
 

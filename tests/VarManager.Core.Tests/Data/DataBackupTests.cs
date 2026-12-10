@@ -49,6 +49,7 @@ public class DataBackupTests : IDisposable
         Write(data, "actions.jsonl", "{\"a\":1}\n");
         Write(data, "pending.json", "{ }");
         Write(data, "studiohistory.json", "{ }");
+        Write(data, "cleanupchoices.json", "{ }");
         Write(data, "index.json", "{ }");
         Write(data, "assethashes.json", "{ }");
         Write(data, "user.json.bak", "{ }");
@@ -60,7 +61,7 @@ public class DataBackupTests : IDisposable
 
         Assert.Equal($"VarManager backup {When.ToLocalTime():yyyy-MM-dd HHmmss}.zip", Path.GetFileName(backup.Path));
         Assert.Equal(
-            ["TextureStaging/studio/jobs/body-swap_ab12.json", "actions.jsonl", "pending.json", "settings.json", "studiohistory.json", "user.json"],
+            ["TextureStaging/studio/jobs/body-swap_ab12.json", "actions.jsonl", "cleanupchoices.json", "pending.json", "settings.json", "studiohistory.json", "user.json"],
             backup.Manifest.Files.Select(f => f.Path).Order(StringComparer.Ordinal));
         var user = backup.Manifest.Files.Single(f => f.Path == "user.json");
         Assert.Equal(new FileInfo(Path.Combine(data, "user.json")).Length, user.Size);
@@ -71,7 +72,7 @@ public class DataBackupTests : IDisposable
         Assert.Equal("1.0.0", read.AppVersion);
         Assert.Equal(When, read.Created);
         Assert.Equal(BackupReasons.Manual, read.Reason);
-        Assert.Equal(6, read.Files.Count);
+        Assert.Equal(7, read.Files.Count);
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backup.Path)!, "*.partial"));
     }
 
@@ -238,6 +239,27 @@ public class DataBackupTests : IDisposable
 
         Assert.Contains("damaged", error.Message);
         Assert.Contains("new", File.ReadAllText(Path.Combine(data, "user.json")));
+    }
+
+    [Fact]
+    public void The_cleanup_choices_are_backed_up_and_restored()
+    {
+        var data = DataFolder();
+        var path = Path.Combine(data, CleanupChoicesStore.FileName);
+        var store = new CleanupChoicesStore(path);
+        store.SetDisabled("look:Kestrel.Hana", "face", ["face-d0001", "face-d0003"]);
+        var target = Target();
+        var backup = DataBackup.Create(data, target, "1.0.0", BackupReasons.Manual, When);
+        Assert.Contains(backup.Manifest.Files, f => f.Path == CleanupChoicesStore.FileName);
+
+        // Choices changed since: the restore brings back the backed-up ones.
+        store.SetDisabled("look:Kestrel.Hana", "face", []);
+        var result = DataBackup.Restore(backup.Path, data, target, "1.0.0", When.AddHours(1));
+
+        Assert.Contains(CleanupChoicesStore.FileName, result.Restored);
+        var restored = new CleanupChoicesStore(path);
+        Assert.Equal(DataFileLoadStatus.Loaded, restored.Load().Status);
+        Assert.Equal(["face-d0001", "face-d0003"], restored.Disabled("look:Kestrel.Hana", "face"));
     }
 
     [Fact]

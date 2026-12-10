@@ -280,10 +280,10 @@ public class TextureStudioSectionTests : IDisposable
         Studio.SelectedTab = Studio.Cleanup;
         Studio.Cleanup.SelectTile("face");
         Assert.False(Studio.Cleanup.HasReviewSheet);
-        Assert.Contains("face_blemish_overlay", Studio.Cleanup.ReviewSheetText.Replace("<tile>", "face", StringComparison.Ordinal));
+        Assert.Contains("face_clean_overlay", Studio.Cleanup.ReviewSheetText.Replace("<tile>", "face", StringComparison.Ordinal));
 
         Directory.CreateDirectory(Studio.Cleanup.OutputFolder!);
-        var sheet = Path.Combine(Studio.Cleanup.OutputFolder!, "face_blemish_overlay_0123ab.png");
+        var sheet = Path.Combine(Studio.Cleanup.OutputFolder!, "face_clean_overlay_0123ab.png");
         File.WriteAllBytes(sheet, StudioFixture.Grey(32, 0.5f));
         Studio.Cleanup.Refresh();
 
@@ -299,7 +299,7 @@ public class TextureStudioSectionTests : IDisposable
         Studio.Cleanup.SelectTile("torso");
         var hanaFolder = Studio.Cleanup.OutputFolder!;
         Directory.CreateDirectory(hanaFolder);
-        File.WriteAllBytes(Path.Combine(hanaFolder, "torso_blemish_overlay_0123ab.png"), StudioFixture.Grey(32, 0.5f));
+        File.WriteAllBytes(Path.Combine(hanaFolder, "torso_clean_overlay_0123ab.png"), StudioFixture.Grey(32, 0.5f));
         Studio.Cleanup.Refresh();
         Assert.True(Studio.Cleanup.HasReviewSheet);
 
