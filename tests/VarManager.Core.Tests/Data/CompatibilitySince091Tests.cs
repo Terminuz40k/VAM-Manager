@@ -44,6 +44,37 @@ public sealed class Compatibility099Tests() : CompatibilitySince099Tests("0.9.9"
 /// <summary>R1-24: data files exactly as version 0.9.10 wrote them, kept in tests/Fixtures/Data/0.9.10.</summary>
 public sealed class Compatibility0910Tests() : CompatibilitySince0910Tests("0.9.10");
 
+/// <summary>R1-26: data files exactly as version 0.9.12 wrote them, kept in tests/Fixtures/Data/0.9.12.</summary>
+public sealed class Compatibility0912Tests() : CompatibilitySince0912Tests("0.9.12");
+
+/// <summary>The saved data of a version from 0.9.12 on: the 0.9.11 checks plus the package project's reference options and fixes (D17-3).</summary>
+public abstract class CompatibilitySince0912Tests(string version) : CompatibilitySince0911Tests(version)
+{
+    private const string ProjectId = "5b0c2d1e-7a4f-4c3b-9e21-6f8d0a1b2c3d";
+    private static readonly DateTimeOffset Saved = new(2026, 12, 10, 22, 0, 0, TimeSpan.FromHours(1));
+
+    protected override void ExtendFiles(string folder)
+    {
+        base.ExtendFiles(folder);
+        var projects = new PackageProjectStore(folder);
+        var project = Assert.Single(projects.LoadAll().Projects);
+        project.StandardReferenceOption = ReferenceOptions.Minimum;
+        project.ScriptReferenceOption = ReferenceOptions.Latest;
+        project.ReferenceFixes["Gale.NeckPack.1:/Custom/Atom/Person/Morphs/female/Gale/ThinNeck.vmi"] = "Custom/Atom/Person/Morphs/female/Gale/ThinNeck.vmi";
+        projects.Save(project, Saved);
+    }
+
+    [Fact]
+    public void The_reference_options_and_fixes_from_0_9_12_load()
+    {
+        var project = Assert.Single(new PackageProjectStore(CopySaved()).LoadAll().Projects);
+        Assert.Equal(ProjectId, project.Id);
+        Assert.Equal((ReferenceOptions.Minimum, ReferenceOptions.Latest), (project.StandardReferenceOption, project.ScriptReferenceOption));
+        Assert.Equal("Custom/Atom/Person/Morphs/female/Gale/ThinNeck.vmi",
+            project.ReferenceFixes["Gale.NeckPack.1:/Custom/Atom/Person/Morphs/female/Gale/ThinNeck.vmi"]);
+    }
+}
+
 /// <summary>R1-25: data files exactly as version 0.9.11 wrote them, kept in tests/Fixtures/Data/0.9.11.</summary>
 public sealed class Compatibility0911Tests() : CompatibilitySince0911Tests("0.9.11");
 

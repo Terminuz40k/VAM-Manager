@@ -599,6 +599,7 @@ public partial class App : Application
         // Duplicate morphs (D18-2): read on demand, hashes in the de-bloat cache. Send to de-bloat uses
         // the D12 flow and its DebloatHold rule, so two copies can't both be removed in favour of each other.
         var morphFinder = new DuplicateMorphFinder(new MorphScanner(), assetHashes);
+        var preloader = new PreloadPlanner(path => KnownHash(library.Current, path));
         var morphsSection = new DuplicateMorphsSectionViewModel(
             (progress, cancel) =>
             {
@@ -606,7 +607,22 @@ public partial class App : Application
                 return Task.Run(() => morphFinder.Find(index, record => LookDetection.For(record, user).IsLook, progress, cancel), cancel);
             },
             librarySection.Open,
-            StageDebloatAsync);
+            StageDebloatAsync,
+            StagePreloadAsync,
+            () => queue.Entries.SelectMany(e => e.Steps).Select(s => Path.GetFullPath(s.Source)).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        // Preload morphs off or on (D18-3; user decision 2026-12-10): the flag in meta.json, archive original
+        // first, one repack through Pending; logged in the strip log so Restore original, Disable and Undo use the original.
+        async Task<string> StagePreloadAsync(IReadOnlyList<IndexRecord> records, bool turnOn)
+        {
+            var index = library.Current;
+            var root = settingsSection.Validation.ArchiveRoot;
+            var plans = await Task.Run(() => records
+                .Select(r => index.ByPath(r.Path) ?? r)
+                .Select(r => preloader.Plan(r, index, root, turnOn, user.ActiveStrip(r.FullName)))
+                .ToList());
+            return PreloadPlanner.Notice(plans, PreloadPlanner.StageAll(queue, plans));
+        }
+        queue.Changed += (_, _) => Dispatcher.BeginInvoke(() => morphsSection.RefreshQueued());
 
         // Assets (D15-3): every installed hair and clothing item, with its own thumbnail.
         var assetsSection = new AssetsSectionViewModel(
@@ -747,6 +763,9 @@ public partial class App : Application
             TypeOf = TypeOf,
             // U2-4: a dependency in the inbox file's pane opens in the Library.
             OpenInLibrary = librarySection.Open,
+            // U2-6: Open folder.
+            InboxFolder = () => settingsSection.Validation.InboxFolder ?? _settings.Folders.InboxFolder,
+            OpenFolder = OpenFolderInExplorer,
         };
         _ = inboxSection.LoadAsync(library.Current);
         // U2-3: Set type and the look marks change the inbox badges too; they are worked out again.
@@ -991,12 +1010,18 @@ public partial class App : Application
         {
             var problem = settingsSection.Validation.ProblemFor(FolderField.InboxFolder);
             return (settingsSection.Validation.InboxFolder ?? _settings.Folders.InboxFolder, problem);
-        }, () => pendingSection.IsRunning);
+        }, () => pendingSection.IsRunning,
+            // U2-6: a Shift+drop never moves a file out of AddonPackages or the archive; it copies it.
+            // The raw settings too, in case validation hasn't confirmed a folder yet.
+            copyOnlyFolders: () => [settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot,
+                _settings.Folders.ArchiveRoot, _settings.Folders.VamRoot is { Length: > 0 } vamRoot ? Path.Combine(vamRoot, "AddonPackages") : null]);
 
         settingsSection.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(SettingsSectionViewModel.CanScan))
                 _scan.OnFoldersChanged();
+            // U2-6: the Open folder tooltip follows the Inbox folder in Settings.
+            inboxSection.FolderChanged();
         };
 
         MainWindow = new MainWindow(shell, _settings.Ui);

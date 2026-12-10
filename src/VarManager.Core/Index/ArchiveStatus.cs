@@ -18,7 +18,11 @@ public enum ArchiveState
 }
 
 /// <summary>A package's archive state, and the archive copy that matched it, if any.</summary>
-public sealed record ArchiveStatus(ArchiveState State, IndexRecord? MatchedCopy = null)
+/// <param name="ChangedOnly">
+/// With <see cref="ArchiveState.Stripped"/>: Var Manager only turned preload morphs off or on (D18-3), nothing was
+/// stripped. Shown as "Changed"; it is the same state for filters, sorting and Restore original.
+/// </param>
+public sealed record ArchiveStatus(ArchiveState State, IndexRecord? MatchedCopy = null, bool ChangedOnly = false)
 {
     /// <summary>True when the identical copy is a re-upload rather than the main archive copy.</summary>
     public bool MatchedReupload => MatchedCopy?.IsReupload == true;

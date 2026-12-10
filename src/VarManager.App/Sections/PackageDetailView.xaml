@@ -224,7 +224,7 @@
                         <!-- Strip record (D11-3): what was stripped and Restore, or the offer to redo an earlier strip. -->
                         <StackPanel DataContext="{Binding StripHistory}" Visibility="{Binding DataContext.HasStripHistory, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
                             <StackPanel Visibility="{Binding IsStripped, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="Stripped" Style="{StaticResource PaneHeader}" />
+                                <TextBlock Text="{Binding HeaderText}" Style="{StaticResource PaneHeader}" />
                                 <TextBlock Text="{Binding StrippedText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
                                 <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Removed}" Focusable="False">
                                     <ItemsControl.ItemTemplate>

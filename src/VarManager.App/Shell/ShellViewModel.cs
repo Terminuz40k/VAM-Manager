@@ -215,11 +215,12 @@ public sealed class ShellViewModel : ObservableObject
     /// before Apply) and the Inbox opens with the staged notice and its Apply button; anything else is named as ignored.
     /// Without an Inbox folder the open screen's notice asks for one, with a button to Settings.
     /// </summary>
-    public void DropFiles(IReadOnlyList<string> paths)
+    /// <param name="move">U2-6: Shift was held: move the files into the inbox instead of copying them.</param>
+    public void DropFiles(IReadOnlyList<string> paths, bool move = false)
     {
         if (FileDrop is null || paths.Count == 0)
             return;
-        var result = FileDrop.Drop(paths);
+        var result = FileDrop.Drop(paths, move);
         if (result.Notice.Length == 0)
             return;
         if (result.NeedsInboxFolder)

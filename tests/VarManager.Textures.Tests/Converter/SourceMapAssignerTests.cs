@@ -113,7 +113,7 @@ public class SourceMapAssignerTests : IDisposable
     }
 
     [Fact]
-    public void Missing_maps_and_bad_overrides_block()
+    public void A_missing_map_is_a_note_and_bad_overrides_block()
     {
         var files = Files("S_Head_D.jpg", "S_Body_D.jpg", "S_Arms_D.jpg");
 
@@ -123,9 +123,27 @@ public class SourceMapAssignerTests : IDisposable
         });
 
         Assert.False(result.Ready);
-        Assert.Contains(result.Issues, i => i.Kind == AssignmentIssueKind.MissingDiffuse && i.Map == "legs");
+        // T11-10: a map without an image isn't converted; it doesn't block.
+        var legs = Assert.Single(result.Issues, i => i.Kind == AssignmentIssueKind.MapNotConverted);
+        Assert.Equal("legs", legs.Map);
+        Assert.False(legs.Blocking);
+        Assert.DoesNotContain(result.Issues, i => i.Kind == AssignmentIssueKind.MissingDiffuse);
         Assert.Equal(2, result.Issues.Count(i => i.Kind == AssignmentIssueKind.BadOverride));
-        Assert.Contains("ERROR: No diffuse image for the legs map.", result.Describe());
+        Assert.Contains("note: No legs image: the legs map won't be converted.", result.Describe());
+    }
+
+    [Fact]
+    public void Only_a_face_image_is_ready_and_no_diffuse_image_at_all_blocks()
+    {
+        var face = SourceMapAssigner.Assign(Route("v4"), Files("V_Face.jpg"));
+        Assert.True(face.Ready, face.Describe());
+        Assert.Equal(["torso", "limbs"], face.Issues.Where(i => i.Kind == AssignmentIssueKind.MapNotConverted).Select(i => i.Map)); // in route order
+
+        var none = SourceMapAssigner.Assign(Route("v4"), Files("V_Face_N.jpg", "readme.jpg"));
+        Assert.False(none.Ready);
+        var missing = Assert.Single(none.Issues, i => i.Kind == AssignmentIssueKind.MissingDiffuse);
+        Assert.True(missing.Blocking);
+        Assert.Contains("No diffuse image for any map", missing.Message);
     }
 
     [Fact]

@@ -6,10 +6,17 @@ public static class PathRules
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or somewhere below it.</summary>
     public static bool IsSameOrInside(string path, string folder)
     {
-        var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) + Path.DirectorySeparatorChar;
-        var f = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        var p = WithSeparator(Path.GetFullPath(path));
+        var f = WithSeparator(Path.GetFullPath(folder));
         return p.StartsWith(f, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The path with one separator at its end. A drive root (E:\) already has one: trimming never removes it,
+    /// so adding another would give a doubled separator and nothing would ever be found inside a root folder (U2-6 review).
+    /// </summary>
+    private static string WithSeparator(string full) =>
+        Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
 
     public static bool SameVolume(string a, string b) =>
         string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);

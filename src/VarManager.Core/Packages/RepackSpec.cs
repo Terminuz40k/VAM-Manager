@@ -41,6 +41,13 @@ public sealed record RepackSpec
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, List<string>>? RemovedFileUses { get; init; }
 
+    /// <summary>
+    /// The value to set in meta.json's "customOptions" › "preloadMorphs", VaM style: "true" or "false"
+    /// (D18-3). Null (and left out of pending.json) for every other repack.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreloadMorphs { get; init; }
+
     /// <summary>"remove 4 files, repoint 4 paths, add dependency Gale.Bob.3".</summary>
     public string Describe()
     {
@@ -53,6 +60,8 @@ public sealed record RepackSpec
             parts.Add((AddDependencies.Count == 1 ? "add dependency " : "add dependencies ") + string.Join(", ", AddDependencies.Select(d => d.FullName)));
         if (RemoveDependencies.Count > 0)
             parts.Add((RemoveDependencies.Count == 1 ? "strip dependency " : "strip dependencies ") + string.Join(", ", RemoveDependencies));
+        if (PreloadMorphs is not null)
+            parts.Add($"turn preload morphs {RepackChanges.OnOff(PreloadMorphs)}");
         return string.Join(", ", parts);
     }
 
@@ -69,8 +78,15 @@ public sealed record RepackChanges(
     int ReferencesRewritten,
     long BytesRemoved,
     IReadOnlyList<string>? StrippedDependencies = null,
-    IReadOnlyDictionary<string, List<string>>? FileUses = null)
+    IReadOnlyDictionary<string, List<string>>? FileUses = null,
+    string? PreloadMorphs = null)
 {
+    /// <summary>"on" for "true", else "off".</summary>
+    internal static string OnOff(string value) => string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) ? "on" : "off";
+
+    /// <summary>Nothing but meta.json changes (no files removed, nothing stripped): the "remove 0 files" line is left out.</summary>
+    private bool MetaOnly => (StrippedDependencies?.Count ?? 0) > 0 || PreloadMorphs is not null;
+
     // BytesRemoved: the removed entries' compressed size, which is what leaves the disk.
     /// <summary>
     /// Exactly what changes, every file and entry by name: "Would remove 4 files (44 KB): …; would
@@ -81,7 +97,7 @@ public sealed record RepackChanges(
         string Verb(string would, string did) => dryRun ? would : did;
         var stripped = StrippedDependencies ?? [];
         var parts = new List<string>();
-        if (RemovedFiles.Count > 0 || stripped.Count == 0)
+        if (RemovedFiles.Count > 0 || !MetaOnly)
             parts.Add($"{Verb("would remove", "removed")} {RemovedFiles.Count:N0} files ({Format(BytesRemoved)}): {string.Join(", ", RemovedFiles)}");
         if (RewrittenEntries.Count > 0)
             parts.Add($"{Verb("would repoint", "repointed")} {ReferencesRewritten:N0} references in {string.Join(", ", RewrittenEntries)}");
@@ -89,6 +105,8 @@ public sealed record RepackChanges(
             parts.Add($"{Verb("would add", "added")} {string.Join(", ", AddedDependencies)} to meta.json");
         if (stripped.Count > 0)
             parts.Add($"{Verb("would strip", "stripped")} {string.Join(", ", stripped)} from meta.json's dependencies");
+        if (PreloadMorphs is not null)
+            parts.Add($"{Verb("would turn", "turned")} preload morphs {OnOff(PreloadMorphs)} in meta.json (customOptions › preloadMorphs = \"{PreloadMorphs}\")");
         var text = string.Join("; ", parts);
         return char.ToUpperInvariant(text[0]) + text[1..];
     }
@@ -107,7 +125,7 @@ public sealed record RepackChanges(
             lines.Add(heading);
             lines.AddRange(items.Select(i => "• " + i));
         }
-        if (RemovedFiles.Count > 0 || stripped.Count == 0)
+        if (RemovedFiles.Count > 0 || !MetaOnly)
             Section($"{Verb("Would remove", "Removed")} {RemovedFiles.Count:N0} files ({Format(BytesRemoved)}):", RemovedFiles.Select(WithUses));
         if (RewrittenEntries.Count > 0)
             Section($"{Verb("Would repoint", "Repointed")} {ReferencesRewritten:N0} references in:", RewrittenEntries);
@@ -115,6 +133,8 @@ public sealed record RepackChanges(
             Section($"{Verb("Would add to", "Added to")} meta.json's dependencies:", AddedDependencies);
         if (stripped.Count > 0)
             Section($"{Verb("Would strip from", "Stripped from")} meta.json's dependencies:", stripped);
+        if (PreloadMorphs is not null)
+            Section($"{Verb("Would set in", "Set in")} meta.json:", [$"customOptions › preloadMorphs = \"{PreloadMorphs}\" (preload morphs {OnOff(PreloadMorphs)})"]);
         return lines;
     }
 
