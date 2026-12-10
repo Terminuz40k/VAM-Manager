@@ -7,6 +7,7 @@ using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Textures.Daz;
 using VarManager.Textures.Jobs;
+using VarManager.Textures.Review;
 
 namespace VarManager.App.TextureStudio;
 
@@ -171,6 +172,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
 
     /// <summary>Runs the tabs' jobs and keeps their history (T9-4).</summary>
     public StudioRunner Runs { get; }
+
+    /// <summary>Renders the tabs' previews (T9-3) over one cache of decoded maps, shared by every tab.</summary>
+    public StudioPreviewRenderer PreviewRenderer { get; } = new(new PreviewImageCache());
 
     /// <summary>No job is running: the pickers and the tabs' options can change.</summary>
     public bool IsIdle => !Runs.IsBusy;

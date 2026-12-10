@@ -328,6 +328,55 @@ public abstract partial class StudioTabViewModel : ObservableObject
         LoadHistory(force: true);
         Refreshed();
         RelayCommand.RaiseCanExecuteChanged();
+        UpdatePreview();
+    }
+
+    private StudioPreviewViewModel? _preview;
+    private int _previewVersion;
+
+    /// <summary>The preview panel (T9-3): before and after, relit, and on Body swap the seam strip.</summary>
+    public StudioPreviewViewModel Preview => _preview ??= new StudioPreviewViewModel(SeamStripPattern is not null, Studio.PreviewRenderer.Render);
+
+    /// <summary>The seam strip sheet's file name pattern when the tab's runs write one (Body swap); null otherwise.</summary>
+    protected virtual string? SeamStripPattern => null;
+
+    /// <summary>
+    /// The maps the preview may show, best first (for a zone and map type, the first the job reads wins):
+    /// the look's maps. Body swap adds the body set's.
+    /// </summary>
+    protected virtual IReadOnlyList<PreviewKnownMap> PreviewMaps() => KnownMaps(Studio.Look);
+
+    /// <summary>A set's maps as the preview knows them.</summary>
+    protected static IReadOnlyList<PreviewKnownMap> KnownMaps(TextureSetEntry? set) =>
+        set?.Maps.Where(m => m.Input is not null).Select(m => new PreviewKnownMap(m.Input!, m.Zone, m.Map)).ToList() ?? [];
+
+    /// <summary>
+    /// Gives the preview the job on screen and what the job's folder holds now (the last run's files),
+    /// read off the UI thread; a newer update wins over one still reading.
+    /// </summary>
+    protected void UpdatePreview()
+    {
+        var version = ++_previewVersion;
+        var job = _job;
+        var known = PreviewMaps();
+        var folder = job?.Output;
+        var pattern = SeamStripPattern;
+        _ = UpdatePreviewAsync(version, job, known, folder, pattern);
+    }
+
+    private async Task UpdatePreviewAsync(int version, JobFile? job, IReadOnlyList<PreviewKnownMap> known, string? folder, string? pattern)
+    {
+        PreviewSources sources;
+        try
+        {
+            sources = await Studio.Work.Run(() => PreviewSourceBuilder.Build(job, known, PreviewSourceBuilder.OutputFiles(folder, null), pattern));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            sources = PreviewSources.Empty;
+        }
+        if (version == _previewVersion)
+            Preview.Update(sources);
     }
 
     /// <summary>Runs on the UI thread after a refresh has put its job on screen (not after one a later refresh overtook).</summary>
