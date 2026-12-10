@@ -54,6 +54,9 @@ public sealed class TextureStudioPaths
 
     /// <summary>The job history file (T9-4): <c>VarManagerData\studiohistory.json</c>.</summary>
     public string HistoryFile { get; }
+
+    /// <summary>The Cleanup tab's choices per look (T9-2): <c>cleanupchoices.json</c> next to the history file.</summary>
+    public string ChoicesFile => Path.Combine(Path.GetDirectoryName(HistoryFile)!, CleanupChoicesStore.FileName);
 }
 
 /// <summary>

@@ -42,12 +42,12 @@ public class LooseMapFilesTests : IDisposable
     }
 
     /// <summary>
-    /// Stands in for blemish-detect (the synthetic figure has no nipples for its landmarks): decodes
+    /// Stands in for the clean job (the synthetic figure has no nipples for its landmarks): decodes
     /// every image input the way the real jobs do and writes one file, so a run reads the loose file.
     /// </summary>
     private sealed class ReadingJob : IJobHandler
     {
-        public string Type => VarManager.Textures.Cleanup.BlemishDetectJob.TypeName;
+        public string Type => CleanupTabViewModel.CleanJobType;
 
         public List<int> Widths { get; } = [];
 
@@ -58,7 +58,7 @@ public class LooseMapFilesTests : IDisposable
                 using var stream = input.OpenRead();
                 Widths.Add(ImageIO.Load(stream).Image.Width);
             }
-            context.Output.Write("face_blemish_overlay", ".png", StudioFixture.Grey(8, 0.5f));
+            context.Output.Write("face_clean_overlay", ".png", StudioFixture.Grey(8, 0.5f));
         }
     }
 
@@ -278,7 +278,8 @@ public class LooseMapFilesTests : IDisposable
         await tab.RunAsync().WaitAsync(TextureStudioRunTests.Limit);
 
         Assert.False(tab.RunFailed, tab.RunStatus);
-        Assert.Equal([StudioFixture.Size], job.Widths);
+        // The loose diffuse and the look's face normal, specular and gloss (Cleanup cleans every map of the tile).
+        Assert.Equal(Enumerable.Repeat(StudioFixture.Size, 4), job.Widths);
         Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(file)));
         Assert.Equal(written, File.GetLastWriteTimeUtc(file));
         Assert.Equal(["faceD.png"], Directory.GetFiles(Path.GetDirectoryName(file)!).Select(Path.GetFileName));

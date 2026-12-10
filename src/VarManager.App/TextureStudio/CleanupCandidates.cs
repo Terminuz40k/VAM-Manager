@@ -1,0 +1,262 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows.Media;
+using VarManager.App.Mvvm;
+
+namespace VarManager.App.TextureStudio;
+
+/// <summary>What found a spot, for its outline colour: the diffuse, the normal map, both, or the hair detection.</summary>
+public static class CandidateKinds
+{
+    public const string Diffuse = "diffuse";
+    public const string Normal = "normal";
+    public const string Both = "both";
+    public const string Hair = "hair";
+}
+
+/// <summary>The outline colours by kind (the tile view, the list's dots and the legend), and grey for a spot that stays.</summary>
+public static class CandidateColors
+{
+    public static readonly Color Diffuse = Color.FromRgb(0xFF, 0xC4, 0x00);
+    public static readonly Color Normal = Color.FromRgb(0x2E, 0xB8, 0xFF);
+    public static readonly Color Both = Color.FromRgb(0xFF, 0x4F, 0xD8);
+    public static readonly Color Hair = Color.FromRgb(0xA0, 0x78, 0xFF);
+    public static readonly Color Off = Color.FromRgb(0x9A, 0x9A, 0x9A);
+
+    public static Brush DiffuseBrush { get; } = Frozen(Diffuse);
+    public static Brush NormalBrush { get; } = Frozen(Normal);
+    public static Brush BothBrush { get; } = Frozen(Both);
+    public static Brush HairBrush { get; } = Frozen(Hair);
+    public static Brush OffBrush { get; } = Frozen(Off);
+
+    public static Color For(string kind) => kind switch
+    {
+        CandidateKinds.Normal => Normal,
+        CandidateKinds.Both => Both,
+        CandidateKinds.Hair => Hair,
+        _ => Diffuse,
+    };
+
+    public static Brush BrushFor(string kind) => kind switch
+    {
+        CandidateKinds.Normal => NormalBrush,
+        CandidateKinds.Both => BothBrush,
+        CandidateKinds.Hair => HairBrush,
+        _ => DiffuseBrush,
+    };
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+}
+
+/// <summary>
+/// One spot the clean job found in a detect-only run (T9-2): its id, what found it, where it is on the
+/// tile (texels of the tile at <see cref="CleanupCandidateList.Resolution"/>), and whether it will be
+/// cleaned. Unticking it adds its id to the job's <c>disable</c>: the job then keeps its texels
+/// bit-identical on every map.
+/// </summary>
+public sealed class CleanupCandidate : ObservableObject
+{
+    private bool _isEnabled = true;
+
+    public CleanupCandidate(string id, string task, string source, double x, double y, double radius, (int X, int Y, int Width, int Height) box, double score, int area,
+        string? channel = null, string? relief = null)
+    {
+        Id = id;
+        Task = task;
+        Source = source;
+        X = x;
+        Y = y;
+        Radius = radius;
+        Box = box;
+        Score = score;
+        Area = area;
+        Channel = channel;
+        Relief = relief;
+    }
+
+    public string Id { get; }
+
+    /// <summary>"blemish" or "hair".</summary>
+    public string Task { get; }
+
+    /// <summary>"diffuse", "normal" or "both".</summary>
+    public string Source { get; }
+
+    /// <summary>The colour key: <see cref="CandidateKinds"/>.</summary>
+    public string Kind => Task == "hair" ? CandidateKinds.Hair : Source switch
+    {
+        CandidateKinds.Normal => CandidateKinds.Normal,
+        CandidateKinds.Both => CandidateKinds.Both,
+        _ => CandidateKinds.Diffuse,
+    };
+
+    /// <summary>The kind's colour, for the list's dot.</summary>
+    public Brush KindBrush => CandidateColors.BrushFor(Kind);
+
+    /// <summary>The centre, in texels (row 0 at the top).</summary>
+    public double X { get; }
+
+    public double Y { get; }
+
+    /// <summary>The footprint's radius in texels.</summary>
+    public double Radius { get; }
+
+    public (int X, int Y, int Width, int Height) Box { get; }
+
+    public double Score { get; }
+
+    public int Area { get; }
+
+    public string? Channel { get; }
+
+    public string? Relief { get; }
+
+    /// <summary>What the list shows after the id: "Blemish, diffuse and normal map", "Hair".</summary>
+    public string What => Kind switch
+    {
+        CandidateKinds.Hair => "Hair",
+        CandidateKinds.Normal => Relief is { } r ? $"Bump, normal map ({r})" : "Bump, normal map",
+        CandidateKinds.Both => "Spot, diffuse and normal map",
+        _ => "Spot, diffuse",
+    };
+
+    /// <summary>The list's second line: size and score.</summary>
+    public string Detail => $"{Area} px, score {Score:0.0}";
+
+    /// <summary>True: the spot is cleaned. False: it stays exactly as it is (the job's <c>disable</c>).</summary>
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            if (SetProperty(ref _isEnabled, value))
+                Toggled?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Sets <see cref="IsEnabled"/> without telling the tab (when the tab itself loads the choices).</summary>
+    internal void Load(bool enabled)
+    {
+        if (_isEnabled == enabled)
+            return;
+        _isEnabled = enabled;
+        OnPropertyChanged(nameof(IsEnabled));
+    }
+
+    internal event EventHandler? Toggled;
+}
+
+/// <summary>A detect-only run's candidate list (<c>&lt;tile&gt;_clean_candidates.json</c>, SPEC 8.6).</summary>
+public sealed class CleanupCandidateList
+{
+    public CleanupCandidateList(string path, string tile, int resolution, IReadOnlyList<CleanupCandidate> candidates)
+    {
+        Path = path;
+        Tile = tile;
+        Resolution = resolution;
+        Candidates = candidates;
+    }
+
+    /// <summary>The file it was read from; its name carries a content hash.</summary>
+    public string Path { get; }
+
+    public string Tile { get; }
+
+    /// <summary>The tile's size in texels: the candidates' coordinates are in these.</summary>
+    public int Resolution { get; }
+
+    public IReadOnlyList<CleanupCandidate> Candidates { get; }
+
+    /// <summary>Reads a candidate list; throws <see cref="InvalidDataException"/> naming the file when it can't be read.</summary>
+    public static CleanupCandidateList Load(string path)
+    {
+        try
+        {
+            return Parse(path, File.ReadAllText(path));
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            throw new InvalidDataException($"The spot list {path} can't be read: {e.Message}", e);
+        }
+    }
+
+    public static CleanupCandidateList Parse(string path, string json)
+    {
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        var root = document.RootElement;
+        var tile = root.TryGetProperty("tile", out var t) ? t.GetString() ?? "" : "";
+        var resolution = root.GetProperty("resolution").GetInt32();
+        var list = new List<CleanupCandidate>();
+        if (root.TryGetProperty("candidates", out var candidates))
+        {
+            foreach (var c in candidates.EnumerateArray())
+            {
+                var box = c.GetProperty("box");
+                list.Add(new CleanupCandidate(
+                    c.GetProperty("id").GetString()!,
+                    Text(c, "task") ?? "blemish",
+                    Text(c, "source") ?? CandidateKinds.Diffuse,
+                    c.GetProperty("x").GetDouble(),
+                    c.GetProperty("y").GetDouble(),
+                    c.TryGetProperty("radiusPx", out var r) ? r.GetDouble() : 0,
+                    (box.GetProperty("x").GetInt32(), box.GetProperty("y").GetInt32(), box.GetProperty("width").GetInt32(), box.GetProperty("height").GetInt32()),
+                    c.TryGetProperty("score", out var s) ? s.GetDouble() : 0,
+                    c.TryGetProperty("areaPx", out var a) ? a.GetInt32() : 0,
+                    Text(c, "channel"),
+                    Text(c, "relief")));
+            }
+        }
+        return new CleanupCandidateList(path, tile, resolution, list);
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>The smallest outline a spot gets on the tile, in texels: a 3 px mole is still something to click.</summary>
+    public const double MinOutlineRadius = 6;
+
+    /// <summary>The outline's radius on the tile: the footprint's radius plus a margin, at least <see cref="MinOutlineRadius"/>.</summary>
+    public static double OutlineRadius(CleanupCandidate candidate) => Math.Max(MinOutlineRadius, candidate.Radius * 1.4 + 2);
+
+    /// <summary>
+    /// The spot a click at texel (x, y) is on: the one whose outline holds the point (circle, or the box
+    /// for a hair region), the smallest first, so a mole inside a larger region can still be picked.
+    /// <paramref name="slack"/> widens every outline (texels), for a click a little off. Null when none is.
+    /// </summary>
+    public static CleanupCandidate? HitTest(IEnumerable<CleanupCandidate> candidates, double x, double y, double slack = 0)
+    {
+        CleanupCandidate? best = null;
+        var bestSize = double.MaxValue;
+        foreach (var c in candidates)
+        {
+            double size;
+            if (c.Kind == CandidateKinds.Hair)
+            {
+                var b = c.Box;
+                if (x < b.X - slack || y < b.Y - slack || x > b.X + b.Width + slack || y > b.Y + b.Height + slack)
+                    continue;
+                size = (double)b.Width * b.Height;
+            }
+            else
+            {
+                var r = OutlineRadius(c) + slack;
+                var dx = x - c.X;
+                var dy = y - c.Y;
+                if (dx * dx + dy * dy > r * r)
+                    continue;
+                size = r * r * Math.PI;
+            }
+            if (size < bestSize)
+            {
+                best = c;
+                bestSize = size;
+            }
+        }
+        return best;
+    }
+}

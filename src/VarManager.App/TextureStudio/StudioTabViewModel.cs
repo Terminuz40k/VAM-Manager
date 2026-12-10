@@ -274,7 +274,8 @@ public abstract partial class StudioTabViewModel : ObservableObject
         var tabFolder = Path.Combine(Studio.Paths.StudioFolder, Key);
         var roots = Studio.Paths.Roots;
         var patterns = ReviewSheetPatterns;
-        var draft = await Studio.Work.Run(() => Draft(plan, available, routeText, tabFolder, roots, patterns, loose));
+        var registry = Studio.Runs.Registry;
+        var draft = await Studio.Work.Run(() => Draft(plan, available, routeText, tabFolder, roots, patterns, loose, registry));
         if (generation != _generation)
             return;
         if (draft.SizesChanged)
@@ -293,7 +294,13 @@ public abstract partial class StudioTabViewModel : ObservableObject
         OutputFolder = draft.Job?.Output;
         ReviewSheetPath = draft.ReviewSheet;
         LoadHistory(force: true);
+        Refreshed();
         RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>Runs on the UI thread after a refresh has put its job on screen (not after one a later refresh overtook).</summary>
+    protected virtual void Refreshed()
+    {
     }
 
     private sealed record StudioDraft(IReadOnlyList<StudioSourceRow> Sources, IReadOnlyList<string> Problems, JobFile? Job, string? ReviewSheet, bool SizesChanged = false);
@@ -325,7 +332,8 @@ public abstract partial class StudioTabViewModel : ObservableObject
         string tabFolder,
         TextureOutputRoots roots,
         IReadOnlyList<string> patterns,
-        IReadOnlyList<LooseCheck> loose)
+        IReadOnlyList<LooseCheck> loose,
+        JobRegistry? registry)
     {
         var sources = new List<StudioSourceRow>();
         var problems = new List<string>();
@@ -378,7 +386,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
             try
             {
                 roots.Check(job.Output);
-                JobRunner.Check(job, roots.Staging);
+                JobRunner.Check(job, roots.Staging, registry);
             }
             catch (Exception e) when (e is JobException or IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -390,7 +398,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
     }
 
     /// <summary>The first 8 hex digits of the SHA-256 of the job's text (without its output folder).</summary>
-    private static string JobHash(JobFile job) =>
+    protected static string JobHash(JobFile job) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(job.ToJson())))[..8];
 
     /// <summary>Runs <paramref name="change"/> without refreshing in between, then refreshes once.</summary>

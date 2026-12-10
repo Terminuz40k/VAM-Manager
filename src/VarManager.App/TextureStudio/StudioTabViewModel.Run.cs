@@ -38,6 +38,9 @@ public abstract partial class StudioTabViewModel
         () => { if (_runFolder is not null) Studio.Runs.OpenFolder(_runFolder); },
         () => _runFolder is not null && Directory.Exists(_runFolder));
 
+    /// <summary>What the Run button says; Cleanup says what the next run does (find the spots, or clean).</summary>
+    public virtual string RunLabel => "Run";
+
     /// <summary>No job is running in any tab.</summary>
     public bool CanRunNow => !Studio.Runs.IsBusy;
 
@@ -249,7 +252,14 @@ public abstract partial class StudioTabViewModel
             RunStatus += $" (The history couldn't be saved: {e.Message})";
         }
         LoadHistory(force: true);
+        if (sameSubject && result is not null)
+            RunFinished(result);
         RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>A run of the look on screen finished (on the UI thread, after the history was recorded).</summary>
+    protected virtual void RunFinished(JobResult result)
+    {
     }
 
     /// <summary>The run's review sheet: the first of its files matching the tab's sheet patterns, best pattern first.</summary>
