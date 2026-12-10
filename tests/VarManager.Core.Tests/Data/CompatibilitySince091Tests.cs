@@ -3,6 +3,7 @@ using VarManager.Core.Files;
 using VarManager.Core.Logging;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
+using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Fixtures;
 
@@ -35,6 +36,78 @@ public sealed class Compatibility097Tests() : CompatibilitySince097Tests("0.9.7"
 
 /// <summary>R1-22: data files exactly as version 0.9.8 wrote them, kept in tests/Fixtures/Data/0.9.8.</summary>
 public sealed class Compatibility098Tests() : CompatibilitySince098Tests("0.9.8");
+
+/// <summary>R1-23: data files exactly as version 0.9.9 wrote them, kept in tests/Fixtures/Data/0.9.9.</summary>
+public sealed class Compatibility099Tests() : CompatibilitySince099Tests("0.9.9");
+
+/// <summary>
+/// The saved data of a version from 0.9.9 on: the 0.9.8 checks plus the Texture Studio job history
+/// (T9-4) and used-by including stored packages (D18-6).
+/// </summary>
+public abstract class CompatibilitySince099Tests(string version) : CompatibilitySince098Tests(version)
+{
+    private static readonly DateTimeOffset RunStarted = new(2026, 12, 9, 22, 15, 0, TimeSpan.FromHours(1));
+
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        settings.Ui.List("library").UsedByIncludesStored = true;
+    }
+
+    protected override void ExtendFiles(string folder)
+    {
+        base.ExtendFiles(folder);
+        var path = Path.Combine(folder, StudioHistory.FileName);
+        if (File.Exists(path))
+            File.Delete(path);
+        var history = new StudioHistory(path);
+        history.Load();
+        history.Record(new StudioRun
+        {
+            Id = "run-0001", Tab = "cleanup", Subject = "Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana",
+            SubjectLabel = "Hana", Job = "{\"type\":\"tone-match\",\"seed\":7}", JobType = "tone-match",
+            Started = RunStarted, Finished = RunStarted.AddSeconds(42), Result = StudioRunResults.Done,
+            OutputFolder = @"C:\VarManagerData\staging\run-0001",
+            Outputs = [@"C:\VarManagerData\staging\run-0001\Hana_D.3f9a.png"],
+        });
+        history.Record(new StudioRun
+        {
+            Id = "run-0002", Tab = "convert", Subject = @"folder:D:\DAZ\Skins\V4", SubjectLabel = "V4",
+            Job = "{\"type\":\"convert\"}", JobType = "convert",
+            Started = RunStarted.AddMinutes(5), Finished = RunStarted.AddMinutes(6), Result = StudioRunResults.Failed,
+            Message = "The source folder has no diffuse map.", OutputFolder = @"C:\VarManagerData\staging\run-0002",
+        });
+    }
+
+    [Fact]
+    public void Used_by_including_stored_packages_from_0_9_9_loads()
+    {
+        var result = new SettingsStore(CopySaved()).Load();
+        Assert.True(result.Value.Ui.List("library").UsedByIncludesStored);
+        Assert.False(result.Value.Ui.List("looks").UsedByIncludesStored);
+    }
+
+    [Fact]
+    public void The_Texture_Studio_history_from_0_9_9_loads()
+    {
+        var history = new StudioHistory(Path.Combine(CopySaved(), StudioHistory.FileName));
+
+        Assert.Equal(DataFileLoadStatus.Loaded, history.Load().Status);
+        Assert.Equal(["run-0001", "run-0002"], history.Runs.Select(r => r.Id));
+        var done = history.Runs[0];
+        Assert.Equal("cleanup", done.Tab);
+        Assert.Equal("tone-match", done.JobType);
+        Assert.Equal("{\"type\":\"tone-match\",\"seed\":7}", done.Job);
+        Assert.Equal(StudioRunResults.Done, done.Result);
+        Assert.Equal(RunStarted, done.Started);
+        Assert.Equal([@"C:\VarManagerData\staging\run-0001\Hana_D.3f9a.png"], done.Outputs);
+        var failed = history.Runs[1];
+        Assert.Equal(StudioRunResults.Failed, failed.Result);
+        Assert.Equal("The source folder has no diffuse map.", failed.Message);
+        Assert.Empty(failed.Outputs);
+        Assert.Equal(["run-0002"], history.For(@"folder:d:\daz\skins\v4").Select(r => r.Id));
+    }
+}
 
 /// <summary>The saved data of a version from 0.9.8 on: the 0.9.7 checks plus a sort type override (D16-1).</summary>
 public abstract class CompatibilitySince098Tests(string version) : CompatibilitySince097Tests(version)
@@ -186,6 +259,11 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     {
     }
 
+    /// <summary>Writes the data files a later version adds of its own into the saved folder; nothing before 0.9.9.</summary>
+    protected virtual void ExtendFiles(string folder)
+    {
+    }
+
     protected string CopySaved() => Copy();
 
     private string Copy()
@@ -314,6 +392,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
             Source = Package + ":/" + Morph + ".vmi", Destination = @"C:\VaM\Custom\Atom\Person\Morphs\female\Kestrel\Nose.vmi", Sha256 = new string('d', 64), Size = 82,
         });
 
+        ExtendFiles(folder);
         DataFile.Save(Path.Combine(folder, DataFolderVersion.FileName), new DataFolderVersion { AppVersion = Version });
 
         foreach (var bak in Directory.GetFiles(folder, "*" + DataFile.BackupSuffix))

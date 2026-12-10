@@ -1096,6 +1096,15 @@ Acceptance criteria:
 - [x] The data files as 0.9.8 writes them are saved in `tests/Fixtures/Data/0.9.8` and loaded by `Compatibility098Tests` (the 0.9.7 checks plus a sort type override); the 0.9 to 0.9.7 tests still pass
 - [x] The single-file exe is built
 
+#### R1-23 Version 0.9.9
+
+A build for the user to test what was merged since 0.9.8: the DAZ files card in Texture Studio (T9-1a), Generate and the job history (T9-4), duplicate morphs and the startup load report (D18-2), pubic hair detection (T7-3) and the dependents list and count (D18-6).
+
+Acceptance criteria:
+- [x] Version 0.9.9 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.9 writes them are saved in `tests/Fixtures/Data/0.9.9` and loaded by `Compatibility099Tests` (the 0.9.8 checks plus the Texture Studio job history and used-by including stored packages); the 0.9 to 0.9.8 tests still pass
+- [x] The single-file exe is built
+
 ## Additions (user requests, 2026-12-08)
 
 Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:
