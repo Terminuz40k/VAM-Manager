@@ -5,9 +5,14 @@
                     xmlns:shell="clr-namespace:VarManager.App.Shell">
 
     <!--
-        Shell styles. Colors come only from the Fluent theme's resources (DynamicResource), so the
-        app follows Windows light and dark mode (docs/UI.md, "Look and feel").
+        Shell styles. Colours, fonts, text sizes and radii come only from Themes/Theme.xaml (U2-1),
+        which also sets the Fluent theme's brush keys used here (docs/UI.md, "Look and feel").
     -->
+
+    <!-- U2-1: the theme (dark only): every colour, font, text size and radius. Merged here so these styles can use it. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml" />
+    </ResourceDictionary.MergedDictionaries>
 
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <app:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
@@ -15,7 +20,7 @@
 
     <!--
         The red for missing dependencies and the VaM indicator, and the amber for warnings, defined
-        once (docs/UI.md). They point at the Fluent theme's critical and caution colors.
+        once (docs/UI.md). They point at the Fluent critical and caution keys, which Theme.xaml sets.
     -->
     <Style x:Key="DangerText" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
@@ -24,16 +29,14 @@
         <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
     </Style>
 
-    <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-
     <Style x:Key="IconText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontSize" Value="{StaticResource TextSizeSubtitle}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="SectionTitle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="28" />
+        <Setter Property="FontSize" Value="{StaticResource TextSizeTitle}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
     </Style>
@@ -63,6 +66,11 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
+    <!-- A size, version or count in a DataGrid cell: the same, in the theme's mono font (U2-1). -->
+    <Style x:Key="GridCellNumber" TargetType="TextBlock" BasedOn="{StaticResource GridCellText}">
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    </Style>
+
     <!-- A sidebar entry: icon, title and an optional count badge; the selected entry gets an accent bar. -->
     <Style x:Key="NavItem" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -72,10 +80,10 @@
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
                     <Grid Margin="6,1" Background="Transparent">
-                        <Border x:Name="Bg" CornerRadius="4" Background="Transparent" />
-                        <Border x:Name="FocusRing" CornerRadius="4" BorderThickness="2" Visibility="Collapsed"
+                        <Border x:Name="Bg" CornerRadius="{StaticResource RadiusSmall}" Background="Transparent" />
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="2" Visibility="Collapsed"
                                 BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <Border x:Name="Indicator" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
+                        <Border x:Name="Indicator" Width="3" Height="16" CornerRadius="{StaticResource RadiusTiny}" HorizontalAlignment="Left"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
                         <Grid Margin="14,9,10,9">
                             <Grid.ColumnDefinitions>
@@ -86,10 +94,10 @@
                             <TextBlock Style="{StaticResource IconText}" Text="{Binding Glyph}" />
                             <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
                                        Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                            <Border Grid.Column="2" MinWidth="20" Height="20" Padding="6,0" CornerRadius="10"
+                            <Border Grid.Column="2" MinWidth="20" Height="20" Padding="6,0" CornerRadius="{StaticResource RadiusBadge}"
                                     Background="{DynamicResource AccentFillColorDefaultBrush}"
                                     Visibility="{Binding HasBadge, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold"
+                                <TextBlock Text="{Binding Badge}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeCaption}" FontWeight="SemiBold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                             </Border>
@@ -126,10 +134,10 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid Margin="6,0,6,1" Background="Transparent">
-                        <Border x:Name="Bg" Margin="36,0,0,0" CornerRadius="4" Background="Transparent" />
-                        <Border x:Name="FocusRing" Margin="36,0,0,0" CornerRadius="4" BorderThickness="2" Visibility="Collapsed"
+                        <Border x:Name="Bg" Margin="36,0,0,0" CornerRadius="{StaticResource RadiusSmall}" Background="Transparent" />
+                        <Border x:Name="FocusRing" Margin="36,0,0,0" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="2" Visibility="Collapsed"
                                 BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <Border x:Name="Indicator" Margin="36,0,0,0" Width="3" Height="12" CornerRadius="1.5" HorizontalAlignment="Left"
+                        <Border x:Name="Indicator" Margin="36,0,0,0" Width="3" Height="12" CornerRadius="{StaticResource RadiusTiny}" HorizontalAlignment="Left"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
                         <Grid Margin="46,5,10,5">
                             <Grid.ColumnDefinitions>
@@ -137,9 +145,9 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="Label" VerticalAlignment="Center" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12"
+                            <TextBlock Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="{StaticResource TextSizeSmall}"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="{Binding Count, StringFormat={}{0:N0}}" />
+                                       FontFamily="{StaticResource MonoFont}" Text="{Binding Count, StringFormat={}{0:N0}}" />
                         </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -216,8 +224,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid Margin="6,8,6,1" Background="Transparent">
-                        <Border x:Name="Bg" CornerRadius="4" Background="Transparent" />
-                        <Border x:Name="FocusRing" CornerRadius="4" BorderThickness="2" Visibility="Collapsed"
+                        <Border x:Name="Bg" CornerRadius="{StaticResource RadiusSmall}" Background="Transparent" />
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="2" Visibility="Collapsed"
                                 BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" />
                         <Grid Margin="14,5,10,5">
                             <Grid.ColumnDefinitions>
@@ -225,12 +233,12 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
+                            <TextBlock VerticalAlignment="Center" FontSize="{StaticResource TextSizeSmall}" FontWeight="SemiBold"
                                        Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                             <Ellipse Grid.Column="1" Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{DynamicResource AccentFillColorDefaultBrush}"
                                      Visibility="{Binding ShowsHiddenSelection, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock x:Name="Chevron" Grid.Column="2" Style="{StaticResource IconText}" FontSize="10"
+                            <TextBlock x:Name="Chevron" Grid.Column="2" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeTiny}"
                                        Text="&#xE70D;" />
                         </Grid>
                     </Grid>
@@ -303,14 +311,14 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type sections:SelectionTagViewModel}">
-                        <Border Margin="0,0,6,6" Padding="10,2,4,2" CornerRadius="12"
+                        <Border Margin="0,0,6,6" Padding="10,2,4,2" CornerRadius="{StaticResource RadiusPill}"
                                 Background="{DynamicResource SubtleFillColorSecondaryBrush}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock VerticalAlignment="Center" Text="{Binding Text}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <Button Margin="4,0,0,0" Padding="4,0" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
                                         Command="{Binding RemoveCommand}" CommandParameter="{Binding Tag}"
                                         ToolTip="{Binding RemoveName}" AutomationProperties.Name="{Binding RemoveName}">
-                                    <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="&#xE711;" />
+                                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeTiny}" Text="&#xE711;" />
                                 </Button>
                             </StackPanel>
                         </Border>
@@ -346,14 +354,14 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type sections:SelectionTagViewModel}">
-                        <Border Margin="0,0,6,6" Padding="10,2,4,2" CornerRadius="12"
+                        <Border Margin="0,0,6,6" Padding="10,2,4,2" CornerRadius="{StaticResource RadiusPill}"
                                 Background="{DynamicResource SubtleFillColorSecondaryBrush}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock VerticalAlignment="Center" Text="{Binding Text}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <Button Margin="4,0,0,0" Padding="4,0" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
                                         Command="{Binding RemoveCommand}" CommandParameter="{Binding Tag}"
                                         ToolTip="{Binding RemoveName}" AutomationProperties.Name="{Binding RemoveName}">
-                                    <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="&#xE711;" />
+                                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeTiny}" Text="&#xE711;" />
                                 </Button>
                             </StackPanel>
                         </Border>

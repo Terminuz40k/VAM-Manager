@@ -8,11 +8,11 @@
              d:DataContext="{d:DesignInstance sections:DuplicateMorphsSectionViewModel}">
     <DockPanel>
         <!-- D18-2: what the screen finds and how the original pack is chosen. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="16" Text="&#xE946;" Margin="0,1,10,0"
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSubtitle}" Text="&#xE946;" Margin="0,1,10,0"
                            VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <StackPanel>
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
@@ -37,7 +37,7 @@
                         <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
                     </TextBox.InputBindings>
                 </TextBox>
-                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
                            HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Text="Search morph or package" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}">
@@ -61,7 +61,7 @@
         </Grid>
 
         <!-- Progress while reading and comparing; Cancel stops it. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
@@ -82,7 +82,7 @@
                     ToolTip="Stage de-bloat for every installed package that holds a byte-identical copy of a morph whose original pack is installed. Originals are never sent. Nothing changes until you apply it on the Pending screen." />
             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource SecondaryText}" />
         </DockPanel>
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
@@ -143,14 +143,14 @@
                     <DataGridTextColumn Header="Preload morphs" Binding="{Binding PreloadText}" Width="135" MinWidth="125" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="At startup" Binding="{Binding StartupMorphs, StringFormat=N0}" SortMemberPath="StartupMorphs" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Morphs" Binding="{Binding Morphs, StringFormat=N0}" SortMemberPath="Morphs" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Listed twice" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="90" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="100" MinWidth="80" ElementStyle="{StaticResource GridCellNumber}" />
+                    <DataGridTextColumn Header="Listed twice" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="90" ElementStyle="{StaticResource GridCellNumber}" />
                 </DataGrid.Columns>
             </DataGrid>
 
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="400"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="{Binding EmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                <TextBlock Text="{Binding EmptyTitle}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                            Text="{Binding EmptyText}" />

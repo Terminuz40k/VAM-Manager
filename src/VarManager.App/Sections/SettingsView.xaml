@@ -55,7 +55,7 @@
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="900" HorizontalAlignment="Left">
-            <TextBlock Text="Folders" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"
+            <TextBlock Text="Folders" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,0,0,4"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,12"
                        Text="Var Manager scans these folders when it starts and when you press Refresh. Changes are saved right away." />
@@ -63,7 +63,7 @@
             <ItemsControl ItemsSource="{Binding Folders}" Focusable="False">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type sections:FolderSettingViewModel}">
-                        <Border Margin="0,0,0,12" Padding="16,12" CornerRadius="6"
+                        <Border Margin="0,0,0,12" Padding="16,12" CornerRadius="{StaticResource RadiusMedium}"
                                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                             <StackPanel>
@@ -83,7 +83,7 @@
                                 </Grid>
                                 <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" Text="{Binding Problem}"
                                            Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
-                                <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" FontSize="12" Text="{Binding Note}" TextWrapping="Wrap"
+                                <TextBlock Style="{StaticResource CollapsedWhenEmpty}" Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" Text="{Binding Note}" TextWrapping="Wrap"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             </StackPanel>
                         </Border>
@@ -99,7 +99,7 @@
                        Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
 
             <StackPanel Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,12">
-                <TextBlock Text="Tags" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"
+                <TextBlock Text="Tags" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,0,0,4"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8"
                            Text="Rename or delete a tag on every package at once. Renaming onto a tag that exists merges the two." />
@@ -107,7 +107,7 @@
             </StackPanel>
 
             <StackPanel Visibility="{Binding HasCollections, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,12">
-                <TextBlock Text="Collections" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"
+                <TextBlock Text="Collections" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,0,0,4"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8"
                            Text="Named sets of packages; a package can be in several. Deleting a collection never touches its packages." />
@@ -126,32 +126,32 @@
                 <ContentControl Content="{Binding Collections}" ContentTemplate="{StaticResource NameListTemplate}" Focusable="False" />
             </StackPanel>
 
-            <TextBlock Text="Stripping dependencies" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,4"
+            <TextBlock Text="Stripping dependencies" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,8,0,4"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8" TextWrapping="Wrap"
                        Text="Stripping removes dependencies from a package's meta.json, so VaM stops reporting them missing. The package keeps its name, and the archive keeps the original." />
-            <Border Margin="0,0,0,12" Padding="16,12" CornerRadius="6"
+            <Border Margin="0,0,0,12" Padding="16,12" CornerRadius="{StaticResource RadiusMedium}"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <StackPanel>
                     <CheckBox Content="Keep plugin dependencies" IsChecked="{Binding KeepPluginDependencies}" />
-                    <TextBlock Style="{StaticResource SecondaryText}" Margin="28,0,0,12" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Style="{StaticResource SecondaryText}" Margin="28,0,0,12" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
                                Text="Dependencies the package only uses for plugins stay unticked. They are often small and widely used. You can still tick one by hand." />
                     <TextBlock Text="When a stripped dependency is used by the package" FontWeight="SemiBold" Margin="0,0,0,6"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <ComboBox HorizontalAlignment="Left" MinWidth="320" ItemsSource="{Binding StripUseOptions}" SelectedItem="{Binding SelectedStripUse}"
                               DisplayMemberPath="Label" AutomationProperties.Name="When a stripped dependency is used by the package" />
-                    <TextBlock Style="{StaticResource SecondaryText}" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Style="{StaticResource SecondaryText}" Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
                                Text="{Binding SelectedStripUse.Description}" />
                 </StackPanel>
             </Border>
 
             <StackPanel Visibility="{Binding HasBackup, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,12">
-                <TextBlock Text="Backup" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"
+                <TextBlock Text="Backup" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,0,0,4"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8" TextWrapping="Wrap"
                            Text="Backs up what can't be downloaded again: settings, your tags, favorites, ratings, collections and notes, pending changes, the action log, and Texture Studio jobs and history. Not packages, the index or thumbnails. For Google Drive, choose a folder that Google Drive for desktop syncs." />
-                <Border Padding="16,12" CornerRadius="6" DataContext="{Binding Backup}"
+                <Border Padding="16,12" CornerRadius="{StaticResource RadiusMedium}" DataContext="{Binding Backup}"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                     <StackPanel>
@@ -175,7 +175,7 @@
                         </StackPanel>
                         <CheckBox Margin="0,10,0,0" Content="Back up once a day" IsChecked="{Binding Daily}" />
                         <CheckBox Content="Back up before each Apply" IsChecked="{Binding BeforeApply}" />
-                        <TextBlock Style="{StaticResource SecondaryText}" Margin="28,0,0,0" FontSize="12" TextWrapping="Wrap"
+                        <TextBlock Style="{StaticResource SecondaryText}" Margin="28,0,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
                                    Text="If the folder can't be reached, Apply still goes ahead and Pending shows a warning." />
                         <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                             <Button Padding="12,5" Content="Back up now" Command="{Binding BackUpNowCommand}" Style="{DynamicResource AccentButtonStyle}" />
@@ -199,7 +199,7 @@
                 </Border>
             </StackPanel>
 
-            <TextBlock Text="App data" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,4"
+            <TextBlock Text="App data" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,8,0,4"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Style="{StaticResource SecondaryText}"
                        Text="Settings, the index, your tags, ratings and collections, and the action log are kept next to the app, in:" />

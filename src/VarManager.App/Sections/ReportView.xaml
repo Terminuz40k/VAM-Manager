@@ -10,7 +10,7 @@
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Margin" Value="0,0,12,12" />
             <Setter Property="Padding" Value="16,12" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusMedium}" />
             <Setter Property="MinWidth" Value="220" />
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
@@ -20,7 +20,8 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
         <Style x:Key="BigNumber" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="26" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeStat}" />
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
         </Style>
@@ -28,14 +29,14 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-            <Border Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+            <Border Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                     Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
                             ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                     </Button>
                     <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
                     <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
@@ -76,8 +77,8 @@
                                 <ColumnDefinition Width="{Binding LooksShare, Converter={StaticResource ShareToStar}}" />
                                 <ColumnDefinition Width="{Binding LooksShare, Converter={StaticResource ShareToStar}, ConverterParameter=rest}" />
                             </Grid.ColumnDefinitions>
-                            <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="3,0,0,3" />
-                            <Border Grid.Column="1" Background="{DynamicResource SubtleFillColorTertiaryBrush}" CornerRadius="0,3,3,0" />
+                            <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="{StaticResource RadiusSegmentLeft}" />
+                            <Border Grid.Column="1" Background="{DynamicResource SubtleFillColorTertiaryBrush}" CornerRadius="{StaticResource RadiusSegmentRight}" />
                         </Grid>
                         <TextBlock Style="{StaticResource CardLabel}">
                             <Run Text="Looks: " /><Run Text="{Binding LooksText, Mode=OneWay}" />
@@ -102,7 +103,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Margin="0,8,0,6" Text="Largest installed packages" FontSize="16" FontWeight="SemiBold"
+            <TextBlock Margin="0,8,0,6" Text="Largest installed packages" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <ItemsControl ItemsSource="{Binding Largest}" Focusable="False" MaxWidth="720" HorizontalAlignment="Left">
                 <ItemsControl.ItemTemplate>
@@ -117,7 +118,7 @@
                             <Button Grid.Column="1" HorizontalAlignment="Left" Padding="4,2" Background="Transparent" BorderThickness="0"
                                     Content="{Binding Name}" Command="{Binding OpenCommand}" ToolTip="Show in the Library"
                                     Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                            <TextBlock Grid.Column="2" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            <TextBlock Grid.Column="2" Text="{Binding SizeText}" FontFamily="{StaticResource MonoFont}" HorizontalAlignment="Right" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         </Grid>
                     </DataTemplate>

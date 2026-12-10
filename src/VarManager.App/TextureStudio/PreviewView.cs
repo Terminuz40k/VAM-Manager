@@ -18,7 +18,6 @@ namespace VarManager.App.TextureStudio;
 /// </summary>
 public sealed class PreviewView : FrameworkElement
 {
-    private static readonly Brush Backdrop = Frozen(new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E)));
     private static readonly Pen SplitPen = Frozen(new Pen(Brushes.White, 1.5));
     private static readonly Pen SplitHalo = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0, 0, 0)), 3.5));
     private static readonly Brush LightFill = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xD5, 0x4F)));
@@ -110,7 +109,10 @@ public sealed class PreviewView : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        dc.DrawRectangle(Backdrop, null, new Rect(0, 0, ActualWidth, ActualHeight));
+        // The panel behind the tile is UI chrome: its colour comes from the theme (U2-1). The overlays
+        // below are drawn on the texture itself and keep their own colours, so they show on any skin.
+        var backdrop = TryFindResource("ImageBackdropBrush") as Brush ?? Brushes.Transparent;
+        dc.DrawRectangle(backdrop, null, new Rect(0, 0, ActualWidth, ActualHeight));
         if (_model is null)
             return;
         if (_model.IsSeamStrip)

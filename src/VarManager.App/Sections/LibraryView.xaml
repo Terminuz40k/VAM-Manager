@@ -122,7 +122,7 @@
 
         <!-- Small pill for a tile's status badges. -->
         <Style x:Key="BadgeText" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeCaption}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
         </Style>
@@ -133,7 +133,7 @@
             favorite and rating. Reading Thumbnail.Image is what starts loading the thumbnail.
         -->
         <DataTemplate x:Key="TileTemplate" DataType="{x:Type sections:PackageRowViewModel}">
-            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="6" BorderThickness="2"
+            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="2"
                     Width="{Binding DataContext.TileSize, RelativeSource={RelativeSource AncestorType=UserControl}}"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -144,9 +144,9 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border CornerRadius="4,4,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
+                    <Border CornerRadius="{StaticResource RadiusSmallTop}" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
                         <Grid x:Name="Picture">
-                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="34" FontWeight="SemiBold"
+                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeDisplay}" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -154,47 +154,47 @@
                     </Border>
 
                     <StackPanel Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top">
-                        <Border x:Name="MissingBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="MissingBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorCriticalBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="{Binding DependencyText}" />
                         </Border>
                         <!-- U1-4: the security scan's warning; possible malware in red, suspicious in amber. -->
-                        <Border x:Name="SecurityBadge" Visibility="Collapsed" Margin="0,0,0,4" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="SecurityBadge" Visibility="Collapsed" Margin="0,0,0,4" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorCautionBrush}" ToolTip="{Binding SecurityToolTip}"
                                 AutomationProperties.Name="{Binding SecurityText, StringFormat=Security: {0}}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="SecurityGlyph" Style="{StaticResource IconText}" FontSize="11" Text="&#xEA18;" Margin="0,0,4,0"
+                                <TextBlock x:Name="SecurityGlyph" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeCaption}" Text="&#xEA18;" Margin="0,0,4,0"
                                            VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorInverseBrush}" />
                                 <TextBlock x:Name="SecurityLabel" Style="{StaticResource BadgeText}" Text="{Binding SecurityText}"
                                            Foreground="{DynamicResource TextFillColorInverseBrush}" />
                             </StackPanel>
                         </Border>
-                        <Border x:Name="UnreadableBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="UnreadableBadge" Visibility="Collapsed" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorCautionBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="Unreadable"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
-                        <Border x:Name="NotInstalledBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="NotInstalledBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorNeutralBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="{Binding NotInstalledText}"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
-                        <Border x:Name="HiddenBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="HiddenBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorNeutralBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="Hidden"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
-                        <Border x:Name="NoPresetBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="NoPresetBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorNeutralBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="No preset"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
-                        <Border x:Name="PresetCreatedBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="PresetCreatedBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorSuccessBrush}">
                             <TextBlock Style="{StaticResource BadgeText}" Text="Preset created"
                                        Foreground="{DynamicResource TextFillColorInverseBrush}" />
                         </Border>
-                        <Border x:Name="BloatBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="4"
+                        <Border x:Name="BloatBadge" Visibility="Collapsed" Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                                 Background="{DynamicResource SystemFillColorCautionBrush}"
                                 ToolTip="Bundles items whose original you have installed. Open the look to see them, or switch the badge off there.">
                             <TextBlock Style="{StaticResource BadgeText}" Text="{Binding BloatBadgeText}"
@@ -203,7 +203,7 @@
                     </StackPanel>
 
                     <!-- D18-6: how many packages and own files use it, bottom right of the picture. -->
-                    <Border x:Name="UsedByBadge" Visibility="Collapsed" Margin="8" Padding="6,1" CornerRadius="4"
+                    <Border x:Name="UsedByBadge" Visibility="Collapsed" Margin="8" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}"
                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
                             Background="{DynamicResource SystemFillColorNeutralBrush}"
                             AutomationProperties.Name="{Binding UsedByBadgeText}">
@@ -226,17 +226,17 @@
                     </CheckBox>
 
                     <StackPanel x:Name="Names" Grid.Row="1" Margin="10,6,10,8">
-                        <TextBlock Text="{Binding Creator}" FontSize="12" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding Creator}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="{Binding Package}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <Grid Height="16" Margin="0,2,0,0">
-                            <TextBlock Text="{Binding RatingText}" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                            <TextBlock Text="{Binding VersionsText}" FontSize="11" HorizontalAlignment="Center"
+                            <TextBlock Text="{Binding RatingText}" FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding VersionsText}" FontSize="{StaticResource TextSizeCaption}" HorizontalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.Name="Versions" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <!-- D16-2: a note icon; hovering shows the note. -->
-                                <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE70B;" Margin="0,0,4,0" VerticalAlignment="Center"
+                                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE70B;" Margin="0,0,4,0" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}"
                                            AutomationProperties.Name="Note" AutomationProperties.HelpText="{Binding Note}">
@@ -244,7 +244,7 @@
                                         <TextBlock Text="{Binding Note}" TextWrapping="Wrap" MaxWidth="360" />
                                     </TextBlock.ToolTip>
                                 </TextBlock>
-                                <TextBlock Text="{Binding FavoriteText}" FontSize="13"
+                                <TextBlock Text="{Binding FavoriteText}" FontSize="{StaticResource TextSizeCompact}"
                                            Foreground="{DynamicResource SystemFillColorCriticalBrush}" AutomationProperties.Name="Favorite" />
                             </StackPanel>
                         </Grid>
@@ -333,7 +333,7 @@
                         <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
                     </TextBox.InputBindings>
                 </TextBox>
-                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
+                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"
                            HorizontalAlignment="Left" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Text="Search creator, package or note" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}">
@@ -353,14 +353,14 @@
             <Grid Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
                 <ToggleButton x:Name="FiltersButton" Padding="10,5" AutomationProperties.Name="Filters">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE71C;" />
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE71C;" />
                         <TextBlock Margin="8,0,0,0" Text="{Binding FiltersButtonText}" />
                     </StackPanel>
                 </ToggleButton>
                 <Popup IsOpen="{Binding IsChecked, ElementName=FiltersButton, Mode=TwoWay}" StaysOpen="False"
                        PlacementTarget="{Binding ElementName=FiltersButton}" Placement="Bottom" VerticalOffset="4"
                        AllowsTransparency="True">
-                    <Border Padding="14" CornerRadius="8" MinWidth="240"
+                    <Border Padding="14" CornerRadius="{StaticResource RadiusLarge}" MinWidth="240"
                             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                             BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
                         <StackPanel>
@@ -425,14 +425,14 @@
                           IsChecked="{Binding IsFolderView, Mode=TwoWay}"
                           ToolTip="Show the AddonPackages folders as a tree" AutomationProperties.Name="Folders">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE8B7;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8B7;" />
                     <TextBlock Margin="8,0,0,0" Text="Folders" />
                 </StackPanel>
             </ToggleButton>
 
             <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center"
                         Visibility="{Binding IsGridMode, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE8B9;" VerticalAlignment="Center"
+                <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8B9;" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" ToolTip="Tile size" />
                 <Slider Width="110" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Tile size"
                         Minimum="{x:Static sections:LibrarySectionViewModel.MinTileSize}"
@@ -443,23 +443,23 @@
 
             <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
                 <ToggleButton Padding="8,6" IsChecked="{Binding IsGridMode, Mode=TwoWay}" ToolTip="Grid" AutomationProperties.Name="Grid view">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xF0E2;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xF0E2;" />
                 </ToggleButton>
                 <ToggleButton Margin="4,0,0,0" Padding="8,6" IsChecked="{Binding IsListMode, Mode=TwoWay}" ToolTip="List" AutomationProperties.Name="List view">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE8FD;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8FD;" />
                 </ToggleButton>
             </StackPanel>
         </Grid>
 
         <!-- What the last action staged, with a way to the Pending screen. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
                         ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
@@ -471,14 +471,14 @@
         </Border>
 
         <!-- Redo strips (D11-3): new versions of stripped packages that still have the stripped dependencies. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasRedoNotice, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissRedoCommand}"
                         ToolTip="Dismiss" AutomationProperties.Name="Dismiss redo">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Strip them the same way" Command="{Binding RedoStripsCommand}"
                         ToolTip="Stage the same strip for each new version. Nothing changes until you apply it on the Pending screen." />
@@ -488,14 +488,14 @@
         </Border>
 
         <!-- D16-2: the note editor for the selection, opened from the context menu; saved at once. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding IsNoteEditorOpen, Converter={StaticResource BoolToVisibility}}">
             <StackPanel DataContext="{Binding NoteEditor}">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Margin="0,2,0,0" Text="{Binding MixedText}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
+                <TextBlock Margin="0,2,0,0" Text="{Binding MixedText}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBox x:Name="ListNoteBox" Margin="0,6,0,0" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
                          TextWrapping="Wrap" MinHeight="56" MaxHeight="160" VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False"
@@ -542,7 +542,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type sections:FilterChip}">
-                            <Border Margin="0,2,6,2" Padding="10,3,4,3" CornerRadius="12"
+                            <Border Margin="0,2,6,2" Padding="10,3,4,3" CornerRadius="{StaticResource RadiusPill}"
                                     Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                 <StackPanel Orientation="Horizontal">
@@ -550,7 +550,7 @@
                                     <Button Margin="4,0,0,0" Padding="4,2" MinWidth="0" MinHeight="0" Command="{Binding Remove}"
                                             Background="Transparent" BorderThickness="0"
                                             ToolTip="Remove this filter" AutomationProperties.Name="{Binding Label, StringFormat=Remove filter {0}}">
-                                        <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="&#xE711;" />
+                                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeTiny}" Text="&#xE711;" />
                                     </Button>
                                 </StackPanel>
                             </Border>
@@ -569,7 +569,7 @@
 
         <DockPanel>
         <!-- Folder view: AddonPackages and its subfolders as a tree; choosing a folder narrows the grid or list. -->
-        <Border DockPanel.Dock="Left" Width="240" Margin="0,0,12,0" Padding="4,8" CornerRadius="8"
+        <Border DockPanel.Dock="Left" Width="240" Margin="0,0,12,0" Padding="4,8" CornerRadius="{StaticResource RadiusLarge}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding IsFolderView, Converter={StaticResource BoolToVisibility}}">
@@ -700,11 +700,11 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Ver" Binding="{Binding Version}" SortMemberPath="version" Width="60" MinWidth="50"
-                                    ElementStyle="{StaticResource GridCellText}" />
+                                    ElementStyle="{StaticResource GridCellNumber}" />
                 <DataGridTextColumn Header="Versions" Binding="{Binding VersionCountText}" CanUserSort="False" Width="100" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellText}" />
-                <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="90" MinWidth="70"
-                                    ElementStyle="{StaticResource GridCellText}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="100" MinWidth="80"
+                                    ElementStyle="{StaticResource GridCellNumber}" />
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" SortMemberPath="folder" Width="140" MinWidth="70"
                                     ElementStyle="{StaticResource GridCellText}" />
                 <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" SortMemberPath="location" Width="160" MinWidth="80"
@@ -726,7 +726,7 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate DataType="{x:Type sections:PackageRowViewModel}">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding SecurityToolTip}">
-                                <TextBlock x:Name="Glyph" Style="{StaticResource IconText}" FontSize="12" Text="&#xEA18;" Margin="4,0,6,0"
+                                <TextBlock x:Name="Glyph" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xEA18;" Margin="4,0,6,0"
                                            VerticalAlignment="Center" Visibility="Collapsed" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
                                 <TextBlock x:Name="Text" Text="{Binding SecurityText}" Style="{StaticResource GridCellText}" />
                             </StackPanel>
@@ -770,7 +770,7 @@
                                 <DockPanel.ToolTip>
                                     <TextBlock Text="{Binding Note}" TextWrapping="Wrap" MaxWidth="360" />
                                 </DockPanel.ToolTip>
-                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="12" Text="&#xE70B;" VerticalAlignment="Center"
+                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE70B;" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.Name="Note" />
                                 <TextBlock Margin="6,0,0,0" Text="{Binding NoteLine}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -787,14 +787,14 @@
                             <Grid VerticalAlignment="Center" Margin="4,0">
                                 <!-- OK -->
                                 <StackPanel x:Name="Ok" Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE73E;"
+                                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE73E;"
                                                Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
                                     <TextBlock Margin="6,0,0,0" Text="OK" Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
                                 </StackPanel>
                                 <!-- N missing: red pill -->
-                                <Border x:Name="Missing" Visibility="Collapsed" HorizontalAlignment="Left" Padding="7,1" CornerRadius="9"
+                                <Border x:Name="Missing" Visibility="Collapsed" HorizontalAlignment="Left" Padding="7,1" CornerRadius="{StaticResource RadiusChip}"
                                         Background="{DynamicResource SystemFillColorCriticalBrush}">
-                                    <TextBlock Text="{Binding DependencyText}" FontSize="12" FontWeight="SemiBold"
+                                    <TextBlock Text="{Binding DependencyText}" FontSize="{StaticResource TextSizeSmall}" FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                                 </Border>
                                 <!-- Unreadable -->
@@ -820,7 +820,7 @@
         <!-- Empty states: nothing scanned yet, or nothing matching the search and filters. -->
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
                     Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="{Binding EmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+            <TextBlock Text="{Binding EmptyTitle}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                        Text="{Binding EmptyText}" />
@@ -830,7 +830,7 @@
         </StackPanel>
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
                     Visibility="{Binding NoMatches, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="{Binding NoMatchesTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+            <TextBlock Text="{Binding NoMatchesTitle}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <Button Margin="0,14,0,0" Padding="12,5" HorizontalAlignment="Center" Content="Clear search and filters"
                     Command="{Binding ClearAllCommand}" />

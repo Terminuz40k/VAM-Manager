@@ -8,7 +8,7 @@
              d:DataContext="{d:DesignInstance sections:InboxSectionViewModel}">
     <UserControl.Resources>
         <Style x:Key="InboxBadgeText" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="{StaticResource TextSizeCaption}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorInverseBrush}" />
         </Style>
@@ -19,7 +19,7 @@
             chosen action. The action is changed in the detail pane or the list.
         -->
         <DataTemplate x:Key="InboxTileTemplate" DataType="{x:Type sections:InboxRowViewModel}">
-            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="6" BorderThickness="2"
+            <Border x:Name="Tile" Tag="tile" Margin="0,0,12,12" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="2"
                     Width="{x:Static sections:InboxSectionViewModel.TileSize}"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -30,9 +30,9 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border CornerRadius="4,4,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
+                    <Border CornerRadius="{StaticResource RadiusSmallTop}" Background="{DynamicResource SubtleFillColorSecondaryBrush}" ClipToBounds="True">
                         <Grid>
-                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="34" FontWeight="SemiBold"
+                            <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeDisplay}" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             <Image Source="{Binding Thumbnail.Image}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -40,11 +40,11 @@
                     </Border>
 
                     <StackPanel Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top">
-                        <Border x:Name="ClassBadge" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left"
+                        <Border x:Name="ClassBadge" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}" HorizontalAlignment="Left"
                                 Background="{DynamicResource SystemFillColorNeutralBrush}">
                             <TextBlock Style="{StaticResource InboxBadgeText}" Text="{Binding ClassText}" />
                         </Border>
-                        <Border Margin="0,4,0,0" Padding="6,1" CornerRadius="4" HorizontalAlignment="Left"
+                        <Border Margin="0,4,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}" HorizontalAlignment="Left"
                                 Background="{DynamicResource AccentFillColorDefaultBrush}"
                                 Visibility="{Binding IsQueued, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Style="{StaticResource InboxBadgeText}" Text="Queued"
@@ -60,11 +60,11 @@
                               AutomationProperties.Name="{Binding FileName, StringFormat=Select {0}}" />
 
                     <StackPanel Grid.Row="1" Margin="10,6,10,8">
-                        <TextBlock Text="{Binding Creator}" FontSize="12" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding Creator}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Margin="0,2,0,0" Text="{Binding ActionText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                        <TextBlock Margin="0,2,0,0" Text="{Binding ActionText}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Grid>
@@ -91,14 +91,14 @@
     </UserControl.Resources>
     <DockPanel>
         <!-- What the last add staged, with a way to the Pending screen. -->
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4" Command="{Binding DismissNoticeCommand}"
                         ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="&#xE711;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
                 </Button>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
@@ -117,10 +117,10 @@
             <TextBlock VerticalAlignment="Center" Text="{Binding Summary}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <ToggleButton Padding="8,6" IsChecked="{Binding IsGridMode, Mode=TwoWay}" ToolTip="Tiles" AutomationProperties.Name="Grid view">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xF0E2;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xF0E2;" />
                 </ToggleButton>
                 <ToggleButton Margin="4,0,16,0" Padding="8,6" IsChecked="{Binding IsListMode, Mode=TwoWay}" ToolTip="List" AutomationProperties.Name="List view">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="14" Text="&#xE8FD;" />
+                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE8FD;" />
                 </ToggleButton>
                 <Button Padding="12,5" Content="Add selected to queue" Command="{Binding AddSelectedCommand}" />
                 <Button Margin="8,0,0,0" Padding="12,5" Content="Add all to queue" Command="{Binding AddAllCommand}"
@@ -197,14 +197,14 @@
                     <DataGridTemplateColumn Header="Queued" SortMemberPath="IsQueued" Width="80" MinWidth="70">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type sections:InboxRowViewModel}">
-                                <TextBlock Text="&#xE73E;" Style="{StaticResource IconText}" FontSize="12" Margin="8,0"
+                                <TextBlock Text="&#xE73E;" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Margin="8,0"
                                            Visibility="{Binding IsQueued, Converter={StaticResource BoolToVisibility}}"
                                            ToolTip="In the pending queue" />
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Record.Size" Width="90" MinWidth="70"
-                                        ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Record.Size" Width="100" MinWidth="80"
+                                        ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" MinWidth="200"
                                         ElementStyle="{StaticResource GridCellText}" />
                 </DataGrid.Columns>
@@ -212,7 +212,7 @@
 
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="The inbox is empty" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                <TextBlock Text="The inbox is empty" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
                            Text="New .var files in your inbox folder show up here after a scan." />
