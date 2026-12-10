@@ -123,6 +123,7 @@ public class TextureStudioJobTests : IDisposable
     [Theory]
     [InlineData("both", 12)]
     [InlineData("tone", 7)]
+    [InlineData("tone-spatial", 7)]
     public void A_look_without_a_genitals_map_still_tones_the_body_sets_genitals(string variant, int inputs)
     {
         // T5-6: the look has torso, limbs and face but no genitals diffuse; the body set has all three.
@@ -143,6 +144,8 @@ public class TextureStudioJobTests : IDisposable
         Assert.EndsWith("genitalsD.png", body[4]);
         Assert.Contains(view.Sources, s => s.Role.StartsWith("Genitals (look has none)", StringComparison.Ordinal));
         Assert.Equal(job.Inputs.Count, view.Sources.Count(s => s.Detail is not null && !s.Role.StartsWith("Note", StringComparison.Ordinal)));
+        // Spatial mode: the genitals get the global transform only, and the tab says so.
+        Assert.Equal(variant == "tone-spatial", view.Sources.Any(s => s.Role == "Note" && s.Value.Contains("global tone match only", StringComparison.Ordinal)));
     }
 
     [Fact]

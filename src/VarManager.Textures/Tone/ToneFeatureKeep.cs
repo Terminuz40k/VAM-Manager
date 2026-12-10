@@ -125,28 +125,36 @@ public sealed record ToneFeatureKeep(double ChromaAmount, double DarkAmount, dou
         if (!NeedsLocalLevel)
             return null;
         int w = srgb.Width, h = srgb.Height;
-        var lab = ColorSpace.SrgbToLab(srgb);
-        float[] l = lab[0], a = lab[1], b = lab[2];
-        var chroma = new float[w * h];
+        // L and chroma planes: the chroma is written over the a plane (each texel reads its own a and b first),
+        // and the b plane is dropped with the Lab image.
+        float[] l, chroma;
+        {
+            var lab = ColorSpace.SrgbToLab(srgb);
+            float[] a = lab[1], b = lab[2];
+            l = lab[0];
+            chroma = a;
+            Parallel.For(0, h, y =>
+            {
+                for (int i = y * w, end = i + w; i < end; i++)
+                    a[i] = MathF.Sqrt(a[i] * a[i] + b[i] * b[i]);
+            });
+        }
         var weight = new float[w * h];
         float maxC = (float)OrdinaryChroma, minL = (float)OrdinaryL;
         Parallel.For(0, h, y =>
         {
             for (int i = y * w, end = i + w; i < end; i++)
-            {
-                chroma[i] = MathF.Sqrt(a[i] * a[i] + b[i] * b[i]);
                 weight[i] = (regions is null || regions[i] >= 0) && chroma[i] <= maxC && l[i] >= minL ? 1f : 0f;
-            }
         });
         var sigma = ToneMasks.Scaled((float)Sigma, w);
-        var levelL = MaskedGaussian.Blur(l, weight, w, h, sigma);
-        var levelC = MaskedGaussian.Blur(chroma, weight, w, h, sigma);
-        var share = Gaussian.Blur(weight, w, h, sigma);
-        var fade = new float[w * h];
+        // One blur of the weight serves both planes' denominators and the share of ordinary skin.
+        var levels = MaskedGaussian.Blur([l, chroma], weight, w, h, sigma, out var share);
+        float[] levelL = levels[0], levelC = levels[1];
         float[]? distance = null;
         if (fadeEdges && regions is not null)
             distance = DistanceTransform.Compute(regions.Select(r => r < 0).ToArray(), w, h).Distance;
         float inner = (float)FadeInner * sigma, outer = (float)FadeOuter * sigma;
+        var fade = weight; // the weight is no longer needed: its plane holds the fade
         Parallel.For(0, h, y =>
         {
             for (int i = y * w, end = i + w; i < end; i++)

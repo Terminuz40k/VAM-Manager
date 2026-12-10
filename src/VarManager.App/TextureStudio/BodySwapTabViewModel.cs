@@ -267,6 +267,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             problems.Add("Spatial mode works only when matching the body to the face's tone; use Global.");
 
         var (tiles, newOnly) = ToneTiles(look, body, tone && !toFace, sources);
+        if (tone && spatial && !toFace)
+            AddSpatialNewOnlyNote(newOnly, sources);
         if (look is not null && body is not null && tiles.Count == 0)
             problems.Add("The look and the body set have no body tile (torso, limbs, genitals) with a diffuse map in common.");
         if (look is not null && body is not null && seam && tiles.Count > 0 && !tiles.Any(t => t.Tile == TextureSlots.Torso))
@@ -404,6 +406,16 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         return (tiles, newOnly);
     }
 
+    /// <summary>
+    /// T5-6: in the spatial mode a tile only the body set has can't carry the look's tone map (there is none);
+    /// it gets the global transform, and its seam to the torso isn't checked. Said in the sources, not refused.
+    /// </summary>
+    private static void AddSpatialNewOnlyNote(List<string> newOnly, List<StudioSourceRow> sources)
+    {
+        foreach (var tile in newOnly)
+            sources.Add(new StudioSourceRow("Note", $"Spatial mode: the look has no {tile} map, so the {tile} gets the global tone match only, and its seam to the torso isn't checked."));
+    }
+
     private static JobFile? BuildTone(TextureSetEntry? look, TextureSetEntry? body, G2fFiles g2f, bool spatial, double strength, string cache,
         List<StudioSourceRow> sources, List<string> problems)
     {
@@ -415,6 +427,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         // Every body tile both sets have a diffuse for, plus (T5-6) one only the body set has: toned with
         // the same transform. A tile only the look has is left as it is.
         var (tiles, newOnly) = ToneTiles(look, body, true, sources);
+        if (spatial)
+            AddSpatialNewOnlyNote(newOnly, sources);
         if (look is not null && body is not null && tiles.Count == 0)
             problems.Add("The look and the body set have no body tile (torso, limbs, genitals) with a diffuse map in common.");
         var (figure, uvSet) = AddG2fSources(sources, g2f);

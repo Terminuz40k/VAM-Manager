@@ -78,7 +78,8 @@ namespace VarManager.Textures.Jobs;
 /// <c>featureSigma</c>: the σ of the local ordinary skin level in texels at 4096, default 100. On a tile
 /// with UV data the keep fades out toward the island edges (from 1σ to 0.25σ from the gutter), so every
 /// seam keeps its T5-5 step. <c>saturation</c> −0.5 to 1: a whole-body chroma change after the match (a
-/// comparison variant: it changes ordinary skin too, and with it the neck seam). The selection comes from
+/// comparison variant: it changes ordinary skin too, and with it the neck seam; the seam check's capped
+/// fallback drops it, like any chroma raise). The selection comes from
 /// colour statistics only, never from region masks. They shape the global transform, like abTransfer.</item>
 /// <item><c>trim</c>: trimmed-mean cut per end, default 0.05. <c>outlierSigma</c>: default 2.5.</item>
 /// <item><c>feather</c>: the nail feather in texels at 4096, scaled with the tile (default 4).</item>
@@ -373,7 +374,8 @@ public sealed class ToneMatchJob : IJobHandler
                     FeatureKnee = transformOptions.FeatureKnee,
                     FeatureSoftness = transformOptions.FeatureSoftness,
                     FeatureSigma = transformOptions.FeatureSigma,
-                    Saturation = transformOptions.Saturation,
+                    // No saturation boost either (T5-6): the fallback exists to keep the seams, and a whole-body
+                    // chroma raise is what MaxChromaRatio 1 rules out.
                 });
                 if (!capped.Matrix.SequenceEqual(transform.Matrix) || !capped.Offset.SequenceEqual(transform.Offset) || !Equals(capped.Chroma, transform.Chroma)
                     || !Equals(capped.Features, transform.Features))
@@ -388,6 +390,9 @@ public sealed class ToneMatchJob : IJobHandler
             : [.. tiles.Select((t, k) => (t, OriginalInput(t), paired.Count + k))];
         Produced? produced = null;
         var tried = new List<(Attempt Attempt, IReadOnlyList<ToneSeamResult> Seams)>();
+        // T5-6: each tile's local ordinary skin level, kept across the attempts (it depends only on the
+        // tile and the knees, not on the attempt's transform); only when there is more than one attempt.
+        var levelCache = attempts.Count > 1 ? new Dictionary<(string Tile, double Chroma, double L, double Sigma), float[][]?>() : null;
         foreach (var attempt in attempts)
         {
             context.Report(tried.Count == 0 ? "Matching the tone" : "Matching the tone again (seam check fallback)");
@@ -572,6 +577,19 @@ public sealed class ToneMatchJob : IJobHandler
         // One transform for every texel of every tile; nails kept; islands re-padded. Outputs are
         // encoded here and written only once every tile, the result statistics and the seam check
         // succeeded, so a failure leaves nothing behind.
+        float[][]? LevelFor(string tile, ToneFeatureKeep? features, PlanarImage image, TileMasks tileMasks)
+        {
+            if (features is null || !features.NeedsLocalLevel)
+                return null;
+            var key = (tile, features.OrdinaryChroma, features.OrdinaryL, features.Sigma);
+            if (levelCache is not null && levelCache.TryGetValue(key, out var cached))
+                return cached;
+            var level = features.LocalLevel(image, tileMasks.Regions, fadeEdges: tileMasks.Island is not null);
+            if (levelCache is not null)
+                levelCache[key] = level;
+            return level;
+        }
+
         Produced Produce(Attempt attempt)
         {
             var pending = new List<(string Name, byte[] Bytes)>();
@@ -611,7 +629,7 @@ public sealed class ToneMatchJob : IJobHandler
                 {
                     Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tile),
                     SpatialShift = shift, Mix = attempt.Mix, SpatialStrength = transformOptions.Strength,
-                    FeatureLevel = attempt.Transform.Features?.LocalLevel(loaded.Image, tileMasks.Regions, fadeEdges: tileMasks.Island is not null),
+                    FeatureLevel = LevelFor(tile, attempt.Transform.Features, loaded.Image, tileMasks),
                 };
                 var output = ToneApply.Apply(loaded.Image, attempt.Transform, tileMasks.Keep, applyOptions);
                 if (tileMasks.Island is { } island && !ToneApply.IsUnchanged(attempt.Transform, applyOptions))

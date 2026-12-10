@@ -272,6 +272,50 @@ public class ToneFeatureTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(y.L, noScale.L);
     }
 
+    [Fact]
+    public void The_local_level_fades_to_0_at_the_gutter_and_is_1_deep_inside_an_island()
+    {
+        const int n = 64;
+        var image = ToneMatchTests.Skin(n, 3, NewSkin, lSpread: 2, abSpread: 1);
+        // One island with a 4 px gutter all round.
+        var regions = new int[n * n];
+        for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++)
+                regions[y * n + x] = x < 4 || y < 4 || x >= n - 4 || y >= n - 4 ? -1 : 0;
+        // σ 512 at 4096 is 8 px here: the fade runs from 2 px (0.25σ) to 8 px (1σ) from the gutter.
+        var keep = new ToneFeatureKeep(1, 1, 0, ChromaKnee: 40, ChromaSpread: 1, DarkKnee: 40, LightSpread: 1, OrdinaryChroma: 100, OrdinaryL: 0, Softness: 1, Sigma: 512);
+        var level = keep.LocalLevel(image, regions, fadeEdges: true)!;
+        Assert.Equal(3, level.Length);
+        var fade = level[2];
+        Assert.Equal(0f, fade[0]); // in the gutter
+        Assert.Equal(0f, fade[4 * n + 5]); // 1 px inside the island edge
+        Assert.Equal(1f, fade[32 * n + 32]); // deep inside
+        Assert.Equal(1f, fade[14 * n + 32]); // 10 px from the edge, past 1σ
+        // The level deep inside is the skin's own mean (an ordinary-skin blur of near-uniform skin).
+        var centre = ColorSpace.SrgbToLab(image[0][32 * n + 32], image[1][32 * n + 32], image[2][32 * n + 32]);
+        Assert.InRange(level[0][32 * n + 32], NewSkin.L - 3, NewSkin.L + 3);
+        Assert.True(float.IsFinite(level[1][32 * n + 32]));
+        Assert.True(Math.Abs(level[0][32 * n + 32] - centre.L) < 8);
+        // Without fadeEdges (a tile without UV data) the fade is 1 everywhere; with nothing on, no level at all.
+        Assert.All(keep.LocalLevel(image, regions)![2], f => Assert.Equal(1f, f));
+        Assert.Null((keep with { ChromaAmount = 0, DarkAmount = 0 }).LocalLevel(image, regions));
+    }
+
+    [Fact]
+    public void The_shared_weight_masked_blur_equals_one_blur_per_plane()
+    {
+        const int n = 48;
+        var random = new Random(5);
+        float[] Plane() => Enumerable.Range(0, n * n).Select(_ => (float)random.NextDouble()).ToArray();
+        var p1 = Plane();
+        var p2 = Plane();
+        var weight = Enumerable.Range(0, n * n).Select(i => i % 7 == 0 ? 0f : 1f).ToArray();
+        var both = VarManager.Textures.Filters.MaskedGaussian.Blur([p1, p2], weight, n, n, 3.5f, out var share);
+        Assert.Equal(VarManager.Textures.Filters.MaskedGaussian.Blur(p1, weight, n, n, 3.5f), both[0]);
+        Assert.Equal(VarManager.Textures.Filters.MaskedGaussian.Blur(p2, weight, n, n, 3.5f), both[1]);
+        Assert.Equal(VarManager.Textures.Filters.Gaussian.Blur(weight, n, n, 3.5f), share);
+    }
+
     [Theory]
     [InlineData("featureChroma", 1.5)]
     [InlineData("featureDarkness", -0.1)]

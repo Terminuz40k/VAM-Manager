@@ -43,7 +43,7 @@ public sealed class ToneTransformOptions
     /// <summary>0 keeps the new set as it is, 1 (default) applies the full transform.</summary>
     public double Strength { get; init; } = 1;
 
-    /// <summary>The feature keep's defaults (T5-6): off, knee at the skin's 90th percentile, knee width one spread.</summary>
+    /// <summary>The feature keep's defaults (T5-6): off, global knee at the skin chroma's 95th percentile, knee width one spread, local level σ 100 px at 4096.</summary>
     public const double DefaultFeatureKnee = 95, DefaultFeatureSoftness = 1;
 
     /// <summary>

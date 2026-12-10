@@ -249,10 +249,13 @@ public sealed class ToneSampler
         var mean = new double[3];
         var median = new double[3];
         var spread = new double[3];
+        float[] sortedL = [];
         for (var c = 0; c < 3; c++)
         {
             var sorted = (float[])channels[c].Clone();
             Array.Sort(sorted);
+            if (c == 0)
+                sortedL = sorted; // kept for the L percentiles (T5-6)
             mean[c] = TrimmedMean(sorted, options.Trim);
             (median[c], spread[c]) = MedianAndSpreadSorted(sorted);
         }
@@ -277,8 +280,6 @@ public sealed class ToneSampler
                 (_, spreadHue) = MedianAndSpreadSorted(sortedDeviations);
             }
         }
-        var sortedL = (float[])channels[0].Clone();
-        Array.Sort(sortedL);
         return new ToneStats(mean, median, spread, Correlation(channels[1], channels[2]), n, inL.Count)
         {
             ChromaPercentiles = Percentiles(sortedC),
