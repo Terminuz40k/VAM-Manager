@@ -41,6 +41,11 @@ namespace VarManager.Textures.Jobs;
 /// <list type="bullet">
 /// <item><c>direction</c>: <c>body</c> (default) or <c>face</c>, see above.</item>
 /// <item><c>tiles</c>: comma-separated body tiles, default <c>torso,limbs,genitals</c>.</item>
+/// <item><c>newOnlyTiles</c> (T5-6): tiles of <c>tiles</c> the original has no map for (a look without a
+/// genitals diffuse). Give no original input for them (the original's inputs are the other tiles, in
+/// <c>tiles</c> order; the new set's are all of <c>tiles</c>). The statistics are measured on the tiles
+/// both sets have, and a new-only tile gets the same transform, so it doesn't stay at the new set's tone.
+/// In the spatial mode it gets the global transform only. Not with direction face. Default none.</item>
 /// <item><c>strength</c>: 0 (the new set unchanged, bit-identical) to 1 (default).</item>
 /// <item><c>mode</c>: <c>global</c> (default) or <c>spatial</c>. Spatial is <c>base(O) + detail(N)</c>:
 /// each island's masked low-pass in Lab from the original, its detail from the new set, so the
@@ -62,6 +67,19 @@ namespace VarManager.Textures.Jobs;
 /// local colour as it is. With direction face the default stays <c>separate</c> (chroma there has no
 /// checked review sheet yet); <c>chroma</c> may be asked for and runs the same fit the other way.</item>
 /// <item><c>minScale</c>, <c>maxScale</c>: the clamp on σO/σN, default 0.7 and 1.3.</item>
+/// <item>Feature keep (T5-6, <see cref="ToneFeatureKeep"/>; all off by default, so a job without them
+/// writes the bytes it wrote before): <c>featureChroma</c> 0 to 1 gives texels whose chroma in the new set
+/// lies clearly above the skin's (above its skin chroma at the <c>featureKnee</c> percentile, or more than
+/// a spread above the ordinary skin around them) that share of the chroma the transform took from the
+/// excess back, through a soft knee; ordinary skin keeps the transform's result exactly.
+/// <c>featureDarkness</c> 0 to 1 does the same on L for texels more than a spread darker than the ordinary
+/// skin around them, against the L scale (only when it is below 1). <c>featureKnee</c>: the global knee
+/// percentile, 50 to 99, default 95. <c>featureSoftness</c>: the knees' width in skin spreads, default 1.
+/// <c>featureSigma</c>: the σ of the local ordinary skin level in texels at 4096, default 100. On a tile
+/// with UV data the keep fades out toward the island edges (from 1σ to 0.25σ from the gutter), so every
+/// seam keeps its T5-5 step. <c>saturation</c> −0.5 to 1: a whole-body chroma change after the match (a
+/// comparison variant: it changes ordinary skin too, and with it the neck seam). The selection comes from
+/// colour statistics only, never from region masks. They shape the global transform, like abTransfer.</item>
 /// <item><c>trim</c>: trimmed-mean cut per end, default 0.05. <c>outlierSigma</c>: default 2.5.</item>
 /// <item><c>feather</c>: the nail feather in texels at 4096, scaled with the tile (default 4).</item>
 /// <item><c>dither</c>: triangular dither on edited texels, default true; the job's seed drives it.</item>
@@ -105,7 +123,11 @@ public sealed class ToneMatchJob : IJobHandler
     public string Type => TypeName;
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
-        ["direction", "tiles", "strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet", "seamCheck"];
+        ["direction", "tiles", "newOnlyTiles", "strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "bitDepth", "cache", "withoutUvSet", "seamCheck",
+            .. FeatureParameters];
+
+    /// <summary>The T5-6 feature keep's parameters (all off by default, so a job without them writes the T5-5 bytes).</summary>
+    public static readonly string[] FeatureParameters = ["featureChroma", "featureDarkness", "featureKnee", "featureSoftness", "featureSigma", "saturation"];
 
     public void Run(JobContext context)
     {
@@ -127,6 +149,17 @@ public sealed class ToneMatchJob : IJobHandler
         if (direction is not (DirectionBody or DirectionFace))
             throw new JobException($"{TypeName}: direction is {DirectionBody} (the new body onto the original's tone) or {DirectionFace} (the original's face onto the new body's tone), not \"{direction}\".");
         var toFace = direction == DirectionFace;
+        var newOnly = p.Has("newOnlyTiles") ? ParseTiles(p.GetString("newOnlyTiles", "")!) : new List<string>();
+        if (newOnly.FirstOrDefault(t => !tiles.Contains(t)) is { } strayTile)
+            throw new JobException($"{TypeName}: newOnlyTiles names {strayTile}, which isn't in tiles ({string.Join(", ", tiles)}).");
+        if (newOnly.Count >= tiles.Count)
+            throw new JobException($"{TypeName}: newOnlyTiles leaves no tile both sets have; the tone is measured on those.");
+        if (toFace && newOnly.Count > 0)
+            throw new JobException($"{TypeName}: newOnlyTiles means nothing with direction face (no body tile is edited).");
+        // The tiles the original has (the statistics are measured on these, in both sets), and each tile's
+        // original input (-1 for a new-only tile).
+        var paired = tiles.Where(t => !newOnly.Contains(t)).ToList();
+        int OriginalInput(string tile) => paired.IndexOf(tile);
         var abDefault = toFace ? DefaultFaceAbTransfer : DefaultAbTransfer;
         var abMode = (p.GetString("abTransfer", abDefault) ?? abDefault).ToLowerInvariant();
         if (abMode is not ("separate" or "joint" or "chroma"))
@@ -138,6 +171,12 @@ public sealed class ToneMatchJob : IJobHandler
             MaxScale = p.GetDouble("maxScale", ToneTransformOptions.DefaultMaxScale),
             JointAb = abMode == "joint",
             ChromaAb = abMode == "chroma",
+            FeatureChroma = p.GetDouble("featureChroma", 0),
+            FeatureDarkness = p.GetDouble("featureDarkness", 0),
+            FeatureKnee = p.GetDouble("featureKnee", ToneTransformOptions.DefaultFeatureKnee),
+            FeatureSoftness = p.GetDouble("featureSoftness", ToneTransformOptions.DefaultFeatureSoftness),
+            FeatureSigma = p.GetDouble("featureSigma", ToneTransformOptions.DefaultFeatureSigma),
+            Saturation = p.GetDouble("saturation", 0),
         };
         var statsOptions = new ToneStatisticsOptions
         {
@@ -190,15 +229,16 @@ public sealed class ToneMatchJob : IJobHandler
 
         var inputs = context.Inputs;
         var withoutUv = p.GetBool("withoutUvSet", false);
-        var images = 2 * tiles.Count + (toFace ? 1 : 0);
+        var images = paired.Count + tiles.Count + (toFace ? 1 : 0);
         var dsfCount = inputs.Count(i => i.Source.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase));
         if (withoutUv ? inputs.Count != images || dsfCount != 0 : inputs.Count != images + 2 || dsfCount != 2
             || !inputs[images].Source.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase) || !inputs[images + 1].Source.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase))
         {
             var face = toFace ? ", then the original's face diffuse" : "";
+            var news = newOnly.Count > 0 ? $"the new set's {tiles.Count} ({string.Join(", ", tiles)})" : "the new set's";
             throw new JobException(withoutUv
-                ? $"{TypeName}: give the original's {tiles.Count} tile(s) ({string.Join(", ", tiles)}), then the new set's{face}, and no .dsf files (withoutUvSet is true)."
-                : $"{TypeName}: give the original's {tiles.Count} tile(s) ({string.Join(", ", tiles)}), then the new set's{face}, then the figure .dsf and the UV set .dsf " +
+                ? $"{TypeName}: give the original's {paired.Count} tile(s) ({string.Join(", ", paired)}), then {news}{face}, and no .dsf files (withoutUvSet is true)."
+                : $"{TypeName}: give the original's {paired.Count} tile(s) ({string.Join(", ", paired)}), then {news}{face}, then the figure .dsf and the UV set .dsf " +
                   "(or set withoutUvSet: true to run without nail protection and padding).");
         }
         var cacheFolder = MaskJobInputs.Folder(context, TypeName, "cache");
@@ -227,18 +267,25 @@ public sealed class ToneMatchJob : IJobHandler
         var incoming = new ToneSampler(statsOptions);
         var newWidths = new Dictionary<string, int>();
         var newMasks = new Dictionary<string, TileMasks>();
+        // T5-6: a new-only tile (newOnlyTiles: the original has no map for it) isn't measured, so both
+        // sets' statistics cover the same tiles; it gets the same transform as the others.
         for (var k = 0; k < tiles.Count; k++)
         {
             context.Report($"Measuring the {tiles[k]} tone");
-            var o = Load(inputs[k], tiles[k], "original");
-            var om = masks.For(tiles[k], o.Image, notes);
-            original.Add(o.Image, om.Stats);
-            var n = Load(inputs[tiles.Count + k], tiles[k], "new set");
+            var n = Load(inputs[paired.Count + k], tiles[k], "new set");
             var nm = masks.For(tiles[k], n.Image, notes);
-            incoming.Add(n.Image, nm.Stats);
             newWidths[tiles[k]] = n.Image.Width;
             newMasks[tiles[k]] = nm;
+            var ok = OriginalInput(tiles[k]);
+            if (ok < 0)
+                continue;
+            var o = Load(inputs[ok], tiles[k], "original");
+            var om = masks.For(tiles[k], o.Image, notes);
+            original.Add(o.Image, om.Stats);
+            incoming.Add(n.Image, nm.Stats);
         }
+        if (newOnly.Count > 0)
+            notes.Add($"newOnlyTiles (T5-6): the original has no {string.Join(", ", newOnly)} map; the tone was measured on {string.Join(", ", paired)} in both sets, and {string.Join(", ", newOnly)} got the same transform.");
         ToneStats statsO, statsN;
         try
         {
@@ -275,7 +322,7 @@ public sealed class ToneMatchJob : IJobHandler
             notes.Add("spatialSeams stitch: not built at strength 0 (nothing is edited).");
         if (mix > 0 && transformOptions.Strength > 0 && spatialSeams == "stitch")
         {
-            var stitched = tiles.Where(t => newMasks[t].Maps is not null).ToList();
+            var stitched = paired.Where(t => newMasks[t].Maps is not null).ToList();
             if (seamTable is null || stitched.Count == 0)
             {
                 notes.Add($"spatialSeams stitch: {noTable ?? "no seam table"}; each island's base was blurred on its own.");
@@ -290,9 +337,8 @@ public sealed class ToneMatchJob : IJobHandler
                     var t = stitched[j];
                     context.Report($"Stitching the {t} seams");
                     stitchIndex[t] = j;
-                    var k = tiles.IndexOf(t);
-                    var o = Load(inputs[k], t, "original");
-                    var n = Load(inputs[tiles.Count + k], t, "new set");
+                    var o = Load(inputs[OriginalInput(t)], t, "original");
+                    var n = Load(inputs[paired.Count + tiles.IndexOf(t)], t, "new set");
                     if (!o.Image.SameSize(n.Image))
                         throw new JobException($"{TypeName}: the spatial mode needs the original's and the new set's {t} tile at one size " +
                             $"({o.Image.Width}×{o.Image.Height} and {n.Image.Width}×{n.Image.Height}); resize one first, or use mode global.");
@@ -322,17 +368,24 @@ public sealed class ToneMatchJob : IJobHandler
                     JointAb = transformOptions.JointAb,
                     ChromaAb = transformOptions.ChromaAb,
                     MaxChromaRatio = 1, // nor may the chroma be raised
+                    FeatureChroma = transformOptions.FeatureChroma,
+                    FeatureDarkness = transformOptions.FeatureDarkness,
+                    FeatureKnee = transformOptions.FeatureKnee,
+                    FeatureSoftness = transformOptions.FeatureSoftness,
+                    FeatureSigma = transformOptions.FeatureSigma,
+                    Saturation = transformOptions.Saturation,
                 });
-                if (!capped.Matrix.SequenceEqual(transform.Matrix) || !capped.Offset.SequenceEqual(transform.Offset) || !Equals(capped.Chroma, transform.Chroma))
+                if (!capped.Matrix.SequenceEqual(transform.Matrix) || !capped.Offset.SequenceEqual(transform.Offset) || !Equals(capped.Chroma, transform.Chroma)
+                    || !Equals(capped.Features, transform.Features))
                     attempts.Add(new(0, capped, 1));
             }
         }
 
-        // What is edited: the new set's body tiles, or (direction face) the original's face. k is the
-        // tile's index in tiles (the original's input for the spatial mode), −1 for the face.
+        // What is edited: the new set's body tiles, or (direction face) the original's face. K is the
+        // original's input of the tile (for the spatial mode), −1 for the face and a new-only tile.
         List<(string Tile, int K, int Input)> edited = toFace
             ? [(FaceTile, -1, images - 1)]
-            : [.. tiles.Select((t, k) => (t, k, tiles.Count + k))];
+            : [.. tiles.Select((t, k) => (t, OriginalInput(t), paired.Count + k))];
         Produced? produced = null;
         var tried = new List<(Attempt Attempt, IReadOnlyList<ToneSeamResult> Seams)>();
         foreach (var attempt in attempts)
@@ -425,6 +478,27 @@ public sealed class ToneMatchJob : IJobHandler
                 },
             };
         }
+        if (final.Transform.Features is { } features)
+        {
+            // T5-6, only when a feature option is on, so a run without them keeps the T5-5 report.
+            report["features"] = new JsonObject
+            {
+                ["featureChroma"] = transformOptions.FeatureChroma,
+                ["featureDarkness"] = transformOptions.FeatureDarkness,
+                ["featureKnee"] = transformOptions.FeatureKnee,
+                ["featureSoftness"] = transformOptions.FeatureSoftness,
+                ["featureSigma"] = transformOptions.FeatureSigma,
+                ["saturation"] = transformOptions.Saturation,
+                ["chromaKnee"] = Round(features.ChromaKnee),
+                ["chromaSpread"] = Round(features.ChromaSpread),
+                ["darkKnee"] = Round(features.DarkKnee),
+                ["lightSpread"] = Round(features.LightSpread),
+                ["ordinaryChroma"] = Round(features.OrdinaryChroma),
+                ["ordinaryL"] = Round(features.OrdinaryL),
+            };
+        }
+        if (newOnly.Count > 0)
+            report["newOnlyTiles"] = new JsonArray(newOnly.Select(t => (JsonNode)t).ToArray());
         if (toFace && produced.Before is { } faceBefore)
         {
             // The face before and after: how far it moved (result above is the face after).
@@ -471,6 +545,8 @@ public sealed class ToneMatchJob : IJobHandler
             var log = new StringBuilder();
             var outcome = written is null ? "nothing written: every attempt failed the seam check" : $"written {written.Attempt.Describe()}";
             log.AppendLine(Invariant($"tone-match: asked {requested.Describe()}, {outcome}; strength {transformOptions.Strength}, abTransfer {abMode}, tiles {string.Join(",", tiles)}"));
+            if (transformOptions.KeepsFeatures)
+                log.AppendLine(Invariant($"feature keep (T5-6): featureChroma {transformOptions.FeatureChroma}, featureDarkness {transformOptions.FeatureDarkness}, featureKnee {transformOptions.FeatureKnee}, featureSoftness {transformOptions.FeatureSoftness}, featureSigma {transformOptions.FeatureSigma}, saturation {transformOptions.Saturation}"));
             if (toFace)
                 log.AppendLine("direction face: the original's face onto the new set's body tone (statistics from the body tiles of both sets); the body tiles are not edited");
             if (written is not null && toFace && written.Before is { } before)
@@ -512,7 +588,9 @@ public sealed class ToneMatchJob : IJobHandler
                 before?.Add(loaded.Image, tileMasks.Stats);
                 var depth = bitDepth ?? loaded.BitDepth;
                 float[][]? shift = null;
-                if (attempt.Mix > 0 && transformOptions.Strength > 0)
+                if (attempt.Mix > 0 && transformOptions.Strength > 0 && k < 0 && !toFace)
+                    notes.Add($"{tile}: the original has no map for it (newOnlyTiles), so it got the global transform only.");
+                if (attempt.Mix > 0 && transformOptions.Strength > 0 && k >= 0)
                 {
                     // Spatial (SPEC 6.2): base(O) − base(N) per island, the gutter, nails and any flat
                     // background taking no part. The original is read again here, one tile at a time.
@@ -533,6 +611,7 @@ public sealed class ToneMatchJob : IJobHandler
                 {
                     Dither = dither, BitDepth = depth, Seed = context.Seed, Stream = DitherStream(tile),
                     SpatialShift = shift, Mix = attempt.Mix, SpatialStrength = transformOptions.Strength,
+                    FeatureLevel = attempt.Transform.Features?.LocalLevel(loaded.Image, tileMasks.Regions, fadeEdges: tileMasks.Island is not null),
                 };
                 var output = ToneApply.Apply(loaded.Image, attempt.Transform, tileMasks.Keep, applyOptions);
                 if (tileMasks.Island is { } island && !ToneApply.IsUnchanged(attempt.Transform, applyOptions))
@@ -558,10 +637,15 @@ public sealed class ToneMatchJob : IJobHandler
                 {
                     record.Insert(1, "face", input.Source);
                 }
-                else
+                else if (k >= 0)
                 {
                     record.Insert(1, "original", inputs[k].Source);
                     record.Insert(2, "new", input.Source);
+                }
+                else
+                {
+                    record.Insert(1, "new", input.Source);
+                    record.Insert(2, "newOnly", true);
                 }
                 records.Add(record);
             }

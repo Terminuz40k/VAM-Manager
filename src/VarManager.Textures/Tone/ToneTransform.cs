@@ -43,6 +43,45 @@ public sealed class ToneTransformOptions
     /// <summary>0 keeps the new set as it is, 1 (default) applies the full transform.</summary>
     public double Strength { get; init; } = 1;
 
+    /// <summary>The feature keep's defaults (T5-6): off, knee at the skin's 90th percentile, knee width one spread.</summary>
+    public const double DefaultFeatureKnee = 95, DefaultFeatureSoftness = 1;
+
+    /// <summary>
+    /// T5-6 selective re-saturation, 0 (default: off, the T5-5 bytes) to 1: texels whose chroma in the set
+    /// the transform is fitted from lies clearly above its skin's (above the skin chroma at
+    /// <see cref="FeatureKnee"/>, or more than a spread above the ordinary skin around them) get this
+    /// share of the chroma the transform took from that excess back, rising smoothly from the knee.
+    /// Ordinary skin keeps the transform's result exactly. See <see cref="ToneFeatureKeep"/>.
+    /// </summary>
+    public double FeatureChroma { get; init; }
+
+    /// <summary>
+    /// T5-6 darkness keep, 0 (default: off) to 1: the same on L, for texels clearly darker than the
+    /// ordinary skin around them (more than an L spread below it): they get this share of the dark contrast
+    /// the spread scale on L took away back (only when that scale is below 1).
+    /// </summary>
+    public double FeatureDarkness { get; init; }
+
+    /// <summary>The global knee of the feature keep: a percentile (50 to 99) of the set's skin chroma ; default 95.</summary>
+    public double FeatureKnee { get; init; } = DefaultFeatureKnee;
+
+    /// <summary>The knee's width, in robust spreads of the set's skin chroma (or L): 0.1 to 5.</summary>
+    public double FeatureSoftness { get; init; } = DefaultFeatureSoftness;
+
+    /// <summary>The local skin level's σ in texels at 4096 (scaled with the tile), 8 to 512; default 100.</summary>
+    public double FeatureSigma { get; init; } = DefaultFeatureSigma;
+
+    public const double DefaultFeatureSigma = 100;
+
+    /// <summary>
+    /// T5-6 comparison variant: a whole-body saturation change after the match, <c>chroma × (1 + saturation)</c>
+    /// on every edited texel, −0.5 to 1; default 0 (off). Unlike the feature keep it changes ordinary skin too.
+    /// </summary>
+    public double Saturation { get; init; }
+
+    /// <summary>True when any T5-6 option is on.</summary>
+    public bool KeepsFeatures => FeatureChroma > 0 || FeatureDarkness > 0 || Saturation != 0;
+
     public void Validate()
     {
         if (!(MinScale is >= 0.1 and <= 1))
@@ -57,6 +96,18 @@ public sealed class ToneTransformOptions
             throw new ArgumentException($"the chroma ratio bounds are above 0 to 1 and 1 to 100, not {MinChromaRatio} and {MaxChromaRatio}.");
         if (!(MaxHueShift is >= 0 and <= 180))
             throw new ArgumentException($"the largest hue shift is 0 to 180 degrees, not {MaxHueShift}.");
+        if (!(FeatureChroma is >= 0 and <= 1))
+            throw new ArgumentException($"featureChroma is 0 to 1, not {FeatureChroma}.");
+        if (!(FeatureDarkness is >= 0 and <= 1))
+            throw new ArgumentException($"featureDarkness is 0 to 1, not {FeatureDarkness}.");
+        if (!(FeatureKnee is >= 50 and <= 99))
+            throw new ArgumentException($"featureKnee is a percentile from 50 to 99, not {FeatureKnee}.");
+        if (!(FeatureSoftness is >= 0.1 and <= 5))
+            throw new ArgumentException($"featureSoftness is 0.1 to 5 spreads, not {FeatureSoftness}.");
+        if (!(FeatureSigma is >= 8 and <= 512))
+            throw new ArgumentException($"featureSigma is 8 to 512 texels (at 4096), not {FeatureSigma}.");
+        if (!(Saturation is >= -0.5 and <= 1))
+            throw new ArgumentException($"saturation is -0.5 to 1, not {Saturation}.");
     }
 }
 
@@ -99,8 +150,9 @@ public sealed record ToneChromaFit(double Ratio, double RawRatio, bool RatioClam
 public sealed class ToneTransform
 {
     private ToneTransform(double[] matrix, double[] offset, bool[] clamped, double[] rawScales, bool jointFellBack = false, ToneChromaFit? chroma = null,
-        double chromaStrength = 1)
+        double chromaStrength = 1, ToneFeatureKeep? features = null)
     {
+        Features = features;
         JointFellBack = jointFellBack;
         Chroma = chroma;
         ChromaStrength = chroma is null ? 0 : chromaStrength;
@@ -140,10 +192,13 @@ public sealed class ToneTransform
     /// <summary>The strength of the chroma transfer on (a, b): <c>x + s·(T(x) − x)</c>; 0 without one.</summary>
     public double ChromaStrength { get; }
 
+    /// <summary>T5-6: the feature keep applied after the transform, or null (the default: off).</summary>
+    public ToneFeatureKeep? Features { get; }
+
     /// <summary>The identity: changes nothing.</summary>
     public static ToneTransform Identity { get; } = new([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0], [false, false, false], [1, 1, 1]);
 
-    public bool IsIdentity => Matrix.SequenceEqual(Identity.Matrix) && Offset.All(o => o == 0) && ChromaStrength == 0;
+    public bool IsIdentity => Matrix.SequenceEqual(Identity.Matrix) && Offset.All(o => o == 0) && ChromaStrength == 0 && Features is null;
 
     /// <summary>Fits the transform that moves the new set's statistics <paramref name="n"/> onto the original's <paramref name="o"/>.</summary>
     public static ToneTransform Fit(ToneStats o, ToneStats n, ToneTransformOptions? options = null)
@@ -156,7 +211,7 @@ public sealed class ToneTransform
 
         (m[0], raw[0], clamped[0]) = Scale(o.Spread[0], n.Spread[0], options);
         if (options.ChromaAb)
-            return FitChroma(o, n, options, m, clamped, raw);
+            return FitChroma(o, n, options, m, clamped, raw).WithFeatures(ToneFeatureKeep.For(n, options), options.Strength);
         var joint = options.JointAb ? JointAb(o, n, options) : null;
         var fellBack = options.JointAb && joint is null;
         if (joint is not null)
@@ -187,8 +242,25 @@ public sealed class ToneTransform
             offset[r] = o.Mean[r] - sum;
         }
         var full = new ToneTransform(m, offset, clamped, raw, fellBack);
-        return full.WithStrength(options.Strength);
+        return full.WithStrength(options.Strength).WithFeatures(ToneFeatureKeep.For(n, options), options.Strength);
     }
+
+    /// <summary>
+    /// This transform with the T5-6 feature keep after it (null: none). The saturation change is scaled by
+    /// the strength; at strength 0 nothing is kept, so strength 0 stays the identity.
+    /// </summary>
+    public ToneTransform WithFeatures(ToneFeatureKeep? features, double strength = 1)
+    {
+        if (features is null && Features is null)
+            return this;
+        if (features is not null && (strength == 0 || IsIdentityTransform()))
+            features = null;
+        if (features is not null && strength != 1)
+            features = features with { Saturation = strength * features.Saturation };
+        return new ToneTransform(Matrix, Offset, Clamped, RawScales, JointFellBack, Chroma, ChromaStrength, features);
+    }
+
+    private bool IsIdentityTransform() => Matrix.SequenceEqual(Identity.Matrix) && Offset.All(o => o == 0) && ChromaStrength == 0;
 
     /// <summary>
     /// The blend <c>x + s·(T(x) − x)</c> as one affine transform. Strength 0 is exactly the identity.
@@ -200,14 +272,24 @@ public sealed class ToneTransform
         if (strength == 1)
             return this;
         if (strength == 0)
-            return new ToneTransform((double[])Identity.Matrix.Clone(), [0, 0, 0], Clamped, RawScales, JointFellBack, Chroma, 0);
+            return new ToneTransform((double[])Identity.Matrix.Clone(), [0, 0, 0], Clamped, RawScales, JointFellBack, Chroma, 0); // no features at strength 0
         var m = new double[9];
         for (var i = 0; i < 9; i++)
             m[i] = (i % 4 == 0 ? 1 - strength : 0) + strength * Matrix[i];
-        return new ToneTransform(m, Offset.Select(v => strength * v).ToArray(), Clamped, RawScales, JointFellBack, Chroma, strength * ChromaStrength);
+        return new ToneTransform(m, Offset.Select(v => strength * v).ToArray(), Clamped, RawScales, JointFellBack, Chroma, strength * ChromaStrength,
+            Features is null ? null : Features with { Saturation = strength * Features.Saturation });
     }
 
-    public Lab Apply(Lab x)
+    public Lab Apply(Lab x) => Apply(x, double.NaN, double.NaN);
+
+    /// <summary>The transform of one texel, with the local ordinary skin level and the edge fade there for the feature keep (T5-6; NaN: no local level).</summary>
+    public Lab Apply(Lab x, double localL, double localC, double fade = 1)
+    {
+        var y = ApplyBase(x);
+        return Features is { } features ? features.Apply(x, y, Matrix[0], localL, localC, fade) : y;
+    }
+
+    private Lab ApplyBase(Lab x)
     {
         var m = Matrix;
         if (Chroma is { } fit)
