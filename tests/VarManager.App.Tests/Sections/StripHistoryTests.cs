@@ -43,6 +43,16 @@ public sealed class StripHistoryTests
     }
 
     [Fact]
+    public void A_preload_change_shows_as_a_change_not_a_strip()
+    {
+        var history = new StripHistoryViewModel(new StripRecord { FullName = "Kestrel.Hana.1", PreloadMorphs = "false", ArchiveCopy = @"D:\Archive\Kestrel\Kestrel.Hana.1.var" }, null, null);
+
+        Assert.StartsWith("Changed ", history.StrippedText);
+        Assert.EndsWith(" · preload morphs turned off in meta.json", history.StrippedText);
+        Assert.DoesNotContain("dependencies", history.StrippedText);
+    }
+
+    [Fact]
     public async Task A_new_version_offers_the_same_strip_and_one_click_stages_it()
     {
         var offer = new RedoOffer(Rec(2), Stripped, ["Missing.Skin.1"]);
@@ -72,5 +82,30 @@ public sealed class StripHistoryTests
         Assert.Equal("Stripped", row.ArchiveText);
         Assert.False(row.ArchiveDiffers);
         Assert.Contains(LibrarySectionViewModel.ArchiveFilters, f => f.State == ArchiveState.Stripped);
+    }
+
+    [Fact]
+    public void A_preload_change_only_is_labelled_changed_but_filters_and_sorts_with_stripped()
+    {
+        var changed = new PackageRowViewModel(Rec(1), "", 0, null, null, new ArchiveStatus(ArchiveState.Stripped, ChangedOnly: true));
+        var stripped = new PackageRowViewModel(Rec(1), "", 0, null, null, new ArchiveStatus(ArchiveState.Stripped));
+
+        Assert.Equal("Changed", changed.ArchiveText);
+        Assert.Equal(ArchiveState.Stripped, changed.ArchiveState);
+        Assert.Equal(stripped.ArchiveRank, changed.ArchiveRank);
+        Assert.Equal("Stripped or changed", LibrarySectionViewModel.ArchiveFilters.Single(f => f.State == ArchiveState.Stripped).Name);
+
+        var index = new PackageIndex([Rec(1)]);
+        var detail = new PackageDetailViewModel(changed, new DependencyGraph(index), _ => { }, new VarManager.App.Mvvm.RelayCommand(() => { }), new VarManager.App.Mvvm.RelayCommand(() => { }));
+        Assert.Equal("Archive: changed by Var Manager (preload morphs); the archive keeps the original", detail.ArchiveText);
+        var strippedDetail = new PackageDetailViewModel(stripped, new DependencyGraph(index), _ => { }, new VarManager.App.Mvvm.RelayCommand(() => { }), new VarManager.App.Mvvm.RelayCommand(() => { }));
+        Assert.Equal("Archive: stripped by Var Manager; the archive keeps the original", strippedDetail.ArchiveText);
+    }
+
+    [Fact]
+    public void The_pane_header_says_changed_for_a_preload_change_only()
+    {
+        Assert.Equal("Changed", new StripHistoryViewModel(new StripRecord { FullName = "Kestrel.Hana.1", PreloadMorphs = "false" }, null, null).HeaderText);
+        Assert.Equal("Stripped", new StripHistoryViewModel(Stripped, null, null).HeaderText);
     }
 }
