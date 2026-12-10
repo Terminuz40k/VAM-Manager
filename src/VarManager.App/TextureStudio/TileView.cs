@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace VarManager.App.TextureStudio;
 
@@ -30,6 +31,18 @@ public sealed class TileView : FrameworkElement
     public static readonly DependencyProperty ZoomProperty = DependencyProperty.Register(
         nameof(Zoom), typeof(double), typeof(TileView), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnZoomChanged));
 
+    /// <summary>The painted layers (T9-2b), drawn over the tile in their colours.</summary>
+    public static readonly DependencyProperty LayersProperty = DependencyProperty.Register(
+        nameof(Layers), typeof(IEnumerable), typeof(TileView), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnLayersChanged));
+
+    /// <summary>True when a press paints (a brush or the eraser), not ticks spots.</summary>
+    public static readonly DependencyProperty IsBrushProperty = DependencyProperty.Register(
+        nameof(IsBrush), typeof(bool), typeof(TileView), new FrameworkPropertyMetadata(false, OnBrushChanged));
+
+    /// <summary>The brush's diameter in texels; the cursor ring shows it.</summary>
+    public static readonly DependencyProperty BrushSizeProperty = DependencyProperty.Register(
+        nameof(BrushSize), typeof(double), typeof(TileView), new FrameworkPropertyMetadata(24.0, OnBrushChanged));
+
     private static readonly string[] Kinds = [CandidateKinds.Diffuse, CandidateKinds.Normal, CandidateKinds.Both, CandidateKinds.Hair];
 
     private static readonly Dictionary<string, Pen> Pens = Kinds.ToDictionary(k => k, k => Frozen(new Pen(CandidateColors.BrushFor(k), 1.5)));
@@ -49,12 +62,54 @@ public sealed class TileView : FrameworkElement
     private Point _last;
     private bool _dragged;
 
+    private static readonly Pen RingOuter = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xC0, 0, 0, 0)), 3));
+    private static readonly Pen RingInner = Frozen(new Pen(Brushes.White, 1.2));
+
+    /// <summary>The cursor ring, a child visual over the tile, so moving it never redraws the tile.</summary>
+    private readonly DrawingVisual _ring = new();
+    private readonly Dictionary<CleanupMaskLayer, LayerBitmap> _bitmaps = [];
+    private bool _painting;
+    private Point? _rightDown;
+    private Point _rightLast;
+    private Point? _hover;
+
+    /// <summary>A layer's bitmap at its preview size, and what it was last drawn from.</summary>
+    private sealed class LayerBitmap
+    {
+        public PaintedMask? Mask;
+        public int Revision = -1;
+        public WriteableBitmap? Bitmap;
+    }
+
     public TileView()
     {
         ClipToBounds = true;
         Focusable = true;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         Cursor = Cursors.Hand;
+        AddVisualChild(_ring);
+    }
+
+    protected override int VisualChildrenCount => 1;
+
+    protected override Visual GetVisualChild(int index) => index == 0 ? _ring : throw new ArgumentOutOfRangeException(nameof(index));
+
+    public IEnumerable? Layers
+    {
+        get => (IEnumerable?)GetValue(LayersProperty);
+        set => SetValue(LayersProperty, value);
+    }
+
+    public bool IsBrush
+    {
+        get => (bool)GetValue(IsBrushProperty);
+        set => SetValue(IsBrushProperty, value);
+    }
+
+    public double BrushSize
+    {
+        get => (double)GetValue(BrushSizeProperty);
+        set => SetValue(BrushSizeProperty, value);
     }
 
     public ImageSource? Source
@@ -121,6 +176,12 @@ public sealed class TileView : FrameworkElement
         var size = Texels * scale;
         if (Source is { } image)
             dc.DrawImage(image, new Rect(o.X, o.Y, size, size));
+        foreach (var layer in Layers?.OfType<CleanupMaskLayer>() ?? [])
+        {
+            if (layer.IsVisible && Bitmap(layer) is { } bitmap)
+                dc.DrawImage(bitmap, new Rect(o.X, o.Y, size, size));
+        }
+        DrawRing();
         if (Candidates is null)
             return;
 
@@ -166,10 +227,88 @@ public sealed class TileView : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// The layer's bitmap, brought up to date: the dirty part of the mask's preview after a stroke, all of
+    /// it after a new mask, region, op or visibility. Each pixel is the layer's colour at the coverage the
+    /// job will get (the painting applied to its region).
+    /// </summary>
+    private WriteableBitmap? Bitmap(CleanupMaskLayer layer)
+    {
+        if (layer.Mask is not { } mask)
+        {
+            _bitmaps.Remove(layer);
+            return null;
+        }
+        if (!_bitmaps.TryGetValue(layer, out var entry))
+            _bitmaps[layer] = entry = new LayerBitmap();
+        var p = mask.PreviewSize;
+        MaskRect dirty;
+        if (entry.Bitmap is null || !ReferenceEquals(entry.Mask, mask) || entry.Revision != layer.Revision || entry.Bitmap.PixelWidth != p)
+        {
+            entry.Bitmap = new WriteableBitmap(p, p, 96, 96, PixelFormats.Pbgra32, null);
+            entry.Mask = mask;
+            entry.Revision = layer.Revision;
+            mask.TakeDirty();
+            dirty = new MaskRect(0, 0, p, p);
+        }
+        else
+        {
+            dirty = mask.TakeDirty();
+        }
+        if (!dirty.IsEmpty)
+        {
+            var c = layer.Color;
+            var pixels = new int[dirty.Width * dirty.Height];
+            for (var y = dirty.Y0; y < dirty.Y1; y++)
+            {
+                for (var x = dirty.X0; x < dirty.X1; x++)
+                {
+                    var a = layer.CoverageAt(y * p + x) * 140 / 255;
+                    pixels[(y - dirty.Y0) * dirty.Width + x - dirty.X0] = (a << 24) | (c.R * a / 255 << 16) | (c.G * a / 255 << 8) | (c.B * a / 255);
+                }
+            }
+            entry.Bitmap.WritePixels(new Int32Rect(dirty.X0, dirty.Y0, dirty.Width, dirty.Height), pixels, dirty.Width * 4, 0);
+        }
+        return entry.Bitmap;
+    }
+
+    /// <summary>The brush's size as a ring round the pointer, while a brush is picked and the pointer is on the tile.</summary>
+    private void DrawRing()
+    {
+        using var dc = _ring.RenderOpen();
+        if (!IsBrush || _hover is not { } at || ActualWidth <= 0)
+            return;
+        var r = Math.Max(2, BrushSize / 2 * Scale);
+        dc.DrawEllipse(null, RingOuter, at, r, r);
+        dc.DrawEllipse(null, RingInner, at, r, r);
+    }
+
+    /// <summary>Shows the ring at a point in the view (the UI check draws it without a mouse).</summary>
+    public void ShowRingAt(Point at)
+    {
+        _hover = at;
+        DrawRing();
+    }
+
+    private CleanupTabViewModel? Tab => DataContext as CleanupTabViewModel;
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         Focus();
+        if (IsBrush)
+        {
+            // A brush paints; right-drag moves the tile.
+            var texel = ToTexels(e.GetPosition(this));
+            if (Tab?.BeginStroke(texel.X, texel.Y) == true)
+            {
+                _painting = true;
+                CaptureMouse();
+                InvalidateVisual();
+            }
+            e.Handled = true;
+            return;
+        }
         _down = e.GetPosition(this);
         _last = _down.Value;
         _dragged = false;
@@ -180,9 +319,27 @@ public sealed class TileView : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        var at = e.GetPosition(this);
+        _hover = at;
+        if (_painting)
+        {
+            var texel = ToTexels(at);
+            Tab?.StrokeTo(texel.X, texel.Y);
+            InvalidateVisual();
+            return;
+        }
+        if (_rightDown is not null && e.RightButton == MouseButtonState.Pressed)
+        {
+            _pan += at - _rightLast;
+            _rightLast = at;
+            ClampPan();
+            InvalidateVisual();
+            return;
+        }
+        if (IsBrush)
+            DrawRing();
         if (_down is not { } down || e.LeftButton != MouseButtonState.Pressed)
             return;
-        var at = e.GetPosition(this);
         if (!_dragged && (at - down).Length < 4)
             return;
         _dragged = true;
@@ -193,11 +350,62 @@ public sealed class TileView : FrameworkElement
         InvalidateVisual();
     }
 
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonDown(e);
+        if (!IsBrush || _painting)
+            return;
+        _rightDown = _rightLast = e.GetPosition(this);
+        CaptureMouse();
+        Cursor = Cursors.SizeAll;
+        e.Handled = true;
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonUp(e);
+        if (_rightDown is null)
+            return;
+        _rightDown = null;
+        ReleaseMouseCapture();
+        Cursor = IsBrush ? Cursors.Cross : Cursors.Hand;
+        e.Handled = true;
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hover = null;
+        DrawRing();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (_painting)
+        {
+            // The stroke ends however the capture went (a window switch, a dialog).
+            _painting = false;
+            Tab?.EndStroke();
+            InvalidateVisual();
+        }
+        _rightDown = null;
+    }
+
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        if (_painting)
+        {
+            _painting = false;
+            Tab?.EndStroke();
+            ReleaseMouseCapture();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         ReleaseMouseCapture();
-        Cursor = Cursors.Hand;
+        Cursor = IsBrush ? Cursors.Cross : Cursors.Hand;
         if (_down is not null && !_dragged && DataContext is CleanupTabViewModel tab)
         {
             // A click, not a drag: the tab ticks or unticks the spot under it.
@@ -289,6 +497,23 @@ public sealed class TileView : FrameworkElement
     }
 
     private void OnItemChanged(object? sender, PropertyChangedEventArgs e) => InvalidateVisual();
+
+    private static void OnLayersChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var view = (TileView)d;
+        foreach (var layer in (e.OldValue as IEnumerable)?.OfType<CleanupMaskLayer>() ?? [])
+            layer.PropertyChanged -= view.OnItemChanged;
+        foreach (var layer in (e.NewValue as IEnumerable)?.OfType<CleanupMaskLayer>() ?? [])
+            layer.PropertyChanged += view.OnItemChanged;
+        view._bitmaps.Clear();
+    }
+
+    private static void OnBrushChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var view = (TileView)d;
+        view.Cursor = view.IsBrush ? Cursors.Cross : Cursors.Hand;
+        view.DrawRing();
+    }
 
     private static T Frozen<T>(T freezable) where T : Freezable
     {

@@ -25,7 +25,36 @@ public sealed class CleanupChoice
     /// </summary>
     public List<CleanupSpot> Spots { get; set; } = [];
 
+    /// <summary>
+    /// The masks painted on the tile (T9-2b): fix, hair, protect and donor region, one entry per layer.
+    /// Empty in a file from before this field.
+    /// </summary>
+    public List<CleanupMask> Masks { get; set; } = [];
+
     public DateTimeOffset Changed { get; set; }
+}
+
+/// <summary>
+/// One painted layer of a look's tile (T9-2b). The painting is a PNG in the masks folder
+/// (<see cref="CleanupChoicesStore.MasksFolderName"/>) named by a hash of its content, so a file is
+/// never rewritten: a job that ran keeps reading exactly the mask it ran with.
+/// </summary>
+public sealed class CleanupMask
+{
+    /// <summary>The clean job's role: <c>fix</c>, <c>hair</c>, <c>protect</c> or <c>region</c> (the donor region).</summary>
+    public string Role { get; set; } = "";
+
+    /// <summary>The painting's file name in the masks folder, or empty when nothing is painted (a generated region alone).</summary>
+    public string File { get; set; } = "";
+
+    /// <summary>The tile's size the painting was made at; a painting is resampled to another size.</summary>
+    public int Resolution { get; set; }
+
+    /// <summary>The generated region mask painted over (<c>areola</c>, <c>pubic_search</c>), or null.</summary>
+    public string? Region { get; set; }
+
+    /// <summary>How the painting changes the region: <c>add</c>, <c>subtract</c> or <c>replace</c>; null without a region.</summary>
+    public string? Op { get; set; }
 }
 
 /// <summary>A spot the user switched off: its id when it was unticked, and where it is on the tile.</summary>
@@ -66,6 +95,9 @@ public sealed class CleanupChoicesStore
 {
     public const string FileName = "cleanupchoices.json";
 
+    /// <summary>The painted masks' folder in VarManagerData (T9-2b): PNGs named by content hash, never overwritten.</summary>
+    public const string MasksFolderName = "CleanupMasks";
+
     private CleanupChoicesFile _file = new();
     private bool _loaded;
 
@@ -87,6 +119,10 @@ public sealed class CleanupChoicesStore
             choice.Disabled ??= [];
             choice.Spots ??= [];
             choice.Spots.RemoveAll(spot => spot is null);
+            choice.Masks ??= [];
+            choice.Masks.RemoveAll(mask => mask is null || string.IsNullOrEmpty(mask.Role));
+            foreach (var mask in choice.Masks)
+                mask.File ??= "";
         }
         LoadResult = result;
         _loaded = true;
@@ -136,6 +172,46 @@ public sealed class CleanupChoicesStore
         choice.Changed = DateTimeOffset.Now;
         DataFile.Save(FilePath, _file);
     }
+
+    /// <summary>The painted masks of a look and tile (T9-2b), one per role; empty when there are none.</summary>
+    public IReadOnlyList<CleanupMask> Masks(string look, string tile)
+    {
+        EnsureLoaded();
+        return Find(look, tile)?.Masks.Select(Copy).ToList() ?? [];
+    }
+
+    /// <summary>
+    /// Stores the painted masks of a look and tile and saves; the spots switched off stay as they are.
+    /// Nothing is written when the masks are the same as stored. Throws <see cref="IOException"/> or
+    /// <see cref="UnauthorizedAccessException"/> when the file can't be written; the masks stay in memory.
+    /// </summary>
+    public void SetMasks(string look, string tile, IEnumerable<CleanupMask> masks)
+    {
+        EnsureLoaded();
+        var list = masks.Select(Copy).OrderBy(m => m.Role, StringComparer.OrdinalIgnoreCase).ToList();
+        var choice = Find(look, tile);
+        if (choice is null)
+        {
+            if (list.Count == 0)
+                return;
+            choice = new CleanupChoice { Look = look, Tile = tile };
+            _file.Choices.Add(choice);
+        }
+        else if (choice.Masks.Count == list.Count && choice.Masks.Zip(list).All(p => Same(p.First, p.Second)))
+        {
+            return;
+        }
+        choice.Masks = list;
+        choice.Changed = DateTimeOffset.Now;
+        DataFile.Save(FilePath, _file);
+    }
+
+    private static bool Same(CleanupMask a, CleanupMask b) =>
+        string.Equals(a.Role, b.Role, StringComparison.OrdinalIgnoreCase) && string.Equals(a.File, b.File, StringComparison.OrdinalIgnoreCase)
+        && a.Resolution == b.Resolution && string.Equals(a.Region, b.Region, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(a.Op, b.Op, StringComparison.OrdinalIgnoreCase);
+
+    private static CleanupMask Copy(CleanupMask m) => new() { Role = m.Role, File = m.File ?? "", Resolution = m.Resolution, Region = m.Region, Op = m.Op };
 
     private static CleanupSpot Copy(CleanupSpot s) => new() { Id = s.Id, X = s.X, Y = s.Y, Radius = s.Radius, Resolution = s.Resolution };
 

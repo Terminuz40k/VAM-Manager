@@ -88,6 +88,78 @@ public class CleanupChoicesTests
     }
 
     [Fact]
+    public void Painted_masks_are_saved_per_look_and_tile_beside_the_spots_and_read_back()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.Combine(CleanupChoicesStore.FileName);
+        var store = new CleanupChoicesStore(path);
+        store.SetSpots("look", "face", [new CleanupSpot { Id = "face-d0001", X = 10, Y = 20, Radius = 3, Resolution = 1024 }]);
+        store.SetMasks("look", "face",
+        [
+            new CleanupMask { Role = "protect", File = "protect_00112233aabbccdd.png", Resolution = 1024 },
+            new CleanupMask { Role = "fix", File = "", Resolution = 1024, Region = "areola", Op = "subtract" },
+        ]);
+        // A later untick keeps the masks, and the masks keep the spots.
+        store.SetSpots("look", "face", [new CleanupSpot { Id = "face-d0002", X = 30, Y = 40, Radius = 3, Resolution = 1024 }]);
+
+        var again = new CleanupChoicesStore(path);
+        var masks = again.Masks("LOOK", "Face");
+        Assert.Equal(["fix", "protect"], masks.Select(m => m.Role));
+        Assert.Equal(("", "areola", "subtract"), (masks[0].File, masks[0].Region, masks[0].Op));
+        Assert.Equal(("protect_00112233aabbccdd.png", 1024, (string?)null), (masks[1].File, masks[1].Resolution, masks[1].Region));
+        Assert.Equal(["face-d0002"], again.Disabled("look", "face"));
+        Assert.Empty(again.Masks("look", "torso"));
+    }
+
+    [Fact]
+    public void Storing_the_same_masks_again_writes_nothing()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.Combine(CleanupChoicesStore.FileName);
+        var store = new CleanupChoicesStore(path);
+        store.SetMasks("look", "face", [new CleanupMask { Role = "fix", File = "fix_aa.png", Resolution = 256 }]);
+        var written = File.GetLastWriteTimeUtc(path);
+        File.SetLastWriteTimeUtc(path, written.AddMinutes(-5));
+
+        store.SetMasks("look", "face", [new CleanupMask { Role = "fix", File = "fix_aa.png", Resolution = 256 }]);
+
+        Assert.Equal(written.AddMinutes(-5), File.GetLastWriteTimeUtc(path));
+    }
+
+    /// <summary>A file as T9-2a (0.9.9 era) wrote it, without the masks field: it loads, and keeps its spots when masks are added.</summary>
+    [Fact]
+    public void A_file_from_before_the_masks_loads_and_keeps_its_choices()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.Combine(CleanupChoicesStore.FileName);
+        File.WriteAllText(path, """
+            {
+              "schemaVersion": 1,
+              "choices": [
+                {
+                  "look": "look:Kestrel.Hana",
+                  "tile": "face",
+                  "disabled": [ "face-d0001" ],
+                  "spots": [ { "id": "face-d0001", "x": 40, "y": 50, "radius": 4, "resolution": 256 } ],
+                  "changed": "2026-12-10T10:00:00+01:00"
+                }
+              ]
+            }
+            """);
+
+        var store = new CleanupChoicesStore(path);
+        Assert.Equal(DataFileLoadStatus.Loaded, store.Load().Status);
+        Assert.Empty(store.Masks("look:Kestrel.Hana", "face"));
+        Assert.Equal(["face-d0001"], store.Disabled("look:Kestrel.Hana", "face"));
+
+        store.SetMasks("look:Kestrel.Hana", "face", [new CleanupMask { Role = "protect", File = "protect_aa.png", Resolution = 256 }]);
+        var again = new CleanupChoicesStore(path);
+        Assert.Equal((40.0, 50.0), (again.Spots("look:Kestrel.Hana", "face")[0].X, again.Spots("look:Kestrel.Hana", "face")[0].Y));
+        Assert.Equal("protect_aa.png", Assert.Single(again.Masks("look:Kestrel.Hana", "face")).File);
+        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void A_missing_file_is_no_choices()
     {
         using var temp = new TempDirectory();
