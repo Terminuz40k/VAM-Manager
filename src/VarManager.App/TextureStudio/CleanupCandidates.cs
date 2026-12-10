@@ -172,6 +172,14 @@ public sealed class CleanupCandidate : ObservableObject
         IsEnabled = false;
     }
 
+    /// <summary>Marks the spot removed without telling the tab (stored choices being loaded).</summary>
+    internal void LoadRemoved()
+    {
+        Load(false);
+        IsShown = false;
+        IsRemoved = true;
+    }
+
     private void Restore()
     {
         IsRemoved = false;

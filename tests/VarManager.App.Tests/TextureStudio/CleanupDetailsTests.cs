@@ -102,9 +102,9 @@ public class CleanupDetailsTests : IDisposable
     }
 
     [Fact]
-    public async Task Removing_a_spot_in_the_details_leaves_it_as_it_is_and_ticking_it_again_brings_it_back()
+    public async Task Removing_a_spot_in_the_details_leaves_it_as_it_is_stays_removed_after_a_restart_and_ticking_it_again_brings_it_back()
     {
-        var (_, _, tab) = Arrange();
+        var (fixture, fake, tab) = Arrange();
         await FindSpots(tab);
         var spot = tab.Candidates[0];
 
@@ -115,6 +115,20 @@ public class CleanupDetailsTests : IDisposable
         Assert.True(spot.IsRemoved);
         Assert.DoesNotContain(tab.Details.Groups, g => g.Key == CandidateKinds.Diffuse);
         Assert.Equal("face-d0001", Disable(tab));
+        // Stored as removed: after a new start it is still off and still out of the details.
+        Assert.True(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Spots(fixture.Studio.Look!.Key, "face").Single().Removed);
+        var again = await Restart(fixture, fake);
+        var back = again.Candidates.Single(c => c.Id == "face-d0001");
+        Assert.True(back.IsRemoved);
+        Assert.False(back.IsEnabled);
+        Assert.False(back.IsShown);
+        Assert.DoesNotContain(again.Details.Groups, g => g.Key == CandidateKinds.Diffuse);
+        Assert.Equal("face-d0001", Disable(again));
+        // Removing a spot already unticked stores it as removed too.
+        var other = again.Candidates.Single(c => c.Id == "face-n0001");
+        other.IsEnabled = false;
+        again.Details.RemoveCommand.Execute(other);
+        Assert.Equal(2, new CleanupChoicesStore(fixture.Paths.ChoicesFile).Spots(fixture.Studio.Look!.Key, "face").Count(s => s.Removed == true));
         // Still in the tab's list, unticked: ticking it there makes it a change again.
         Assert.Contains(spot, tab.Candidates);
         spot.IsEnabled = true;
@@ -137,6 +151,15 @@ public class CleanupDetailsTests : IDisposable
         Assert.Equal(spot.X + 0.5, tab.Focus!.X);
         Assert.Equal(spot.Y + 0.5, tab.Focus.Y);
         Assert.True(tab.Zoom > 1);
+
+        // The same entry again (after panning away): a new focus, so the tile centres on it again.
+        var first = tab.Focus;
+        var raised = 0;
+        tab.PropertyChanged += (_, e) => raised += e.PropertyName == nameof(CleanupTabViewModel.Focus) ? 1 : 0;
+        tab.Details.FocusCommand.Execute(spot);
+        Assert.NotSame(first, tab.Focus);
+        Assert.Equal(1, raised);
+        Assert.Equal(first.X, tab.Focus!.X);
 
         // A hair region: its box's middle.
         var hair = tab.Candidates.Single(c => c.Kind == CandidateKinds.Hair);
@@ -282,6 +305,72 @@ public class CleanupDetailsTests : IDisposable
         Assert.False(tab.UndoResetCommand.CanExecute(null));
         Assert.False(tab.HasResetNotice);
         Assert.Equal(2, fake.Jobs.Count);
+    }
+
+    /// <summary>Holds the studio's background work until <see cref="Open"/> (a refresh in flight).</summary>
+    private sealed class GatedWork : StudioWork
+    {
+        private TaskCompletionSource _gate = Completed();
+
+        private static TaskCompletionSource Completed()
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            done.SetResult();
+            return done;
+        }
+
+        public void Close() => _gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Open() => _gate.TrySetResult();
+
+        public override async Task<T> Run<T>(Func<T> work)
+        {
+            await _gate.Task;
+            return work();
+        }
+    }
+
+    [Fact]
+    public async Task Reset_before_the_stored_masks_have_loaded_clears_them_and_undo_reset_reads_them_again()
+    {
+        var (fixture, fake, tab) = Arrange();
+        tab.SelectTool(CleanupTabViewModel.Tools.Fix);
+        tab.BrushSize = 10;
+        tab.Paint((60, 60), (90, 60));
+        await tab.Pending.WaitAsync(Limit);
+        var fixValues = (byte[])tab.Layer(MaskRoles.Fix).Mask!.Values.Clone();
+        var look = fixture.Studio.Look!.Key;
+        Assert.Single(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(look, "face"));
+
+        // A new start whose first refresh (the one that reads the stored paintings) hasn't finished.
+        var work = new GatedWork();
+        var studio = new TextureStudioSectionViewModel(() => fixture.Sets, fixture.User, (_, _) => Task.FromResult<ImageSource?>(null), fixture.Paths,
+            work: work, registry: new JobRegistry().Register(fake));
+        studio.SetDazScan(fixture.Daz);
+        await studio.ReloadAsync().WaitAsync(Limit);
+        work.Close();
+        studio.Looks.Selected = studio.Looks.Items.Single(i => i.Label == "Hana");
+        studio.SelectedTab = studio.Cleanup;
+        studio.Cleanup.SelectTile("face");
+        var again = studio.Cleanup;
+        Assert.Null(again.Layer(MaskRoles.Fix).Mask);
+
+        Assert.True(again.ResetCommand.CanExecute(null));
+        again.ResetCommand.Execute(null);
+        Assert.Empty(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(look, "face"));
+        work.Open();
+        await again.Pending.WaitAsync(Limit);
+        await again.Pending.WaitAsync(Limit);
+        // The refresh in flight doesn't bring the painting back, on the tile or in the store.
+        Assert.False(again.Layer(MaskRoles.Fix).HasPaint);
+        Assert.Empty(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(look, "face"));
+
+        // Undo reset: stored again and read back.
+        again.UndoResetCommand.Execute(null);
+        Assert.Single(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(look, "face"));
+        await again.Pending.WaitAsync(Limit);
+        Assert.Equal(fixValues, again.Layer(MaskRoles.Fix).Mask!.Values);
+        Assert.Single(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(look, "face"));
     }
 
     [Fact]

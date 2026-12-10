@@ -97,6 +97,13 @@ public sealed class CleanupSpot
 
     /// <summary>The tile's size the position is in; positions are scaled to another size when matched.</summary>
     public int Resolution { get; set; }
+
+    /// <summary>
+    /// T7-7: removed in the Cleanup details pane (switched off and left out of its list), not only
+    /// unticked. Null: unticked. Absent in a file from before T7-7.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Removed { get; set; }
 }
 
 /// <summary>The choices file: one entry per look and tile.</summary>
@@ -277,7 +284,7 @@ public sealed class CleanupChoicesStore
         DataFile.Save(FilePath, _file);
     }
 
-    private static CleanupSpot Copy(CleanupSpot s) => new() { Id = s.Id, X = s.X, Y = s.Y, Radius = s.Radius, Resolution = s.Resolution };
+    private static CleanupSpot Copy(CleanupSpot s) => new() { Id = s.Id, X = s.X, Y = s.Y, Radius = s.Radius, Resolution = s.Resolution, Removed = s.Removed };
 
     /// <summary>
     /// Stores the ids switched off for a look and tile and saves. Throws <see cref="IOException"/> or

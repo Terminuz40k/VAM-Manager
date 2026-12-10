@@ -10,8 +10,9 @@ namespace VarManager.Textures.Tests;
 
 /// <summary>
 /// T7-7 on real skins: the clean job's spot detection at the Cleanup tab's calm default against every
-/// spot detection finds. The user's 4096 torso diffuse (VM_PUBIC_CLEAN_SAMPLE or the first PNG in
-/// <c>samples/pubic-clean/</c>, never in git) gave 460 spots in 0.9.11, nearly all skin grain; the
+/// spot detection finds. The user's 4096 torso diffuse (VM_PUBIC_CLEAN_SAMPLE, a file; or
+/// VM_PUBIC_CLEAN_FOLDER, a folder whose first PNG without <c>_clean_</c> in its name is the original;
+/// or the first PNG in <c>samples/pubic-clean/</c>; never in git) gave 460 spots in 0.9.11, nearly all skin grain; the
 /// default must give a short list. With VM_REVIEW set, sheets of the spots at the default and of those
 /// a higher sensitivity adds go to out/review/T7-7/ (or VM_REVIEW_OUT/T7-7), for the user's sample and
 /// the sample skins in samples/. Labels are neutral; no file names.
@@ -26,8 +27,19 @@ public class SpotSensitivityRealFileTests(ITestOutputHelper output) : IClassFixt
     {
         if (Environment.GetEnvironmentVariable("VM_PUBIC_CLEAN_SAMPLE") is { Length: > 0 } configured)
             return File.Exists(configured) ? configured : null;
+        if (Environment.GetEnvironmentVariable("VM_PUBIC_CLEAN_FOLDER") is { Length: > 0 } folder)
+        {
+            return Directory.Exists(folder)
+                ? Directory.EnumerateFiles(folder, "*.png").Where(p => !Path.GetFileName(p).Contains("_clean_", StringComparison.OrdinalIgnoreCase))
+                    .Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+                : null;
+        }
         return Samples.Find("pubic-clean", "*.png");
     }
+
+    private const string FigureFile = "Genesis 2/Female/Genesis2Female.dsf";
+
+    private const string UvSetFile = "Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf";
 
     private static string? FindPath(string suffix)
     {
@@ -45,8 +57,10 @@ public class SpotSensitivityRealFileTests(ITestOutputHelper output) : IClassFixt
         {
             if (Samples.Root is null)
                 Skip = "samples/ not found (set VM_SAMPLES to point at it).";
+            else if (FindPath(FigureFile) is null || FindPath(UvSetFile) is null)
+                Skip = "the G2F figure or Base Female UV set .dsf is not under samples/.";
             else if (UserSample() is null)
-                Skip = "no torso sample (set VM_PUBIC_CLEAN_SAMPLE, or put the torso diffuse in samples/pubic-clean/).";
+                Skip = "no torso sample (set VM_PUBIC_CLEAN_SAMPLE or VM_PUBIC_CLEAN_FOLDER, or put the torso diffuse in samples/pubic-clean/).";
         }
     }
 
@@ -54,8 +68,8 @@ public class SpotSensitivityRealFileTests(ITestOutputHelper output) : IClassFixt
 
     private static Run Detect(TempDir temp, string name, string diffuse, string tile, double? sensitivity, string cache)
     {
-        var figure = FindPath("Genesis 2/Female/Genesis2Female.dsf") ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/.");
-        var uv = FindPath("Genesis 2/Female/UV Sets/DAZ 3D/Base/Base Female.dsf") ?? throw new Xunit.Sdk.XunitException("Base Female.dsf not found under samples/.");
+        var figure = FindPath(FigureFile) ?? throw new Xunit.Sdk.XunitException("Genesis2Female.dsf not found under samples/.");
+        var uv = FindPath(UvSetFile) ?? throw new Xunit.Sdk.XunitException("Base Female.dsf not found under samples/.");
         var job = new JobFile { Type = CleanJob.TypeName, Output = temp.File(name), Inputs = [figure, uv, diffuse], Seed = 0 };
         job.Parameters["roles"] = "diffuse";
         job.Parameters["tile"] = tile;
@@ -90,6 +104,11 @@ public class SpotSensitivityRealFileTests(ITestOutputHelper output) : IClassFixt
     [ReviewFact(NeedsSamples = true)]
     public void Write_sensitivity_sheets()
     {
+        if (FindPath(FigureFile) is null || FindPath(UvSetFile) is null)
+        {
+            output.WriteLine("The G2F figure or Base Female UV set .dsf is not under samples/: no sheets written.");
+            return;
+        }
         var outDir = ReviewFolder();
         using var temp = new TempDir();
         var cache = Directory.CreateDirectory(temp.File("cache")).FullName;

@@ -361,7 +361,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         var res = Resolution;
         if (res <= 0)
             return;
-        // About 16 radii across the view, at least 128 texels; never further out than now unless it doesn't fit.
+        // Zoom so about 16 radii (at least 128 texels) fill the view, within the zoom limits.
         Zoom = Math.Clamp(res / Math.Max(16 * radius, 128), MinZoom, MaxZoom);
         Focus = new TileFocus(x, y, radius);
     }
@@ -379,7 +379,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     /// <summary>True when there is something on the tile to reset.</summary>
     public bool CanReset => CanRunNow && Studio.Look is not null && _strokeLayers is null && _mirrorRole is null
-        && (_list is not null || _spots.Count > 0 || _layers.Any(l => l.HasPaint || l.HasRegion || !l.IsOn || l.KeptStored is not null));
+        && (_list is not null || _spots.Count > 0 || _masksToLoad is { Count: > 0 } || _layers.Any(l => l.HasPaint || l.HasRegion || !l.IsOn || l.KeptStored is not null));
 
     public bool CanUndoReset => _resetSnapshot is not null && _resetSnapshot.Key == _choiceKey && CanRunNow && _strokeLayers is null;
 
@@ -392,7 +392,12 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     private sealed record LayerSnapshot(CleanupMaskLayer Layer, byte[]? Values, string? Region, string Op, bool On, CleanupMask? Kept);
 
-    private sealed record ResetSnapshot(string? Key, List<CleanupSpot> Spots, List<LayerSnapshot> Layers, List<List<MaskEdit>> Undo, string? List);
+    /// <summary>
+    /// What Reset cleared. <paramref name="Stored"/> is the look's stored mask list; <paramref name="Unloaded"/> is set
+    /// when Reset came before the first refresh had put the stored paintings on the layers (they are read again on undo).
+    /// </summary>
+    private sealed record ResetSnapshot(string? Key, List<CleanupSpot> Spots, List<LayerSnapshot> Layers, List<List<MaskEdit>> Undo, string? List,
+        IReadOnlyList<CleanupMask> Stored, IReadOnlyList<CleanupMask>? Unloaded);
 
     private void Reset()
     {
@@ -402,9 +407,14 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             return;
         _resetSnapshot = new ResetSnapshot(_choiceKey, _spots.ToList(),
             _layers.Select(l => new LayerSnapshot(l, l.Mask is { } m && m.HasPaint ? (byte[])m.Values.Clone() : null, l.Region, l.Op, l.IsOn, l.KeptStored)).ToList(),
-            _undo.ToList(), _list?.Path);
+            _undo.ToList(), _list?.Path, Studio.Look is { } look ? Choices.Masks(look.Key, Tile) : [], _masksToLoad);
         _spots.Clear();
         SaveChoices();
+        // Paintings not on the layers yet (Reset during the first refresh): the next refresh loads none, and the
+        // stored list is emptied here, as SaveMasks waits for loaded layers.
+        if (_masksToLoad is not null)
+            _masksToLoad = [];
+        StoreMasks([]);
         _loadingLayers = true;
         try
         {
@@ -459,8 +469,24 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         _undo.AddRange(snap.Undo);
         OnPropertyChanged(nameof(CanUndo));
         _dismissedList = null;
-        SaveNow(_layers);
-        SaveMasks();
+        if (snap.Unloaded is not null)
+        {
+            // Reset came before the paintings were loaded: store the list again and read it on the next refresh.
+            foreach (var layer in _layers)
+            {
+                layer.Mask = null;
+                layer.KeptStored = null;
+            }
+            _masksToLoad = snap.Stored;
+            StoreMasks(snap.Stored);
+            OnPropertyChanged(nameof(MaskResolution));
+            OnPropertyChanged(nameof(CanPaint));
+        }
+        else
+        {
+            SaveNow(_layers);
+            SaveMasks();
+        }
         ResetChanged();
         Refresh();
     }
@@ -856,10 +882,15 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         SelectedCandidate = null;
         if (list is not null)
         {
-            var off = list.Match(_spots).Matched.Values.ToHashSet(ReferenceEqualityComparer.Instance);
+            var matched = list.Match(_spots).Matched;
+            var off = matched.Values.ToHashSet(ReferenceEqualityComparer.Instance);
+            var removed = matched.Where(m => m.Key.Removed == true).Select(m => m.Value).ToHashSet(ReferenceEqualityComparer.Instance);
             foreach (var c in list.Candidates)
             {
-                c.Load(!off.Contains(c));
+                if (removed.Contains(c))
+                    c.LoadRemoved();
+                else
+                    c.Load(!off.Contains(c));
                 c.Toggled += OnToggled;
                 Candidates.Add(c);
             }
@@ -966,6 +997,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             _masksToLoad = null;
             OnPropertyChanged(nameof(MaskResolution));
             OnPropertyChanged(nameof(CanPaint));
+            OnPropertyChanged(nameof(CanReset));
+            RelayCommand.RaiseCanExecuteChanged();
         }
         if (_mirrorRole is not null && result.MirrorProblem is { } why)
         {
@@ -1035,6 +1068,21 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         }
     }
 
+    /// <summary>Stores a mask list with the look's choices as given (Reset and its undo).</summary>
+    private void StoreMasks(IReadOnlyList<CleanupMask> masks)
+    {
+        if (Studio.Look is not { } look)
+            return;
+        try
+        {
+            Choices.SetMasks(look.Key, Tile, masks.ToList());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MaskNotice = $"Your painted masks couldn't be stored with the look ({e.Message}); they hold until the app closes.";
+        }
+    }
+
     private void OnToggled(object? sender, EventArgs e)
     {
         if (sender is not CleanupCandidate c || _list is null)
@@ -1071,6 +1119,27 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             _spots.Add(list.SpotOf(c));
         else if (!off)
             _spots.RemoveAll(s => mine.Contains(s));
+        if (off)
+        {
+            // T7-7: a spot removed in the details pane is stored as removed, so it stays out of the list after a restart.
+            foreach (var spot in list.Match(_spots).Matched.Where(m => ReferenceEquals(m.Value, c)).Select(m => m.Key))
+                spot.Removed = c.IsRemoved ? true : null;
+        }
+    }
+
+    /// <summary>
+    /// Removes a spot in the details pane (T7-7): switched off, hidden and out of the pane's list, and
+    /// stored so (<see cref="CleanupSpot.Removed"/>). Ticking it again in the tab's list brings it back.
+    /// </summary>
+    internal void RemoveSpot(CleanupCandidate c)
+    {
+        c.Remove();
+        if (_list is null)
+            return;
+        SetOff(_list, c, true);
+        SaveChoices();
+        OnPropertyChanged(nameof(SummaryText));
+        Details.Rebuild();
     }
 
     private void SaveChoices()

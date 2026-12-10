@@ -202,17 +202,19 @@ public class CleanupChoicesTests
         store.SetDisabled("look", "face", []);
         Assert.False(File.Exists(store.FilePath));
     }
+
     [Fact]
-    public void Sensitivity_and_a_layer_switched_off_are_saved_and_read_back_and_absent_in_an_older_file()
+    public void Sensitivity_a_layer_switched_off_and_a_removed_spot_are_saved_and_read_back_and_absent_in_an_older_file()
     {
         using var temp = new TempDirectory();
         var path = temp.Combine(CleanupChoicesStore.FileName);
-        // A file as 0.9.11 wrote it: no sensitivity, no off.
+        // A file as 0.9.11 wrote it: no sensitivity, no off, no removed.
         File.WriteAllText(path, """
             {
               "schemaVersion": 1,
               "choices": [
-                { "look": "look", "tile": "face", "disabled": [], "spots": [],
+                { "look": "look", "tile": "face", "disabled": [ "face-d0001" ],
+                  "spots": [ { "id": "face-d0001", "x": 10.5, "y": 20.5, "radius": 3, "resolution": 256 } ],
                   "masks": [ { "role": "fix", "file": "fix_aa.png", "resolution": 256, "region": null, "op": null } ],
                   "changed": "2026-12-09T10:00:00+01:00" }
               ]
@@ -221,6 +223,10 @@ public class CleanupChoicesTests
         var store = new CleanupChoicesStore(path);
         Assert.Null(store.Sensitivity("look", "face"));
         Assert.Null(store.Masks("look", "face").Single().Off);
+        Assert.Null(store.Spots("look", "face").Single().Removed);
+        var removed = store.Spots("look", "face").Single();
+        removed.Removed = true;
+        store.SetSpots("look", "face", [removed]);
 
         store.SetSensitivity("look", "face", 0.7);
         store.SetMasks("look", "face", [new CleanupMask { Role = "fix", File = "fix_aa.png", Resolution = 256, Off = true }]);
@@ -230,13 +236,17 @@ public class CleanupChoicesTests
         Assert.Equal(0.7, again.Sensitivity("look", "face"));
         Assert.Equal(0.2, again.Sensitivity("look", "torso"));
         Assert.True(again.Masks("look", "face").Single().Off);
+        Assert.True(again.Spots("look", "face").Single().Removed);
+        Assert.Equal(["face-d0001"], again.Disabled("look", "face"));
         Assert.Null(again.Sensitivity("other", "face"));
 
         // Back to the default and on: the fields are left out of the file again.
         again.SetSensitivity("look", "face", null);
         again.SetMasks("look", "face", [new CleanupMask { Role = "fix", File = "fix_aa.png", Resolution = 256 }]);
+        again.SetSpots("look", "face", [new CleanupSpot { Id = "face-d0001", X = 10.5, Y = 20.5, Radius = 3, Resolution = 256 }]);
         var text = File.ReadAllText(path);
         Assert.DoesNotContain("\"off\"", text);
+        Assert.DoesNotContain("\"removed\"", text);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "\"sensitivity\""));
     }
 }

@@ -5,8 +5,16 @@ using VarManager.App.Mvvm;
 
 namespace VarManager.App.TextureStudio;
 
-/// <summary>A place on the tile to centre the view on, in texels (continuous), and how big it is.</summary>
-public sealed record TileFocus(double X, double Y, double Radius);
+/// <summary>
+/// A place on the tile to centre the view on, in texels (continuous), and how big it is. A class, not a
+/// record: each click is a new focus (compared by reference), so clicking the same entry again recentres.
+/// </summary>
+public sealed class TileFocus(double x, double y, double radius)
+{
+    public double X { get; } = x;
+    public double Y { get; } = y;
+    public double Radius { get; } = radius;
+}
 
 /// <summary>
 /// One group in the Cleanup details pane (T7-7): the spots one detection found (diffuse, normal map,
@@ -91,7 +99,7 @@ public sealed class CleanupDetailsViewModel : ObservableObject
         switch (item)
         {
             case CleanupCandidate c:
-                c.Remove();
+                _tab.RemoveSpot(c);
                 break;
             case CleanupMaskLayer layer:
                 _tab.RemoveLayer(layer);
