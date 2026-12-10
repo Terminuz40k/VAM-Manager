@@ -487,10 +487,23 @@ As built: sets live in `IndexContent.TextureSets` and `TextureImages` (index.jso
 Write textures to Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/ with hash names, write the textured preset via the Phase 1 preset writer, store job.json alongside. Per the T0-1 decision, outputs are written to a staging folder and reach VaM through the pending changes queue; the preset text comes from PresetTransform (SPEC 10, 12).
 
 Acceptance criteria:
-- [ ] Preset loads in VaM with the new textures (user check)
+- [x] Preset loads in VaM with the new textures (user check)
 - [x] Re-running the job.json reproduces the files
 - [x] The app's job runs accept only output folders under the configured output roots (`out/`, the staging folder); a job naming another folder, such as VaM's Textures folder, is refused (texture rule 2; `vmtex` enforces rule 1 since T1-4)
 - [x] The job.json stored with a look holds no absolute user paths (relative inputs, no `packages`/`output`)
+
+Verified in VaM (2026-12-10): the check look (the G2F reference skin, Base Female layout, limbs as 16-bit PNG) installed through Pending and loaded from the appearance presets. On a Person whose character uses another UV set (Female 3, Olympia) the textures were misaligned; after switching the character to one that uses Base Female they lined up. The preset only sets textures and keeps the current character (SPEC 12.1), so the UV set has to be handled: T8-3.
+
+### T8-3 Generated looks land on the right UV set
+
+Found in the T8-2 check: a generated preset that sets only textures keeps the Person's character, and VaM characters use different UV sets. The generated look records the UV set its textures are made for (job.json and the preset's Var Manager metadata). When the source preset names a character, the generated preset keeps it; when it doesn't, it sets a character known to use that UV set, if one is known. The character to UV set map is per machine, filled from the plugin (which reads the UV set name, as the T2-5 mesh dump does) and stored in app data; nothing is hardcoded. The plugin's look browser warns when the selected Person's UV set differs from the look's and offers to switch the character.
+
+Acceptance criteria:
+- [x] A generated look made for Base Female, applied to a Person whose character uses another UV set, either switches to a Base Female character or shows a warning naming both UV sets (the preset sets a Base Female character when it has a `geometry` storable without one; otherwise the plugin warns, naming both UV sets, and offers **Switch character to the look's UV set**. Tests: `GeneratedLookTests`, `CharacterUvSetsTests`; the warning itself needs the VaM check below)
+- [x] Looks whose source preset names a character are unchanged (test: a scene naming Female 1 gives a byte-identical preset with and without `uvSet` and `character`)
+- [ ] Verify in VaM: a character with another UV set gets the warning or the switch; a Base Female character gets neither
+
+As built: SPEC 10 (As built T8-3) and 12.1. The look records its UV set as the job parameter `uvSet` in its kept job file, not in the preset: VaM's preset format stays as VaM writes it, and the plugin finds the job from the textures the Person wears, so it also works when the preset is loaded from VaM's own preset menu. The character to UV set map comes from the plugin (`characters.json`, docs/bridge.md) into `VarManagerData\characteruvsets.json`. A character is written only into a preset that already has a `geometry` storable; adding one that holds only the character could reset the Person's morphs, hair and clothing.
 
 ## T9 Texture Studio UI
 

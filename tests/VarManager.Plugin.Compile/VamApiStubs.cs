@@ -33,6 +33,11 @@ namespace UnityEngine
 
     public class Coroutine { }
 
+    public class Time
+    {
+        public static float time { get { return 0f; } }
+    }
+
     public class GameObject : Object
     {
         public T AddComponent<T>() where T : Component { return null; }
@@ -328,6 +333,12 @@ public class DAZMergedMesh : DAZMesh
 public class DAZCharacterSelector : JSONStorable
 {
     public DAZCharacter selectedCharacter { get { return null; } }
+
+    public DAZCharacter[] femaleCharacters { get { return null; } }
+
+    public DAZCharacter[] maleCharacters { get { return null; } }
+
+    public void SelectCharacterByName(string characterName, bool fromRestore = false) { }
 
     public DAZHairGroup GetHairItem(string itemId) { return null; }
 

@@ -921,6 +921,18 @@ public partial class App : Application
         };
         pendingRef = pendingSection;
         library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(() => _ = pluginRequests.ReloadAsync());
+        // T8-3: the characters and UV sets the plugin reported (characters.json), copied into app data
+        // on start and Refresh like its requests; a generated look made for a UV set takes a character from it.
+        var characterUvSets = new CharacterUvSetStore(dataDirectory);
+        library.IndexChanged += (_, _) =>
+        {
+            var shared = settingsSection.Validation.Vam?.PluginData;
+            _ = Task.Run(() =>
+            {
+                lock (characterUvSets)
+                    characterUvSets.Import(shared, DateTimeOffset.Now);
+            });
+        };
 
         // Texture Studio (T9-1): pickers over the texture set index (T8-1), jobs into the staging folder.
         var studioSection = new TextureStudioSectionViewModel(

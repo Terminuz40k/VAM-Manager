@@ -492,6 +492,111 @@ public class GeneratedLookTests : IDisposable
         Assert.Contains("\"Kestrel.Bob.4:/Custom/Hair/Female/Kestrel/Bob/bob.png\"", text);
     }
 
+    // --- UV set and character (T8-3) -------------------------------------------------------------------
+
+    [Fact]
+    public void A_look_whose_source_names_a_character_is_unchanged()
+    {
+        var plain = LookJobFile();
+        plain.Output = Path.Combine(_roots.Staging, "plain");
+        var withUv = LookJob.Create(Scene, Creator, LookName,
+        [
+            new("torsoDiffuse", Path.Combine(_work, "torso_D.png")),
+            new("torsoNormalUrl", Path.Combine(_work, "torso_N.png")),
+            new("limbsDiffuse", Path.Combine(_work, "limbs_D.jpg")),
+            new("faceNormal", "Other.Skin.latest:/Custom/Atom/Person/Textures/Other/Set/faceN.png"),
+        ], atom: "Person", uvSet: "Base Female", character: "Lexi");
+        withUv.Output = Path.Combine(_roots.Staging, "uv");
+
+        var before = _service.Generate(plain, _temp.Path);
+        var after = _service.Generate(withUv, _temp.Path);
+
+        var presetBefore = File.ReadAllText(before.Files.Single(f => f.Path.EndsWith(".vap")).Path);
+        var presetAfter = File.ReadAllText(after.Files.Single(f => f.Path.EndsWith(".vap")).Path);
+        Assert.Equal(presetBefore, presetAfter); // the scene's "Female 1" stays
+        Assert.Contains("\"character\" : \"Female 1\"", presetAfter);
+        Assert.Contains("kept Female 1", File.ReadAllText(after.Files.Single(f => Path.GetFileName(f.Path).StartsWith("look-log_")).Path));
+    }
+
+    [Fact]
+    public void The_kept_job_records_the_UV_set_for_the_plugin()
+    {
+        var job = LookJob.Create(Scene, Creator, LookName, [new("torsoDiffuse", Path.Combine(_work, "torso_D.png"))], atom: "Person", uvSet: " Base Female ");
+
+        var result = _service.Generate(job, _temp.Path);
+
+        var kept = result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("job_") && f.Path.Contains("Textures")).Path;
+        var texture = Path.GetFileName(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("torsoDiffuse_")).Path);
+        Assert.Equal("Base Female", LookUvSet.FromJob(File.ReadAllText(kept), texture));
+        // The preset's texture path leads the plugin to that job file.
+        var slots = Textures(File.ReadAllText(result.Files.Single(f => f.Path.EndsWith(".vap")).Path));
+        Assert.Equal(LookJob.TextureFolder(Creator, LookName), LookUvSet.GeneratedFolder((string)slots["torsoDiffuseUrl"]));
+    }
+
+    [Fact]
+    public void A_preset_with_geometry_but_no_character_gets_the_character_the_map_knows()
+    {
+        var preset = new JsonObject
+        {
+            ["setUnlistedParamsToDefault"] = "true",
+            ["storables"] = new JsonArray
+            {
+                new JsonObject { ["id"] = "geometry", ["morphs"] = new JsonArray { new JsonObject { ["name"] = "Nose", ["value"] = "0.5" } } },
+                new JsonObject { ["id"] = "skin", ["Gloss"] = "6" },
+            },
+        };
+        new VarBuilder("Kestrel", "Geo", 1)
+            .AddFile("Custom/Atom/Person/Appearance/Kestrel/Preset_Geo.vap", preset.ToJsonString())
+            .Build(Path.Combine(_vam, "AddonPackages"));
+        var asked = new List<string>();
+        var service = new GeneratedLookService(_roots, _queue, () => _vam, characterFor: uv => { asked.Add(uv); return uv == "Base Female" ? "Lexi" : null; });
+        var job = LookJob.Create("Kestrel.Geo.latest:/Custom/Atom/Person/Appearance/Kestrel/Preset_Geo.vap", Creator, LookName,
+            [new("torsoDiffuse", Path.Combine(_work, "torso_D.png"))], uvSet: "Base Female");
+
+        var result = service.Generate(job, _temp.Path);
+
+        Assert.Equal(["Base Female"], asked);
+        var geometry = Storable(File.ReadAllText(result.Files.Single(f => f.Path.EndsWith(".vap")).Path), "geometry");
+        Assert.Equal("Lexi", geometry["character"]);
+        Assert.Single((List<object>)geometry["morphs"]); // the rest of the geometry is kept
+        // The choice is in the kept job, so running it again gives the same preset on any machine.
+        var kept = JobFile.Load(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("job_") && f.Path.Contains("Textures")).Path);
+        Assert.Equal("Lexi", (string)kept.Parameters["character"]!);
+        Assert.Equal("Base Female", (string)kept.Parameters["uvSet"]!);
+    }
+
+    [Fact]
+    public void A_preset_without_geometry_gets_no_character()
+    {
+        var service = new GeneratedLookService(_roots, _queue, () => _vam, characterFor: _ => "Lexi");
+        var job = LookJob.Create("Kestrel.Hana.3:/Custom/Atom/Person/Appearance/Kestrel/Preset_Hana.vap", Creator, LookName,
+            [new("torsoDiffuse", Path.Combine(_work, "torso_D.png"))], uvSet: "Base Female");
+
+        var result = service.Generate(job, _temp.Path);
+
+        var text = File.ReadAllText(result.Files.Single(f => f.Path.EndsWith(".vap")).Path);
+        Assert.DoesNotContain("geometry", text);
+        Assert.DoesNotContain("\"character\"", text);
+        Assert.Contains("no geometry storable", File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("look-log_")).Path));
+    }
+
+    [Fact]
+    public void A_job_without_a_UV_set_or_with_a_character_isnt_given_one()
+    {
+        var asked = 0;
+        var service = new GeneratedLookService(_roots, _queue, () => _vam, characterFor: _ => { asked++; return "Lexi"; });
+
+        var plain = LookJobFile();
+        plain.Output = Path.Combine(_roots.Staging, "plain");
+        service.Generate(plain, _temp.Path);
+        var chosen = LookJob.Create(Scene, Creator, LookName, [new("torsoDiffuse", Path.Combine(_work, "torso_D.png"))], atom: "Person", uvSet: "Base Female", character: "Kayla");
+        var result = service.Generate(chosen, _temp.Path);
+
+        Assert.Equal(0, asked);
+        var kept = JobFile.Load(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("job_") && f.Path.Contains("Textures")).Path);
+        Assert.Equal("Kayla", (string)kept.Parameters["character"]!);
+    }
+
     // --- loose presets and scenes with relative texture paths ------------------------------------------
 
     [Fact]
@@ -594,11 +699,13 @@ public class GeneratedLookTests : IDisposable
             .Where(f => f.Relative.Contains('/'))
             .ToDictionary(f => f.Relative, f => f.Path);
 
-    private static Dictionary<string, object> Textures(string presetText)
+    private static Dictionary<string, object> Textures(string presetText) => Storable(presetText, "textures");
+
+    private static Dictionary<string, object> Storable(string presetText, string id)
     {
         var preset = (Dictionary<string, object>)JsonLite.Parse(presetText);
         return ((List<object>)preset["storables"]).OfType<Dictionary<string, object>>()
-            .Single(s => (string)s["id"] == "textures");
+            .Single(s => (string)s["id"] == id);
     }
 
     private static IEnumerable<string> Strings(JsonNode? node) => node switch
