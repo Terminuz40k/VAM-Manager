@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "5b0c2d1e-7a4f-4c3b-9e21-6f8d0a1b2c3d",
+  "creator": "Kestrel",
+  "packageName": "Beach_Scene",
+  "license": "CC BY",
+  "description": "A beach at dusk",
+  "credits": "",
+  "instructions": "",
+  "promotionalLink": "",
+  "folders": [
+    "Saves/scene/Kestrel/Beach"
+  ],
+  "files": [
+    "Custom/Atom/Person/Textures/Kestrel/Sand_D.png"
+  ],
+  "excluded": [
+    "Saves/scene/Kestrel/Beach/old.json"
+  ],
+  "standardReferenceOption": "Minimum",
+  "scriptReferenceOption": "Latest",
+  "referenceFixes": {
+    "Gale.NeckPack.1:/Custom/Atom/Person/Morphs/female/Gale/ThinNeck.vmi": "Custom/Atom/Person/Morphs/female/Gale/ThinNeck.vmi"
+  },
+  "lastBuildVersion": 3,
+  "lastBuilt": null,
+  "created": "2026-12-10T08:30:00+01:00",
+  "modified": "2026-12-10T22:00:00+01:00"
+}

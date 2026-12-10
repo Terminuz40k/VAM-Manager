@@ -1123,6 +1123,15 @@ Acceptance criteria:
 - [x] The data files as 0.9.11 writes them are saved in `tests/Fixtures/Data/0.9.11` and loaded by `Compatibility0911Tests` (the 0.9.10 checks plus the detail pane's last tab); the 0.9 to 0.9.10 tests still pass
 - [x] The single-file exe and the plugin folder are built
 
+#### R1-26 Version 0.9.12
+
+A build for the user to test what was merged since 0.9.11: the Brows tab steps (T9-7), the pubic hair cleanup that fills only the hair and keeps the labia (T7-6), the Convert tab's picker and Convert all for several images per map, and converting a face texture alone (T11-10), and the Package Builder's reference options and fixes (D17-3).
+
+Acceptance criteria:
+- [x] Version 0.9.12 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.12 writes them are saved in `tests/Fixtures/Data/0.9.12` and loaded by `Compatibility0912Tests` (the 0.9.11 checks plus a package project's reference options and fixes); the 0.9 to 0.9.11 tests still pass
+- [x] The single-file exe and the plugin folder are built
+
 ## Additions (user requests, 2026-12-08)
 
 Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:
