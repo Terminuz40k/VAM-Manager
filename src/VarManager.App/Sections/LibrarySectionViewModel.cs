@@ -343,7 +343,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
             return false;
         }
     }
@@ -602,7 +602,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
         }
     }
 
@@ -940,7 +940,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
         }
     }
 

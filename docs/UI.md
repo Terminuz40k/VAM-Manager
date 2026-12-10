@@ -123,8 +123,8 @@ Left to right:
 
 U2-5: what a screen's last action did ("Staged …", "Applied: …", an error) shows as a small **toast at the bottom right** of the content and detail pane, above the status bar (it never covers the status bar). One notice per screen; the toast shows the open screen's. While anything is staged the toast has **Apply** (R1-17) and **Open Pending**; a notice can also carry its own button (**Open Settings** after a drop with no Inbox folder). Close (×) dismisses it.
 
-- A plain notice hides itself after 6 seconds; hovering the toast holds it.
-- A notice with a button, or an error (a red edge instead of the accent edge), stays until closed.
+- A plain notice hides itself after 6 seconds; hovering the toast holds it, and it hides 1.5 seconds after the mouse leaves.
+- A notice with a button, or one its screen marks as an error (a red edge instead of the accent edge), stays until closed. The wording alone never makes a notice an error.
 - Library's "new versions of stripped packages" suggestion (D11-3) and the Pending screen's undo line stay where they are: they are prompts with their own actions, not notices.
 
 ## Dropping files on the window
@@ -135,7 +135,9 @@ U2-5: drag .var files from Explorer onto the window to put them in the Inbox fol
 - A dropped folder gives the `.var` files directly inside it, not its subfolders; a folder without any is named as ignored.
 - A name the inbox already holds is skipped with a message, never overwritten; so is a file already in the inbox folder or already staged to go there. Two dropped files with one name: the first is taken.
 - With no Inbox folder set (or one Settings reports a problem with), the notice asks for one, with **Open Settings**, which opens Settings with the Inbox folder box focused.
-- The inbox can't be inside AddonPackages (Settings refuses it), so the copy isn't blocked while VaM runs.
+- The inbox can't be inside AddonPackages (Settings refuses it), so the copy isn't blocked while VaM runs, unless the dropped file itself is in AddonPackages.
+- Each drop is its own group on the Pending screen, named with its time. A drop while an Apply runs is refused: wait until it finishes, then drop again.
+- Files dragged straight out of 7-Zip or WinRAR are temp files the tool removes after the drag; they are skipped at Apply. Extract them first.
 
 ## Inbox: actions for several files
 

@@ -142,7 +142,7 @@ public sealed class LogSectionViewModel : SectionViewModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            UndoNotice = $"The undo couldn't be planned: {ex.Message}";
+            ShowNotice($"The undo couldn't be planned: {ex.Message}", isError: true);
         }
         finally
         {

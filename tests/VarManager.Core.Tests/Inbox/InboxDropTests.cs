@@ -28,6 +28,8 @@ public class InboxDropTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
+    private static readonly DateTimeOffset Now = new(2026, 12, 10, 14, 32, 5, TimeSpan.Zero);
+
     [Fact]
     public void Var_files_are_staged_as_copies_into_the_inbox_and_nothing_touches_the_disk()
     {
@@ -36,7 +38,7 @@ public class InboxDropTests : IDisposable
         var queue = Queue();
 
         var plan = InboxDrop.Plan([a, b], _inbox, queue);
-        var staged = InboxDrop.Stage(queue, plan);
+        var staged = InboxDrop.Stage(queue, plan, Now);
 
         Assert.Equal(2, staged);
         Assert.Equal(2, queue.Count);
@@ -56,7 +58,7 @@ public class InboxDropTests : IDisposable
         var a = Write(_downloads, "Kestrel.Hana.3.var", "hana");
         var before = File.GetLastWriteTimeUtc(a);
         var queue = Queue();
-        InboxDrop.Stage(queue, InboxDrop.Plan([a], _inbox, queue));
+        InboxDrop.Stage(queue, InboxDrop.Plan([a], _inbox, queue), Now);
 
         var report = queue.Apply(allowWhileVamRunning: false);
 
@@ -82,7 +84,7 @@ public class InboxDropTests : IDisposable
         _vam.Running = true;
         var a = Write(_downloads, "Kestrel.Hana.3.var", "hana");
         var queue = Queue();
-        InboxDrop.Stage(queue, InboxDrop.Plan([a], _inbox, queue));
+        InboxDrop.Stage(queue, InboxDrop.Plan([a], _inbox, queue), Now);
 
         var report = queue.Apply(allowWhileVamRunning: false);
 
@@ -98,7 +100,7 @@ public class InboxDropTests : IDisposable
         var queue = Queue();
 
         var plan = InboxDrop.Plan([zip, png], _inbox, queue);
-        var staged = InboxDrop.Stage(queue, plan);
+        var staged = InboxDrop.Stage(queue, plan, Now);
 
         Assert.Equal(0, staged);
         Assert.Equal(0, queue.Count);
@@ -114,7 +116,7 @@ public class InboxDropTests : IDisposable
         var queue = Queue();
 
         var plan = InboxDrop.Plan([a, txt], _inbox, queue);
-        var staged = InboxDrop.Stage(queue, plan);
+        var staged = InboxDrop.Stage(queue, plan, Now);
 
         Assert.Equal(1, staged);
         var notice = InboxDrop.Notice(plan, staged);
@@ -130,7 +132,7 @@ public class InboxDropTests : IDisposable
         var queue = Queue();
 
         var plan = InboxDrop.Plan([a], _inbox, queue);
-        var staged = InboxDrop.Stage(queue, plan);
+        var staged = InboxDrop.Stage(queue, plan, Now);
 
         Assert.Equal(0, staged);
         Assert.Equal(["Kestrel.Hana.3.var"], plan.NameTaken);
@@ -146,7 +148,7 @@ public class InboxDropTests : IDisposable
         var queue = Queue();
 
         var plan = InboxDrop.Plan([first, second], _inbox, queue);
-        InboxDrop.Stage(queue, plan);
+        InboxDrop.Stage(queue, plan, Now);
         var again = InboxDrop.Plan([first], _inbox, queue);
 
         Assert.Equal(first, Assert.Single(plan.Copies).Source);
@@ -189,6 +191,70 @@ public class InboxDropTests : IDisposable
         var plan = InboxDrop.Plan(files, _inbox, Queue());
 
         Assert.EndsWith("file1.txt, file2.txt, file3.txt, file4.txt, file5.txt and 3 more.", InboxDrop.Notice(plan, 0));
+    }
+
+    [Theory]
+    [InlineData(@"D:\", @"D:\a.var", true)]
+    [InlineData(@"D:\Inbox", @"D:\Inbox\a.var", true)]
+    [InlineData(@"D:\Inbox\", @"D:\Inbox\a.var", true)]
+    [InlineData(@"D:\", @"D:\Inbox\a.var", false)]
+    [InlineData(@"D:\Inbox", @"D:\Inbox2\a.var", false)]
+    public void The_inbox_folder_is_recognised_also_as_a_drive_root(string inbox, string file, bool inInbox) =>
+        Assert.Equal(inInbox, InboxDrop.SameFolder(Path.GetDirectoryName(file), inbox));
+
+    [Fact]
+    public void Each_drop_is_its_own_group_named_with_its_time()
+    {
+        var a = Write(_downloads, "Kestrel.Hana.3.var", "a");
+        var b = Write(_downloads, "Gale.Bob.1.var", "b");
+        var c = Write(_downloads, "Wren.Look.1.var", "c");
+        var queue = Queue();
+
+        InboxDrop.Stage(queue, InboxDrop.Plan([a, b], _inbox, queue), Now);
+        InboxDrop.Stage(queue, InboxDrop.Plan([c], _inbox, queue), Now.AddMinutes(1));
+
+        Assert.Equal(["Copy into inbox · 2 dropped files · 14:32:05", "Copy into inbox · 2 dropped files · 14:32:05", "Copy into inbox · 1 dropped file · 14:33:05"],
+            queue.Entries.Select(e => e.GroupName));
+    }
+
+    [Fact]
+    public void Two_names_differing_only_in_case_count_as_one_name()
+    {
+        var first = Write(_downloads, "Kestrel.Hana.3.var", "one");
+        var second = Write(_temp.Combine("Elsewhere"), "KESTREL.hana.3.VAR", "two");
+        Write(_inbox, "Gale.Bob.1.var", "inbox");
+        var third = Write(_downloads, "gale.bob.1.var", "three");
+
+        var plan = InboxDrop.Plan([first, second, third], _inbox, Queue());
+
+        Assert.Equal(first, Assert.Single(plan.Copies).Source);
+        Assert.Equal(["KESTREL.hana.3.VAR", "gale.bob.1.var"], plan.NameTaken);
+    }
+
+    [Fact]
+    public void A_dropped_path_that_does_not_exist_is_named_as_not_found()
+    {
+        var gone = _temp.Combine("Downloads", "Gone.Pack.1.var");
+
+        var plan = InboxDrop.Plan([gone], _inbox, Queue());
+
+        Assert.Empty(plan.Copies);
+        Assert.Equal(["Gone.Pack.1.var"], plan.Missing);
+        Assert.Equal("Nothing to copy into the inbox. Not found: Gone.Pack.1.var.", InboxDrop.Notice(plan, 0));
+    }
+
+    [Fact]
+    public void A_move_already_staged_into_the_inbox_counts_as_staged()
+    {
+        var elsewhere = Write(_temp.Combine("Elsewhere"), "Kestrel.Hana.3.var", "one");
+        var dropped = Write(_downloads, "Kestrel.Hana.3.var", "two");
+        var queue = Queue();
+        queue.Stage("Move", "Kestrel.Hana.3", [PendingStep.Move(elsewhere, Path.Combine(_inbox, "Kestrel.Hana.3.var"))]);
+
+        var plan = InboxDrop.Plan([dropped], _inbox, queue);
+
+        Assert.Empty(plan.Copies);
+        Assert.Equal(["Kestrel.Hana.3.var"], plan.AlreadyStaged);
     }
 
     private PendingQueue Queue() =>

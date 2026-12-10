@@ -8,17 +8,16 @@ namespace VarManager.App.Shell;
 /// U2-5: the open screen's notice, shown as a small toast at the bottom right of the window. There is one notice per
 /// screen (<see cref="SectionViewModel.Notice"/>); this only decides how long it stays. A plain notice hides itself
 /// after <see cref="AutoHideAfter"/>; one with a button (Apply, Open Pending, or its own action such as Open Settings)
-/// or an error stays until it is closed. Hovering a toast holds it open.
+/// or an error (marked so by whoever shows it) stays until it is closed. Hovering a toast holds it open; once the time
+/// has run out, it hides shortly after the mouse leaves.
 /// </summary>
 public sealed class ToastViewModel : ObservableObject
 {
     /// <summary>How long a plain notice stays.</summary>
     public static readonly TimeSpan AutoHideAfter = TimeSpan.FromSeconds(6);
 
-    private static readonly string[] ErrorWords =
-    [
-        "couldn't", "could not", "can't", "cannot", "failed", "error", "not saved", "wasn't", "isn't set", "is not set",
-    ];
+    /// <summary>How long a plain notice whose time ran out under the mouse stays once the mouse leaves.</summary>
+    public static readonly TimeSpan HideAfterHover = TimeSpan.FromSeconds(1.5);
 
     private readonly Func<TimeSpan, Action, IDisposable> _startTimer;
     private SectionViewModel? _section;
@@ -83,19 +82,12 @@ public sealed class ToastViewModel : ObservableObject
             if (!SetProperty(ref _isHovered, value))
                 return;
             if (!value && _expired)
-                Restart();
+                Restart(HideAfterHover);
         }
     }
 
     /// <summary>A timer is running to hide the current notice; for tests.</summary>
     public bool IsTimerRunning => _timer is not null;
-
-    /// <summary>
-    /// A line that reports a failure, for notices set without saying: "user.json couldn't be saved: …",
-    /// "The fix couldn't be staged: …". Such a toast stays until closed.
-    /// </summary>
-    public static bool LooksLikeError(string text) =>
-        ErrorWords.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     private void OnNoticeShown(object? sender, EventArgs e) => Restart();
 
@@ -131,12 +123,14 @@ public sealed class ToastViewModel : ObservableObject
     }
 
     /// <summary>Starts the hide timer over for the current notice, or stops it when the notice stays.</summary>
-    private void Restart()
+    private void Restart() => Restart(AutoHideAfter);
+
+    private void Restart(TimeSpan after)
     {
         Stop();
         if (_section is not { HasNotice: true } || IsSticky)
             return;
-        _timer = _startTimer(AutoHideAfter, OnElapsed);
+        _timer = _startTimer(after, OnElapsed);
         OnPropertyChanged(nameof(IsTimerRunning));
     }
 

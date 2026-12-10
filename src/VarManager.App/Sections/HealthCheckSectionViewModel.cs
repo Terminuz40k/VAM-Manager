@@ -270,7 +270,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
             return;
         }
         if (_report is not null)
@@ -296,7 +296,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         }
         catch (Exception ex)
         {
-            Notice = $"The fix couldn't be staged: {ex.Message}";
+            ShowNotice($"The fix couldn't be staged: {ex.Message}", isError: true);
         }
         finally
         {

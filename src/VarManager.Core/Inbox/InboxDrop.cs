@@ -68,7 +68,7 @@ public static class InboxDrop
             }
             var full = Path.GetFullPath(path);
             var destination = Path.Combine(inbox, name);
-            if (string.Equals(Path.GetDirectoryName(full), inbox.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+            if (SameFolder(Path.GetDirectoryName(full), inbox))
                 inInbox.Add(name);
             else if (staged.Contains(destination))
                 alreadyStaged.Add(name);
@@ -80,12 +80,16 @@ public static class InboxDrop
         return new InboxDropPlan(copies, notVar, inInbox, taken, alreadyStaged, missing);
     }
 
-    /// <summary>Stages one copy entry per file, in one group; returns how many were staged.</summary>
-    public static int Stage(PendingQueue queue, InboxDropPlan plan)
+    /// <summary>
+    /// Stages one copy entry per file, in one group named with the drop's time, so two drops stay apart on the Pending
+    /// screen; returns how many were staged.
+    /// </summary>
+    public static int Stage(PendingQueue queue, InboxDropPlan plan, DateTimeOffset droppedAt)
     {
         if (plan.Copies.Count == 0)
             return 0;
-        var group = plan.Copies.Count == 1 ? null : $"{Action} · {plan.Copies.Count:N0} dropped files";
+        var files = plan.Copies.Count == 1 ? "1 dropped file" : $"{plan.Copies.Count:N0} dropped files";
+        var group = $"{Action} · {files} · {droppedAt.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}";
         return queue.StageMany(plan.Copies.Select(c => new PendingStaging(
             Action, $"Copy {Path.GetFileName(c.Source)} into the inbox", [PendingStep.Copy(c.Source, c.Destination)], Group: group))).Count;
     }
@@ -148,6 +152,13 @@ public static class InboxDrop
             }
         }
     }
+
+    /// <summary>Two folders are the same, whatever their trailing separator (a drive root such as D:\ keeps its own).</summary>
+    public static bool SameFolder(string? a, string b) =>
+        a is not null && string.Equals(
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+            StringComparison.OrdinalIgnoreCase);
 
     private static string FolderName(string path) =>
         "folder " + Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) + " (no .var files directly inside)";

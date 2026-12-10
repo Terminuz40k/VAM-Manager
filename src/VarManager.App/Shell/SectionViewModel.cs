@@ -167,15 +167,14 @@ public abstract class SectionViewModel : ObservableObject
     public System.Windows.Input.ICommand OpenPendingCommand => _openPendingCommand ??= new RelayCommand(() => Navigate(Sections.PendingSectionViewModel.SectionKey));
 
     /// <summary>
-    /// Shows a line in the screen's notice (its toast). <paramref name="isError"/> marks a failure; a line that reads as
-    /// one ("couldn't", "failed", …, <see cref="ToastViewModel.LooksLikeError"/>) counts as an error too.
-    /// <paramref name="action"/> adds a button. Null or empty text hides the notice.
+    /// Shows a line in the screen's notice (its toast). <paramref name="isError"/> marks a failure: its toast stays until
+    /// closed, with a red edge. <paramref name="action"/> adds a button. Null or empty text hides the notice.
     /// </summary>
     public void ShowNotice(string? text, NoticeAction? action = null, bool isError = false)
     {
         var empty = string.IsNullOrEmpty(text);
         NoticeAction = empty ? null : action;
-        NoticeIsError = !empty && (isError || ToastViewModel.LooksLikeError(text!));
+        NoticeIsError = !empty && isError;
         if (SetProperty(ref _notice, empty ? null : text, nameof(Notice)))
             OnPropertyChanged(nameof(HasNotice));
         if (!empty)

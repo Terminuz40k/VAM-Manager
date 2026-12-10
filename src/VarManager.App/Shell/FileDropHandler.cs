@@ -15,13 +15,21 @@ public sealed class FileDropHandler
 {
     private readonly PendingQueue _queue;
     private readonly Func<(string? Folder, string? Problem)> _inbox;
+    private readonly Func<bool> _isApplying;
+    private readonly Func<DateTimeOffset> _clock;
 
     /// <param name="inbox">The inbox folder from Settings and its problem, if Settings has one; read at each drop.</param>
-    public FileDropHandler(PendingQueue queue, Func<(string? Folder, string? Problem)> inbox)
+    /// <param name="isApplying">True while Pending's Apply runs: the queue is then changed on Apply's thread, so a drop waits.</param>
+    /// <param name="clock">For the drop's group name; the local time by default.</param>
+    public FileDropHandler(PendingQueue queue, Func<(string? Folder, string? Problem)> inbox, Func<bool>? isApplying = null, Func<DateTimeOffset>? clock = null)
     {
         _queue = queue;
         _inbox = inbox;
+        _isApplying = isApplying ?? (() => false);
+        _clock = clock ?? (() => DateTimeOffset.Now);
     }
+
+    public const string ApplyingNotice = "An Apply is running. Wait until it finishes, then drop the files again.";
 
     public const string NoInboxNotice = "Dropped files are copied into the Inbox folder, and none is set. Choose one in Settings, then drop them again.";
 
@@ -35,10 +43,14 @@ public sealed class FileDropHandler
         if (problem is not null)
             return new FileDropResult($"The Inbox folder can't take dropped files: {problem} Fix it in Settings, then drop them again.", 0, NeedsInboxFolder: true, IsError: true);
 
-        var plan = InboxDrop.Plan(paths, folder, _queue);
+        // Apply runs the queue on a worker thread; staging meanwhile would change it under Apply's feet.
+        if (_isApplying())
+            return new FileDropResult(ApplyingNotice, 0);
+
         try
         {
-            var staged = InboxDrop.Stage(_queue, plan);
+            var plan = InboxDrop.Plan(paths, folder, _queue);
+            var staged = InboxDrop.Stage(_queue, plan, _clock());
             return new FileDropResult(InboxDrop.Notice(plan, staged), staged);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

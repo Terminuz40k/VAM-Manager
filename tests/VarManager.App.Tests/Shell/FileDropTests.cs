@@ -180,6 +180,27 @@ public sealed class FileDropTests : IDisposable
     }
 
     [Fact]
+    public void A_drop_while_Apply_runs_is_refused_with_a_notice()
+    {
+        _settings.Folders.InboxFolder = _inbox;
+        var applying = true;
+        _shell.FileDrop = new FileDropHandler(_queue, () => (_inbox, null), () => applying);
+        var a = Write(_downloads, "Kestrel.Hana.3.var");
+
+        _shell.DropFiles([a]);
+
+        Assert.Equal(0, _queue.Count);
+        Assert.Same(_library, _shell.SelectedSection);
+        Assert.Equal(FileDropHandler.ApplyingNotice, _library.Notice);
+        Assert.Contains("Wait until it finishes, then drop the files again", _library.Notice);
+
+        applying = false;
+        _shell.DropFiles([a]);
+
+        Assert.Equal(1, _queue.Count);
+    }
+
+    [Fact]
     public void Nothing_dropped_does_nothing()
     {
         _settings.Folders.InboxFolder = _inbox;

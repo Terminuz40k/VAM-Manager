@@ -61,7 +61,7 @@ public sealed class ToastTests : IDisposable
         var section = new TestSection("a");
         var toast = new ToastViewModel(_timers.Start) { Section = section };
 
-        section.Say("user.json couldn't be saved: disk full");
+        section.ShowNotice("user.json couldn't be saved: disk full", isError: true);
 
         Assert.True(section.NoticeIsError);
         Assert.True(toast.IsSticky);
@@ -170,7 +170,13 @@ public sealed class ToastTests : IDisposable
         Assert.True(section.HasNotice);
 
         toast.IsHovered = false;
-        _timers.Running.Single().Elapse();
+        var grace = _timers.Running.Single();
+
+        Assert.Equal(ToastViewModel.HideAfterHover, grace.After);
+        Assert.True(ToastViewModel.HideAfterHover < ToastViewModel.AutoHideAfter);
+        Assert.True(section.HasNotice);
+
+        grace.Elapse();
 
         Assert.False(section.HasNotice);
     }
@@ -209,12 +215,36 @@ public sealed class ToastTests : IDisposable
     }
 
     [Theory]
-    [InlineData("user.json couldn't be saved: disk full", true)]
-    [InlineData("The fix couldn't be staged: access denied", true)]
-    [InlineData("Applied: 3 copies", false)]
-    [InlineData("Staged 2 packages to archive.", false)]
-    public void Lines_that_report_a_failure_count_as_errors(string text, bool error) =>
-        Assert.Equal(error, ToastViewModel.LooksLikeError(text));
+    [InlineData("Tagged Kestrel.ErrorFix.2 as favourite.")]
+    [InlineData("Staged the undo of 3 changes; 1 can't be undone (it went to the Recycle Bin).")]
+    [InlineData("Applied: 3 copies, 0 failed")]
+    public void Only_a_notice_marked_as_an_error_counts_as_one(string text)
+    {
+        var section = new TestSection("a");
+        var toast = new ToastViewModel(_timers.Start) { Section = section };
+
+        section.Say(text);
+
+        Assert.False(section.NoticeIsError);
+        Assert.False(toast.IsSticky);
+        Assert.Single(_timers.Running);
+    }
+
+    [Fact]
+    public void The_screens_mark_their_failures_as_errors()
+    {
+        // The notices that report a failure say so explicitly; the toast doesn't guess from the wording.
+        var sections = Path.Combine(RepoRoot(), "src", "VarManager.App", "Sections");
+        foreach (var file in Directory.GetFiles(sections, "*SectionViewModel.cs"))
+        {
+            foreach (var line in File.ReadAllLines(file).Where(l => l.Contains("couldn't", StringComparison.Ordinal) && l.Contains("Notice", StringComparison.Ordinal)))
+            {
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal) || line.Contains("UndoNotice", StringComparison.Ordinal))
+                    continue;
+                Assert.True(line.Contains("isError: true", StringComparison.Ordinal), $"{Path.GetFileName(file)}: {line.Trim()}");
+            }
+        }
+    }
 
     [Fact]
     public void Every_screen_notice_is_one_toast_in_the_main_window_and_no_screen_draws_its_own()

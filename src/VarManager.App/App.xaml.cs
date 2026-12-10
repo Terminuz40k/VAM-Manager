@@ -967,7 +967,7 @@ public partial class App : Application
         {
             var problem = settingsSection.Validation.ProblemFor(FolderField.InboxFolder);
             return (settingsSection.Validation.InboxFolder ?? _settings.Folders.InboxFolder, problem);
-        });
+        }, () => pendingSection.IsRunning);
 
         settingsSection.PropertyChanged += (_, args) =>
         {

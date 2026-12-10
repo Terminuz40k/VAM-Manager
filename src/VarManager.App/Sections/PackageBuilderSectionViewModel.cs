@@ -108,7 +108,7 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         foreach (var project in load.Projects)
             Projects.Add(new PackageProjectItemViewModel(project));
         OnPropertyChanged(nameof(HasProjects));
-        Notice = load.Problems.Count == 0 ? null : string.Join("\n", load.Problems.Select(p => p.Message));
+        ShowNotice(load.Problems.Count == 0 ? null : string.Join("\n", load.Problems.Select(p => p.Message)), isError: true);
         SelectedProject = Projects.FirstOrDefault();
     }
 
@@ -132,13 +132,13 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         {
             if (!_store.Delete(item.Project.Id))
             {
-                Notice = "The project couldn't be sent to the Recycle Bin.";
+                ShowNotice("The project couldn't be sent to the Recycle Bin.", isError: true);
                 return;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"The project couldn't be sent to the Recycle Bin: {ex.Message}";
+            ShowNotice($"The project couldn't be sent to the Recycle Bin: {ex.Message}", isError: true);
             return;
         }
         var at = Projects.IndexOf(item);
@@ -159,7 +159,7 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"The project couldn't be saved: {ex.Message}";
+            ShowNotice($"The project couldn't be saved: {ex.Message}", isError: true);
             return false;
         }
     }
