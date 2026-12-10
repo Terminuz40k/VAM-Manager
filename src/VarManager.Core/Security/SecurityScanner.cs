@@ -82,7 +82,10 @@ public static class SecurityScanner
         {
             var split = CSharpLines.Split(source);
             text = split.Text;
-            code = split.Code;
+            // U1-6: a plain namespace import ("using Microsoft.Win32;") does nothing by itself; IDEs add them
+            // unasked. Only code that uses the namespace counts, so these lines are blank in the code view.
+            // An alias ("using R = Microsoft.Win32.Registry;") or "using static" still counts.
+            code = split.Code.Select(l => NamespaceImport.IsMatch(l) ? new string(' ', l.Length) : l).ToList();
         }
         else
         {
@@ -212,6 +215,9 @@ public static class SecurityScanner
         truncated = false;
         return Decode(buffer);
     }
+
+    /// <summary>U1-6: a line that only imports a namespace: "using A.B;" or "global using A.B;".</summary>
+    private static readonly Regex NamespaceImport = new(@"^\s*(global\s+)?using\s+[A-Za-z_]\w*(\s*\.\s*[A-Za-z_]\w*)*\s*;\s*$", RegexOptions.CultureInvariant);
 
     private static string Decode(MemoryStream buffer)
     {

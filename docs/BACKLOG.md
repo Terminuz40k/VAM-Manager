@@ -1201,6 +1201,18 @@ Acceptance criteria:
 
 Built (U1-5): Security screen (one package or every listed one) and the Library's right-click menu. Removed: the flagged files, every .cslist naming one, and the other parts of those lists that no kept list names. Uses are looked for in the package, in installed packages that depend on it, and in your own files. Logged in the strip log (`codeFiles` on the strip record), so the package shows as Stripped, Restore original works, and the D11-3 delete-against-original rule applies. Enable warns when it brings flagged code back, and the D11-3 redo offer includes the code strip. Uses in other packages are searched only in installed packages that declare this one as a dependency in meta.json.
 
+#### U1-6 Security scan: a namespace import alone isn't flagged
+
+User report (2026-12-10): a plugin package was flagged "possible malware: changes the Windows registry" because of an unused `using Microsoft.Win32;` at the top of its script (IDEs add these unasked); nothing in its code touches the registry.
+
+Acceptance criteria:
+- [x] A namespace import alone gives no flag (test)
+- [x] Code using an imported namespace, an alias or `using static` is still flagged (test)
+- [x] The reported package scans clean (checked once against the user's file, not committed)
+- [ ] User checks in the app
+
+As built (U1-6): `SecurityScanner` blanks lines that only import a namespace (`using A.B;`, `global using A.B;`) in the code view, so rules with scope "code" don't see them; text-scope rules still do. An alias (`using R = Microsoft.Win32.Registry;`) and `using static` are not blanked. Rules version 3 → 4, so every package with plugin code is checked again at the next scan.
+
 ### D16: Library sorting and notes
 
 #### D16-1 Sort packages into folders by type and creator

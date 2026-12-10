@@ -104,6 +104,34 @@ public class SecurityScannerTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(flag.Reason));
     }
 
+    [Theory]
+    [InlineData("using Microsoft.Win32;")]
+    [InlineData("using System.IO;")]
+    [InlineData("using System.Reflection;")]
+    [InlineData("using System.Runtime.InteropServices;")]
+    [InlineData("  global using Microsoft . Win32 ;")]
+    public void A_namespace_import_alone_is_not_flagged(string import)
+    {
+        // U1-6: IDEs add imports unasked; only code that uses the namespace counts.
+        var source = import + "\n" + Plugin("var x = 1;");
+        var report = ScanPackage(new VarBuilder("Synth", "Imports", 1).AddPlugin("Imports", source));
+
+        Assert.Equal(SecurityVerdict.Clean, report.Verdict);
+        Assert.Empty(report.Flags);
+    }
+
+    [Theory]
+    [InlineData("using Microsoft.Win32;", "var k = Registry.CurrentUser;", "registry")]
+    [InlineData("using R = Microsoft.Win32.Registry;", "var x = 1;", "registry")]
+    [InlineData("using static Microsoft.Win32.Registry;", "var x = 1;", "registry")]
+    [InlineData("using System.IO;", "File.WriteAllText(\"a\", \"b\");", "system-io")]
+    public void Code_that_uses_an_imported_namespace_is_still_flagged(string import, string body, string rule)
+    {
+        var report = ScanPackage(new VarBuilder("Synth", "Uses", 1).AddPlugin("Uses", import + "\n" + Plugin(body)));
+
+        Assert.Contains(report.Flags, f => f.Rule == rule);
+    }
+
     [Fact]
     public void A_dll_is_at_least_suspicious_and_flagged_as_a_whole_file()
     {

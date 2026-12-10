@@ -35,7 +35,7 @@
 //     possible malware. These count as code, so a package with only an .exe is not "no plugins".
 {
   "schemaVersion": 1,
-  "version": 3,
+  "version": 4,
   "codeExtensions": [ ".cs", ".cslist", ".dll", ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr" ],
   "rules": [
     { "id": "net-www", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
