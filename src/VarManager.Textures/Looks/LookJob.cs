@@ -30,7 +30,11 @@ namespace VarManager.Textures.Looks;
 /// map chosen from another set) isn't copied: the preset points at it by its VaM reference.</para>
 /// <para>Parameters: <c>creator</c> and <c>look</c> (folder names, required), <c>slots</c> (comma-separated
 /// slot keys such as <c>torsoDiffuseUrl</c> or <c>torsoDiffuse</c>, one per map input, in order) and
-/// <c>atom</c> (the Person atom of a scene; default the first).</para>
+/// <c>atom</c> (the Person atom of a scene; default the first), <c>material</c> (T6-3, SPEC 7.3:
+/// <c>character</c>, the default, keeps the look's skin material as it is; <c>set</c> takes the
+/// specular, gloss and bump settings from <c>setMaterial</c>, the body set's values; see
+/// <see cref="LookMaterial"/>). Apart from the texture paths and the chosen material group the preset
+/// is the look's own, unchanged.</para>
 /// <para>The job file kept with the look holds no absolute paths: its inputs are the look's own files
 /// (relative to the job file) or VaM package references, and it has no <c>output</c> or
 /// <c>packages</c>. Running it again gives the same files, byte for byte.</para>
@@ -49,12 +53,17 @@ public sealed class LookJob : IJobHandler
 
     public string Type => TypeName;
 
-    public IReadOnlyCollection<string>? ParameterNames { get; } = ["creator", "look", "slots", "atom"];
+    public IReadOnlyCollection<string>? ParameterNames { get; } = ["creator", "look", "slots", "atom", "material", "setMaterial"];
 
     /// <summary>A look job, ready for <see cref="GeneratedLookService.Generate"/> (which fills in the output and packages folders).</summary>
     /// <param name="appearance">The look's preset or scene: a VaM reference, a .var path with entry, or a file.</param>
     /// <param name="maps">Slot key (<c>torsoDiffuseUrl</c>) to its map, in the order to write them.</param>
-    public static JobFile Create(string appearance, string creator, string look, IEnumerable<KeyValuePair<string, string>> maps, string? atom = null, int seed = 0)
+    /// <param name="setMaterial">
+    /// The body set's specular, gloss and bump settings (<see cref="LookMaterial.ReadSurface"/>) to use
+    /// instead of the look's (T6-3); null keeps the look's skin material as it is.
+    /// </param>
+    public static JobFile Create(string appearance, string creator, string look, IEnumerable<KeyValuePair<string, string>> maps, string? atom = null, int seed = 0,
+        IReadOnlyDictionary<string, string>? setMaterial = null)
     {
         var list = maps.ToList();
         var parameters = new JsonObject
@@ -65,6 +74,18 @@ public sealed class LookJob : IJobHandler
         };
         if (!string.IsNullOrEmpty(atom))
             parameters["atom"] = atom;
+        if (setMaterial is not null)
+        {
+            parameters["material"] = LookMaterial.FromSet;
+            var values = new JsonObject();
+            foreach (var key in LookMaterial.SurfaceKeys)
+            {
+                var given = setMaterial.FirstOrDefault(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+                if (given.Key is not null)
+                    values[key] = given.Value;
+            }
+            parameters["setMaterial"] = values;
+        }
         return new JobFile
         {
             Type = TypeName,
@@ -85,6 +106,10 @@ public sealed class LookJob : IJobHandler
         var creator = LookNames.Check(context.Parameters.GetString("creator", null), "creator");
         var look = LookNames.Check(context.Parameters.GetString("look", null), "look");
         var slots = ParseSlots(context.Parameters.GetString("slots", ""));
+        var material = LookMaterial.ParseChoice(context.Parameters.GetString("material", null));
+        var setMaterial = LookMaterial.ParseSetMaterial(context.Parameters.Find("setMaterial"));
+        if (material == LookMaterial.FromSet && !context.Parameters.Has("setMaterial"))
+            throw new JobException("look: \"material\" is \"set\" but the job has no \"setMaterial\" with the body set's settings.");
         if (context.Inputs.Count == 0)
             throw new JobException("look: the job has no inputs; the first is the look's preset or scene.");
         if (context.Inputs.Count - 1 != slots.Count)
@@ -138,6 +163,12 @@ public sealed class LookJob : IJobHandler
         }
 
         SetTextures(preset, assigned);
+        if (material == LookMaterial.FromSet)
+        {
+            var notes = LookMaterial.Apply(preset, setMaterial);
+            if (notes.Count > 0) // at the top of the output folder: never staged into VaM
+                context.Output.Write("look-log", ".txt", new UTF8Encoding(false).GetBytes(string.Concat(notes.Select(n => n + "\n"))));
+        }
         presets.Write("Preset_" + look, ".vap", new UTF8Encoding(false).GetBytes(JsonLite.Write(preset)));
         textures.Write("job", ".json", StoredJob(context.Job, stored, dropAtom));
     }

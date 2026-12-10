@@ -298,6 +298,24 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     }
 
     [Fact]
+    public void Texture_set_material_choices_start_empty_and_saving_one_keeps_the_rest()
+    {
+        // T6-3 adds textureSetMaterials to user.json; no released version wrote it.
+        var folder = Copy();
+        var user = new UserStore(folder);
+        user.Load();
+        Assert.Null(user.TextureSetMaterial("Kestrel.Hana:/Custom/Atom/Person/Appearance/Kestrel/Preset_Skin.vap"));
+
+        user.SetTextureSetMaterial("Kestrel.Hana:/Custom/Atom/Person/Appearance/Kestrel/Preset_Skin.vap", "set");
+
+        var reloaded = new UserStore(folder);
+        Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
+        Assert.Equal("set", reloaded.TextureSetMaterial("kestrel.hana:/Custom/Atom/Person/Appearance/Kestrel/Preset_Skin.vap"));
+        Assert.Equal(["keep"], reloaded.Tags("Kestrel.Hana"));
+        Assert.NotNull(reloaded.Disabled("Velvet.Noor.2"));
+    }
+
+    [Fact]
     public void Archive_Delete_and_Extract_changes_from_0_9_1_load()
     {
         var queue = new PendingQueue(Copy(), null!, new NoVam(), () => new QueueLocations(null, null, null));
