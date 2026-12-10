@@ -23,7 +23,10 @@ public static partial class Program
     /// <summary>Exit code when a job would break a texture safety rule (write into an input folder or a .var, overwrite).</summary>
     public const int ExitRefused = 2;
 
-    /// <summary>Exit code when vmtex convert finished but flagged its coverage (more than 0.01 % of a tile found no source).</summary>
+    /// <summary>
+    /// Exit code when vmtex convert finished but flagged its coverage (more than 0.01 % of a tile found
+    /// no source), or vmtex mesh compare found the mesh and the UV set differ.
+    /// </summary>
     public const int ExitFlagged = 3;
 
     private const string Usage = """
@@ -80,6 +83,11 @@ public static partial class Program
           vmtex sheet uv <image> <uv.json> [--out <folder>] ...
                      write a review sheet PNG (default folder out/review/sheet); params: convention,
                      cell, elevation, maxDeltaE, maxAngle; regions only in a job file
+          vmtex mesh compare <meshdump.json> --figure <Genesis2Female.dsf> --uv <UV set .dsf> [--out <folder>]
+                        [--max-position <cm>] [--max-uv <uv>] [--save <job.json>]
+                     optional (T2-5): check a mesh dump from the VaM plugin (meshdump-<uvset>.json in
+                     <VaM>\Saves\PluginData\VarManager) against a .dsf UV set; prints the largest position and UV
+                     differences (report also in --out, default out/review/mesh). Exit code 3 when they differ
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -111,6 +119,7 @@ public static partial class Program
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 "look" when options.Positional.Count == 1 => Look(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
+                "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -483,6 +492,33 @@ public static partial class Program
     /// <summary>True when a convert job's report flags its coverage (a line starting with <see cref="ConvertJob.FlaggedLine"/>).</summary>
     public static bool ReportFlagged(string report) =>
         report.Split('\n').Any(line => line.StartsWith(ConvertJob.FlaggedLine, StringComparison.Ordinal));
+
+    /// <summary>
+    /// vmtex mesh compare (T2-5, optional): builds a mesh-compare job from the plugin's mesh dump and
+    /// the figure and UV set .dsf files, runs it and prints the report. Exit code 3 when they differ.
+    /// </summary>
+    private static int MeshCompare(Options options)
+    {
+        var output = options.FullPath("--out") ?? Path.GetFullPath(Path.Combine("out", "review", "mesh"));
+        var job = BuildJob(MeshCompareJob.TypeName, [options.Positional[1], .. MaskSources(options)], options, output);
+        if (options.Value("--max-position") is { } maxPosition)
+            job.Parameters["maxPosition"] = ParamValue(maxPosition);
+        if (options.Value("--max-uv") is { } maxUv)
+            job.Parameters["maxUv"] = ParamValue(maxUv);
+        if (options.Value("--save") is { } save)
+        {
+            if (File.Exists(save))
+                throw new JobRefusedException($"\"{save}\" exists; won't overwrite a job file.");
+            job.Save(save);
+            Console.WriteLine($"wrote {save}");
+        }
+        var result = JobRunner.Run(job, Environment.CurrentDirectory);
+        Report(result);
+        var report = result.Files.First(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+        var text = File.ReadAllText(report.Path);
+        Console.Write(text);
+        return text.Contains(MeshDumpComparison.DifferentLine, StringComparison.Ordinal) ? ExitFlagged : 0;
+    }
 
     /// <summary>Runs a sheet job directly. Without --out the sheet goes to out/review/sheet under the current folder.</summary>
     private static int Sheet(Options options)

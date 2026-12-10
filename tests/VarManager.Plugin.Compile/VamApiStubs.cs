@@ -49,7 +49,17 @@ namespace UnityEngine
 
     public struct Vector2
     {
-        public Vector2(float x, float y) { }
+        public float x;
+        public float y;
+
+        public Vector2(float x, float y) { this.x = x; this.y = y; }
+    }
+
+    public struct Vector3
+    {
+        public float x;
+        public float y;
+        public float z;
     }
 
     public struct Rect
@@ -273,6 +283,45 @@ public class DAZHairGroup : DAZDynamicItem { }
 public class DAZCharacter : UnityEngine.MonoBehaviour
 {
     public bool isMale;
+
+    public string displayName;
+
+    public string UVname;
+
+    public DAZSkinV2 skin { get { return null; } }
+}
+
+/// <summary>The character's skinned mesh; only its DAZMesh is used (T2-5 mesh dump).</summary>
+public class DAZSkinV2 : UnityEngine.MonoBehaviour
+{
+    public DAZMesh dazMesh;
+}
+
+public class VertexMap
+{
+    public int fromvert;
+
+    public int tovert;
+}
+
+public class DAZVertexMap : VertexMap { }
+
+public class DAZMesh : UnityEngine.MonoBehaviour
+{
+    public int numBaseVertices { get { return 0; } }
+
+    public UnityEngine.Vector3[] baseVertices { get { return null; } }
+
+    public UnityEngine.Vector2[] UV { get { return null; } }
+
+    public DAZVertexMap[] baseVerticesToUVVertices { get { return null; } }
+
+    public System.Collections.Generic.Dictionary<int, int> uvVertToBaseVert { get { return null; } }
+}
+
+public class DAZMergedMesh : DAZMesh
+{
+    public DAZMesh targetMesh;
 }
 
 /// <summary>A Person's "geometry" storable: its character, hair and clothing (P7-3).</summary>
