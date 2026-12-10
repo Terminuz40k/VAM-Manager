@@ -28,6 +28,33 @@ public class CleanupChoicesTests
     }
 
     [Fact]
+    public void Spots_are_saved_with_their_place_and_read_back()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.Combine(CleanupChoicesStore.FileName);
+        new CleanupChoicesStore(path).SetSpots("look", "face",
+            [new CleanupSpot { Id = "face-d0002", X = 40.5, Y = 50, Radius = 4, Resolution = 4096 }, new CleanupSpot { Id = "face-p0001", X = 900, Y = 1200, Radius = 30, Resolution = 4096 }]);
+
+        var again = new CleanupChoicesStore(path);
+        var spots = again.Spots("look", "face");
+
+        Assert.Equal(["face-d0002", "face-p0001"], spots.Select(s => s.Id));
+        Assert.Equal((40.5, 50.0, 4.0, 4096), (spots[0].X, spots[0].Y, spots[0].Radius, spots[0].Resolution));
+        Assert.Equal(["face-d0002", "face-p0001"], again.Disabled("look", "face"));
+    }
+
+    [Fact]
+    public void A_choice_saved_with_ids_only_comes_back_as_spots_without_a_place()
+    {
+        using var temp = new TempDirectory();
+        var store = new CleanupChoicesStore(temp.Combine(CleanupChoicesStore.FileName));
+        store.SetDisabled("look", "face", ["face-d0001"]);
+
+        var spot = Assert.Single(store.Spots("look", "face"));
+        Assert.Equal(("face-d0001", 0), (spot.Id, spot.Resolution));
+    }
+
+    [Fact]
     public void Clearing_a_choice_keeps_the_previous_file_as_bak()
     {
         using var temp = new TempDirectory();

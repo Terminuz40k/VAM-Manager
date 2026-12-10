@@ -260,9 +260,41 @@ public abstract partial class StudioTabViewModel : ObservableObject
         Pending = RefreshAsync();
     }
 
+    /// <summary>
+    /// True from the moment a refresh starts until the newest one has put its job on screen. Run waits
+    /// for it (and is off meanwhile), so a run never sends the job from before a change: an unticked
+    /// spot, another look.
+    /// </summary>
+    public bool IsRefreshing
+    {
+        get => _isRefreshing;
+        private set
+        {
+            if (SetProperty(ref _isRefreshing, value))
+                RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private bool _isRefreshing;
+
     private async Task RefreshAsync()
     {
         var generation = ++_generation;
+        IsRefreshing = true;
+        try
+        {
+            await RefreshCore(generation);
+        }
+        finally
+        {
+            // Only the newest refresh clears it; one a later refresh overtook leaves it to that one.
+            if (generation == _generation)
+                IsRefreshing = false;
+        }
+    }
+
+    private async Task RefreshCore(int generation)
+    {
         var (available, routeText) = Route();
         IsRouteAvailable = available;
         RouteText = routeText;

@@ -15,10 +15,34 @@ public sealed class CleanupChoice
     /// <summary>The tile: "face", "torso" or "limbs".</summary>
     public string Tile { get; set; } = "";
 
-    /// <summary>Candidate ids the user switched off (<c>torso-d0003</c>, <c>torso-p0001</c>), the clean job's <c>disable</c>.</summary>
+    /// <summary>Candidate ids the user switched off (<c>torso-d0003</c>, <c>torso-p0001</c>), the clean job's <c>disable</c>, as last matched.</summary>
     public List<string> Disabled { get; set; } = [];
 
+    /// <summary>
+    /// Where the switched-off spots are on the tile. Ids are positions in a detection's list and can
+    /// change when detection runs again (another package version), so a choice is matched back to the
+    /// spot at its place, not by id. Empty in a file from before this field: then the ids are used.
+    /// </summary>
+    public List<CleanupSpot> Spots { get; set; } = [];
+
     public DateTimeOffset Changed { get; set; }
+}
+
+/// <summary>A spot the user switched off: its id when it was unticked, and where it is on the tile.</summary>
+public sealed class CleanupSpot
+{
+    public string Id { get; set; } = "";
+
+    /// <summary>The centre in texels of a tile <see cref="Resolution"/> wide (row 0 at the top).</summary>
+    public double X { get; set; }
+
+    public double Y { get; set; }
+
+    /// <summary>The footprint's radius in texels.</summary>
+    public double Radius { get; set; }
+
+    /// <summary>The tile's size the position is in; positions are scaled to another size when matched.</summary>
+    public int Resolution { get; set; }
 }
 
 /// <summary>The choices file: one entry per look and tile.</summary>
@@ -59,7 +83,11 @@ public sealed class CleanupChoicesStore
         _file.Choices ??= [];
         _file.Choices.RemoveAll(c => c is null);
         foreach (var choice in _file.Choices)
+        {
             choice.Disabled ??= [];
+            choice.Spots ??= [];
+            choice.Spots.RemoveAll(spot => spot is null);
+        }
         LoadResult = result;
         _loaded = true;
         return result;
@@ -71,6 +99,45 @@ public sealed class CleanupChoicesStore
         EnsureLoaded();
         return Find(look, tile)?.Disabled.ToList() ?? [];
     }
+
+    /// <summary>
+    /// The spots switched off for a look and tile. A choice saved with ids only (no positions) comes back
+    /// as spots without a resolution, matched by id.
+    /// </summary>
+    public IReadOnlyList<CleanupSpot> Spots(string look, string tile)
+    {
+        EnsureLoaded();
+        if (Find(look, tile) is not { } choice)
+            return [];
+        if (choice.Spots.Count > 0)
+            return choice.Spots.Select(Copy).ToList();
+        return choice.Disabled.Select(id => new CleanupSpot { Id = id }).ToList();
+    }
+
+    /// <summary>
+    /// Stores the spots switched off for a look and tile (with their ids, also as <see cref="CleanupChoice.Disabled"/>)
+    /// and saves. Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the
+    /// file can't be written; the choice stays in memory.
+    /// </summary>
+    public void SetSpots(string look, string tile, IEnumerable<CleanupSpot> spots)
+    {
+        EnsureLoaded();
+        var list = spots.Select(Copy).OrderBy(s => s.Id, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Y).ThenBy(s => s.X).ToList();
+        var choice = Find(look, tile);
+        if (choice is null)
+        {
+            if (list.Count == 0)
+                return;
+            choice = new CleanupChoice { Look = look, Tile = tile };
+            _file.Choices.Add(choice);
+        }
+        choice.Spots = list;
+        choice.Disabled = list.Select(s => s.Id).Where(id => id.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        choice.Changed = DateTimeOffset.Now;
+        DataFile.Save(FilePath, _file);
+    }
+
+    private static CleanupSpot Copy(CleanupSpot s) => new() { Id = s.Id, X = s.X, Y = s.Y, Radius = s.Radius, Resolution = s.Resolution };
 
     /// <summary>
     /// Stores the ids switched off for a look and tile and saves. Throws <see cref="IOException"/> or
@@ -93,6 +160,7 @@ public sealed class CleanupChoicesStore
             return;
         }
         choice.Disabled = list;
+        choice.Spots = [];
         choice.Changed = DateTimeOffset.Now;
         DataFile.Save(FilePath, _file);
     }

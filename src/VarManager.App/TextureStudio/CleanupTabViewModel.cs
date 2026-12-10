@@ -34,9 +34,9 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
     private CleanupPlan? _plan;
     private CleanupCandidateList? _list;
     private string? _choiceKey;
-    private HashSet<string> _disabled = new(StringComparer.OrdinalIgnoreCase);
+    private List<CleanupSpot> _spots = [];
     private string? _storeError;
-    private IReadOnlyList<string> _stale = [];
+    private IReadOnlyList<CleanupSpot> _stale = [];
     private string? _previewInput;
     private ImageSource? _tileImage;
     private CleanupCandidate? _selected;
@@ -142,7 +142,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     /// <summary>A line about the stored choices (they couldn't be read or saved, or some no longer match), or null.</summary>
     public string? ChoicesNotice => _storeError ?? (_stale.Count == 0 ? null
-        : $"{Count(_stale.Count)} you unticked earlier {(_stale.Count == 1 ? "wasn't" : "weren't")} found this time ({string.Join(", ", _stale)}). The choice is kept in case {(_stale.Count == 1 ? "it is" : "they are")} found again.");
+        : $"{Count(_stale.Count)} you unticked earlier {(_stale.Count == 1 ? "wasn't" : "weren't")} found at {(_stale.Count == 1 ? "its place" : "their places")} this time "
+          + $"({string.Join(", ", _stale.Select(Where))}). The choice is kept in case {(_stale.Count == 1 ? "it is" : "they are")} found there again.");
+
+    private static string Where(CleanupSpot spot) =>
+        spot.Resolution > 0 ? $"{spot.Id} at {spot.X:0}, {spot.Y:0}" : spot.Id;
 
     public bool HasChoicesNotice => ChoicesNotice is not null;
 
@@ -160,11 +164,13 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
     /// A click on the tile at (x, y) in texels (continuous: texel (0, 0) covers 0 to 1): ticks or unticks
     /// the spot there and selects it in the list. Returns the spot, or null when the click wasn't on one.
     /// </summary>
-    public CleanupCandidate? ToggleAt(double x, double y, double slack = 0)
+    /// <param name="slack">How far off an outline a click still hits it, in texels.</param>
+    /// <param name="minRadius">The smallest circle as the view draws it, in texels.</param>
+    public CleanupCandidate? ToggleAt(double x, double y, double slack = 0, double minRadius = 0)
     {
         if (!CanRunNow)
             return null;
-        var hit = CleanupCandidateList.HitTest(Candidates, x - 0.5, y - 0.5, slack);
+        var hit = CleanupCandidateList.HitTest(Candidates, x, y, slack, minRadius);
         if (hit is null)
             return null;
         hit.IsEnabled = !hit.IsEnabled;
@@ -188,7 +194,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                 _choices = new CleanupChoicesStore(Studio.Paths.ChoicesFile);
                 try
                 {
-                    _choices.Load();
+                    var result = _choices.Load();
+                    if (result.Status == Core.Data.DataFileLoadStatus.LoadedFromBackup)
+                        SetStoreError($"Your cleanup choices file couldn't be read, so the previous copy (.bak) was used; the last change may be missing.{Aside(result.PreservedFile)}");
+                    else if (result.Status == Core.Data.DataFileLoadStatus.Unreadable)
+                        SetStoreError($"Your cleanup choices file couldn't be read, so the choices start empty.{Aside(result.PreservedFile)}");
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -199,6 +209,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         }
     }
 
+    private static string Aside(string? file) => file is null ? "" : $" The damaged file is kept as {file}.";
+
     protected override (bool Available, string Text) Route() => G2fRoute();
 
     protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
@@ -207,7 +219,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         var tile = Tile;
         LoadChoices(look, tile);
         var plan = new CleanupPlan(look, tile, G2f(), Studio.Paths.CacheFolder, Path.Combine(Studio.Paths.StudioFolder, Key),
-            _list, _disabled.ToList(), _previewInput, _tileImage, (JsonObject?)BlemishParameters?.DeepClone());
+            _list, _spots.ToList(), _previewInput, _tileImage, (JsonObject?)BlemishParameters?.DeepClone());
         _plan = plan;
         return plan.Build;
     }
@@ -254,9 +266,10 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         SelectedCandidate = null;
         if (list is not null)
         {
+            var off = list.Match(_spots).Matched.Values.ToHashSet(ReferenceEqualityComparer.Instance);
             foreach (var c in list.Candidates)
             {
-                c.Load(!_disabled.Contains(c.Id));
+                c.Load(!off.Contains(c));
                 c.Toggled += OnToggled;
                 Candidates.Add(c);
             }
@@ -274,21 +287,16 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         if (key == _choiceKey)
             return;
         _choiceKey = key;
-        _disabled = look is null
-            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(Choices.Disabled(look.Key, tile), StringComparer.OrdinalIgnoreCase);
+        _spots = look is null ? [] : Choices.Spots(look.Key, tile).ToList();
         if (_list is not null)
             ShowList(null);
     }
 
     private void OnToggled(object? sender, EventArgs e)
     {
-        if (sender is not CleanupCandidate c)
+        if (sender is not CleanupCandidate c || _list is null)
             return;
-        if (c.IsEnabled)
-            _disabled.Remove(c.Id);
-        else
-            _disabled.Add(c.Id);
+        SetOff(_list, c, !c.IsEnabled);
         SaveChoices();
         OnPropertyChanged(nameof(SummaryText));
         Refresh();
@@ -301,14 +309,23 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             foreach (var c in Candidates)
             {
                 c.Load(enabled);
-                if (enabled)
-                    _disabled.Remove(c.Id);
-                else
-                    _disabled.Add(c.Id);
+                if (_list is not null)
+                    SetOff(_list, c, !enabled);
             }
             SaveChoices();
         });
         OnPropertyChanged(nameof(SummaryText));
+    }
+
+    /// <summary>Stores a spot as switched off (by its place), or drops the stored spots matched to it.</summary>
+    private void SetOff(CleanupCandidateList list, CleanupCandidate c, bool off)
+    {
+        var matched = list.Match(_spots).Matched;
+        var mine = matched.Where(m => ReferenceEquals(m.Value, c)).Select(m => m.Key).ToList();
+        if (off && mine.Count == 0)
+            _spots.Add(list.SpotOf(c));
+        else if (!off)
+            _spots.RemoveAll(s => mine.Contains(s));
     }
 
     private void SaveChoices()
@@ -317,8 +334,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             return;
         try
         {
-            Choices.SetDisabled(look.Key, Tile, _disabled);
-            if (_storeError is not null)
+            Choices.SetSpots(look.Key, Tile, _spots);
+            if (_storeError?.StartsWith("Your choices couldn't be saved", StringComparison.Ordinal) == true)
                 SetStoreError(null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -338,7 +355,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         string cache,
         string tabFolder,
         CleanupCandidateList? shown,
-        IReadOnlyList<string> disabled,
+        IReadOnlyList<CleanupSpot> spots,
         string? previewInput,
         ImageSource? previewImage,
         JsonObject? blemish)
@@ -346,8 +363,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         /// <summary>The spot list of this job's detect-only run, or null when the spots aren't found yet.</summary>
         public CleanupCandidateList? List { get; private set; }
 
-        /// <summary>Unticked ids the list doesn't have (choices made on another package version).</summary>
-        public IReadOnlyList<string> Stale { get; private set; } = [];
+        /// <summary>Switched-off spots with no spot at their place in the list (choices made on another package version).</summary>
+        public IReadOnlyList<CleanupSpot> Stale { get; private set; } = [];
 
         public string? PreviewInput { get; private set; } = previewInput;
 
@@ -411,9 +428,10 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             // The spots are on screen: the job cleans them, leaving out what the user unticked.
             var clean = detect.Clone();
             clean.Parameters.Remove("detectOnly");
-            var ids = List.Candidates.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var off = disabled.Where(ids.Contains).Order(StringComparer.OrdinalIgnoreCase).ToList();
-            Stale = disabled.Where(id => !ids.Contains(id)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            // The stored choices are matched by place: the ids are those of this run's list.
+            var (matched, unmatched) = List.Match(spots);
+            var off = matched.Values.Select(c => c.Id).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            Stale = unmatched;
             if (off.Count > 0)
                 clean.Parameters["disable"] = string.Join(",", off);
             if (List.Candidates.Count == 0)

@@ -70,10 +70,50 @@ public class CleanupReviewTests : IDisposable
             """;
     }
 
-    private (StudioFixture Fixture, FakeClean Job, CleanupTabViewModel Tab) Arrange(string tile = "face")
+    /// <summary>
+    /// Disk work that, while <see cref="Gated"/>, waits until the test releases it, so a refresh can still
+    /// be building the job when Run is pressed (as on the thread pool). Released work runs on the test's thread.
+    /// </summary>
+    private sealed class GatedWork : StudioWork
+    {
+        private readonly Queue<Action> _held = new();
+
+        public bool Gated { get; set; }
+
+        public int Held => _held.Count;
+
+        public override Task<T> Run<T>(Func<T> work)
+        {
+            if (!Gated)
+                return Inline.Run(work);
+            var done = new TaskCompletionSource<T>();
+            _held.Enqueue(() =>
+            {
+                try
+                {
+                    done.SetResult(work());
+                }
+                catch (Exception e)
+                {
+                    done.SetException(e);
+                }
+            });
+            return done.Task;
+        }
+
+        /// <summary>Stops holding and runs everything held, including work the released work starts.</summary>
+        public void ReleaseAll()
+        {
+            Gated = false;
+            while (_held.Count > 0)
+                _held.Dequeue()();
+        }
+    }
+
+    private (StudioFixture Fixture, FakeClean Job, CleanupTabViewModel Tab) Arrange(string tile = "face", StudioWork? work = null)
     {
         var fake = new FakeClean();
-        var fixture = new StudioFixture(registry: new JobRegistry().Register(fake));
+        var fixture = new StudioFixture(registry: new JobRegistry().Register(fake), work: work);
         _fixtures.Add(fixture);
         var tab = (CleanupTabViewModel)TextureStudioJobTests.Arrange(fixture, "cleanup", tile);
         Assert.True(tab.CanBuild, tab.ProblemsText);
@@ -150,6 +190,115 @@ public class CleanupReviewTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_right_after_an_untick_waits_for_the_job_with_the_untick()
+    {
+        var work = new GatedWork();
+        var (_, fake, tab) = Arrange(work: work);
+        await FindSpots(tab);
+
+        work.Gated = true;
+        tab.Candidates[0].IsEnabled = false;
+
+        // The job is still being built: Run is off, and a run started anyway waits for it.
+        Assert.True(tab.IsRefreshing);
+        Assert.False(tab.RunCommand.CanExecute(null));
+        var run = tab.RunAsync();
+        Assert.False(run.IsCompleted);
+        Assert.Single(fake.Jobs);
+
+        work.ReleaseAll();
+        await run.WaitAsync(Limit);
+
+        Assert.False(tab.IsRefreshing);
+        Assert.Equal(2, fake.Jobs.Count);
+        Assert.Equal("face-d0001", fake.Jobs[1].Parameters["disable"]!.GetValue<string>());
+        Assert.Contains("\"disable\": \"face-d0001\"", tab.History[0].Run.Job);
+    }
+
+    [Fact]
+    public async Task Run_right_after_a_look_change_runs_the_new_looks_job_into_its_history()
+    {
+        var work = new GatedWork();
+        var (fixture, fake, tab) = Arrange("torso", work);
+        await FindSpots(tab);
+        var hanaRuns = tab.History.Count;
+
+        work.Gated = true;
+        fixture.Studio.Looks.Selected = fixture.Studio.Looks.Items.Single(i => i.Label == "Tan");
+        Assert.False(tab.RunCommand.CanExecute(null));
+        var run = tab.RunAsync();
+        work.ReleaseAll();
+        await run.WaitAsync(Limit);
+
+        // Tan's own job ran (finding its spots first), and it is in Tan's history, not Hana's.
+        var last = fake.Jobs[^1];
+        Assert.All(last.Inputs.Skip(2), i => Assert.Contains("Moss.Tan.1.var", i));
+        Assert.True(last.Parameters["detectOnly"]!.GetValue<bool>());
+        Assert.Equal("Tan", Assert.Single(tab.History).Run.SubjectLabel);
+        fixture.Studio.Looks.Selected = fixture.Studio.Looks.Items.Single(i => i.Label == "Hana");
+        await tab.Pending.WaitAsync(Limit);
+        Assert.Equal(hanaRuns, tab.History.Count);
+    }
+
+    [Fact]
+    public async Task Choices_follow_the_spot_by_place_when_detection_numbers_them_differently()
+    {
+        var (fixture, _, tab) = Arrange();
+        await FindSpots(tab);
+        tab.Candidates[0].IsEnabled = false; // face-d0001 at (40, 50)
+        var folder = Path.GetDirectoryName(Directory.GetFiles(Path.Combine(fixture.Paths.StudioFolder, "cleanup"), "face_clean_candidates*.json", SearchOption.AllDirectories).Single())!;
+
+        // Detection runs again (another version of the detector) and numbers the spots the other way round.
+        var reordered = FakeClean.SpotList("face")
+            .Replace("face-d0001", "face-dTEMP").Replace("face-d0002", "face-d0001").Replace("face-dTEMP", "face-d0002");
+        var newer = Path.Combine(folder, "face_clean_candidates_99.json");
+        File.WriteAllText(newer, reordered);
+        File.SetLastWriteTimeUtc(newer, DateTime.UtcNow.AddMinutes(1));
+        tab.Refresh();
+        await tab.Pending.WaitAsync(Limit);
+
+        // The spot at (40, 50), now face-d0002, stays unticked; face-d0001 (at 120, 130) is cleaned.
+        var at40 = tab.Candidates.Single(c => c.X == 40);
+        Assert.Equal("face-d0002", at40.Id);
+        Assert.False(at40.IsEnabled);
+        Assert.True(tab.Candidates.Single(c => c.Id == "face-d0001").IsEnabled);
+        Assert.Equal("face-d0002", Disable(tab));
+        Assert.Null(tab.ChoicesNotice);
+    }
+
+    [Fact]
+    public async Task A_choice_whose_spot_is_gone_is_named_and_kept()
+    {
+        var (fixture, fake, tab) = Arrange();
+        var store = new CleanupChoicesStore(fixture.Paths.ChoicesFile);
+        store.SetSpots(fixture.Studio.Look!.Key, "torso",
+            [new CleanupSpot { Id = "torso-d0005", X = 120, Y = 131, Radius = 3, Resolution = 256 }, new CleanupSpot { Id = "torso-d0006", X = 10, Y = 10, Radius = 3, Resolution = 512 }]);
+
+        var again = await FindSpots(await Restart(fixture, fake, "torso"));
+
+        // The first is matched by place (now torso-d0002); the second has no spot at its place.
+        Assert.Equal("torso-d0002", Disable(again));
+        Assert.Contains("torso-d0006 at 10, 10", again.ChoicesNotice);
+    }
+
+    [Fact]
+    public async Task A_damaged_choices_file_says_the_previous_copy_was_used()
+    {
+        var (fixture, fake, tab) = Arrange();
+        await FindSpots(tab);
+        tab.Candidates[0].IsEnabled = false;
+        tab.Candidates[1].IsEnabled = false;
+        File.WriteAllText(fixture.Paths.ChoicesFile, "{ damaged");
+
+        var again = await Restart(fixture, fake, "face");
+
+        Assert.Contains("previous copy (.bak) was used", again.ChoicesNotice);
+        Assert.Contains("kept as", again.ChoicesNotice);
+        // The .bak holds the choice before the last one.
+        Assert.Equal([false, true, true, true], again.Candidates.Select(c => c.IsEnabled));
+    }
+
+    [Fact]
     public async Task Clicking_a_spot_on_the_tile_toggles_it_and_the_list_follows()
     {
         var (_, _, tab) = Arrange();
@@ -171,6 +320,11 @@ public class CleanupReviewTests : IDisposable
         Assert.Same(tab.Candidates[1], tab.ToggleAt(120.5, 130.5));
         Assert.Same(tab.Candidates[3], tab.ToggleAt(100, 160));
         Assert.Equal("face-d0002,face-p0001", Disable(tab));
+
+        // Zoomed out, a ring is drawn at least 5 screen px wide; the click test uses the same size.
+        Assert.Null(tab.ToggleAt(40.5 + 10, 50.5));
+        Assert.Same(spot, tab.ToggleAt(40.5 + 10, 50.5, minRadius: 12));
+        Assert.Same(spot, tab.ToggleAt(40.5 + 10, 50.5, minRadius: 12));
 
         // Nowhere near a spot: nothing changes.
         Assert.Null(tab.ToggleAt(5, 250));

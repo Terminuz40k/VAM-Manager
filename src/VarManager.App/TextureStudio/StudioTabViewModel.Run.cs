@@ -28,7 +28,7 @@ public abstract partial class StudioTabViewModel
     private string? _historySubject;
 
     /// <summary>Runs the job on screen.</summary>
-    public ICommand RunCommand => _runCommand ??= new RelayCommand(() => _ = RunAsync(), () => _job is not null && CanRunNow);
+    public ICommand RunCommand => _runCommand ??= new RelayCommand(() => _ = RunAsync(), () => _job is not null && CanRunNow && !_isRefreshing);
 
     /// <summary>Stops the run; nothing it wrote is kept.</summary>
     public ICommand CancelCommand => _cancelCommand ??= new RelayCommand(Cancel, () => _isRunning && !_isCancelling);
@@ -99,9 +99,28 @@ public abstract partial class StudioTabViewModel
     protected virtual (string Key, string Label)? HistorySubject() =>
         Studio.Look is { } look ? (look.Key, look.Label) : null;
 
-    /// <summary>Runs the job on screen; returns when it has finished, been cancelled or failed.</summary>
-    public Task RunAsync() =>
-        _job is null ? Task.CompletedTask : RunJobAsync(_job.Clone(), HistorySubject());
+    /// <summary>
+    /// Runs the job on screen; returns when it has finished, been cancelled or failed. A refresh still
+    /// building the job (after an untick or another look) is waited for first, so the job that runs is
+    /// the one the screen shows once it is done, never the one from before the change.
+    /// </summary>
+    public async Task RunAsync()
+    {
+        while (!Pending.IsCompleted)
+        {
+            try
+            {
+                await Pending;
+            }
+            catch (Exception)
+            {
+                // A failed refresh shows as a problem; the loop looks at the newest one.
+            }
+        }
+        if (_job is null || _isRefreshing)
+            return;
+        await RunJobAsync(_job.Clone(), HistorySubject());
+    }
 
     /// <summary>Runs a history entry's job again: the same job.json, or with its packages moved to the newest versions.</summary>
     public Task RerunAsync(StudioHistoryItem item, bool newer = false)

@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows.Media;
 using VarManager.App.Mvvm;
+using VarManager.Core.TextureSets;
 
 namespace VarManager.App.TextureStudio;
 
@@ -224,11 +225,13 @@ public sealed class CleanupCandidateList
     public static double OutlineRadius(CleanupCandidate candidate) => Math.Max(MinOutlineRadius, candidate.Radius * 1.4 + 2);
 
     /// <summary>
-    /// The spot a click at texel (x, y) is on: the one whose outline holds the point (circle, or the box
-    /// for a hair region), the smallest first, so a mole inside a larger region can still be picked.
-    /// <paramref name="slack"/> widens every outline (texels), for a click a little off. Null when none is.
+    /// The spot a click at (x, y) is on, in continuous texel coordinates (texel (0, 0) covers 0 to 1): the
+    /// one whose outline holds the point (the circle round the texel centre, or the box for a hair region),
+    /// the smallest first, so a mole inside a larger region can still be picked. <paramref name="slack"/>
+    /// widens every outline (texels), for a click a little off; <paramref name="minRadius"/> is the
+    /// smallest circle (texels), as the view draws it. Null when none is.
     /// </summary>
-    public static CleanupCandidate? HitTest(IEnumerable<CleanupCandidate> candidates, double x, double y, double slack = 0)
+    public static CleanupCandidate? HitTest(IEnumerable<CleanupCandidate> candidates, double x, double y, double slack = 0, double minRadius = 0)
     {
         CleanupCandidate? best = null;
         var bestSize = double.MaxValue;
@@ -244,9 +247,9 @@ public sealed class CleanupCandidateList
             }
             else
             {
-                var r = OutlineRadius(c) + slack;
-                var dx = x - c.X;
-                var dy = y - c.Y;
+                var r = Math.Max(minRadius, OutlineRadius(c)) + slack;
+                var dx = x - (c.X + 0.5);
+                var dy = y - (c.Y + 0.5);
                 if (dx * dx + dy * dy > r * r)
                     continue;
                 size = r * r * Math.PI;
@@ -258,5 +261,52 @@ public sealed class CleanupCandidateList
             }
         }
         return best;
+    }
+
+    /// <summary>A switched-off spot as stored: its id now and where it is.</summary>
+    public CleanupSpot SpotOf(CleanupCandidate c) =>
+        new() { Id = c.Id, X = c.X, Y = c.Y, Radius = c.Radius, Resolution = Resolution };
+
+    /// <summary>
+    /// Matches stored switched-off spots to this list's candidates by place, not by id (ids are
+    /// positions in a list, and another detection run can number the same spots differently): each
+    /// stored spot goes to the nearest candidate whose centre is within its radius (at least 2 texels,
+    /// scaled to this list's resolution), nearest pairs first, one spot per candidate. A spot stored
+    /// without a resolution (ids only) is matched by id. Returns the matches and the spots left over.
+    /// </summary>
+    public (Dictionary<CleanupSpot, CleanupCandidate> Matched, List<CleanupSpot> Unmatched) Match(IReadOnlyList<CleanupSpot> spots)
+    {
+        var matched = new Dictionary<CleanupSpot, CleanupCandidate>(ReferenceEqualityComparer.Instance);
+        var taken = new HashSet<CleanupCandidate>(ReferenceEqualityComparer.Instance);
+        var pairs = new List<(double Distance, int Spot, int Candidate)>();
+        for (var i = 0; i < spots.Count; i++)
+        {
+            var spot = spots[i];
+            if (spot.Resolution <= 0)
+            {
+                var byId = Candidates.FirstOrDefault(c => string.Equals(c.Id, spot.Id, StringComparison.OrdinalIgnoreCase));
+                if (byId is not null && taken.Add(byId))
+                    matched[spot] = byId;
+                continue;
+            }
+            var scale = (double)Resolution / spot.Resolution;
+            var reach = Math.Max(2, spot.Radius) * scale;
+            for (var k = 0; k < Candidates.Count; k++)
+            {
+                var c = Candidates[k];
+                var dx = c.X - spot.X * scale;
+                var dy = c.Y - spot.Y * scale;
+                var d = Math.Sqrt(dx * dx + dy * dy);
+                if (d <= reach)
+                    pairs.Add((d, i, k));
+            }
+        }
+        foreach (var (_, i, k) in pairs.OrderBy(p => p.Distance).ThenBy(p => p.Spot).ThenBy(p => p.Candidate))
+        {
+            if (matched.ContainsKey(spots[i]) || !taken.Add(Candidates[k]))
+                continue;
+            matched[spots[i]] = Candidates[k];
+        }
+        return (matched, spots.Where(s => !matched.ContainsKey(s)).ToList());
     }
 }

@@ -38,6 +38,9 @@ public sealed class TileView : FrameworkElement
     private static readonly Pen OffSelectedPen = Frozen(new Pen(CandidateColors.OffBrush, 3) { DashStyle = DashStyles.Dash });
     private static readonly Pen Halo = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0, 0, 0)), 3.5));
 
+    /// <summary>The smallest ring on screen, in pixels; the click test uses the same size.</summary>
+    private const double MinRingPixels = 5;
+
     /// <summary>A click this many screen pixels off an outline still hits it.</summary>
     private const double ClickSlack = 4;
 
@@ -139,7 +142,7 @@ public sealed class TileView : FrameworkElement
             {
                 var center = new Point(o.X + (c.X + 0.5) * scale, o.Y + (c.Y + 0.5) * scale);
                 // At least 5 screen px, so a small spot on a fitted 4096 tile is still a ring to click.
-                var r = Math.Max(5, CleanupCandidateList.OutlineRadius(c) * scale);
+                var r = Math.Max(MinRingPixels, CleanupCandidateList.OutlineRadius(c) * scale);
                 dc.DrawEllipse(null, Halo, center, r, r);
                 dc.DrawEllipse(null, pen, center, r, r);
             }
@@ -199,7 +202,7 @@ public sealed class TileView : FrameworkElement
         {
             // A click, not a drag: the tab ticks or unticks the spot under it.
             var texel = ToTexels(e.GetPosition(this));
-            tab.ToggleAt(texel.X, texel.Y, ClickSlack / Scale);
+            tab.ToggleAt(texel.X, texel.Y, ClickSlack / Scale, MinRingPixels / Scale);
         }
         _down = null;
         e.Handled = true;
