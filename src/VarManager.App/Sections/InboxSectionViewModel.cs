@@ -212,10 +212,12 @@ public sealed class InboxSectionViewModel : SectionViewModel
         IsLoading = true;
         try
         {
-            var items = await Task.Run(() => _classify(index));
+            // U2-4: the dependency graph for the pane is built here too, off the UI thread.
+            var (items, graph) = await Task.Run(() => (_classify(index), new DependencyGraph(index)));
             if (version != _loadVersion)
                 return;
             _index = index;
+            _graph = graph;
             foreach (var row in _rows)
                 _chosen[row.Path] = row.Action.Action;
             Rows = items.Select(i => new InboxRowViewModel(i, _chosen.GetValueOrDefault(i.Record.Path, InboxActions.Suggested(i.Class)), OnActionChosen, _thumbnails, TypeOf)).ToList();
@@ -248,10 +250,28 @@ public sealed class InboxSectionViewModel : SectionViewModel
         Detail = rows.Count switch
         {
             0 => null,
-            1 => new InboxFileDetailViewModel(rows[0], _hash),
+            1 => new InboxFileDetailViewModel(rows[0], _hash, Graph(), OpenInLibrary is null ? null : OpenPackage) { Pane = DetailPane },
             _ => new InboxSelectionViewModel(rows),
         };
         RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// U2-4: the dependency graph of the index the inbox was last checked against, for the pane's
+    /// Dependencies tab and health line; built with each check (<see cref="LoadAsync"/>), and here only
+    /// before the first check.
+    /// </summary>
+    private DependencyGraph Graph() => _graph ??= new DependencyGraph(_index);
+
+    private DependencyGraph? _graph;
+
+    /// <summary>U2-4: a dependency in the pane opens in the Library; unset, dependencies are listed without links.</summary>
+    public Action<IndexRecord>? OpenInLibrary { get; init; }
+
+    private void OpenPackage(IndexRecord record)
+    {
+        Navigate(LibrarySectionViewModel.SectionKey);
+        OpenInLibrary!(record);
     }
 
     private void OnActionChosen(InboxRowViewModel row) => _chosen[row.Path] = row.Action.Action;
@@ -487,16 +507,95 @@ public sealed class InboxFileDetailViewModel : ObservableObject
 {
     private IReadOnlyList<InboxCopyViewModel> _copies;
 
-    public InboxFileDetailViewModel(InboxRowViewModel row, Func<string, string>? hash)
+    /// <param name="graph">U2-4: the index's dependencies, to list this file's and say which are there; none listed when null.</param>
+    /// <param name="open">Opens a dependency in the Library; entries aren't links when null.</param>
+    public InboxFileDetailViewModel(InboxRowViewModel row, Func<string, string>? hash, DependencyGraph? graph = null, Action<IndexRecord>? open = null)
     {
         Row = row;
         var records = new[] { row.Record }.Concat(row.Item.SameName).ToList();
         _copies = records.Select((r, i) => new InboxCopyViewModel(r, i == 0, null)).ToList();
         if (hash is not null && row.Item.SameName.Count > 0)
             _ = HashAsync(records, hash);
+        var record = row.Record;
+        // The same wording as the Library's pane: a dependency kept in the archive or inbox is missing for VaM.
+        Dependencies = graph is null || record.Unreadable ? []
+            : graph.DirectDependencies(record).Select(d => PackageDetailViewModel.Link(d.Reference, d.Target, graph, open)).ToList();
+        var direct = new HashSet<string>(record.Dependencies, StringComparer.OrdinalIgnoreCase);
+        IndirectMissing = graph is null || record.Unreadable ? []
+            : graph.MissingDependencies(record).Where(r => !direct.Contains(r)).Select(r => PackageDetailViewModel.Link(r, null, graph, open)).ToList();
+        HasDependencyCheck = graph is not null;
+        EnlargeCommand = new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Title, Thumbnail?.LoadLarge));
     }
 
     public InboxRowViewModel Row { get; }
+
+    /// <summary>U2-4: the remembered tab and the enlarged preview, shared with the other screens.</summary>
+    public DetailPaneState Pane { get; init; } = new();
+
+    public ICommand EnlargeCommand { get; }
+
+    public ThumbnailViewModel? Thumbnail => Row.Thumbnail;
+
+    /// <summary>The package's full name; the file name for one whose name isn't Creator.Package.Version.</summary>
+    public string Title => Row.Record.FullName ?? Row.FileName;
+
+    public string ByCreator => string.IsNullOrEmpty(Row.Record.Creator) ? "" : $"by {Row.Record.Creator}";
+
+    public object BadgeSource => Row;
+
+    /// <summary>"v3 · 80 MB".</summary>
+    public string HeaderLine => Row.Record.Version is { } v ? $"v{v} · {Row.SizeText}" : Row.SizeText;
+
+    public string? UnreadableReason => Row.Record.Unreadable ? Row.Record.Reason ?? "The package couldn't be read." : null;
+
+    /// <summary>What it needs, checked against what is installed, archived and kept (as in the Library's pane).</summary>
+    public IReadOnlyList<PackageLinkViewModel> Dependencies { get; }
+
+    public IReadOnlyList<PackageLinkViewModel> IndirectMissing { get; }
+
+    public bool HasIndirectMissing => IndirectMissing.Count > 0;
+
+    /// <summary>False when no index was given to check against (the line and tab then say nothing).</summary>
+    public bool HasDependencyCheck { get; }
+
+    public int MissingCount => Dependencies.Count(d => d.State != PackageLinkState.Installed) + IndirectMissing.Count;
+
+    /// <summary>
+    /// "All dependencies resolved", or neutral notes: the file isn't installed, so a dependency that isn't is no
+    /// health problem yet. One that is in the inbox too is said to arrive with the import. No line without a
+    /// dependency check (unless the file is unreadable).
+    /// </summary>
+    public HealthLine? Health => HasDependencyCheck || UnreadableReason is not null
+        ? _health ??= DetailHealth.For(UnreadableReason, installed: false, PackageDetailViewModel.MissingLinks(Dependencies, IndirectMissing))
+        : null;
+
+    private HealthLine? _health;
+
+    public string? HealthText => Health?.Text;
+
+    public string HealthKind => Health?.Kind ?? "";
+
+    public string DependenciesTabHeader => $"Dependencies ({Dependencies.Count:N0})";
+
+    public string DependenciesHeader => Dependencies.Count == 0 && IndirectMissing.Count == 0 ? "Dependencies · none"
+        : MissingCount == 0 ? $"Dependencies · {Dependencies.Count:N0}" : $"Dependencies · {Dependencies.Count:N0}, {MissingCount:N0} missing";
+
+    public string PackageId => Row.Record.PackageId ?? Row.FileName;
+
+    public string VersionText => Row.Record.Version is { } v ? $"v{v}" : "";
+
+    public string? License => string.IsNullOrWhiteSpace(Row.Record.LicenseType) ? null : Row.Record.LicenseType;
+
+    public string Modified => Row.Record.ModifiedUtc == default ? "" : Row.Record.ModifiedUtc.ToLocalTime().ToString("g");
+
+    public string FilePath => Row.Record.Path;
+
+    public string? Description => string.IsNullOrWhiteSpace(Row.Record.Description) ? null : Row.Record.Description.Trim();
+
+    public bool HasDescription => Description is not null;
+
+    /// <summary>"1 look · 2 hair"; null when the file wasn't read.</summary>
+    public string? Contents => PackageDetailViewModel.ContentsText(Row.Record.Content);
 
     public bool HasComparison => Row.Item.SameName.Count > 0;
 

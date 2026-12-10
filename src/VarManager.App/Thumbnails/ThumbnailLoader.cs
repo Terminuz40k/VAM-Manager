@@ -140,11 +140,40 @@ public sealed class ThumbnailLoader
         }
     }
 
-    private static ImageSource? Decode(string path, int decodeWidth)
+    /// <summary>
+    /// U2-4: the same image as <see cref="LoadAsync"/>, for the enlarged preview: decoded at its own width,
+    /// but no wider than <paramref name="maxWidth"/> (never scaled up). Null when there is none.
+    /// </summary>
+    public async Task<ImageSource?> LoadLargeAsync(IndexRecord record, int maxWidth, CancellationToken cancellationToken, string? item = null)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = _cache.Get(record, item);
+                return result.ImagePath is null ? null : Decode(result.ImagePath, maxWidth, upTo: true);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <param name="upTo">Decode at the image's own width when that is narrower than <paramref name="decodeWidth"/>.</param>
+    private static ImageSource? Decode(string path, int decodeWidth, bool upTo = false)
     {
         try
         {
             using var stream = File.OpenRead(path);
+            if (upTo)
+            {
+                var own = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0].PixelWidth;
+                decodeWidth = own > 0 ? Math.Min(own, decodeWidth) : decodeWidth;
+                stream.Position = 0;
+            }
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;

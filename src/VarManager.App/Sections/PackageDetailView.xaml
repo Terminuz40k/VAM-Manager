@@ -6,72 +6,24 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DataContext="{d:DesignInstance sections:PackageDetailViewModel}">
     <UserControl.Resources>
-        <Style x:Key="PaneHeader" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,18,0,6" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-        </Style>
+        <Style x:Key="PaneHeader" TargetType="TextBlock" BasedOn="{StaticResource DetailSectionHeader}" />
         <Style x:Key="PaneText" TargetType="TextBlock" BasedOn="{StaticResource CollapsedWhenEmpty}">
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
 
     </UserControl.Resources>
 
+    <!--
+        U2-4: a header (preview, title, "by creator", type badge, version and size, health line), the action
+        buttons under it, then three tabs: Overview, Dependencies and Contents. The chosen tab is remembered
+        (DetailPaneState, in settings). The pane scrolls as a whole, so a short window still reaches everything.
+    -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="20">
-            <Border Height="240" CornerRadius="{StaticResource RadiusMedium}" ClipToBounds="True"
-                    Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                <Grid>
-                    <TextBlock Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeHero}" FontWeight="SemiBold"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <Image Source="{Binding Thumbnail.Image}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                </Grid>
-            </Border>
+        <StackPanel Margin="{StaticResource PanePadding}">
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DetailHeaderTemplate}" Focusable="False" />
 
-            <TextBlock Margin="0,14,0,0" Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-            <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" FontFamily="{StaticResource MonoFont}" Style="{StaticResource SecondaryText}" />
-            <TextBlock Margin="0,8,0,0" Text="{Binding UnreadableReason}" Style="{StaticResource CollapsedWhenEmpty}"
-                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
-
-            <!-- Favorite and rating: applied at once, kept per Creator.Package. -->
-            <StackPanel Margin="0,8,0,0" Orientation="Horizontal"
-                        Visibility="{Binding Actions.HasMarks, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
-                <ItemsControl ItemsSource="{Binding Row.Stars}" Focusable="False">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type sections:RatingStar}">
-                            <Button Content="{Binding Glyph}" FontSize="{StaticResource TextSizeHeading}" Padding="2,0" MinWidth="0" Background="Transparent" BorderThickness="0"
-                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                    Command="{Binding DataContext.Actions.RateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding Value}"
-                                    ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Button Margin="12,0,0,0" Content="{Binding Row.FavoriteGlyph}" FontSize="{StaticResource TextSizeHeading}" Padding="4,0" MinWidth="0"
-                        Background="Transparent" BorderThickness="0"
-                        Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                        Command="{Binding Actions.ToggleFavoriteCommand}"
-                        ToolTip="Favorite (Space)" AutomationProperties.Name="Favorite" />
-            </StackPanel>
-
-            <WrapPanel Margin="0,12,0,0">
+            <!-- The actions stay under the header, whichever tab is open. -->
+            <WrapPanel Margin="{StaticResource DetailActionsMargin}">
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Copy name" Command="{Binding CopyNameCommand}" />
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Show in Explorer" Command="{Binding ShowInExplorerCommand}" />
                 <Button Margin="0,0,8,8" Padding="10,4" Content="Archive" Command="{Binding Actions.DisableCommand}"
@@ -91,325 +43,396 @@
                         ToolTip="Stage moving it from the Keep folder back into AddonPackages, to the subfolder it came from." />
             </WrapPanel>
 
-            <!-- D16-2: the package's note, saved at once (never through Pending). -->
-            <StackPanel DataContext="{Binding NoteEditor}"
-                        Visibility="{Binding DataContext.HasNoteEditor, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="Note" Style="{StaticResource PaneHeader}" />
-                <Grid>
-                    <TextBox x:Name="NoteBox" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
-                             MinHeight="56" MaxHeight="200" VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False"
-                             AutomationProperties.Name="Note">
-                        <TextBox.InputBindings>
-                            <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SaveCommand}" />
-                        </TextBox.InputBindings>
-                    </TextBox>
-                    <TextBlock Margin="12,6,12,0" VerticalAlignment="Top" IsHitTestVisible="False" TextWrapping="Wrap"
-                               Text="Add a note, such as &quot;normal map missing, otherwise fine&quot;"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Text, ElementName=NoteBox}" Value="">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </Grid>
-                <CheckBox Margin="0,6,0,0" Content="{Binding VersionOnlyText}" IsChecked="{Binding VersionOnly}"
-                          Visibility="{Binding CanBeVersionOnly, Converter={StaticResource BoolToVisibility}}"
-                          ToolTip="Ticked: the note shows on this version only. Unticked: it shows on every version of the package, new ones too." />
-                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                    <Button Padding="10,4" Content="Save note" Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}"
-                            ToolTip="Save the note (Ctrl+Enter). It is saved at once, not through Pending." />
-                    <Button Margin="8,0,0,0" Padding="10,4" Content="Clear" Command="{Binding ClearCommand}"
-                            ToolTip="Remove the note. A note for this version only is removed first; the note for every version then shows again." />
-                </StackPanel>
-            </StackPanel>
-
-            <TextBlock Text="Location" Style="{StaticResource PaneHeader}" />
-            <TextBlock Text="{Binding LocationText}" Style="{StaticResource PaneText}" />
-            <TextBlock Margin="0,2,0,0" Text="{Binding ArchiveText}">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock" BasedOn="{StaticResource PaneText}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding ArchiveDiffers}" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
-            <TextBlock Margin="0,2,0,0" Text="{Binding Row.LookText}" Style="{StaticResource CollapsedWhenEmpty}"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            <!-- D16-1: the type Sort into folders uses, any reclassification, and where a sort puts the file. -->
-            <TextBlock Margin="0,2,0,0" Text="{Binding Row.TypeDetail, StringFormat=Type: {0}}" Style="{StaticResource PaneText}"
-                       Visibility="{Binding Row.HasType, Converter={StaticResource BoolToVisibility}}"
-                       AutomationProperties.AutomationId="SortTypeText" />
-            <TextBlock Margin="0,2,0,0" Text="{Binding Row.SortText}" Style="{StaticResource PaneText}"
-                       Visibility="{Binding Row.HasSortText, Converter={StaticResource BoolToVisibility}}"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                       AutomationProperties.AutomationId="SortDestinationText" />
-            <StackPanel Margin="0,6,0,4" Orientation="Horizontal"
-                        Visibility="{Binding Actions.CanSortIntoFolders, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
-                <Button Padding="10,4" Content="Sort into folders" Command="{Binding Actions.SortCommand}"
-                        AutomationProperties.AutomationId="SortIntoFoldersButton"
-                        ToolTip="Stage moving it into its type and creator folder. Nothing moves until you apply it on the Pending screen." />
-                <Menu Margin="8,0,0,0" VerticalAlignment="Center" Background="Transparent">
-                    <MenuItem Header="Set type" ItemsSource="{Binding Actions.TypeChoices}" AutomationProperties.AutomationId="SetTypeMenu"
-                              ToolTip="Reclassify the package. The type shown changes at once; the file moves on the next sort.">
-                        <MenuItem.ItemContainerStyle>
-                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                <Setter Property="Header" Value="{Binding Header}" />
-                                <Setter Property="Command" Value="{Binding Command}" />
-                                <Setter Property="CommandParameter" Value="{Binding Parameter}" />
-                            </Style>
-                        </MenuItem.ItemContainerStyle>
-                    </MenuItem>
-                </Menu>
-            </StackPanel>
-            <TextBlock Margin="0,2,0,0" Text="{Binding FilePath}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" />
-            <TextBlock Margin="0,2,0,0" Text="{Binding Modified, StringFormat=Modified {0}}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" />
-            <TextBlock Margin="0,2,0,0" Text="{Binding License, StringFormat=License: {0}}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" />
-
-            <!-- D14-3: a look's presets, shipped in the package and generated by the plugin. -->
-            <StackPanel Visibility="{Binding IsLook, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="{Binding PresetsHeader}" Style="{StaticResource PaneHeader}" />
-                <TextBlock Text="{Binding PresetsText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
-                <StackPanel Visibility="{Binding HasGeneratedPresets, Converter={StaticResource BoolToVisibility}}">
-                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding GeneratedPresets}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-                    <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource PaneText}" Text="{Binding GeneratedPresetsFolder}" />
-                </StackPanel>
-            </StackPanel>
-
-            <!-- D14-7: what an installed look carries, and where the originals are. -->
-            <StackPanel DataContext="{Binding Bundled}"
-                        Visibility="{Binding DataContext.HasBundled, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="{Binding Header}" Style="{StaticResource PaneHeader}" />
-                <TextBlock Text="{Binding Summary}" Style="{StaticResource PaneText}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}" />
-                <!-- R1-5: everything the look carries, in folders by what it is; folders open on click. -->
-                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Folders}" Focusable="False"
-                              Visibility="{Binding HasFolders, Converter={StaticResource BoolToVisibility}}">
-                    <ItemsControl.Resources>
-                        <DataTemplate DataType="{x:Type sections:BundleFolderViewModel}">
-                            <Expander Margin="0,2,0,0" Padding="16,2,0,2" IsExpanded="{Binding IsExpanded}" AutomationProperties.Name="{Binding Header}">
-                                <Expander.Header>
-                                    <!-- R1-9: right-click a folder to extract every morph and texture in it. -->
-                                    <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding CanExtractAll}" Value="True">
-                                                        <Setter Property="ContextMenu">
-                                                            <Setter.Value>
-                                                                <ContextMenu>
-                                                                    <MenuItem Header="Extract to VaM" Command="{Binding ExtractAllCommand}" ToolTip="{Binding ExtractAllToolTip}" />
-                                                                </ContextMenu>
-                                                            </Setter.Value>
-                                                        </Setter>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Expander.Header>
-                                <StackPanel>
-                                    <TextBlock Margin="0,2,0,6" Text="{Binding ExtractNotice}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                               Visibility="{Binding HasExtractNotice, Converter={StaticResource BoolToVisibility}}" />
-                                    <ItemsControl ItemsSource="{Binding Children}" Focusable="False" />
-                                </StackPanel>
-                            </Expander>
-                        </DataTemplate>
-                        <DataTemplate DataType="{x:Type sections:BundledItemViewModel}">
-                            <StackPanel Margin="0,2,0,6" ToolTip="{Binding ToolTip}">
-                                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-                                    <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding KindText, Mode=OneWay, StringFormat=' · {0}'}" FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                </TextBlock>
-                                <TextBlock x:Name="Status" Text="{Binding Status}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="{StaticResource TextSizeSmall}"
-                                        Content="Open original" Command="{Binding OpenOriginalCommand}"
-                                        Visibility="{Binding CanOpenOriginal, Converter={StaticResource BoolToVisibility}}" />
-                                <!-- R1-6: a morph or texture to the same path in the VaM folder, for other looks. -->
-                                <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="{StaticResource TextSizeSmall}"
-                                        Content="Extract to VaM" Command="{Binding ExtractCommand}" ToolTip="{Binding ExtractToolTip}"
-                                        Visibility="{Binding CanExtract, Converter={StaticResource BoolToVisibility}}" />
-                                <TextBlock Margin="0,2,0,0" Text="{Binding ExtractNotice}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Visibility="{Binding HasExtractNotice, Converter={StaticResource BoolToVisibility}}" />
-                            </StackPanel>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding CanDebloat}" Value="True">
-                                    <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                        <DataTemplate DataType="{x:Type sections:BundlePresetViewModel}">
-                            <TextBlock Margin="0,2,0,2" Text="{Binding Name}" ToolTip="{Binding ToolTip}" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        </DataTemplate>
-                    </ItemsControl.Resources>
-                </ItemsControl>
-                <Button Margin="0,6,0,0" Padding="10,4" HorizontalAlignment="Left" Content="De-bloat"
-                        Command="{Binding DataContext.Actions.DebloatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                        Visibility="{Binding CanDebloat, Converter={StaticResource BoolToVisibility}}"
-                        ToolTip="Stage removing the bundled copies of installed originals. The original is archived first. Nothing changes until you apply it on the Pending screen." />
-                <CheckBox Margin="0,8,0,0" Content="Show the &quot;Can be de-bloated&quot; badge for this look" IsChecked="{Binding ShowBadge}"
-                          Visibility="{Binding CanSwitchBadge, Converter={StaticResource BoolToVisibility}}"
-                          ToolTip="Untick when the bundled content can't be helped. The badge and the Can be de-bloated filter then leave this look out; the list here stays." />
-            </StackPanel>
-
-            <!-- D14-1: the Library shows one row per package; the other files are listed here. -->
-            <StackPanel Visibility="{Binding HasVersions, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="{Binding VersionsHeader}" Style="{StaticResource PaneHeader}" />
-                <ItemsControl ItemsSource="{Binding Versions}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-                <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource PaneText}"
-                           Text="Click one to show every version and select it, to archive or restore that version." />
-            </StackPanel>
-
-            <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
-            <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource CollectionEditorTemplate}" Focusable="False" />
-
-            <TextBlock Text="Description" Style="{StaticResource PaneHeader}"
-                       Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
-            <TextBlock Text="{Binding Description}" Style="{StaticResource PaneText}" />
-
-            <TextBlock Text="Contents" Style="{StaticResource PaneHeader}" />
-            <TextBlock Text="{Binding Contents, TargetNullValue='Not read yet'}" Style="{StaticResource PaneText}" />
-
-            <TextBlock Text="{Binding DependenciesHeader}" Style="{StaticResource PaneHeader}" />
-            <ItemsControl ItemsSource="{Binding Dependencies}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-            <StackPanel Visibility="{Binding HasIndirectMissing, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Margin="0,8,0,2" Text="Missing further down" Style="{StaticResource SecondaryText}" FontSize="{StaticResource TextSizeSmall}" />
-                <ItemsControl ItemsSource="{Binding IndirectMissing}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-            </StackPanel>
-
-            <!-- Strip record (D11-3): what was stripped and Restore, or the offer to redo an earlier strip. -->
-            <StackPanel DataContext="{Binding StripHistory}" Visibility="{Binding DataContext.HasStripHistory, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel Visibility="{Binding IsStripped, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Text="Stripped" Style="{StaticResource PaneHeader}" />
-                    <TextBlock Text="{Binding StrippedText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
-                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Removed}" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Json}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <!-- U1-5: the plugin files Strip flagged code removed. -->
-                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding RemovedCode}" Focusable="False"
-                                  Visibility="{Binding HasRemovedCode, Converter={StaticResource BoolToVisibility}}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock Margin="0,4,0,0" Text="{Binding OriginalText}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" />
-                    <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Restore original"
-                            Command="{Binding DataContext.Actions.RestoreOriginalCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                            ToolTip="Stage putting the archive original back over the stripped file. Nothing changes until you apply it on the Pending screen." />
-                </StackPanel>
-                <StackPanel Visibility="{Binding HasRedo, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Text="Strip like the earlier version" Style="{StaticResource PaneHeader}" />
-                    <TextBlock Text="{Binding RedoText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
-                    <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip it the same way" Command="{Binding RedoCommand}"
-                            ToolTip="Stage the same strip on this version. Nothing changes until you apply it on the Pending screen." />
-                    <TextBlock Margin="0,6,0,0" Text="{Binding Status}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" />
-                </StackPanel>
-            </StackPanel>
-
-            <!-- Strip dependencies (D11-2): tick, see the new meta.json and the warnings, stage. -->
-            <StackPanel Visibility="{Binding CanStrip, Converter={StaticResource BoolToVisibility}}">
-                <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip dependencies…"
-                        Command="{Binding Strip.OpenCommand}"
-                        Visibility="{Binding Strip.IsOpen, Converter={StaticResource InverseBoolToVisibility}, FallbackValue=Collapsed}"
-                        ToolTip="Remove dependencies from this package's meta.json so VaM stops reporting them missing. Nothing changes until you apply it on the Pending screen." />
-                <Border Margin="0,8,0,0" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}" DataContext="{Binding Strip}"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                        Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+            <TabControl Style="{StaticResource DetailTabControl}" SelectedIndex="{Binding Pane.TabIndex, Mode=TwoWay}"
+                        AutomationProperties.Name="Details" AutomationProperties.AutomationId="DetailTabs">
+                <!-- ============================== Overview ============================== -->
+                <TabItem Header="Overview" AutomationProperties.AutomationId="OverviewTab">
                     <StackPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Padding="8,2" MinWidth="0" Content="Close" Command="{Binding CloseCommand}" />
-                            <TextBlock Text="Strip dependencies" FontWeight="SemiBold" VerticalAlignment="Center"
+                        <!-- Favorite and rating: applied at once, kept per Creator.Package. -->
+                        <StackPanel Margin="0,4,0,4" Orientation="Horizontal"
+                                    Visibility="{Binding Actions.HasMarks, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <ItemsControl ItemsSource="{Binding Row.Stars}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type sections:RatingStar}">
+                                        <Button Content="{Binding Glyph}" FontSize="{StaticResource TextSizeHeading}" Padding="2,0" MinWidth="0" Background="Transparent" BorderThickness="0"
+                                                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                Command="{Binding DataContext.Actions.RateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding Value}"
+                                                ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Margin="12,0,0,0" Content="{Binding Row.FavoriteGlyph}" FontSize="{StaticResource TextSizeHeading}" Padding="4,0" MinWidth="0"
+                                    Background="Transparent" BorderThickness="0"
+                                    Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                    Command="{Binding Actions.ToggleFavoriteCommand}"
+                                    ToolTip="Favorite (Space)" AutomationProperties.Name="Favorite" />
+                        </StackPanel>
+
+                        <DockPanel Style="{StaticResource DetailField}">
+                            <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Package" />
+                            <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding PackageId}" />
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource DetailField}">
+                            <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Version" />
+                            <TextBlock Style="{StaticResource DetailFieldNumber}" Text="{Binding VersionText, TargetNullValue='None'}" />
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource DetailField}">
+                            <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Size" />
+                            <TextBlock Style="{StaticResource DetailFieldNumber}" Text="{Binding SizeText}" />
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource DetailField}">
+                            <TextBlock Style="{StaticResource DetailFieldLabel}" Text="License" />
+                            <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding License, TargetNullValue='Not given'}" />
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource DetailField}">
+                            <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Location" />
+                            <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding LocationText}" />
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource DetailField}"
+                                   Visibility="{Binding HasSecurity, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Security" />
+                            <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding SecurityText}" ToolTip="{Binding Row.SecurityToolTip}"
+                                       AutomationProperties.AutomationId="SecurityText" />
+                        </DockPanel>
+                        <DockPanel Style="{StaticResource DetailField}">
+                            <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Modified" />
+                            <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding Modified}" />
+                        </DockPanel>
+
+                        <TextBlock Margin="0,10,0,0" Text="{Binding ArchiveText}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource PaneText}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ArchiveDiffers}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Margin="0,2,0,0" Text="{Binding Row.LookText}" Style="{StaticResource CollapsedWhenEmpty}"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <!-- D16-1: the type Sort into folders uses, any reclassification, and where a sort puts the file. -->
+                        <TextBlock Margin="0,2,0,0" Text="{Binding Row.TypeDetail, StringFormat=Type: {0}}" Style="{StaticResource PaneText}"
+                                   Visibility="{Binding Row.HasType, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="SortTypeText" />
+                        <TextBlock Margin="0,2,0,0" Text="{Binding Row.SortText}" Style="{StaticResource PaneText}"
+                                   Visibility="{Binding Row.HasSortText, Converter={StaticResource BoolToVisibility}}"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   AutomationProperties.AutomationId="SortDestinationText" />
+                        <StackPanel Margin="0,6,0,4" Orientation="Horizontal"
+                                    Visibility="{Binding Actions.CanSortIntoFolders, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <Button Padding="10,4" Content="Sort into folders" Command="{Binding Actions.SortCommand}"
+                                    AutomationProperties.AutomationId="SortIntoFoldersButton"
+                                    ToolTip="Stage moving it into its type and creator folder. Nothing moves until you apply it on the Pending screen." />
+                            <Menu Margin="8,0,0,0" VerticalAlignment="Center" Background="Transparent">
+                                <MenuItem Header="Set type" ItemsSource="{Binding Actions.TypeChoices}" AutomationProperties.AutomationId="SetTypeMenu"
+                                          ToolTip="Reclassify the package. The type shown changes at once; the file moves on the next sort.">
+                                    <MenuItem.ItemContainerStyle>
+                                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                            <Setter Property="Header" Value="{Binding Header}" />
+                                            <Setter Property="Command" Value="{Binding Command}" />
+                                            <Setter Property="CommandParameter" Value="{Binding Parameter}" />
+                                        </Style>
+                                    </MenuItem.ItemContainerStyle>
+                                </MenuItem>
+                            </Menu>
+                        </StackPanel>
+                        <TextBlock Margin="0,4,0,0" Text="{Binding FilePath}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" />
+
+                        <!-- D16-2: the package's note, saved at once (never through Pending). -->
+                        <StackPanel DataContext="{Binding NoteEditor}"
+                                    Visibility="{Binding DataContext.HasNoteEditor, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Note" Style="{StaticResource PaneHeader}" />
+                            <Grid>
+                                <TextBox x:Name="NoteBox" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                                         MinHeight="56" MaxHeight="200" VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False"
+                                         AutomationProperties.Name="Note">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SaveCommand}" />
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                                <TextBlock Margin="12,6,12,0" VerticalAlignment="Top" IsHitTestVisible="False" TextWrapping="Wrap"
+                                           Text="Add a note, such as &quot;normal map missing, otherwise fine&quot;"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=NoteBox}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                            <CheckBox Margin="0,6,0,0" Content="{Binding VersionOnlyText}" IsChecked="{Binding VersionOnly}"
+                                      Visibility="{Binding CanBeVersionOnly, Converter={StaticResource BoolToVisibility}}"
+                                      ToolTip="Ticked: the note shows on this version only. Unticked: it shows on every version of the package, new ones too." />
+                            <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                                <Button Padding="10,4" Content="Save note" Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}"
+                                        ToolTip="Save the note (Ctrl+Enter). It is saved at once, not through Pending." />
+                                <Button Margin="8,0,0,0" Padding="10,4" Content="Clear" Command="{Binding ClearCommand}"
+                                        ToolTip="Remove the note. A note for this version only is removed first; the note for every version then shows again." />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource TagEditorTemplate}" Focusable="False" />
+                        <ContentControl Content="{Binding Actions}" ContentTemplate="{StaticResource CollectionEditorTemplate}" Focusable="False" />
+
+                        <!-- D14-3: a look's presets, shipped in the package and generated by the plugin. -->
+                        <StackPanel Visibility="{Binding IsLook, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding PresetsHeader}" Style="{StaticResource PaneHeader}" />
+                            <TextBlock Text="{Binding PresetsText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
+                            <StackPanel Visibility="{Binding HasGeneratedPresets, Converter={StaticResource BoolToVisibility}}">
+                                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding GeneratedPresets}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                                <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource PaneText}" Text="{Binding GeneratedPresetsFolder}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- D14-1: the Library shows one row per package; the other files are listed here. -->
+                        <StackPanel Visibility="{Binding HasVersions, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding VersionsHeader}" Style="{StaticResource PaneHeader}" />
+                            <ItemsControl ItemsSource="{Binding Versions}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                            <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource PaneText}"
+                                       Text="Click one to show every version and select it, to archive or restore that version." />
+                        </StackPanel>
+
+                        <TextBlock Text="Description" Style="{StaticResource PaneHeader}"
+                                   Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{Binding Description}" Style="{StaticResource PaneText}" />
+                    </StackPanel>
+                </TabItem>
+
+                <!-- ============================== Dependencies ============================== -->
+                <TabItem Header="{Binding DependenciesTabHeader}" AutomationProperties.Name="Dependencies" AutomationProperties.AutomationId="DependenciesTab">
+                    <StackPanel>
+                        <TextBlock Margin="0,8,0,6" Text="{Binding DependenciesHeader}" Style="{StaticResource DetailSectionHeader}" />
+                        <ItemsControl ItemsSource="{Binding Dependencies}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                        <StackPanel Visibility="{Binding HasIndirectMissing, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Margin="0,8,0,2" Text="Missing further down" Style="{StaticResource SecondaryText}" FontSize="{StaticResource TextSizeSmall}" />
+                            <ItemsControl ItemsSource="{Binding IndirectMissing}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                        </StackPanel>
+
+                        <!-- Strip record (D11-3): what was stripped and Restore, or the offer to redo an earlier strip. -->
+                        <StackPanel DataContext="{Binding StripHistory}" Visibility="{Binding DataContext.HasStripHistory, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Visibility="{Binding IsStripped, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Stripped" Style="{StaticResource PaneHeader}" />
+                                <TextBlock Text="{Binding StrippedText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
+                                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Removed}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Json}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <!-- U1-5: the plugin files Strip flagged code removed. -->
+                                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding RemovedCode}" Focusable="False"
+                                              Visibility="{Binding HasRemovedCode, Converter={StaticResource BoolToVisibility}}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Margin="0,4,0,0" Text="{Binding OriginalText}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" />
+                                <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Restore original"
+                                        Command="{Binding DataContext.Actions.RestoreOriginalCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        ToolTip="Stage putting the archive original back over the stripped file. Nothing changes until you apply it on the Pending screen." />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasRedo, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Strip like the earlier version" Style="{StaticResource PaneHeader}" />
+                                <TextBlock Text="{Binding RedoText}" Style="{StaticResource PaneText}" TextWrapping="Wrap" />
+                                <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip it the same way" Command="{Binding RedoCommand}"
+                                        ToolTip="Stage the same strip on this version. Nothing changes until you apply it on the Pending screen." />
+                                <TextBlock Margin="0,6,0,0" Text="{Binding Status}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Strip dependencies (D11-2): tick, see the new meta.json and the warnings, stage. -->
+                        <StackPanel Visibility="{Binding CanStrip, Converter={StaticResource BoolToVisibility}}">
+                            <Button Margin="0,8,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Strip dependencies…"
+                                    Command="{Binding Strip.OpenCommand}"
+                                    Visibility="{Binding Strip.IsOpen, Converter={StaticResource InverseBoolToVisibility}, FallbackValue=Collapsed}"
+                                    ToolTip="Remove dependencies from this package's meta.json so VaM stops reporting them missing. Nothing changes until you apply it on the Pending screen." />
+                            <Border Margin="0,8,0,0" Padding="12,10" CornerRadius="{StaticResource RadiusMedium}" DataContext="{Binding Strip}"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Padding="8,2" MinWidth="0" Content="Close" Command="{Binding CloseCommand}" />
+                                        <TextBlock Text="Strip dependencies" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </DockPanel>
+                                    <TextBlock Margin="0,4,0,8" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                               Text="Ticked dependencies, and the ones nested under them, are removed from meta.json. The package keeps its name; the archive keeps the original." />
+                                    <TextBlock Text="Reading the package…" Style="{StaticResource SecondaryText}"
+                                               Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
+                                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type sections:StripRowViewModel}">
+                                                <CheckBox Margin="0,0,0,4" IsChecked="{Binding IsChecked}" ToolTip="{Binding UsesToolTip}"
+                                                          AutomationProperties.Name="{Binding Name, StringFormat=Strip {0}}">
+                                                    <StackPanel>
+                                                        <TextBlock x:Name="Name" Text="{Binding Name}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                        <TextBlock Text="{Binding Detail}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    </StackPanel>
+                                                </CheckBox>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                                        <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding Warnings}" Focusable="False"
+                                                  Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVisibility}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Margin="0,0,0,4" Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Margin="0,6,0,0" Text="{Binding Problem}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
+                                               Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    <Expander Margin="0,8,0,0" Header="New meta.json" Visibility="{Binding HasNewMeta, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBox Margin="0,4,0,0" Text="{Binding NewMeta, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}"
+                                                 MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                                 AutomationProperties.Name="New meta.json" />
+                                    </Expander>
+                                    <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="{Binding StageText}" Command="{Binding StageCommand}"
+                                            ToolTip="Stage the strip. The original is archived first if needed. Nothing changes until you apply it on the Pending screen." />
+                                    <TextBlock Margin="0,6,0,0" Text="{Binding Status}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource PaneText}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- D18-6: who uses it, split by kind; the switch adds archived and kept packages. -->
+                        <DockPanel Margin="{StaticResource DetailSectionHeaderMargin}">
+                            <Button DockPanel.Dock="Right" Padding="10,2" VerticalAlignment="Center" Content="{Binding SelectUsersText}"
+                                    Command="{Binding SelectUsersCommand}"
+                                    Visibility="{Binding CanSelectUsers, Converter={StaticResource BoolToVisibility}}"
+                                    ToolTip="Select the packages that use this one, so you can act on them. Nothing changes until you stage an action and apply it on the Pending screen." />
+                            <TextBlock Text="{Binding UsedByHeader}" FontWeight="SemiBold" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         </DockPanel>
-                        <TextBlock Margin="0,4,0,8" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
-                                   Text="Ticked dependencies, and the ones nested under them, are removed from meta.json. The package keeps its name; the archive keeps the original." />
-                        <TextBlock Text="Reading the package…" Style="{StaticResource SecondaryText}"
-                                   Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
-                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                        <CheckBox Margin="0,0,0,4" Content="Include archived and kept packages"
+                                  IsChecked="{Binding Actions.UsedByIncludesStored, Mode=TwoWay}"
+                                  Visibility="{Binding HasUsedBySwitch, Converter={StaticResource BoolToVisibility}}"
+                                  ToolTip="Count packages in the archive and the Keep folder as users too, as if they were installed. Also changes the Used by column and tile badges." />
+                        <ItemsControl ItemsSource="{Binding UsedByGroups}" Focusable="False">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type sections:StripRowViewModel}">
-                                    <CheckBox Margin="0,0,0,4" IsChecked="{Binding IsChecked}" ToolTip="{Binding UsesToolTip}"
-                                              AutomationProperties.Name="{Binding Name, StringFormat=Strip {0}}">
-                                        <StackPanel>
-                                            <TextBlock x:Name="Name" Text="{Binding Name}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                            <TextBlock Text="{Binding Detail}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                        </StackPanel>
-                                    </CheckBox>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding IsMissing}" Value="True">
-                                            <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
+                                <DataTemplate DataType="{x:Type sections:UsedByGroupViewModel}">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <TextBlock Text="{Binding Header}" FontSize="{StaticResource TextSizeSmall}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <ItemsControl Margin="0,2,0,0" ItemsSource="{Binding Items}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                                        <TextBlock Margin="0,2,0,0" Text="{Binding More}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" />
+                                    </StackPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding Warnings}" Focusable="False"
-                                      Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVisibility}}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Margin="0,0,0,4" Text="{Binding}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
-                                               Foreground="{DynamicResource SystemFillColorCautionBrush}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock Margin="0,6,0,0" Text="{Binding Problem}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource CollapsedWhenEmpty}"
-                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
-                        <Expander Margin="0,8,0,0" Header="New meta.json" Visibility="{Binding HasNewMeta, Converter={StaticResource BoolToVisibility}}">
-                            <TextBox Margin="0,4,0,0" Text="{Binding NewMeta, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}"
-                                     MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                     AutomationProperties.Name="New meta.json" />
-                        </Expander>
-                        <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="{Binding StageText}" Command="{Binding StageCommand}"
-                                ToolTip="Stage the strip. The original is archived first if needed. Nothing changes until you apply it on the Pending screen." />
-                        <TextBlock Margin="0,6,0,0" Text="{Binding Status}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource PaneText}" />
                     </StackPanel>
-                </Border>
-            </StackPanel>
+                </TabItem>
 
-            <!-- D18-6: who uses it, split by kind; the switch adds archived and kept packages. -->
-            <DockPanel Margin="0,18,0,6">
-                <Button DockPanel.Dock="Right" Padding="10,2" VerticalAlignment="Center" Content="{Binding SelectUsersText}"
-                        Command="{Binding SelectUsersCommand}"
-                        Visibility="{Binding CanSelectUsers, Converter={StaticResource BoolToVisibility}}"
-                        ToolTip="Select the packages that use this one, so you can act on them. Nothing changes until you stage an action and apply it on the Pending screen." />
-                <TextBlock Text="{Binding UsedByHeader}" FontWeight="SemiBold" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-            </DockPanel>
-            <CheckBox Margin="0,0,0,4" Content="Include archived and kept packages"
-                      IsChecked="{Binding Actions.UsedByIncludesStored, Mode=TwoWay}"
-                      Visibility="{Binding HasUsedBySwitch, Converter={StaticResource BoolToVisibility}}"
-                      ToolTip="Count packages in the archive and the Keep folder as users too, as if they were installed. Also changes the Used by column and tile badges." />
-            <ItemsControl ItemsSource="{Binding UsedByGroups}" Focusable="False">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="{x:Type sections:UsedByGroupViewModel}">
-                        <StackPanel Margin="0,6,0,0">
-                            <TextBlock Text="{Binding Header}" FontSize="{StaticResource TextSizeSmall}" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <ItemsControl Margin="0,2,0,0" ItemsSource="{Binding Items}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-                            <TextBlock Margin="0,2,0,0" Text="{Binding More}" Style="{StaticResource PaneText}" FontSize="{StaticResource TextSizeSmall}" />
+                <!-- ============================== Contents ============================== -->
+                <TabItem Header="Contents" AutomationProperties.AutomationId="ContentsTab">
+                    <StackPanel>
+                        <TextBlock Margin="0,8,0,6" Text="Contents" Style="{StaticResource DetailSectionHeader}" />
+                        <TextBlock Text="{Binding Contents, TargetNullValue='Not read yet'}" Style="{StaticResource PaneText}" />
+
+                        <!-- D14-7: what an installed look carries, and where the originals are. -->
+                        <StackPanel DataContext="{Binding Bundled}"
+                                    Visibility="{Binding DataContext.HasBundled, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding Header}" Style="{StaticResource PaneHeader}" />
+                            <TextBlock Text="{Binding Summary}" Style="{StaticResource PaneText}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}" />
+                            <!-- R1-5: everything the look carries, in folders by what it is; folders open on click. -->
+                            <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Folders}" Focusable="False"
+                                          Visibility="{Binding HasFolders, Converter={StaticResource BoolToVisibility}}">
+                                <ItemsControl.Resources>
+                                    <DataTemplate DataType="{x:Type sections:BundleFolderViewModel}">
+                                        <Expander Margin="0,2,0,0" Padding="16,2,0,2" IsExpanded="{Binding IsExpanded}" AutomationProperties.Name="{Binding Header}">
+                                            <Expander.Header>
+                                                <!-- R1-9: right-click a folder to extract every morph and texture in it. -->
+                                                <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CanExtractAll}" Value="True">
+                                                                    <Setter Property="ContextMenu">
+                                                                        <Setter.Value>
+                                                                            <ContextMenu>
+                                                                                <MenuItem Header="Extract to VaM" Command="{Binding ExtractAllCommand}" ToolTip="{Binding ExtractAllToolTip}" />
+                                                                            </ContextMenu>
+                                                                        </Setter.Value>
+                                                                    </Setter>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Expander.Header>
+                                            <StackPanel>
+                                                <TextBlock Margin="0,2,0,6" Text="{Binding ExtractNotice}" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}"
+                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                           Visibility="{Binding HasExtractNotice, Converter={StaticResource BoolToVisibility}}" />
+                                                <ItemsControl ItemsSource="{Binding Children}" Focusable="False" />
+                                            </StackPanel>
+                                        </Expander>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type sections:BundledItemViewModel}">
+                                        <StackPanel Margin="0,2,0,6" ToolTip="{Binding ToolTip}">
+                                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                                                <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="{Binding KindText, Mode=OneWay, StringFormat=' · {0}'}" FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            </TextBlock>
+                                            <TextBlock x:Name="Status" Text="{Binding Status}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="{StaticResource TextSizeSmall}"
+                                                    Content="Open original" Command="{Binding OpenOriginalCommand}"
+                                                    Visibility="{Binding CanOpenOriginal, Converter={StaticResource BoolToVisibility}}" />
+                                            <!-- R1-6: a morph or texture to the same path in the VaM folder, for other looks. -->
+                                            <Button Margin="0,2,0,0" Padding="8,2" MinWidth="0" HorizontalAlignment="Left" FontSize="{StaticResource TextSizeSmall}"
+                                                    Content="Extract to VaM" Command="{Binding ExtractCommand}" ToolTip="{Binding ExtractToolTip}"
+                                                    Visibility="{Binding CanExtract, Converter={StaticResource BoolToVisibility}}" />
+                                            <TextBlock Margin="0,2,0,0" Text="{Binding ExtractNotice}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       Visibility="{Binding HasExtractNotice, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding CanDebloat}" Value="True">
+                                                <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type sections:BundlePresetViewModel}">
+                                        <TextBlock Margin="0,2,0,2" Text="{Binding Name}" ToolTip="{Binding ToolTip}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </DataTemplate>
+                                </ItemsControl.Resources>
+                            </ItemsControl>
+                            <Button Margin="0,6,0,0" Padding="10,4" HorizontalAlignment="Left" Content="De-bloat"
+                                    Command="{Binding DataContext.Actions.DebloatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    Visibility="{Binding CanDebloat, Converter={StaticResource BoolToVisibility}}"
+                                    ToolTip="Stage removing the bundled copies of installed originals. The original is archived first. Nothing changes until you apply it on the Pending screen." />
+                            <CheckBox Margin="0,8,0,0" Content="Show the &quot;Can be de-bloated&quot; badge for this look" IsChecked="{Binding ShowBadge}"
+                                      Visibility="{Binding CanSwitchBadge, Converter={StaticResource BoolToVisibility}}"
+                                      ToolTip="Untick when the bundled content can't be helped. The badge and the Can be de-bloated filter then leave this look out; the list here stays." />
                         </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

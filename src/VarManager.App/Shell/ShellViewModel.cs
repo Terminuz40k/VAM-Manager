@@ -104,6 +104,11 @@ public sealed class ShellViewModel : ObservableObject
             };
         }
 
+        // U2-4: one detail pane state for every screen: the last chosen tab is remembered in the UI state.
+        DetailPane = new Sections.DetailPaneState(ui);
+        foreach (var section in all)
+            section.DetailPane = DetailPane;
+
         _isDetailPaneOpen = !ui.DetailPaneCollapsed;
         _detailPaneWidth = ClampWidth(ui.DetailPaneWidth);
         _statusText = statusText;
@@ -122,6 +127,9 @@ public sealed class ShellViewModel : ObservableObject
     public ReadOnlyObservableCollection<SectionViewModel> BottomSections { get; }
 
     public ICommand ToggleDetailPaneCommand { get; }
+
+    /// <summary>U2-4: the detail pane's chosen tab and the preview enlarged over the window.</summary>
+    public Sections.DetailPaneState DetailPane { get; }
 
     /// <summary>Scan status and Refresh in the status bar; null in tests that don't need it.</summary>
     public ScanStatusViewModel? Scan { get; }

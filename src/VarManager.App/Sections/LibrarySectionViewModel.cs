@@ -1341,6 +1341,9 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         Cards[3].Value = needs.ToString("N0");
     }
 
+    /// <summary>U2-4: the health check's ignore list, for the detail pane's health line.</summary>
+    public IReadOnlySet<string> HealthIgnored => _user?.HealthIgnored() ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
     private void OnHealthIgnoredChanged()
     {
         if (Cards.Count == 0)

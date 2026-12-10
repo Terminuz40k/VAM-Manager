@@ -48,6 +48,8 @@ public class CompatibilityTests : IDisposable
         Assert.Equal("looks", result.Value.Ui.LastSection);
         Assert.False(result.Value.Strip.KeepPluginDependencies);
         Assert.Equal(StripUsePolicy.Block, result.Value.Strip.WhenUsed);
+        // U2-4: no remembered detail tab yet, so the pane opens on Overview, as before.
+        Assert.Null(result.Value.Ui.DetailTab);
     }
 
     [Fact]

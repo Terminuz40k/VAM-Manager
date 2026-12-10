@@ -31,6 +31,9 @@ public sealed class PackageLinkViewModel
     public ICommand? OpenCommand { get; }
 
     public bool CanOpen => OpenCommand is not null;
+
+    /// <summary>U2-4: for a dependency that isn't installed, where a copy is (archive, inbox, Keep); null when nowhere.</summary>
+    public PackageLocation? CopyLocation { get; init; }
 }
 
 public enum PackageLinkState
@@ -59,6 +62,8 @@ public sealed class PackageDetailViewModel
         Row = row;
         CopyNameCommand = copyName;
         ShowInExplorerCommand = showInExplorer;
+        Pane = actions?.DetailPane ?? new DetailPaneState();
+        EnlargeCommand = new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Title, Thumbnail?.LoadLarge));
 
         Dependencies = graph.DirectDependencies(record).Select(d => Link(d.Reference, d.Target, graph, open)).ToList();
         var direct = new HashSet<string>(record.Dependencies, StringComparer.OrdinalIgnoreCase);
@@ -118,6 +123,56 @@ public sealed class PackageDetailViewModel
 
     public PackageRowViewModel Row { get; }
 
+    /// <summary>U2-4: the remembered tab and the enlarged preview, shared with the other screens.</summary>
+    public DetailPaneState Pane { get; }
+
+    /// <summary>U2-4: shows the preview large over the window.</summary>
+    public ICommand EnlargeCommand { get; }
+
+    /// <summary>U2-4: the type badge's source: the row, so Set type updates the header too.</summary>
+    public object BadgeSource => Row;
+
+    /// <summary>"by Kestrel"; empty for a file whose name has no creator.</summary>
+    public string ByCreator => string.IsNullOrEmpty(Record.Creator) ? "" : $"by {Record.Creator}";
+
+    /// <summary>"Kestrel.Hana"; the file name for a file whose name isn't Creator.Package.Version.</summary>
+    public string PackageId => Record.PackageId ?? System.IO.Path.GetFileName(Record.Path);
+
+    /// <summary>"v12"; empty without a version.</summary>
+    public string VersionText => Record.Version is { } v ? $"v{v}" : "";
+
+    public string SizeText => Row.SizeText;
+
+    /// <summary>U2-4: dependencies missing for VaM: direct ones not installed plus those further down.</summary>
+    public int MissingCount => Dependencies.Count(d => d.State != PackageLinkState.Installed) + IndirectMissing.Count;
+
+    /// <summary>
+    /// U2-4: the health line (<see cref="DetailHealth"/>), worked out once: amber for an installed package's
+    /// missing dependencies (not those marked Ignore in the health check) and its other health check problems,
+    /// neutral for a stored package's dependencies that aren't installed, else green.
+    /// </summary>
+    public HealthLine Health => _health ??= DetailHealth.For(UnreadableReason, IsInstalledFile, MissingLinks(Dependencies, IndirectMissing),
+        Actions?.HealthIgnored, Row.ReviewReasons, Row.SecurityText);
+
+    private HealthLine? _health;
+
+    public string HealthText => Health.Text;
+
+    /// <summary>"healthy" (green), "review" (amber) or "neutral" (muted).</summary>
+    public string HealthKind => Health.Kind;
+
+    /// <summary>The dependency entries that aren't installed, with where a copy is, for the health line.</summary>
+    internal static IEnumerable<(string Reference, PackageLocation? Copy)> MissingLinks(IEnumerable<PackageLinkViewModel> direct, IEnumerable<PackageLinkViewModel> further) =>
+        direct.Where(d => d.State != PackageLinkState.Installed).Concat(further).Select(d => (d.Name, d.CopyLocation));
+
+    /// <summary>U2-4: the Dependencies tab's header, with the number of direct dependencies: "Dependencies (3)".</summary>
+    public string DependenciesTabHeader => $"Dependencies ({Dependencies.Count:N0})";
+
+    /// <summary>The security scan's verdict ("Suspicious", "Clean plugins"…), shown in Overview once scanned.</summary>
+    public string SecurityText => Row.SecurityText;
+
+    public bool HasSecurity => SecurityText.Length > 0;
+
     /// <summary>The package's other files, newest first (D14-1); opening one shows every version and selects it.</summary>
     public IReadOnlyList<PackageLinkViewModel> Versions { get; }
 
@@ -134,6 +189,9 @@ public sealed class PackageDetailViewModel
 
     /// <summary>"v12 · 240 MB".</summary>
     public string Subtitle => Record.Version is { } v ? $"v{v} · {Row.SizeText}" : Row.SizeText;
+
+    /// <summary>U2-4: the header's mono line, <see cref="Subtitle"/>.</summary>
+    public string HeaderLine => Subtitle;
 
     public string Creator => Row.Creator;
 
@@ -291,10 +349,11 @@ public sealed class PackageDetailViewModel
 
     public ICommand ShowInExplorerCommand { get; }
 
-    private static PackageLinkViewModel Link(string reference, IndexRecord? installed, DependencyGraph graph, Action<IndexRecord> open)
+    /// <summary>A dependency entry: installed, elsewhere (archive, inbox, Keep) or missing; also the Inbox pane's (U2-4).</summary>
+    internal static PackageLinkViewModel Link(string reference, IndexRecord? installed, DependencyGraph graph, Action<IndexRecord>? open)
     {
         if (installed is not null)
-            return new PackageLinkViewModel(reference, "Installed", PackageLinkState.Installed, new RelayCommand(() => open(installed)));
+            return new PackageLinkViewModel(reference, "Installed", PackageLinkState.Installed, open is null ? null : new RelayCommand(() => open(installed)));
         var elsewhere = graph.ResolveElsewhere(reference);
         if (elsewhere is not null)
         {
@@ -304,7 +363,10 @@ public sealed class PackageDetailViewModel
                 PackageLocation.Keep => "In Keep folder",
                 _ => "In archive",
             };
-            return new PackageLinkViewModel(reference, where, PackageLinkState.Elsewhere, new RelayCommand(() => open(elsewhere)));
+            return new PackageLinkViewModel(reference, where, PackageLinkState.Elsewhere, open is null ? null : new RelayCommand(() => open(elsewhere)))
+            {
+                CopyLocation = elsewhere.Location,
+            };
         }
         return new PackageLinkViewModel(reference, "Missing", PackageLinkState.Missing, null);
     }

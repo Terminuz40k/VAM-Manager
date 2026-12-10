@@ -86,6 +86,12 @@ public abstract class SectionViewModel : ObservableObject
 
     private object? _detail;
 
+    /// <summary>
+    /// U2-4: the detail pane's remembered tab and enlarged preview, shared by every screen. The shell
+    /// sets its own (kept in settings); a section on its own, as in tests, has a fresh one.
+    /// </summary>
+    public Sections.DetailPaneState DetailPane { get; set; } = new();
+
     /// <summary>Asks the shell to show another section, by its key.</summary>
     public event EventHandler<string>? NavigateRequested;
 

@@ -253,95 +253,174 @@
                     </StackPanel>
                 </ScrollViewer>
             </DataTemplate>
+            <!--
+                U2-4: one inbox file: the detail header (preview, name, "by creator", type badge, version and size, and
+                whether its dependencies are there), its action under it, then Overview, Dependencies and Contents.
+            -->
             <DataTemplate DataType="{x:Type sections:InboxFileDetailViewModel}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="20">
-                        <!-- D14-4: the package's thumbnail, when it has one. -->
-                        <Image Margin="0,0,0,12" MaxHeight="360" HorizontalAlignment="Left" Stretch="Uniform"
-                               Source="{Binding Row.Thumbnail.Image}" RenderOptions.BitmapScalingMode="HighQuality"
-                               Visibility="{Binding Row.Thumbnail.HasImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                        <TextBlock Text="{Binding Row.FileName}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Margin="0,2,0,0" Text="{Binding Row.SizeText}" Style="{StaticResource SecondaryText}" />
-                        <TextBlock Margin="0,18,0,4" Text="{Binding Row.ClassText}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="{Binding Row.Note}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
-                        <StackPanel Visibility="{Binding HasComparison, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Margin="0,18,0,6" Text="Compared with the same name" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <ItemsControl ItemsSource="{Binding Copies}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type sections:InboxCopyViewModel}">
-                                        <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                                            <StackPanel>
-                                                <DockPanel>
-                                                    <TextBlock x:Name="Same" DockPanel.Dock="Right" Text="identical" Visibility="Collapsed"
-                                                               Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
-                                                    <TextBlock Text="{Binding Where}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                                </DockPanel>
-                                                <TextBlock Text="{Binding SizeText}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
-                                                <TextBlock Text="{Binding Modified, StringFormat=Modified {0}}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
-                                                <TextBlock Text="{Binding HashText, StringFormat=SHA-256 {0}}" ToolTip="{Binding HashToolTip}" FontSize="{StaticResource TextSizeSmall}"
-                                                           FontFamily="{StaticResource MonoFont}" Style="{StaticResource SecondaryText}" />
-                                            </StackPanel>
-                                        </Border>
-                                        <DataTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding IsIdentical}" Value="True">
-                                                <Setter TargetName="Same" Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </DataTemplate.Triggers>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                    <StackPanel Margin="{StaticResource PanePadding}">
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DetailHeaderTemplate}" Focusable="False" />
+                        <!-- The action stays under the header, whichever tab is open. -->
+                        <StackPanel Margin="{StaticResource DetailActionsMargin}">
+                            <TextBlock Margin="0,0,0,6" Text="Action" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Row.Actions}" DisplayMemberPath="Name"
+                                      SelectedItem="{Binding Row.Action}" AutomationProperties.Name="Action" />
+                            <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                       Text="Keep both archives the re-upload under _reuploads; switching also puts it in place of the installed file. Nothing runs until you apply it on the Pending screen." />
                         </StackPanel>
-                        <TextBlock Margin="0,18,0,6" Text="Action" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <ComboBox HorizontalAlignment="Left" MinWidth="180" ItemsSource="{Binding Row.Actions}" DisplayMemberPath="Name"
-                                  SelectedItem="{Binding Row.Action}" AutomationProperties.Name="Action" />
-                        <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
-                                   Text="Keep both archives the re-upload under _reuploads; switching also puts it in place of the installed file. Nothing runs until you apply it on the Pending screen." />
+                        <TabControl Margin="0,8,0,0" Style="{StaticResource DetailTabControl}" SelectedIndex="{Binding Pane.TabIndex, Mode=TwoWay}"
+                                    AutomationProperties.Name="Details" AutomationProperties.AutomationId="DetailTabs">
+                            <TabItem Header="Overview" AutomationProperties.AutomationId="OverviewTab">
+                                <StackPanel>
+                                    <TextBlock Margin="0,8,0,4" Text="{Binding Row.ClassText}" Style="{StaticResource DetailSectionHeader}" />
+                                    <TextBlock Text="{Binding Row.Note}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                                    <DockPanel Margin="0,10,0,0" Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Package" />
+                                        <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding PackageId}" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Version" />
+                                        <TextBlock Style="{StaticResource DetailFieldNumber}" Text="{Binding VersionText}" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Size" />
+                                        <TextBlock Style="{StaticResource DetailFieldNumber}" Text="{Binding Row.SizeText}" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="License" />
+                                        <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding License, TargetNullValue='Not given'}" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Location" />
+                                        <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding Row.LocationLabel}" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Modified" />
+                                        <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding Modified}" />
+                                    </DockPanel>
+                                    <TextBlock Margin="0,4,0,0" Text="{Binding FilePath}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                                    <StackPanel Visibility="{Binding HasComparison, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Text="Compared with the same name" Style="{StaticResource DetailSectionHeader}" />
+                                        <ItemsControl ItemsSource="{Binding Copies}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type sections:InboxCopyViewModel}">
+                                                    <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                                        <StackPanel>
+                                                            <DockPanel>
+                                                                <TextBlock x:Name="Same" DockPanel.Dock="Right" Text="identical" Visibility="Collapsed"
+                                                                           Foreground="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                                <TextBlock Text="{Binding Where}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                            </DockPanel>
+                                                            <TextBlock Text="{Binding SizeText}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                                                            <TextBlock Text="{Binding Modified, StringFormat=Modified {0}}" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                                                            <TextBlock Text="{Binding HashText, StringFormat=SHA-256 {0}}" ToolTip="{Binding HashToolTip}" FontSize="{StaticResource TextSizeSmall}"
+                                                                       FontFamily="{StaticResource MonoFont}" Style="{StaticResource SecondaryText}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding IsIdentical}" Value="True">
+                                                            <Setter TargetName="Same" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </TabItem>
+                            <TabItem Header="{Binding DependenciesTabHeader}" AutomationProperties.Name="Dependencies" AutomationProperties.AutomationId="DependenciesTab">
+                                <StackPanel>
+                                    <TextBlock Margin="0,8,0,6" Text="{Binding DependenciesHeader}" Style="{StaticResource DetailSectionHeader}" />
+                                    <ItemsControl ItemsSource="{Binding Dependencies}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                                    <StackPanel Visibility="{Binding HasIndirectMissing, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Margin="0,8,0,2" Text="Missing further down" Style="{StaticResource SecondaryText}" FontSize="{StaticResource TextSizeSmall}" />
+                                        <ItemsControl ItemsSource="{Binding IndirectMissing}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                                    </StackPanel>
+                                    <TextBlock Margin="0,10,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                               Text="Checked against what is installed, archived and kept now. Click one to open it in the Library." />
+                                </StackPanel>
+                            </TabItem>
+                            <TabItem Header="Contents" AutomationProperties.AutomationId="ContentsTab">
+                                <StackPanel>
+                                    <TextBlock Margin="0,8,0,6" Text="Contents" Style="{StaticResource DetailSectionHeader}" />
+                                    <TextBlock Text="{Binding Contents, TargetNullValue='Not read yet'}" Style="{StaticResource SecondaryText}" />
+                                    <TextBlock Text="Description" Style="{StaticResource DetailSectionHeader}"
+                                               Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
+                                    <TextBlock Text="{Binding Description}" Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </TabItem>
+                        </TabControl>
                     </StackPanel>
                 </ScrollViewer>
             </DataTemplate>
-            <!-- One hair or clothing item (D15-3): what it is, its package and who uses it. -->
+            <!--
+                One hair or clothing item (D15-3), U2-4 layout: the detail header (picture, name, "by creator", Hair or
+                Clothing badge), Archive package under it, then Overview (its package and tags), Used by, and Contents.
+            -->
             <DataTemplate DataType="{x:Type sections:AssetDetailViewModel}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="20">
-                        <Image Margin="0,0,0,12" MaxHeight="360" HorizontalAlignment="Left" Stretch="Uniform"
-                               Source="{Binding Tile.Thumbnail.Image}" RenderOptions.BitmapScalingMode="HighQuality"
-                               Visibility="{Binding Tile.Thumbnail.HasImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
-                        <TextBlock Margin="0,2,0,0" Text="{Binding Path}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
-                        <TextBlock Margin="0,18,0,6" Text="Package" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <ContentControl Content="{Binding Package}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-                        <StackPanel Visibility="{Binding CanDisable, Converter={StaticResource BoolToVisibility}}">
-                            <Button Margin="0,10,0,0" Padding="10,4" HorizontalAlignment="Left" Content="Archive package" Command="{Binding DisableCommand}"
+                    <StackPanel Margin="{StaticResource PanePadding}">
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DetailHeaderTemplate}" Focusable="False" />
+                        <!-- The action stays under the header, whichever tab is open. -->
+                        <StackPanel Margin="{StaticResource DetailActionsMargin}" Visibility="{Binding CanDisable, Converter={StaticResource BoolToVisibility}}">
+                            <Button Padding="10,4" HorizontalAlignment="Left" Content="Archive package" Command="{Binding DisableCommand}"
                                     ToolTip="Stage taking the whole package out of AddonPackages into the archive. Nothing changes until you apply it on the Pending screen." />
                             <TextBlock Margin="0,6,0,0" FontSize="{StaticResource TextSizeSmall}" Text="{Binding DisableNote}" Style="{StaticResource SecondaryText}" />
                         </StackPanel>
-                        <StackPanel Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Margin="0,18,0,6" Text="Tags" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <ItemsControl ItemsSource="{Binding Tags}" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                                            <TextBlock Text="{Binding}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                        <TextBlock Margin="0,18,0,6" Text="{Binding UsedByHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="{Binding UsedByNote}" Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <ItemsControl ItemsSource="{Binding UsedBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-                        <StackPanel Visibility="{Binding HasOwnUses, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Margin="0,18,0,6" Text="{Binding OwnUsesHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <ItemsControl ItemsSource="{Binding OwnUses}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
-                        </StackPanel>
+                        <TabControl Margin="0,12,0,0" Style="{StaticResource DetailTabControl}" SelectedIndex="{Binding Pane.TabIndex, Mode=TwoWay}"
+                                    AutomationProperties.Name="Details" AutomationProperties.AutomationId="DetailTabs">
+                            <TabItem Header="Overview" AutomationProperties.AutomationId="OverviewTab">
+                                <StackPanel>
+                                    <DockPanel Margin="0,8,0,0" Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Kind" />
+                                        <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding Tile.KindText}" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource DetailField}">
+                                        <TextBlock Style="{StaticResource DetailFieldLabel}" Text="Location" />
+                                        <TextBlock Style="{StaticResource DetailFieldValue}" Text="{Binding LocationLabel}" />
+                                    </DockPanel>
+                                    <TextBlock Text="Package" Style="{StaticResource DetailSectionHeader}" />
+                                    <ContentControl Content="{Binding Package}" ContentTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                                    <StackPanel Visibility="{Binding HasTags, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Text="Tags" Style="{StaticResource DetailSectionHeader}" />
+                                        <ItemsControl ItemsSource="{Binding Tags}" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                                        <TextBlock Text="{Binding}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </TabItem>
+                            <TabItem Header="{Binding DependenciesTabHeader}" AutomationProperties.Name="Used by" AutomationProperties.AutomationId="DependenciesTab">
+                                <StackPanel>
+                                    <TextBlock Margin="0,8,0,6" Text="{Binding UsedByHeader}" Style="{StaticResource DetailSectionHeader}" />
+                                    <TextBlock Text="{Binding UsedByNote}" Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <ItemsControl ItemsSource="{Binding UsedBy}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                                    <StackPanel Visibility="{Binding HasOwnUses, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Text="{Binding OwnUsesHeader}" Style="{StaticResource DetailSectionHeader}" />
+                                        <ItemsControl ItemsSource="{Binding OwnUses}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </TabItem>
+                            <TabItem Header="Contents" AutomationProperties.AutomationId="ContentsTab">
+                                <StackPanel>
+                                    <TextBlock Margin="0,8,0,6" Text="File" Style="{StaticResource DetailSectionHeader}" />
+                                    <TextBlock Text="{Binding Path}" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                                    <TextBlock Text="In the same package" Style="{StaticResource DetailSectionHeader}" />
+                                    <TextBlock Text="{Binding PackageContents, TargetNullValue='Not read yet'}" Style="{StaticResource SecondaryText}" />
+                                </StackPanel>
+                            </TabItem>
+                        </TabControl>
                     </StackPanel>
                 </ScrollViewer>
             </DataTemplate>
@@ -526,5 +605,28 @@
                            TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             </Grid>
         </Border>
+
+        <!--
+            U2-4: the detail pane's preview, enlarged over the whole window; a click anywhere, the close button or Esc
+            closes it (Esc in MainWindow.xaml.cs, which also moves the focus to Close and back to Enlarge). Tab stays inside.
+        -->
+        <Grid Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="4" Background="{DynamicResource OverlayScrimBrush}"
+              Visibility="{Binding DetailPane.IsEnlarged, Converter={StaticResource BoolToVisibility}}"
+              KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle"
+              AutomationProperties.Name="Enlarged preview" AutomationProperties.AutomationId="EnlargedPreview">
+            <Grid.InputBindings>
+                <MouseBinding MouseAction="LeftClick" Command="{Binding DetailPane.CloseEnlargedCommand}" />
+            </Grid.InputBindings>
+            <Image Margin="{StaticResource EnlargedPreviewMargin}" Source="{Binding DetailPane.Enlarged}" Stretch="Uniform"
+                   StretchDirection="Both" RenderOptions.BitmapScalingMode="HighQuality" />
+            <DockPanel Margin="{StaticResource PagePadding}" VerticalAlignment="Top">
+                <Button x:Name="CloseEnlarged" DockPanel.Dock="Right" Padding="8,6" MinWidth="0" Command="{Binding DetailPane.CloseEnlargedCommand}"
+                        ToolTip="Close (Esc)" AutomationProperties.Name="Close the enlarged preview">
+                    <TextBlock Style="{StaticResource IconText}" Text="&#xE711;" />
+                </Button>
+                <TextBlock VerticalAlignment="Center" Text="{Binding DetailPane.EnlargedTitle}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </DockPanel>
+        </Grid>
     </Grid>
 </Window>

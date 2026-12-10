@@ -107,6 +107,13 @@ public sealed class UiState
     public bool DetailPaneCollapsed { get; set; }
 
     /// <summary>
+    /// The detail pane's last chosen tab (U2-4): "overview", "dependencies" or "contents". Null (the
+    /// default, and what settings from before U2-4 load as) opens Overview, which starts with what the
+    /// pane used to show first.
+    /// </summary>
+    public string? DetailTab { get; set; }
+
+    /// <summary>
     /// Keys of the sidebar groups the user collapsed (U1-1). Null or empty (the default, and what
     /// settings from before U1-1 load as) means every group is expanded.
     /// </summary>
