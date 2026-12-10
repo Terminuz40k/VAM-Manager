@@ -17,6 +17,30 @@ public sealed class AppSettings : IVersionedData
     public UiState Ui { get; set; } = new();
 
     public StripSettings Strip { get; set; } = new();
+
+    /// <summary>Backing up your own data to a folder you pick (D18-4). Off until a folder is chosen.</summary>
+    public BackupSettings Backup { get; set; } = new();
+}
+
+/// <summary>
+/// Backups of the data that can't be downloaded again (D18-4). Nothing is backed up until
+/// <see cref="Folder"/> is set, so an older settings.json keeps today's behaviour.
+/// </summary>
+public sealed class BackupSettings
+{
+    public const int DefaultKeepCount = 10;
+
+    /// <summary>The folder backups go to, for example one Google Drive for desktop syncs; null: no backups.</summary>
+    public string? Folder { get; set; }
+
+    /// <summary>How many backups to keep; older ones made by Var Manager are deleted.</summary>
+    public int KeepCount { get; set; } = DefaultKeepCount;
+
+    /// <summary>Back up once a day, when the app starts or while it runs.</summary>
+    public bool Daily { get; set; } = true;
+
+    /// <summary>Back up before each Apply of the pending changes.</summary>
+    public bool BeforeApply { get; set; } = true;
 }
 
 /// <summary>What to do when a dependency you strip is used by the package (D11-2).</summary>

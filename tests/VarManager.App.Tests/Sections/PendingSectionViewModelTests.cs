@@ -85,6 +85,25 @@ public sealed class PendingSectionViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_backup_warning_before_Apply_is_shown_and_Apply_goes_ahead()
+    {
+        var calls = 0;
+        var vm = new PendingSectionViewModel(_queue) { BeforeApply = () => { calls++; return Task.FromResult<string?>("No backup was made before this Apply."); } };
+        StageArchive("A.One.1.var");
+
+        await vm.RunAsync(dryRun: true, allowWhileVamRunning: false);
+        Assert.Equal(0, calls);
+
+        await vm.RunAsync(dryRun: false, allowWhileVamRunning: false);
+
+        Assert.Equal(1, calls);
+        Assert.True(vm.HasBackupWarning);
+        Assert.Equal("No backup was made before this Apply.", vm.BackupWarning);
+        Assert.Equal(0, _queue.Count);
+        Assert.True(File.Exists(Path.Combine(_archive, "A.One.1.var")));
+    }
+
+    [Fact]
     public void Badge_follows_the_queue()
     {
         var vm = new PendingSectionViewModel(_queue);

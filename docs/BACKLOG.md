@@ -1310,10 +1310,12 @@ Acceptance criteria:
 Back up the data that can't be downloaded again: `user.json`, settings, package projects (D17) and Texture Studio job files. Not the index, thumbnails or packages. Target: a folder the user picks; for Google Drive, the folder Google Drive for desktop syncs (no Google login or extra package in the app).
 
 Acceptance criteria:
-- [ ] Backup on demand and automatically (daily, and before each Apply), keeping the last N copies (setting)
-- [ ] Restore from a chosen backup, listing what it contains and its date; the current data is backed up first
-- [ ] A backup from an older app version restores (compatibility tests)
-- [ ] A clear error when the target folder is missing
+- [x] Backup on demand and automatically (daily, and before each Apply), keeping the last N copies (setting)
+- [x] Restore from a chosen backup, listing what it contains and its date; the current data is backed up first
+- [x] A backup from an older app version restores (compatibility tests)
+- [x] A clear error when the target folder is missing
+
+Built: each backup is one zip with a manifest; package projects join the backup when D17 adds them. A backup before Apply that fails or is slow (over 5 seconds) never blocks Apply: Pending shows a warning (decision, D18-4).
 
 #### D18-5 Library health check
 
