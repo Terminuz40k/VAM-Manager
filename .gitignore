@@ -25,5 +25,5 @@ out/
 # Claude Code worktrees
 .claude/worktrees/
 
-# Local test inputs: real packages built with VaM's Package Builder (D17-1); may hold third-party content
-test vars/
+# Local real-package test inputs (builder samples, alt normals, ...); may hold third-party content
+/test vars/
