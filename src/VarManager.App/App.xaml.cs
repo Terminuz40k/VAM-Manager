@@ -506,6 +506,8 @@ public partial class App : Application
         // The "Can be de-bloated" badge (D14-8): every installed look, checked in the background after
         // start and each Refresh. It doesn't wait for the gate: the cache saves one at a time on its own.
         IReadOnlyDictionary<string, int> bundledOriginals = new Dictionary<string, int>();
+        // The health check (D18-5) says "Not checked yet" for bloat until the first check has finished.
+        var bloatChecked = false;
         CancellationTokenSource? bloatCheck = null;
         async Task CheckBloatAsync()
         {
@@ -525,6 +527,8 @@ public partial class App : Application
             {
                 return;
             }
+            if (!cancel.IsCancellationRequested)
+                bloatChecked = true;
             if (cancel.IsCancellationRequested || (counts.Count == bundledOriginals.Count && counts.All(c => bundledOriginals.TryGetValue(c.Key, out var n) && n == c.Value)))
                 return;
             bundledOriginals = counts;
@@ -617,17 +621,18 @@ public partial class App : Application
         user.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));
 
         // Cleanup (D9-5): unused and old versions are disabled through D8; duplicate extras removed.
+        Task<string> StageRemoveDuplicatesAsync(IReadOnlyList<DuplicateGroup> groups)
+        {
+            var toBeDeleted = settingsSection.Validation.ToBeDeleted;
+            var staged = DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages, toBeDeleted);
+            var waiting = toBeDeleted is null ? DuplicateRemoval.NotArchived(groups, library.Current) : 0;
+            var notice = DuplicateRemoval.Notice(groups.Sum(g => g.Extras.Count) - waiting, staged);
+            return Task.FromResult(waiting > 0 ? $"{notice} · {waiting:N0} with no archive copy need a To be deleted folder (Settings)" : notice);
+        }
         var cleanupSection = new CleanupSectionViewModel(
             () => (library.Current, ownContent.Current, record => LookDetection.For(record, user)),
             StageDisableGroupAsync,
-            groups =>
-            {
-                var toBeDeleted = settingsSection.Validation.ToBeDeleted;
-                var staged = DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages, toBeDeleted);
-                var waiting = toBeDeleted is null ? DuplicateRemoval.NotArchived(groups, library.Current) : 0;
-                var notice = DuplicateRemoval.Notice(groups.Sum(g => g.Extras.Count) - waiting, staged);
-                return Task.FromResult(waiting > 0 ? $"{notice} · {waiting:N0} with no archive copy need a To be deleted folder (Settings)" : notice);
-            });
+            StageRemoveDuplicatesAsync);
         cleanupSection.SortLibraryStager = StageSortLibraryAsync;
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
@@ -645,6 +650,60 @@ public partial class App : Application
             looksSection.Load(library.Current);
         });
         user.Changed += (_, _) => cleanupSection.Invalidate();
+
+        // Health check (D18-5): what the other screens find, in one list. Each Fix is the owning
+        // feature's own staging (the same functions those screens call); nothing is planned here.
+        var healthFixes = new Core.Health.HealthFixActions
+        {
+            Current = () => library.Current,
+            IsQueued = path => queue.Entries.Any(e => e.Steps.Any(step => string.Equals(Path.GetFullPath(step.Source), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))),
+            Restore = StageRestoreAsync,
+            StripDependency = StageBulkStripAsync,
+            MoveToBeDeleted = StageDeleteAsync,
+            RemoveDuplicates = StageRemoveDuplicatesAsync,
+            Disable = records => StageDisableGroupAsync(records, CleanupSectionViewModel.OldVersionsGroup),
+            StripCode = StageCodeStripAsync,
+            Debloat = StageDebloatAsync,
+        };
+        var healthSection = new HealthCheckSectionViewModel(
+            async (progress, cancel) =>
+            {
+                var index = library.Current;
+                var own = ownContent.Current;
+                bool IsLook(IndexRecord record) => LookDetection.For(record, user).IsLook;
+                // The duplicate morph report (D18-2), with its own cache; a failure leaves the morph groups "not checked".
+                DuplicateMorphReport? morphs = null;
+                try
+                {
+                    var morphProgress = new Progress<MorphScanProgress>(p => progress.Report(p.Phase == MorphScanProgress.Reading
+                        ? $"Reading morphs: {p.Done:N0} of {p.Total:N0} packages"
+                        : $"Comparing morphs: {p.Done:N0} of {p.Total:N0} packages"));
+                    morphs = await Task.Run(() => morphFinder.Find(index, IsLook, morphProgress, cancel), cancel);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !cancel.IsCancellationRequested)
+                {
+                    Trace.WriteLine("Health check: the morph check failed: " + ex.Message);
+                }
+                progress.Report("Gathering problems…");
+                var bundled = bloatChecked ? bundledOriginals : null;
+                var ignored = user.HealthIgnored();
+                return await Task.Run(() => Core.Health.HealthCheck.Gather(new Core.Health.HealthInputs
+                {
+                    Index = index,
+                    Own = own,
+                    IsLook = IsLook,
+                    BundledOriginals = bundled is null ? null : record => bundled.TryGetValue(record.Path, out var count) ? count : 0,
+                    BundleAccepted = record => user.BundleAccepted(record.PackageId),
+                    Note = record => user.Note(record.PackageId, record.Version),
+                    Morphs = morphs,
+                    Ignored = ignored,
+                }, DateTimeOffset.Now), cancel);
+            },
+            user,
+            librarySection.Open,
+            problems => Core.Health.HealthFixer.StageAsync(problems, healthFixes));
+        // Notes, look choices and the de-bloat badge choice change what the list would show.
+        user.Changed += (_, _) => Dispatcher.BeginInvoke(healthSection.Invalidate);
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(
@@ -706,6 +765,7 @@ public partial class App : Application
                 missingSection.Load(library.Current);
                 securitySection.Load(library.Current);
                 morphsSection.Invalidate();
+                healthSection.Invalidate();
                 _ = assetsSection.LoadAsync(library.Current);
                 cleanupSection.Invalidate();
                 reportSection.Invalidate();
@@ -871,11 +931,11 @@ public partial class App : Application
 
         // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes.
         var quickApply = new QuickApplyViewModel(queue, pendingSection);
-        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, morphsSection })
+        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, morphsSection, healthSection })
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
