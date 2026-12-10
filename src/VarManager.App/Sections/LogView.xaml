@@ -167,7 +167,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Size" Binding="{Binding Size}" SortMemberPath="Entry.Size" Width="80" MinWidth="80"
+                <DataGridTextColumn Header="Size" Binding="{Binding Size}" SortMemberPath="Entry.Size" Width="100" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellNumber}" />
                 <DataGridTemplateColumn Header="SHA-256" SortMemberPath="FullHash" Width="100" MinWidth="100">
                     <DataGridTemplateColumn.CellTemplate>

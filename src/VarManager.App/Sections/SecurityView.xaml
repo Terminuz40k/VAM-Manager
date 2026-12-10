@@ -108,7 +108,7 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Flags" Binding="{Binding FlagCount, StringFormat=N0}" SortMemberPath="FlagCount"
-                                        Width="70" MinWidth="60" ElementStyle="{StaticResource GridCellNumber}" />
+                                        Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" Width="140" MinWidth="90"
                                         ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Main reason" Binding="{Binding TopReason}" Width="*" MinWidth="200"

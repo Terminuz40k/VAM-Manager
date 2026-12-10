@@ -77,7 +77,7 @@
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="260" MinWidth="140" IsReadOnly="True"
                                         ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Item.Size" Width="90" MinWidth="70" IsReadOnly="True"
+                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Item.Size" Width="100" MinWidth="80" IsReadOnly="True"
                                         ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTemplateColumn Header="Reason" Width="*" MinWidth="200" IsReadOnly="True">
                         <DataGridTemplateColumn.CellTemplate>

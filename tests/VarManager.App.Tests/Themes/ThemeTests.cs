@@ -29,13 +29,26 @@ public class ThemeTests
     // #RGB, #ARGB, #RRGGBB or #AARRGGBB, not a character reference such as &#xE70D; or &#123;.
     private static readonly Regex HexColour = new(@"(?<![&\w])#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3,4})(?![0-9A-Za-z])");
 
-    // A named colour written straight into a brush property, such as Foreground="White".
-    private static readonly Regex NamedColour = new(
-        @"\b(?:Foreground|Background|BorderBrush|Fill|Stroke|Color|CaretBrush|SelectionBrush|OpacityMask)=""(?!\{)(?!Transparent"")[A-Za-z]+""");
+    // WPF's named colours (White, Red, ...), any case, except Transparent.
+    private static readonly string ColourNames = "(?i:" + string.Join("|", typeof(System.Windows.Media.Colors)
+        .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+        .Select(p => p.Name).Where(n => n != "Transparent")) + ")";
 
-    // Colours made in code.
+    // A named colour written into XAML: as a brush attribute (Foreground="White"), as a setter's value
+    // (<Setter Property="Foreground" Value="White" />), or as element content (<Color>White</Color>).
+    private static readonly Regex NamedColour = new(
+        @"\b(?:Foreground|Background|BorderBrush|Fill|Stroke|Color|CaretBrush|SelectionBrush|OpacityMask|Value)=""\s*" + ColourNames + @"\s*"""
+        + @"|<(?:\w+:)?(?:Color|SolidColorBrush)\b[^>]*>\s*" + ColourNames + @"\s*</");
+
+    // Colours made in code: Color.FromRgb and friends, new SolidColorBrush(...), Colors.X and Brushes.X (also fully
+    // qualified), the brush and colour converters, and string literals a binding could turn into a brush ("#FF0000", "Red").
     private static readonly Regex CodeColour = new(
-        @"Color\.From(?:Rgb|Argb|ScRgb)\s*\(|new\s+SolidColorBrush\s*\(|(?<![\w.])Colors\.[A-Z]|(?<![\w.])Brushes\.(?!Transparent\b)[A-Z]|ColorConverter\.ConvertFromString");
+        @"Color\.From(?:Rgb|Argb|ScRgb)\s*\(|new\s+SolidColorBrush\s*\("
+        + @"|(?<!\w)(?:System\.Windows\.Media\.)?Colors\.[A-Z]"
+        + @"|(?<!\w)(?:System\.Windows\.Media\.)?Brushes\.(?!Transparent\b)[A-Z]"
+        + @"|ColorConverter\.ConvertFrom|\bBrushConverter\b"
+        + @"|""#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3,4})"""
+        + @"|""" + ColourNames + @"""");
 
     private static readonly Regex XmlComment = new(@"<!--.*?-->", RegexOptions.Singleline);
 
@@ -143,6 +156,46 @@ public class ThemeTests
         Assert.Single(Regex.Matches(theme, Regex.Escape(accent.Groups[1].Value), RegexOptions.IgnoreCase));
         foreach (var key in new[] { "AccentFillColorDefaultBrush", "AccentButtonBackground", "AccentTextFillColorPrimaryBrush", "HyperlinkForeground", "CheckBoxCheckBackgroundFillChecked" })
             Assert.Matches(@"x:Key=""" + key + @""" Color=""\{StaticResource AccentColor\}""", theme);
+    }
+
+    [Fact]
+    public void The_focus_line_and_focused_fields_of_text_controls_follow_the_theme()
+    {
+        // Fluent builds these from the Windows accent; the theme must replace them, or focused text boxes,
+        // editable combo boxes and date pickers show the Windows accent instead of AccentColor.
+        var theme = File.ReadAllText(Path.Combine(AppFolder(), ThemeFile));
+        foreach (var key in new[] { "TextControlBorderBrushFocused", "TextControlElevationBorderFocusedBrush" })
+        {
+            var brush = Regex.Match(theme, @"<LinearGradientBrush x:Key=""" + key + @""".*?</LinearGradientBrush>", RegexOptions.Singleline);
+            Assert.True(brush.Success, key + " is not defined in the theme");
+            Assert.Contains(@"Color=""{StaticResource AccentColor}""", brush.Value);
+        }
+        foreach (var key in new[] { "TextControlBackgroundFocused", "DatePickerBackgroundFocused", "TextControlSelectionHighlightColor", "AccentFillColorSelectedTextBackgroundBrush" })
+            Assert.Matches(@"x:Key=""" + key + @""" Color=""\{StaticResource \w+Color\}""", theme);
+    }
+
+    [Fact]
+    public void The_named_colour_and_code_scans_catch_every_form()
+    {
+        // The scans themselves, on samples of each form they must catch and must leave alone.
+        foreach (var xaml in new[]
+                 {
+                     @"<TextBlock Foreground=""White"" />", @"<Setter Property=""Background"" Value=""black"" />",
+                     @"<Color x:Key=""A"">Red</Color>", @"<SolidColorBrush>Orange</SolidColorBrush>",
+                 })
+            Assert.Matches(NamedColour, xaml);
+        foreach (var xaml in new[] { @"<Border Background=""Transparent"" />", @"<Setter Property=""Visibility"" Value=""Collapsed"" />", @"<TextBlock Text=""Red"" />" })
+            Assert.DoesNotMatch(NamedColour, xaml);
+
+        foreach (var code in new[]
+                 {
+                     "System.Windows.Media.Colors.Red", "System.Windows.Media.Brushes.White", "Brushes.Black", "Colors.Orange",
+                     "new BrushConverter().ConvertFromString(x)", "ColorConverter.ConvertFromString(x)", "Color.FromRgb(1, 2, 3)",
+                     "new SolidColorBrush(c)", @"Tint = ""#FF8800"";", @"Name = ""white"";",
+                 })
+            Assert.Matches(CodeColour, code);
+        foreach (var code in new[] { "Brushes.Transparent", "MaskColors.Fix", "CandidateColors.BrushFor(k)", @"Text = ""Ready"";" })
+            Assert.DoesNotMatch(CodeColour, code);
     }
 
     [Fact]

@@ -703,7 +703,7 @@
                                     ElementStyle="{StaticResource GridCellNumber}" />
                 <DataGridTextColumn Header="Versions" Binding="{Binding VersionCountText}" CanUserSort="False" Width="100" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellText}" />
-                <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="90" MinWidth="70"
+                <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="size" Width="100" MinWidth="80"
                                     ElementStyle="{StaticResource GridCellNumber}" />
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" SortMemberPath="folder" Width="140" MinWidth="70"
                                     ElementStyle="{StaticResource GridCellText}" />

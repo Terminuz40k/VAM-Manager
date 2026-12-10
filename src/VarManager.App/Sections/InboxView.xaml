@@ -203,7 +203,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Record.Size" Width="90" MinWidth="70"
+                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Record.Size" Width="100" MinWidth="80"
                                         ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" MinWidth="200"
                                         ElementStyle="{StaticResource GridCellText}" />

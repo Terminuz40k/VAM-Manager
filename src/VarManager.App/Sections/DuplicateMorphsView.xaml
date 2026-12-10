@@ -143,7 +143,7 @@
                     <DataGridTextColumn Header="Preload morphs" Binding="{Binding PreloadText}" Width="135" MinWidth="125" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="At startup" Binding="{Binding StartupMorphs, StringFormat=N0}" SortMemberPath="StartupMorphs" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Morphs" Binding="{Binding Morphs, StringFormat=N0}" SortMemberPath="Morphs" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellNumber}" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="100" MinWidth="80" ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTextColumn Header="Listed twice" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="90" ElementStyle="{StaticResource GridCellNumber}" />
                 </DataGrid.Columns>
             </DataGrid>

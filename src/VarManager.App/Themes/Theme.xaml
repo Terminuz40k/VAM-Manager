@@ -22,6 +22,8 @@
     <!-- Lines: dividers and card edges; the strong line is for control borders that must be seen (3:1 on panels). -->
     <Color x:Key="LineColor">#2B2E32</Color>
     <Color x:Key="StrongLineColor">#6B6F76</Color>
+    <!-- The resting edge of a text box under its focus line: the text colour at 7% (Fluent's shape). -->
+    <Color x:Key="ControlLineColor">#12F1F0EF</Color>
 
     <!-- Text. Contrast on PanelColor: text 15.3:1, muted 8.0:1, subtle 5.4:1, disabled 3.4:1. -->
     <Color x:Key="TextColor">#F1F0EF</Color>
@@ -115,12 +117,14 @@
     <!-- AccentColor, translucent -->
     <SolidColorBrush x:Key="DataGridRowSelectedBackgroundThemeBrush" Color="{StaticResource AccentColor}" Opacity="0.25" />
     <!-- AccentColor, translucent -->
-    <SolidColorBrush x:Key="AccentFillColorSelectedTextBackgroundBrush" Color="{StaticResource AccentColor}" Opacity="0.4" />
+    <!-- Text selection: opaque, as in Fluent; text boxes draw it at their SelectionOpacity (0.4). -->
+    <SolidColorBrush x:Key="AccentFillColorSelectedTextBackgroundBrush" Color="{StaticResource AccentColor}" />
     <SolidColorBrush x:Key="ListBoxItemBackgroundSelectedPressedThemeBrush" Color="{StaticResource AccentColor}" Opacity="0.4" />
     <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPointerOverThemeBrush" Color="{StaticResource AccentColor}" Opacity="0.4" />
     <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundPressedThemeBrush" Color="{StaticResource AccentColor}" Opacity="0.4" />
     <SolidColorBrush x:Key="ListBoxItemSelectedBackgroundThemeBrush" Color="{StaticResource AccentColor}" Opacity="0.4" />
-    <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="{StaticResource AccentColor}" Opacity="0.4" />
+    <!-- Text selection: opaque, as in Fluent; text boxes draw it at their SelectionOpacity (0.4). -->
+    <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="{StaticResource AccentColor}" />
     <!-- AccentColor -->
     <SolidColorBrush x:Key="AccentButtonBackground" Color="{StaticResource AccentColor}" />
     <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="{StaticResource AccentColor}" Opacity="0.9" />
@@ -388,5 +392,23 @@
     <!-- NeutralColor -->
     <SolidColorBrush x:Key="SystemFillColorNeutralBrush" Color="{StaticResource NeutralColor}" />
     <SolidColorBrush x:Key="SystemFillColorSolidNeutralBrush" Color="{StaticResource NeutralColor}" />
+
+    <!-- A focused text box, combo box or date picker: a darker field, and the accent focus line along the bottom. -->
+    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="{StaticResource WindowColor}" />
+    <SolidColorBrush x:Key="DatePickerBackgroundFocused" Color="{StaticResource WindowColor}" />
+    <LinearGradientBrush x:Key="TextControlBorderBrushFocused" MappingMode="Absolute" StartPoint="0,0" EndPoint="0,2">
+        <LinearGradientBrush.RelativeTransform>
+            <ScaleTransform ScaleY="-1" CenterY="0.5" />
+        </LinearGradientBrush.RelativeTransform>
+        <GradientStop Offset="1" Color="{StaticResource AccentColor}" />
+        <GradientStop Offset="1" Color="{StaticResource ControlLineColor}" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="TextControlElevationBorderFocusedBrush" MappingMode="Absolute" StartPoint="0,0" EndPoint="0,2">
+        <LinearGradientBrush.RelativeTransform>
+            <ScaleTransform ScaleY="-1" CenterY="0.5" />
+        </LinearGradientBrush.RelativeTransform>
+        <GradientStop Offset="1" Color="{StaticResource AccentColor}" />
+        <GradientStop Offset="1" Color="{StaticResource ControlLineColor}" />
+    </LinearGradientBrush>
 
 </ResourceDictionary>
