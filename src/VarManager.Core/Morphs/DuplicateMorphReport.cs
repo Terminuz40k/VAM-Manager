@@ -146,6 +146,12 @@ public sealed class DuplicateMorphReport
     /// <summary>Copies beyond the first VaM lists under a name it already shows.</summary>
     public int ExtraCopies => SameName.Sum(g => g.Copies.Count - 1);
 
+    /// <summary>
+    /// Installed packages left out of the comparison because a newer version of the same package is installed
+    /// (D18-7): versions of one package are not duplicates of each other.
+    /// </summary>
+    public IReadOnlyList<IndexRecord> OlderVersions { get; init; } = [];
+
     /// <summary>Package ids (Creator.Package) that other installed packages declare as a dependency.</summary>
     public IReadOnlySet<string> DependedOn { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -263,10 +269,17 @@ public sealed class DuplicateMorphFinder
             copies.AddRange(infos[i].Morphs.Select(m => new MorphCopy(packages[i], m, mp.Preload)));
         }
 
+        // D18-7: several installed versions of one package are not duplicates of each other. A morph in an older
+        // installed version is left out when the newest version has the same morph (same path, or same figure and
+        // name); a morph only the older version has is still compared. The older packages stay in the package
+        // list (startup load).
+        var older = OlderVersions(morphPackages.Select(p => p.Package));
+        var compared = copies.Where(c => !older.Contains(c.Package) || !NewestHasSameMorph(c, copies, older)).ToList();
+
         // 2. Which copies need hashing: those sharing a name, and those whose shape file shares a size.
-        var byName = copies.GroupBy(c => (c.Morph.Figure, Name: c.DisplayName.ToLowerInvariant())).Where(g => g.Count() > 1).ToList();
+        var byName = compared.GroupBy(c => (c.Morph.Figure, Name: c.DisplayName.ToLowerInvariant())).Where(g => g.Count() > 1).ToList();
         var toHash = new HashSet<MorphCopy>(byName.SelectMany(g => g));
-        foreach (var sameSize in copies.GroupBy(c => c.Morph.Delta.Size).Where(g => g.Count() > 1))
+        foreach (var sameSize in compared.GroupBy(c => c.Morph.Delta.Size).Where(g => g.Count() > 1))
             toHash.UnionWith(sameSize);
         HashCopies(toHash, progress, cancellationToken);
 
@@ -301,7 +314,7 @@ public sealed class DuplicateMorphFinder
         }
 
         // 5. Same shape, different names.
-        var sameContent = copies.Where(c => c.ContentHash is not null)
+        var sameContent = compared.Where(c => c.ContentHash is not null)
             .GroupBy(c => c.ContentHash!, StringComparer.Ordinal)
             .Where(g => g.Select(c => c.DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
             .Select(g => new SameContentGroup(g.Key, g.OrderBy(c => c, original).ToList()))
@@ -331,9 +344,34 @@ public sealed class DuplicateMorphFinder
                 .ThenBy(p => p.Package.FullName, StringComparer.OrdinalIgnoreCase)
                 .ToList(),
             Problems = problems,
+            OlderVersions = older.OrderBy(r => r.FullName ?? r.Path, StringComparer.OrdinalIgnoreCase).ToList(),
             DependedOn = dependents.Where(d => d.Value > 0).Select(d => d.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
         };
     }
+
+    /// <summary>
+    /// D18-7: the packages a newer installed version of the same package (Creator.Package) replaces. A package
+    /// without a parsed id or version is never left out. Two files of the same version (a duplicate in two folders)
+    /// are both kept: that is a real duplicate VaM reports.
+    /// </summary>
+    internal static HashSet<IndexRecord> OlderVersions(IEnumerable<IndexRecord> packages)
+    {
+        var older = new HashSet<IndexRecord>();
+        foreach (var group in packages.Where(p => p.PackageId is not null && p.Version is not null)
+                     .GroupBy(p => p.PackageId!, StringComparer.OrdinalIgnoreCase))
+        {
+            var newest = group.Max(p => p.Version!.Value);
+            older.UnionWith(group.Where(p => p.Version!.Value < newest));
+        }
+        return older;
+    }
+
+    private static bool NewestHasSameMorph(MorphCopy copy, List<MorphCopy> copies, HashSet<IndexRecord> older) =>
+        copies.Any(c => !older.Contains(c.Package)
+            && string.Equals(c.Package.PackageId, copy.Package.PackageId, StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(c.Morph.Key, copy.Morph.Key, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(c.Morph.Figure, copy.Morph.Figure, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(c.DisplayName, copy.DisplayName, StringComparison.OrdinalIgnoreCase))));
 
     private static int Workers => Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
 

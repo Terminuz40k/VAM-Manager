@@ -256,9 +256,11 @@ public class SkinConverterTests : IDisposable
         var source = Source(Library());
         Assert.Throws<ArgumentOutOfRangeException>(() => Convert(source, Skin(32), resolution: 32));
         Assert.Throws<ArgumentOutOfRangeException>(() => Convert(source, Skin(32), resolution: 16384));
+        // T11-10: a map without a diffuse leaves out the tiles that read it; none at all is refused.
         var partial = Skin(32);
         partial.Remove("limbs");
-        Assert.Contains("limbs", Assert.Throws<ArgumentException>(() => Convert(source, partial)).Message);
+        Assert.Equal(["face", "torso"], Convert(source, partial).Select(t => t.Tile.Name));
+        Assert.Contains("at least one", Assert.Throws<ArgumentException>(() => Convert(source, [])).Message);
         var extra = Skin(32);
         extra["head"] = SyntheticSkinLibrary.Ramp(8, 0);
         Assert.Contains("head", Assert.Throws<ArgumentException>(() => Convert(source, extra)).Message);

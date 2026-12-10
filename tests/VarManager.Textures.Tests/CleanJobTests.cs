@@ -277,8 +277,10 @@ public class CleanJobTests(ITestOutputHelper output)
         var detect = JobRunner.Run(f.Job("detect", ("detectOnly", true)), f.Temp.Path);
         var names = detect.Files.Select(x => Path.GetFileName(x.Path)).Where(x => !x.StartsWith("job_", StringComparison.Ordinal)).Order().ToList();
         output.WriteLine(string.Join(", ", names));
-        Assert.Equal(3, names.Count);
+        Assert.Equal(4, names.Count);
         Assert.Contains(names, x => x.StartsWith("torso_clean_candidates_", StringComparison.Ordinal));
+        // T7-6: the hair strands found in the detected hair, its own mask.
+        Assert.Contains(names, x => x.StartsWith("torso_clean_hair_mask_", StringComparison.Ordinal));
         Assert.Contains(names, x => x.StartsWith("torso_clean_overlay_", StringComparison.Ordinal));
         Assert.Contains(names, x => x.StartsWith("torso_clean_normal_overlay_", StringComparison.Ordinal));
         Assert.DoesNotContain(names, x => x.Contains("_clean_edit", StringComparison.Ordinal) || x.Contains("D_clean", StringComparison.Ordinal));
