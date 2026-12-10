@@ -176,7 +176,8 @@ internal static class SyntheticDaz
 {
     private static readonly string[] Groups = ["Face", "Torso", "Legs"];
 
-    public static string Write(string root)
+    /// <param name="symmetricFace">Centres the face quad on x = 0 (x −2.5 to 2.5 cm), so its two halves mirror onto each other (T9-2b).</param>
+    public static string Write(string root, bool symmetricFace = false)
     {
         var allGroups = Groups.Concat(VamTileTable.Default.Tiles.Where(t => t.Mesh == VamTile.FigureMesh).SelectMany(t => t.MaterialGroups)).Distinct().ToArray();
         var g2f = Path.Combine(root, "data", "DAZ 3D", "Genesis 2", "Female");
@@ -190,7 +191,7 @@ internal static class SyntheticDaz
         {
             foreach (var (x, y) in new[] { (0, 0), (1, 0), (1, 1), (0, 1) })
             {
-                vertices.Add($"[{F(10 * q + 5 * x)}, {F(5 * y)}, 0]");
+                vertices.Add($"[{F(q == 0 && symmetricFace ? -2.5 + 5 * x : 10 * q + 5 * x)}, {F(5 * y)}, 0]");
                 baseUv.Add($"[{F(0.1 + 0.8 * x)}, {F(0.1 + 0.8 * y)}]");
                 sourceUv.Add($"[{F(0.2 + 0.6 * x)}, {F(0.2 + 0.6 * y)}]");
             }

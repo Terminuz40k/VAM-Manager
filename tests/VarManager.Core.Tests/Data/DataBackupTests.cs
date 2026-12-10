@@ -56,12 +56,15 @@ public class DataBackupTests : IDisposable
         Write(data, "thumbs/a.jpg", "x");
         Write(data, "TextureStaging/studio/jobs/body-swap_ab12.json", "{ \"type\": \"x\" }");
         Write(data, "TextureStaging/studio/body-swap/out.png", "png");
+        // T9-2b: the painted masks are the user's work.
+        Write(data, "CleanupMasks/fix_0123456789abcdef.png", "png");
+        Write(data, "CleanupMasks/notes.txt", "x");
 
         var backup = DataBackup.Create(data, Target(), "1.0.0", BackupReasons.Manual, When);
 
         Assert.Equal($"VarManager backup {When.ToLocalTime():yyyy-MM-dd HHmmss}.zip", Path.GetFileName(backup.Path));
         Assert.Equal(
-            ["TextureStaging/studio/jobs/body-swap_ab12.json", "actions.jsonl", "cleanupchoices.json", "pending.json", "settings.json", "studiohistory.json", "user.json"],
+            ["CleanupMasks/fix_0123456789abcdef.png", "TextureStaging/studio/jobs/body-swap_ab12.json", "actions.jsonl", "cleanupchoices.json", "pending.json", "settings.json", "studiohistory.json", "user.json"],
             backup.Manifest.Files.Select(f => f.Path).Order(StringComparer.Ordinal));
         var user = backup.Manifest.Files.Single(f => f.Path == "user.json");
         Assert.Equal(new FileInfo(Path.Combine(data, "user.json")).Length, user.Size);
@@ -72,7 +75,7 @@ public class DataBackupTests : IDisposable
         Assert.Equal("1.0.0", read.AppVersion);
         Assert.Equal(When, read.Created);
         Assert.Equal(BackupReasons.Manual, read.Reason);
-        Assert.Equal(7, read.Files.Count);
+        Assert.Equal(8, read.Files.Count);
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(backup.Path)!, "*.partial"));
     }
 
@@ -354,6 +357,10 @@ public class DataBackupTests : IDisposable
         Assert.False(DataBackup.IsBackupPath("TextureStaging/studio/jobs/../../../evil.json"));
         Assert.False(DataBackup.IsBackupPath("TextureStaging/studio/jobs/sub/x.json"));
         Assert.False(DataBackup.IsBackupPath("TextureStaging/studio/jobs/x.png"));
+        Assert.True(DataBackup.IsBackupPath("CleanupMasks/fix_0123456789abcdef.png"));
+        Assert.False(DataBackup.IsBackupPath("CleanupMasks/../user.png"));
+        Assert.False(DataBackup.IsBackupPath("CleanupMasks/sub/x.png"));
+        Assert.False(DataBackup.IsBackupPath("CleanupMasks/x.json"));
     }
 
     [Fact]

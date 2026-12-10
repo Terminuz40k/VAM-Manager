@@ -25,7 +25,13 @@ internal sealed class SyntheticSkinLibrary
     /// <param name="omitGroup">A tile's material group to leave out of the figure, so building that tile fails.</param>
     /// <param name="torsoSourceTurns">Quarter turns (counterclockwise) of the Torso quad's source UVs about the quad's centre (T11-6 frames).</param>
     /// <param name="mirrorLegsSource">Mirror the Legs quad's source UVs left to right (a flipped source frame).</param>
-    public SyntheticSkinLibrary(string root, string? omitGroup = null, int torsoSourceTurns = 0, bool mirrorLegsSource = false)
+    /// <param name="finger">
+    /// Adds a fingertip (T11-7): a Hands annulus round a square hole and a Fingernails quad just above
+    /// the hole, as on G2F. In the source layout the annulus lies round <see cref="SourceNailArea"/>,
+    /// which no source triangle covers (the source figure's own skin is there), and the nail reads an
+    /// empty area of the map, as the G9 kit lays out G8's nails.
+    /// </param>
+    public SyntheticSkinLibrary(string root, string? omitGroup = null, int torsoSourceTurns = 0, bool mirrorLegsSource = false, bool finger = false)
     {
         var groups = AllGroups.Where(g => !string.Equals(g, omitGroup, StringComparison.OrdinalIgnoreCase)).ToArray();
         Root = root;
@@ -55,6 +61,41 @@ internal sealed class SyntheticSkinLibrary
             }
             polys.Add($"[0, {q}, {4 * q}, {4 * q + 1}, {4 * q + 2}, {4 * q + 3}]");
         }
+        if (finger)
+        {
+            var hands = Array.IndexOf(groups, "Hands");
+            var nails = Array.IndexOf(groups, "Fingernails");
+            var first = vertices.Count;
+            // Outer corners 0-3 and hole corners 4-7 of the annulus (cm), then the nail's corners 8-11.
+            (double X, double Y)[] square = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
+            foreach (var (x, y) in square)
+                AddFinger(x, y, 0, hand: true);
+            foreach (var (x, y) in square)
+                AddFinger(x / 2, y / 2, 0, hand: true);
+            foreach (var (x, y) in square)
+                AddFinger(x / 2, y / 2, NailLiftCm, hand: false);
+            for (var k = 0; k < 4; k++)
+            {
+                int o0 = first + k, o1 = first + (k + 1) % 4, i0 = first + 4 + k, i1 = first + 4 + (k + 1) % 4;
+                polys.Add($"[0, {hands}, {o0}, {o1}, {i1}, {i0}]");
+            }
+            polys.Add($"[0, {nails}, {first + 8}, {first + 9}, {first + 10}, {first + 11}]");
+
+            void AddFinger(double x, double y, double z, bool hand)
+            {
+                vertices.Add($"[{F(FingerX + x)}, {F(y)}, {F(z)}]");
+                if (hand)
+                {
+                    baseUv.Add($"[{F(HandBase.U + HandBase.Span * (x + 1) / 2)}, {F(HandBase.V + HandBase.Span * (y + 1) / 2)}]");
+                    sourceUv.Add($"[{F(HandSource.U + HandSource.Span * (x + 1) / 2)}, {F(HandSource.V + HandSource.Span * (y + 1) / 2)}]");
+                }
+                else
+                {
+                    baseUv.Add($"[{F(NailBase.U + NailBase.Span * (x + 0.5))}, {F(NailBase.V + NailBase.Span * (y + 0.5))}]");
+                    sourceUv.Add($"[{F(NailSource.U + NailSource.Span * (x + 0.5))}, {F(NailSource.V + NailSource.Span * (y + 0.5))}]");
+                }
+            }
+        }
         File.WriteAllText(Path.Combine(g2f, "Genesis2Female.dsf"), $$"""
             { "geometry_library": [ { "id": "Genesis2Female",
               "vertices": { "values": [ {{string.Join(", ", vertices)}} ] },
@@ -66,6 +107,30 @@ internal sealed class SyntheticSkinLibrary
     }
 
     public string Root { get; }
+
+    // ---- the fingertip (finger: true), in the limbs tile and the LIMBS map, clear of the Legs quad ----
+
+    /// <summary>The fingertip's x in cm, far from the three quads.</summary>
+    public const double FingerX = 100;
+
+    /// <summary>How far above the hole the nail quad lies (cm).</summary>
+    public const double NailLiftCm = 0.05;
+
+    /// <summary>The 2 cm annulus in VaM's layout (lower-left corner and side, UV units).</summary>
+    public static readonly (double U, double V, double Span) HandBase = (0.905, 0.10, 0.09);
+
+    /// <summary>The 1 cm nail quad in VaM's layout: twice the annulus's texel density, like G2F's nails.</summary>
+    public static readonly (double U, double V, double Span) NailBase = (0.905, 0.40, 0.09);
+
+    /// <summary>The annulus in the source layout.</summary>
+    public static readonly (double U, double V, double Span) HandSource = (0.82, 0.02, 0.16);
+
+    /// <summary>The nail in the source layout: an empty area of the map.</summary>
+    public static readonly (double U, double V, double Span) NailSource = (0.02, 0.88, 0.08);
+
+    /// <summary>The source's fingertip nail area: the hole of the annulus in the source layout (u0, v0, u1, v1).</summary>
+    public static (double U0, double V0, double U1, double V1) SourceNailArea =>
+        (HandSource.U + HandSource.Span / 4, HandSource.V + HandSource.Span / 4, HandSource.U + 3 * HandSource.Span / 4, HandSource.V + 3 * HandSource.Span / 4);
 
     /// <summary>The source UV a VaM base-layout UV corresponds to (the same affine map on every quad).</summary>
     public static double SourceOf(double baseUv) => SourceMin + (SourceMax - SourceMin) * (baseUv - BaseMin) / (BaseMax - BaseMin);

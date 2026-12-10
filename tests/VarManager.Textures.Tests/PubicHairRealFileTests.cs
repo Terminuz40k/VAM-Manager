@@ -67,8 +67,6 @@ public class PubicHairRealFileTests(ITestOutputHelper output) : IClassFixture<Re
         return new Setup { Source = source, Maps = maps, Island = maps.IslandMask()[0], Search = search, Links = links, Table = table };
     });
 
-    private static readonly CacheDictionary<string, PlanarImage?> Diffuses = new();
-
     private static string? FindPath(string suffix)
     {
         if (Samples.Root is not { } root)
@@ -79,32 +77,28 @@ public class PubicHairRealFileTests(ITestOutputHelper output) : IClassFixture<Re
             .FirstOrDefault();
     }
 
-    /// <summary>The skin's torso diffuse at 4096, or null when the sample isn't there. A fresh copy each call (tests paint into it).</summary>
+    /// <summary>
+    /// The skin's torso diffuse at 4096, or null when the sample isn't there. Loaded fresh each call
+    /// (tests paint into it); VM-250: not cached, so only the skin in use is in memory (five cached
+    /// 4096 diffuses were 1 GB for the whole class).
+    /// </summary>
     private static PlanarImage? Torso(string where)
     {
-        PlanarImage? image;
-        lock (Diffuses)
+        var root = Samples.Root ?? throw new Xunit.Sdk.XunitException("samples/ not found.");
+        var parts = where.Split('/');
+        var folder = Path.Combine(root, parts[0]);
+        string? path = null;
+        if (Directory.Exists(folder))
         {
-            if (!Diffuses.TryGetValue(where, out image))
-            {
-                var root = Samples.Root ?? throw new Xunit.Sdk.XunitException("samples/ not found.");
-                var parts = where.Split('/');
-                var folder = Path.Combine(root, parts[0]);
-                string? path = null;
-                if (Directory.Exists(folder))
-                {
-                    IEnumerable<string> dirs = parts[1].Contains('*') ? Directory.EnumerateDirectories(folder, parts[1]) : [Path.Combine(folder, parts[1])];
-                    path = dirs.Where(Directory.Exists).SelectMany(Directory.EnumerateFiles)
-                        .Where(f => Path.GetFileName(f).Contains("torso", StringComparison.OrdinalIgnoreCase))
-                        .Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
-                }
-                image = path is null ? null : ImageIO.Load(path).Image;
-                if (image is not null && (image.Width != Resolution || image.Height != Resolution))
-                    image = null; // every sample torso is 4096; another size is skipped
-                Diffuses[where] = image;
-            }
+            IEnumerable<string> dirs = parts[1].Contains('*') ? Directory.EnumerateDirectories(folder, parts[1]) : [Path.Combine(folder, parts[1])];
+            path = dirs.Where(Directory.Exists).SelectMany(Directory.EnumerateFiles)
+                .Where(f => Path.GetFileName(f).Contains("torso", StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
         }
-        return image?.Clone();
+        var image = path is null ? null : ImageIO.Load(path).Image;
+        return image is not null && image.Width == Resolution && image.Height == Resolution
+            ? image
+            : null; // every sample torso is 4096; another size is skipped
     }
 
     private static PubicHairDetection Detect(PlanarImage diffuse, PlanarImage? slopes = null, PubicHairOptions? options = null, bool seams = true)
@@ -133,6 +127,7 @@ public class PubicHairRealFileTests(ITestOutputHelper output) : IClassFixture<Re
         output.WriteLine($"search area: {searchTexels} texels; seam links in the torso tile: {setup.Links.Count}");
         foreach (var (label, where) in Skins)
         {
+            LargeImages.Collect(); // VM-250: the last skin's images are garbage by now; give them back before the next
             if (Torso(where) is not { } diffuse)
             {
                 output.WriteLine($"{label}: no torso diffuse, skipped");
@@ -146,6 +141,9 @@ public class PubicHairRealFileTests(ITestOutputHelper output) : IClassFixture<Re
                 $"strong {tile.StrongTexels}, seam {tile.SeamTexels}, regions {detection.Regions.Count} (dropped {detection.DroppedRegions}), spread {tile.DetailSpread:F2} L*, {watch.ElapsedMilliseconds} ms");
             foreach (var r in detection.Regions)
                 output.WriteLine($"   region {r.Id}: {r.AreaPx:F0} px², box {r.Boxes[0]}, crosses seam {r.CrossesSeam}");
+            if (!Review)
+                continue;
+            // VM-250: the threshold sweep is logged only (no assertion), so it runs with VM_REVIEW set.
             var slider = new List<string>();
             foreach (var threshold in new[] { 0.2f, 0.3f, 0.4f, 0.5f, 0.6f })
             {
@@ -153,8 +151,7 @@ public class PubicHairRealFileTests(ITestOutputHelper output) : IClassFixture<Re
                 slider.Add($"{threshold:F1}: {d.Tiles[0].MaskTexels}");
             }
             output.WriteLine($"   slider (threshold: texels) {string.Join(", ", slider)}");
-            if (Review)
-                WriteSheet($"{label}_census", $"T7-3 census: {label} torso, as it is (threshold {PubicHairOptions.Default.Threshold})", diffuse, null, detection, null);
+            WriteSheet($"{label}_census", $"T7-3 census: {label} torso, as it is (threshold {PubicHairOptions.Default.Threshold})", diffuse, null, detection, null);
         }
     }
 
@@ -184,6 +181,7 @@ public class PubicHairRealFileTests(ITestOutputHelper output) : IClassFixture<Re
         var failures = new List<string>();
         foreach (var (label, where) in Skins)
         {
+            LargeImages.Collect(); // VM-250: the last skin's images are garbage by now; give them back before the next
             if (Torso(where) is not { } clean)
                 continue;
             var control = Detect(clean).Tiles[0].Mask;
@@ -324,9 +322,15 @@ public class PubicHairRealFileTests(ITestOutputHelper output) : IClassFixture<Re
             return;
         var plain = Detect(diffuse);
         foreach (var (label, folder) in RealNormals.Sets())
+            NormalSet(label, folder);
+
+        // VM-250: one normal map per call, so its images and detections die with the call (in a Debug
+        // build a loop's locals live to the end of the method).
+        void NormalSet(string label, string folder)
         {
+            LargeImages.Collect();
             if (RealNormals.Find(folder, "torso") is not { } path)
-                continue;
+                return;
             var slopes = BlemishDetectJob.SlopesAt(ImageIO.Load(path).Image, Resolution, NormalDefaults.VaM).Slopes;
             var with = Detect(diffuse, slopes);
             var grow = with.Tiles[0].MaskTexels - plain.Tiles[0].MaskTexels;

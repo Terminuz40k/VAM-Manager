@@ -57,6 +57,9 @@ public sealed class TextureStudioPaths
 
     /// <summary>The Cleanup tab's choices per look (T9-2): <c>cleanupchoices.json</c> next to the history file.</summary>
     public string ChoicesFile => Path.Combine(Path.GetDirectoryName(HistoryFile)!, CleanupChoicesStore.FileName);
+
+    /// <summary>The Cleanup tab's painted masks (T9-2b): <c>CleanupMasks</c> next to the choices file (in the D18-4 backup).</summary>
+    public string CleanupMasksFolder => Path.Combine(Path.GetDirectoryName(HistoryFile)!, CleanupChoicesStore.MasksFolderName);
 }
 
 /// <summary>
