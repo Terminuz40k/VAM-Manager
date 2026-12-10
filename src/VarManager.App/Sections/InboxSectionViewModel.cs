@@ -50,7 +50,6 @@ public sealed class InboxSectionViewModel : SectionViewModel
     private IReadOnlyList<InboxTileRow> _tileRows = [];
     private double _gridWidth;
     private int _gridColumns = 1;
-    private string? _notice;
     private bool _isLoading;
     private int _loadVersion;
 
@@ -83,8 +82,6 @@ public sealed class InboxSectionViewModel : SectionViewModel
         Selection.Changed += (_, _) => UpdateDetail();
         AddSelectedCommand = new RelayCommand(() => Notice = AddToQueue(Selection.SelectedItems), () => Selection.HasSelection && !_isLoading);
         AddAllCommand = new RelayCommand(() => Notice = AddToQueue(_rows), () => _rows.Count > 0 && !_isLoading);
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         _queue.Changed += (_, _) => RefreshQueued();
     }
 
@@ -185,25 +182,6 @@ public sealed class InboxSectionViewModel : SectionViewModel
     public ICommand AddSelectedCommand { get; }
 
     public ICommand AddAllCommand { get; }
-
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
-
-    /// <summary>What the last add staged, shown above the list until dismissed.</summary>
-    protected override void ShowNotice(string text) => Notice = text;
-
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => _notice is not null;
 
     /// <summary>Classifies the inbox off the UI thread; actions chosen earlier are kept by file path.</summary>
     public async Task LoadAsync(PackageIndex index)

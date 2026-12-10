@@ -115,13 +115,73 @@ public abstract class SectionViewModel : ObservableObject
     public async Task ApplyNowAsync()
     {
         if (_quickApply is { } quick)
-            ShowNotice(await quick.ApplyAsync());
+        {
+            var text = await quick.ApplyAsync();
+            ShowNotice(text, isError: quick.LastRunHadProblems);
+        }
     }
 
-    /// <summary>Shows a line in the section's notice; sections with a notice override it.</summary>
-    protected virtual void ShowNotice(string text)
+    // U2-5: one notice per screen, shown by the shell as a toast at the bottom right (Shell/ToastViewModel.cs).
+    // It was a bar above each screen's list before; the screens set it the same way.
+    private string? _notice;
+    private NoticeAction? _noticeAction;
+    private bool _noticeIsError;
+    private System.Windows.Input.ICommand? _dismissNoticeCommand;
+    private System.Windows.Input.ICommand? _openPendingCommand;
+
+    /// <summary>What the last action did ("Staged …", an error, …); null for none. Shown as a toast while the screen is open.</summary>
+    public string? Notice
     {
+        get => _notice;
+        protected set => ShowNotice(value);
     }
+
+    public bool HasNotice => !string.IsNullOrEmpty(_notice);
+
+    /// <summary>A button the notice offers besides Apply and Open Pending, such as "Open Settings"; null for none.</summary>
+    public NoticeAction? NoticeAction
+    {
+        get => _noticeAction;
+        private set
+        {
+            if (SetProperty(ref _noticeAction, value))
+                OnPropertyChanged(nameof(HasNoticeAction));
+        }
+    }
+
+    public bool HasNoticeAction => _noticeAction is not null;
+
+    /// <summary>The notice reports a failure; its toast stays until closed.</summary>
+    public bool NoticeIsError
+    {
+        get => _noticeIsError;
+        private set => SetProperty(ref _noticeIsError, value);
+    }
+
+    /// <summary>Raised each time a notice is shown, even with the same text again, so its toast's timer starts over.</summary>
+    public event EventHandler? NoticeShown;
+
+    public System.Windows.Input.ICommand DismissNoticeCommand => _dismissNoticeCommand ??= new RelayCommand(DismissNotice);
+
+    /// <summary>Opens the Pending screen; the notice offers it next to Apply while anything is staged.</summary>
+    public System.Windows.Input.ICommand OpenPendingCommand => _openPendingCommand ??= new RelayCommand(() => Navigate(Sections.PendingSectionViewModel.SectionKey));
+
+    /// <summary>
+    /// Shows a line in the screen's notice (its toast). <paramref name="isError"/> marks a failure: its toast stays until
+    /// closed, with a red edge. <paramref name="action"/> adds a button. Null or empty text hides the notice.
+    /// </summary>
+    public void ShowNotice(string? text, NoticeAction? action = null, bool isError = false)
+    {
+        var empty = string.IsNullOrEmpty(text);
+        NoticeAction = empty ? null : action;
+        NoticeIsError = !empty && isError;
+        if (SetProperty(ref _notice, empty ? null : text, nameof(Notice)))
+            OnPropertyChanged(nameof(HasNotice));
+        if (!empty)
+            NoticeShown?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void DismissNotice() => ShowNotice(null);
 
     /// <summary>Called each time the section is shown, including at startup. Sections refresh here.</summary>
     public virtual void OnActivated()

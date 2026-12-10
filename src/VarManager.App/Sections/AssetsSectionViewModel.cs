@@ -52,7 +52,6 @@ public sealed class AssetsSectionViewModel : SectionViewModel
     private int _gridColumns = 1;
     private int _loadVersion;
     private PackageIndex _index = new();
-    private string? _notice;
     private bool _isStaging;
 
     /// <param name="build">The catalog for an index; runs off the UI thread.</param>
@@ -72,31 +71,10 @@ public sealed class AssetsSectionViewModel : SectionViewModel
         _openInLibrary = openInLibrary;
         _showInExplorer = showInExplorer;
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
 
     /// <summary>Stages Disable for packages, as the Library does (D15-6); returns what it staged.</summary>
     public Func<IReadOnlyList<IndexRecord>, Task<string>>? DisableStager { get; set; }
-
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
-
-    /// <summary>What the last Disable staged, shown above the tiles until dismissed.</summary>
-    protected override void ShowNotice(string text) => Notice = text;
-
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => _notice is not null;
 
     /// <summary>Stages Disable for every installed version of the item's package.</summary>
     internal async Task DisablePackageAsync(AssetEntry entry)

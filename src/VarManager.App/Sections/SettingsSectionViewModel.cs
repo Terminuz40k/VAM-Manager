@@ -84,6 +84,30 @@ public sealed class SettingsSectionViewModel : SectionViewModel
 
     public IReadOnlyList<FolderSettingViewModel> Folders { get; }
 
+    /// <summary>
+    /// U2-5: a folder field to focus when the view is ready (the drop notice's Open Settings); the view takes it with
+    /// <see cref="TakeFocusRequest"/>, also when it is shown later.
+    /// </summary>
+    public FolderField? FocusRequest { get; private set; }
+
+    /// <summary>Raised by <see cref="FocusFolder"/>, for a view already on screen.</summary>
+    public event EventHandler? FocusRequested;
+
+    /// <summary>Asks the view to focus a folder's path box, scrolled into view.</summary>
+    public void FocusFolder(FolderField field)
+    {
+        FocusRequest = field;
+        FocusRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The field to focus, once: the request is cleared.</summary>
+    public FolderField? TakeFocusRequest()
+    {
+        var field = FocusRequest;
+        FocusRequest = null;
+        return field;
+    }
+
     /// <summary>Where settings.json and the other data files live.</summary>
     public string DataDirectory { get; }
 

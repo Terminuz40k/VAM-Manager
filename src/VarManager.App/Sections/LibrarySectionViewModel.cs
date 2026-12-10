@@ -100,7 +100,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     private IReadOnlyList<NameFilterOption> _collectionFilters = [NameFilterOption.Any];
     private IReadOnlyList<SelectionTagViewModel> _selectionCollections = [];
     private IReadOnlyList<MenuCommandItem> _addToCollectionItems = [];
-    private string? _notice;
     private bool _isStaging;
     private List<PackageRowViewModel> _all = [];
     private List<PackageRowViewModel> _sorted = [];
@@ -221,8 +220,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         StripCodeCommand = new RelayCommand(() => _ = StripCodeSelectedAsync(), () => CanStripCode);
         DisableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: true), () => CanBulkCreator);
         EnableCreatorCommand = new RelayCommand(() => _ = BulkCreatorAsync(disable: false), () => CanBulkCreator);
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         OpenSettingsCommand = new RelayCommand(() => Navigate(SettingsSectionViewModel.SectionKey));
         OpenInboxCommand = new RelayCommand(() => Navigate(InboxSectionViewModel.SectionKey));
         // U2-2: the summary cards, on the Library only. Total clears the card filter; Healthy and Needs
@@ -346,7 +343,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
             return false;
         }
     }
@@ -605,7 +602,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
         }
     }
 
@@ -943,7 +940,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
         }
     }
 
@@ -1183,10 +1180,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         }
     }
 
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
-
     /// <summary>True when an archive folder is set and the selection has an installed package to archive.</summary>
     public bool CanArchive => _archive is not null && !_isStaging && Selection.SelectedItems.Any(r => r.Record.Location == PackageLocation.AddonPackages);
 
@@ -1199,21 +1192,6 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             return n <= 1 ? "Archive" : $"Archive {n:N0}";
         }
     }
-
-    /// <summary>What the last action staged, shown above the list until dismissed.</summary>
-    protected override void ShowNotice(string text) => Notice = text;
-
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => _notice is not null;
 
     /// <summary>Plans and stages archive copies of the selected installed packages, then says what happened.</summary>
     public Task ArchiveSelectedAsync() =>
@@ -1268,9 +1246,28 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
                 value = null;
             if (!SetProperty(ref _statusFilter, value))
                 return;
+            OnPropertyChanged(nameof(StatusFilterChoice));
             UpdateCardStates();
             FiltersChanged();
         }
+    }
+
+    /// <summary>U2-5: the choices of the status dropdown next to search; the first, "All statuses", shows everything.</summary>
+    public static IReadOnlyList<StatusFilterOption> StatusFilters { get; } =
+    [
+        new StatusFilterOption("All statuses", null),
+        new StatusFilterOption("Healthy", HealthyFilter),
+        new StatusFilterOption("Needs review", NeedsReviewFilter),
+    ];
+
+    /// <summary>
+    /// U2-5: the status dropdown next to search. It is the cards' filter (<see cref="StatusFilter"/>) by another way in:
+    /// choosing here marks the card, clicking a card changes the choice here, and both share the chip and Clear filters.
+    /// </summary>
+    public StatusFilterOption StatusFilterChoice
+    {
+        get => StatusFilters.FirstOrDefault(o => o.Value == _statusFilter) ?? StatusFilters[0];
+        set => StatusFilter = value?.Value;
     }
 
     private void ToggleStatus(string filter) => StatusFilter = _statusFilter == filter ? null : filter;
@@ -2190,6 +2187,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
         _missingOnly = _unreadableOnly = _favoritesOnly = _notesOnly = _disabledOnly = _bloatOnly = false;
         _statusFilter = null;
         OnPropertyChanged(nameof(StatusFilter));
+        OnPropertyChanged(nameof(StatusFilterChoice));
         UpdateCardStates();
         OnPropertyChanged(nameof(NotesOnly));
         OnPropertyChanged(nameof(DisabledOnly));
@@ -2451,6 +2449,12 @@ public sealed record BulkGroup(string Kind, string Name)
 
 /// <summary>A menu item built from data: its header, and the command it runs with a parameter.</summary>
 public sealed record MenuCommandItem(string Header, ICommand Command, object? Parameter);
+
+/// <summary>U2-5: one choice in the status dropdown: a label and the summary cards' filter it sets; null for all.</summary>
+public sealed record StatusFilterOption(string Name, string? Value)
+{
+    public override string ToString() => Name;
+}
 
 /// <summary>One choice in the rating filter: a label and the lowest rating it keeps; 0 keeps everything.</summary>
 public sealed record RatingFilterOption(string Name, int Min)

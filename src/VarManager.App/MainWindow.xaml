@@ -8,6 +8,7 @@
         Width="1280" Height="800"
         MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource TextBrush}"
         FontFamily="{DynamicResource TextFont}">
@@ -518,7 +519,7 @@
                         </StackPanel>
                     </shell:PageHeader.Actions>
                 </shell:PageHeader>
-                <ContentControl Content="{Binding SelectedSection}" Focusable="False" />
+                <ContentControl x:Name="SectionContent" Content="{Binding SelectedSection}" Focusable="False" />
             </DockPanel>
         </Border>
 
@@ -604,6 +605,71 @@
                 <TextBlock Grid.Column="4" Margin="16,0,0,0" VerticalAlignment="Center" Text="{Binding StatusText}"
                            TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             </Grid>
+        </Border>
+
+        <!--
+            U2-5: the open screen's notice as a toast at the bottom right of the content and detail pane, above the status
+            bar (row 0 only, so it never covers the status bar). Apply and Open Pending while anything is staged (R1-17), the
+            notice's own button (Open Settings), and Close. A plain notice hides itself after a few seconds (Shell/ToastViewModel.cs);
+            one with a button or an error stays until closed. An error gets a red edge, the rest an accent edge.
+        -->
+        <Border x:Name="Toast" Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="3" DataContext="{Binding Toast}"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="{StaticResource ToastMargin}"
+                MinWidth="{StaticResource ToastMinWidth}" MaxWidth="{StaticResource ToastMaxWidth}"
+                CornerRadius="{StaticResource RadiusLarge}" BorderThickness="1"
+                Background="{DynamicResource ToastBackgroundBrush}" BorderBrush="{DynamicResource ToastBorderBrush}"
+                Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}"
+                MouseEnter="OnToastMouseEnter" MouseLeave="OnToastMouseLeave"
+                AutomationProperties.Name="Notice" AutomationProperties.AutomationId="Toast">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="{StaticResource WindowColor}" />
+            </Border.Effect>
+            <Border CornerRadius="{StaticResource RadiusLarge}" BorderThickness="{StaticResource ToastEdge}" Padding="{StaticResource ToastPadding}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{DynamicResource ToastInfoBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Section.NoticeIsError}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource ToastErrorBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" VerticalAlignment="Top" Margin="{StaticResource ToastButtonMargin}" Padding="6,4" MinWidth="0"
+                            Command="{Binding Section.DismissNoticeCommand}"
+                            ToolTip="Close" AutomationProperties.Name="Close the notice">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeSmall}" Text="&#xE711;" />
+                    </Button>
+                    <StackPanel>
+                        <TextBlock x:Name="ToastText" Text="{Binding Section.Notice}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextBrush}" AutomationProperties.LiveSetting="Polite" />
+                        <StackPanel x:Name="ToastButtons" Orientation="Horizontal" Margin="{StaticResource ToastButtonsMargin}">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ShowsApply}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Section.HasNoticeAction}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Button x:Name="ToastApply" Padding="10,4" Style="{DynamicResource AccentButtonStyle}"
+                                    Content="{Binding Section.QuickApply.ButtonText}" Command="{Binding Section.ApplyNowCommand}" ToolTip="{Binding Section.QuickApply.ToolTip}"
+                                    Visibility="{Binding ShowsApply, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Margin="{StaticResource ToastButtonMargin}" Padding="10,4" Content="Open Pending" Command="{Binding Section.OpenPendingCommand}"
+                                    Visibility="{Binding ShowsApply, Converter={StaticResource BoolToVisibility}}" />
+                            <Button x:Name="ToastAction" Padding="10,4" Content="{Binding Section.NoticeAction.Label}" Command="{Binding Section.NoticeAction.Command}"
+                                    ToolTip="{Binding Section.NoticeAction.ToolTip}"
+                                    Visibility="{Binding Section.HasNoticeAction, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
         </Border>
 
         <!--

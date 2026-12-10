@@ -37,7 +37,6 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
     private bool _wasCancelled;
     private string? _error;
     private string _progressText = "";
-    private string? _notice;
 
     /// <param name="run">Runs the check off the UI thread (the morph check reports progress); cancellable.</param>
     /// <param name="user">user.json: the ignore list and the date of the last run.</param>
@@ -57,8 +56,6 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         _fix = fix;
         RunCommand = new RelayCommand(() => _ = RunAsync(), () => !_isRunning);
         CancelCommand = new RelayCommand(Cancel, () => _isRunning);
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
 
     public HealthReport? Report => _report;
@@ -66,10 +63,6 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
     public ICommand RunCommand { get; }
 
     public ICommand CancelCommand { get; }
-
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
 
     /// <summary>"Run health check" before the first run in this session, then "Run again".</summary>
     public string RunText => _report is null ? "Run health check" : "Run again";
@@ -179,20 +172,6 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
 
     private HealthRowViewModel? _selectedRow;
 
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => !string.IsNullOrEmpty(_notice);
-
-    protected override void ShowNotice(string text) => Notice = text;
-
     /// <summary>The library changed (a Refresh or an Apply): the list is marked out of date until run again.</summary>
     public void Invalidate()
     {
@@ -291,7 +270,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Notice = $"user.json couldn't be saved: {ex.Message}";
+            ShowNotice($"user.json couldn't be saved: {ex.Message}", isError: true);
             return;
         }
         if (_report is not null)
@@ -317,7 +296,7 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         }
         catch (Exception ex)
         {
-            Notice = $"The fix couldn't be staged: {ex.Message}";
+            ShowNotice($"The fix couldn't be staged: {ex.Message}", isError: true);
         }
         finally
         {

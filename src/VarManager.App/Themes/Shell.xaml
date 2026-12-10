@@ -212,6 +212,31 @@
         one line about the screen (trimmed when narrow; the tooltip has it all), and the screen's buttons on the right,
         or under the text when the screen is too narrow for both (PageHeaderPanel).
     -->
+    <!--
+        U2-5: the shortcut inside a search box, as a small keycap at its right end ("Ctrl+K"). The box keeps room for it
+        with SearchBoxPadding; the key itself is the main window's (Shell/SearchShortcut.cs).
+    -->
+    <Style x:Key="SearchShortcutHint" TargetType="ContentControl">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="{StaticResource ShortcutHintMargin}" />
+        <Setter Property="AutomationProperties.Name" Value="Shortcut Ctrl+K" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Padding="{StaticResource ShortcutHintPadding}" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="1"
+                            Background="{DynamicResource ShortcutHintBackgroundBrush}" BorderBrush="{DynamicResource ShortcutHintBorderBrush}">
+                        <TextBlock Text="{x:Static shell:SearchShortcut.Hint}" FontFamily="{DynamicResource MonoFont}"
+                                   FontSize="{StaticResource TextSizeCaption}" Foreground="{DynamicResource ShortcutHintBrush}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="PageHeader" TargetType="shell:PageHeader">
         <Setter Property="Template">
             <Setter.Value>

@@ -21,7 +21,6 @@ public sealed class ReportSectionViewModel : SectionViewModel
     private LibraryReport? _report;
     private bool _stale = true;
     private bool _isStaging;
-    private string? _notice;
     private int _loadVersion;
 
     /// <param name="restore">Stages archive copies into AddonPackages (D4-3) and returns what happened.</param>
@@ -38,8 +37,6 @@ public sealed class ReportSectionViewModel : SectionViewModel
         _openInLibrary = openInLibrary;
         RestoreCommand = new RelayCommand(() => _ = RestoreAsync(), () => CanRestore);
         OpenMissingCommand = new RelayCommand(() => Navigate(MissingSectionViewModel.SectionKey));
-        DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
     }
 
     public LibraryReport? Report
@@ -100,24 +97,6 @@ public sealed class ReportSectionViewModel : SectionViewModel
     public ICommand RestoreCommand { get; }
 
     public ICommand OpenMissingCommand { get; }
-
-    public ICommand DismissNoticeCommand { get; }
-
-    public ICommand OpenPendingCommand { get; }
-
-    protected override void ShowNotice(string text) => Notice = text;
-
-    public string? Notice
-    {
-        get => _notice;
-        private set
-        {
-            if (SetProperty(ref _notice, value))
-                OnPropertyChanged(nameof(HasNotice));
-        }
-    }
-
-    public bool HasNotice => _notice is not null;
 
     public void Invalidate()
     {

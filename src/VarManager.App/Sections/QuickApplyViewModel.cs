@@ -40,19 +40,32 @@ public sealed class QuickApplyViewModel : ObservableObject
         ? "Apply the staged change now, as Apply on the Pending screen does"
         : $"Apply all {_queue.Count:N0} staged changes now, as Apply on the Pending screen does";
 
+    /// <summary>
+    /// U2-5: the last <see cref="ApplyAsync"/> was blocked, or something in it didn't run; its notice is shown as an
+    /// error, so the toast stays until closed.
+    /// </summary>
+    public bool LastRunHadProblems { get; private set; }
+
     /// <summary>Applies the queue and says how it went, for the section's notice.</summary>
     public async Task<string> ApplyAsync()
     {
+        LastRunHadProblems = false;
         if (!CanApply)
             return _pending.IsRunning ? "An Apply is already running." : "Nothing staged.";
         await _pending.RunAsync(dryRun: false, allowWhileVamRunning: false);
         if (_pending.LastRun is not { } run)
             return "Nothing was applied.";
         if (run.BlockedByVam)
+        {
+            LastRunHadProblems = true;
             return "VaM is running: close it and press Apply again, or apply anyway on the Pending screen.";
+        }
         var text = $"{run.Title}: {run.Summary}";
         if (run.Results.Any(r => r.Result.Status != EntryRunStatus.Done))
+        {
+            LastRunHadProblems = true;
             text += " · see the Pending screen for what didn't run";
+        }
         if (run.FollowUp is { } followUp)
             text += " · " + followUp;
         return text;

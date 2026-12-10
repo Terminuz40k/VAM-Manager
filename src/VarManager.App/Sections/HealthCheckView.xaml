@@ -55,21 +55,6 @@
                        Text="Your library changed since this run (a Refresh, an Apply or a change to your notes or look choices). Fix waits until you run the check again." />
         </Border>
 
-        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Dismiss" Command="{Binding DismissNoticeCommand}" />
-                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
-                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Style="{DynamicResource AccentButtonStyle}"
-                        Content="{Binding QuickApply.ButtonText}" Command="{Binding ApplyNowCommand}" ToolTip="{Binding QuickApply.ToolTip}"
-                        Visibility="{Binding QuickApply.HasPending, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           AutomationProperties.LiveSetting="Polite" />
-            </DockPanel>
-        </Border>
-
         <Grid>
             <!-- Before the first run in this session. -->
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"

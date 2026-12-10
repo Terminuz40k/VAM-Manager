@@ -33,7 +33,6 @@ public sealed class LogSectionViewModel : SectionViewModel
     private IReadOnlyList<AppliedRunViewModel> _applies = [];
     private AppliedRunViewModel? _selectedApply;
     private UndoPreviewViewModel? _preview;
-    private string? _undoNotice;
     private bool _isUndoing;
     private int _previewVersion;
 
@@ -48,7 +47,6 @@ public sealed class LogSectionViewModel : SectionViewModel
         _stageUndo = stageUndo;
         _undoCommand = new RelayCommand(() => _ = UndoAsync(SelectedApply), () => CanUndo && SelectedApply is not null && _preview?.Plan.CanUndo != false);
         _undoLastCommand = new RelayCommand(() => _ = UndoAsync(Applies.FirstOrDefault()), () => CanUndo && Applies.Count > 0);
-        OpenPendingCommand = new RelayCommand(() => Navigate(PendingSectionViewModel.SectionKey));
         Filters =
         [
             new LogFilter("All actions", null),
@@ -113,26 +111,20 @@ public sealed class LogSectionViewModel : SectionViewModel
 
     public bool HasPreview => _preview is not null;
 
-    /// <summary>"Staged the undo of 3 changes: \u2026", after Undo; with Open Pending next to it.</summary>
+    /// <summary>"Staged the undo of 3 changes: \u2026", after Undo: the screen's notice (U2-5: its toast, with Apply and Open Pending).</summary>
     public string? UndoNotice
     {
-        get => _undoNotice;
-        private set
-        {
-            if (SetProperty(ref _undoNotice, value))
-                OnPropertyChanged(nameof(HasUndoNotice));
-        }
+        get => Notice;
+        private set => Notice = value;
     }
 
-    public bool HasUndoNotice => _undoNotice is not null;
+    public bool HasUndoNotice => HasNotice;
 
     /// <summary>Stages the undo of the selected Apply.</summary>
     public ICommand UndoCommand => _undoCommand;
 
     /// <summary>Stages the undo of the newest Apply.</summary>
     public ICommand UndoLastCommand => _undoLastCommand;
-
-    public ICommand OpenPendingCommand { get; }
 
     /// <summary>Plans the undo of <paramref name="apply"/> again (the disk may have changed since the preview) and stages it.</summary>
     public async Task UndoAsync(AppliedRunViewModel? apply)
@@ -150,7 +142,7 @@ public sealed class LogSectionViewModel : SectionViewModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            UndoNotice = $"The undo couldn't be planned: {ex.Message}";
+            ShowNotice($"The undo couldn't be planned: {ex.Message}", isError: true);
         }
         finally
         {

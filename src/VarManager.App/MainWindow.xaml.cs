@@ -25,6 +25,50 @@ public partial class MainWindow : Window
         _pane.PropertyChanged += OnDetailPaneChanged;
     }
 
+    /// <summary>U2-5: Ctrl+K and Ctrl+F focus the open screen's search box, on every screen that has one.</summary>
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (!e.Handled && !_pane.IsEnlarged && SearchShortcut.IsShortcut(e.Key, Keyboard.Modifiers) && SearchShortcut.Focus(SectionContent))
+            e.Handled = true;
+        base.OnPreviewKeyDown(e);
+    }
+
+    /// <summary>U2-5: files dragged over the window can be dropped (copied into the inbox, through the pending queue).</summary>
+    protected override void OnPreviewDragOver(DragEventArgs e)
+    {
+        SetDropEffect(e);
+        base.OnPreviewDragOver(e);
+    }
+
+    protected override void OnPreviewDragEnter(DragEventArgs e)
+    {
+        SetDropEffect(e);
+        base.OnPreviewDragEnter(e);
+    }
+
+    private static void SetDropEffect(DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    /// <summary>U2-5: dropped files go to the shell, which stages the .var files as copies into the inbox.</summary>
+    protected override void OnPreviewDrop(DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && DataContext is ShellViewModel shell)
+        {
+            e.Handled = true;
+            // After the drag ends, so Explorer isn't held while the queue is saved.
+            Dispatcher.BeginInvoke(() => shell.DropFiles(paths));
+        }
+        base.OnPreviewDrop(e);
+    }
+
+    /// <summary>U2-5: the mouse over the toast holds a notice that would hide itself.</summary>
+    private void OnToastMouseEnter(object sender, MouseEventArgs e) => ((ShellViewModel)DataContext).Toast.IsHovered = true;
+
+    private void OnToastMouseLeave(object sender, MouseEventArgs e) => ((ShellViewModel)DataContext).Toast.IsHovered = false;
+
     /// <summary>U2-4: Esc closes the enlarged preview; with none open it isn't handled here and goes on.</summary>
     protected override void OnKeyDown(KeyEventArgs e)
     {
