@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -88,6 +88,8 @@ public static class DataBackup
     public static readonly string[] DataFiles =
     [
         "settings.json", "user.json", "pending.json", "actions.jsonl", "studiohistory.json",
+        // The Cleanup tab's choices per look (T9-2): what the user unticked can't be rebuilt.
+        TextureSets.CleanupChoicesStore.FileName,
     ];
 
     /// <summary>
