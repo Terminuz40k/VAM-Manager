@@ -257,6 +257,89 @@ public class InboxDropTests : IDisposable
         Assert.Equal(["Kestrel.Hana.3.var"], plan.AlreadyStaged);
     }
 
+    [Fact]
+    public void A_shift_drop_stages_moves_and_apply_leaves_nothing_at_the_source()
+    {
+        var a = Write(_downloads, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+
+        var plan = InboxDrop.Plan([a], _inbox, queue, move: true, copyOnlyFolders: [_addon]);
+        var staged = InboxDrop.Stage(queue, plan, Now);
+
+        Assert.Equal(1, staged);
+        var entry = Assert.Single(queue.Entries);
+        Assert.Equal(InboxDrop.MoveAction, entry.Action);
+        Assert.Equal(PendingStepKind.Move, Assert.Single(entry.Steps).Kind);
+        Assert.True(File.Exists(a));
+        Assert.StartsWith("Staged 1 dropped file to move into the inbox.", InboxDrop.Notice(plan, staged));
+
+        var report = queue.Apply(allowWhileVamRunning: false);
+
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(report.Entries).Status);
+        Assert.False(File.Exists(a));
+        Assert.Equal("hana", File.ReadAllText(Path.Combine(_inbox, "Kestrel.Hana.3.var")));
+    }
+
+    [Fact]
+    public void A_shift_drop_from_addonpackages_or_the_archive_is_copied_and_says_why()
+    {
+        var archive = Directory.CreateDirectory(_temp.Combine("Archive")).FullName;
+        var installed = Write(Path.Combine(_addon, "Sub"), "Kestrel.Hana.3.var", "hana");
+        var archived = Write(Path.Combine(archive, "Gale"), "Gale.Bob.1.var", "bob");
+        var download = Write(_downloads, "Ash.Cat.2.var", "cat");
+        var queue = Queue();
+
+        var plan = InboxDrop.Plan([installed, archived, download], _inbox, queue, move: true, copyOnlyFolders: [_addon, archive, null]);
+        var staged = InboxDrop.Stage(queue, plan, Now);
+
+        Assert.Equal(3, staged);
+        var kinds = queue.Entries.ToDictionary(e => Path.GetFileName(e.Steps[0].Source!), e => e.Steps[0].Kind);
+        Assert.Equal(PendingStepKind.Copy, kinds["Kestrel.Hana.3.var"]);
+        Assert.Equal(PendingStepKind.Copy, kinds["Gale.Bob.1.var"]);
+        Assert.Equal(PendingStepKind.Move, kinds["Ash.Cat.2.var"]);
+        Assert.Equal(["Kestrel.Hana.3.var", "Gale.Bob.1.var"], plan.CopiedNotMoved);
+        var notice = InboxDrop.Notice(plan, staged);
+        Assert.Contains("1 to move and 2 to copy", notice);
+        Assert.Contains("Copied, not moved, because they are in AddonPackages or the archive: Kestrel.Hana.3.var, Gale.Bob.1.var.", notice);
+    }
+
+    [Fact]
+    public void A_shift_drop_from_an_archive_at_a_drive_root_is_copied()
+    {
+        var root = Path.GetPathRoot(_downloads)!;
+        var a = Write(_downloads, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+
+        // The archive at the drive root holds every file on the drive, the download included.
+        var plan = InboxDrop.Plan([a], _inbox, queue, move: true, copyOnlyFolders: [root]);
+
+        Assert.False(Assert.Single(plan.Copies).Move);
+        Assert.Equal(["Kestrel.Hana.3.var"], plan.CopiedNotMoved);
+    }
+
+    [Fact]
+    public void A_shift_drop_from_addonpackages_given_with_other_case_and_a_trailing_separator_is_copied()
+    {
+        var installed = Write(_addon, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+
+        var plan = InboxDrop.Plan([installed], _inbox, queue, move: true, copyOnlyFolders: [_addon.ToUpperInvariant() + Path.DirectorySeparatorChar]);
+
+        Assert.False(Assert.Single(plan.Copies).Move);
+    }
+
+    [Fact]
+    public void A_plain_drop_still_copies_even_with_copy_only_folders_given()
+    {
+        var a = Write(_downloads, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+
+        var plan = InboxDrop.Plan([a], _inbox, queue, move: false, copyOnlyFolders: [_addon]);
+
+        Assert.False(Assert.Single(plan.Copies).Move);
+        Assert.Empty(plan.CopiedNotMoved);
+    }
+
     private PendingQueue Queue() =>
         new(_data,
             new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, null), _vam, new NoRecycleBin()), _log),

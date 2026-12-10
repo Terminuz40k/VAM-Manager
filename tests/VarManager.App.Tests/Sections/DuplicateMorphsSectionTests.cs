@@ -171,6 +171,21 @@ public sealed class DuplicateMorphsSectionTests : IDisposable
     }
 
     [Fact]
+    public async Task Older_versions_of_one_package_are_not_listed_and_the_summary_says_so()
+    {
+        Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        Morph(new VarBuilder("Gale", "NeckPack", 2), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        var service = new LibraryService(new IndexStore(_data));
+        await service.RefreshAsync(new ScanLocations(_addon, null, null));
+        var vm = new DuplicateMorphsSectionViewModel(Runner(service.Current), _ => { }, _ => Task.FromResult(""));
+
+        await vm.LoadAsync();
+
+        Assert.Empty(vm.NameRows);
+        Assert.Contains("1 older package version: morphs the newest version also has are not compared", vm.Summary);
+    }
+
+    [Fact]
     public async Task A_package_other_packages_use_is_not_sent_and_the_summary_says_why()
     {
         Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
