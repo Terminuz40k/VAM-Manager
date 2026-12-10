@@ -206,7 +206,7 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </Grid>
-                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding ShownRows}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type studio:LooseZoneRow}">
                                 <Grid>
@@ -322,11 +322,42 @@
                                         <ColumnDefinition Width="170" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Role}" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Role}" />
+                                    <TextBlock Text="{Binding Role}" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Role}" VerticalAlignment="Center" />
                                     <TextBlock x:Name="Value" Grid.Column="1" Text="{Binding Value}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <!-- Several files fit (T11-10): pick one, or Convert all. -->
+                                    <ComboBox x:Name="Picker" Grid.Column="1" Visibility="Collapsed" MinWidth="260" HorizontalAlignment="Left"
+                                              ItemsSource="{Binding Picker.Items}" SelectedItem="{Binding Picker.Selected}"
+                                              IsEnabled="{Binding DataContext.CanRunNow, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                              ToolTip="{Binding Value}" AutomationProperties.Name="{Binding Role, StringFormat=Choose the {0} image}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type studio:StudioPickerItem}">
+                                                <StackPanel Orientation="Horizontal" ToolTip="{Binding ToolTip}">
+                                                    <Border Width="32" Height="32" Margin="0,0,8,0" CornerRadius="{StaticResource RadiusSmall}" ClipToBounds="True"
+                                                            Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                                            Visibility="{Binding HasFile, Converter={StaticResource BoolToVisibility}}">
+                                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock x:Name="PickerHint" Grid.Column="1" Margin="12,0,0,0" Visibility="Collapsed" IsHitTestVisible="False"
+                                               VerticalAlignment="Center" Text="{Binding Picker.Placeholder}" Style="{StaticResource SecondaryText}" />
                                 </Grid>
                                 <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding HasPicker}" Value="True">
+                                        <Setter TargetName="Value" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="Picker" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding HasPicker}" Value="True" />
+                                            <Condition Binding="{Binding Picker.Selected}" Value="{x:Null}" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter TargetName="PickerHint" Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
                                     <DataTrigger Binding="{Binding IsLoose}" Value="True">
                                         <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                                     </DataTrigger>
@@ -357,8 +388,9 @@
                     <TextBlock Margin="0,6,0,0" Text="{Binding Notice}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                 </StackPanel>
 
-                <!-- Run (T9-4): runs the job here, with progress and cancel; a run that doesn't finish keeps nothing. -->
-                <StackPanel Margin="0,16,0,0">
+                <!-- Run (T9-4): runs the job here, with progress and cancel; a run that doesn't finish keeps nothing.
+                     Run, review sheet and preview are hidden on a tab that lays them out itself (Brows, T9-7). -->
+                <StackPanel Margin="0,16,0,0" Visibility="{Binding HasOwnResultLayout, Converter={StaticResource InverseBoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <Button Padding="20,5" Content="{Binding RunLabel}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding RunCommand}"
                                 AutomationProperties.AutomationId="RunJob"
@@ -390,7 +422,7 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Margin="0,16,0,0">
+                <StackPanel Margin="0,16,0,0" Visibility="{Binding HasOwnResultLayout, Converter={StaticResource InverseBoolToVisibility}}">
                     <TextBlock Text="Review sheet" Style="{StaticResource StudioHeading}" Margin="0,4,0,6" />
                     <Border CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" MinHeight="180"
                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
@@ -404,7 +436,8 @@
                     </Border>
                 </StackPanel>
 
-                <ContentControl Margin="0,16,0,0" Content="{Binding Preview}" Focusable="False" />
+                <ContentControl Margin="0,16,0,0" Content="{Binding Preview}" Focusable="False"
+                                Visibility="{Binding HasOwnResultLayout, Converter={StaticResource InverseBoolToVisibility}}" />
 
                 <!-- History (T9-4): this tab's runs for the look (Convert: the skin folder), newest first. -->
                 <StackPanel Margin="0,16,0,0">
@@ -648,12 +681,143 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Brows (T9-7): three numbered steps in plain words (find, choose, run and compare), then the result:
+             the brows found (or their hair flow) and before / after zoomed on the brows. The shared body below
+             shows the sources, the job and the history. -->
         <DataTemplate DataType="{x:Type studio:BrowsTabViewModel}">
+            <DataTemplate.Resources>
+                <Style x:Key="BrowStepCard" TargetType="Border">
+                    <Setter Property="Margin" Value="0,0,0,8" />
+                    <Setter Property="Padding" Value="14,10" />
+                    <Setter Property="CornerRadius" Value="{StaticResource RadiusMedium}" />
+                    <Setter Property="BorderThickness" Value="1" />
+                    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+                </Style>
+                <Style x:Key="BrowStepNumber" TargetType="Border">
+                    <Setter Property="Width" Value="28" />
+                    <Setter Property="Height" Value="28" />
+                    <Setter Property="Margin" Value="0,0,12,0" />
+                    <Setter Property="VerticalAlignment" Value="Top" />
+                    <Setter Property="CornerRadius" Value="14" />
+                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                </Style>
+                <Style x:Key="BrowStepNumberText" TargetType="TextBlock">
+                    <Setter Property="HorizontalAlignment" Value="Center" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                </Style>
+            </DataTemplate.Resources>
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Operations}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <TextBlock Margin="0,0,0,10" Text="{Binding LookListNote}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                           AutomationProperties.AutomationId="BrowsLookNote"
+                           Visibility="{Binding HasLookListNote, Converter={StaticResource BoolToVisibility}}" />
+
+                <!-- Step 1: find the brows. -->
+                <Border x:Name="FindStep" Style="{StaticResource BrowStepCard}" AutomationProperties.Name="Step 1: Find the brows">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Left" Style="{StaticResource BrowStepNumber}">
+                            <TextBlock Text="1" Style="{StaticResource BrowStepNumberText}" />
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="Find the brows" Style="{StaticResource StudioHeading}" />
+                            <TextBlock Margin="0,2,0,8" Text="{x:Static studio:BrowsTabViewModel.FindStepText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                            <ContentControl HorizontalAlignment="Left" Content="{Binding FindChoice}" ContentTemplate="{StaticResource ChoiceTemplate}" Focusable="False"
+                                            IsEnabled="{Binding CanRunNow}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Step 2: what to do with them. -->
+                <Border x:Name="ChooseStep" Style="{StaticResource BrowStepCard}" AutomationProperties.Name="Step 2: Choose what to do">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Left" Style="{StaticResource BrowStepNumber}">
+                            <TextBlock Text="2" Style="{StaticResource BrowStepNumberText}" />
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="Choose what to do" Style="{StaticResource StudioHeading}" />
+                            <TextBlock Margin="0,2,0,8" Text="{x:Static studio:BrowsTabViewModel.ChooseStepText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                            <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding ActionChoices}" ItemTemplate="{StaticResource ChoiceTemplate}"
+                                          ItemsPanel="{StaticResource WrapItems}" Focusable="False" AutomationProperties.Name="What to do with the brows" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Step 3: run, then compare. -->
+                <Border Style="{StaticResource BrowStepCard}" AutomationProperties.Name="Step 3: Run, then compare">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Left" Style="{StaticResource BrowStepNumber}">
+                            <TextBlock Text="3" Style="{StaticResource BrowStepNumberText}" />
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="Run, then compare" Style="{StaticResource StudioHeading}" />
+                            <TextBlock Margin="0,2,0,8" Text="{x:Static studio:BrowsTabViewModel.RunStepText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Padding="20,5" Content="{Binding RunLabel}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding RunCommand}"
+                                        AutomationProperties.AutomationId="RunJob"
+                                        ToolTip="Runs the step. The results go to the staging folder in VarManagerData; nothing goes into VaM." />
+                                <Button Margin="8,0,0,0" Padding="12,5" Content="Cancel" Command="{Binding CancelCommand}"
+                                        AutomationProperties.AutomationId="CancelJob" ToolTip="Stops the run. Nothing it wrote is kept."
+                                        Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Margin="8,0,0,0" Padding="12,5" Content="Open folder" Command="{Binding OpenFolderCommand}"
+                                        ToolTip="Opens the folder the last run wrote to." />
+                            </StackPanel>
+                            <ProgressBar Margin="0,10,0,0" Height="4" MaxWidth="460" HorizontalAlignment="Stretch"
+                                         IsIndeterminate="{Binding IsProgressIndeterminate, Mode=OneWay}" Value="{Binding RunPercent, Mode=OneWay}" Maximum="100"
+                                         AutomationProperties.Name="Run progress"
+                                         Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock x:Name="BrowRunStatus" Margin="0,6,0,0" Text="{Binding RunStatus}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                       AutomationProperties.AutomationId="RunStatus"
+                                       Visibility="{Binding HasRunStatus, Converter={StaticResource BoolToVisibility}}" />
+                            <Expander Margin="0,6,0,0" Header="Files the run wrote" Visibility="{Binding HasRunOutputs, Converter={StaticResource BoolToVisibility}}">
+                                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding RunOutputs}" Focusable="False" AutomationProperties.Name="Results">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type studio:StudioOutputRow}">
+                                            <TextBlock Margin="0,1" Text="{Binding Name}" ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Expander>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- The result: the brows found (or their hair flow), then before / after zoomed on the brows. -->
+                <DockPanel Margin="0,12,0,6">
+                    <CheckBox DockPanel.Dock="Right" Content="Show hair flow" IsChecked="{Binding ShowHairFlow}" AutomationProperties.Name="Show hair flow"
+                              ToolTip="Shows the direction the brow hairs grow in (drawn by brow-flow when you find the brows) instead of their outline." />
+                    <TextBlock Text="Brows found" Style="{StaticResource StudioHeading}" VerticalAlignment="Center" />
+                </DockPanel>
+                <Border CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" MinHeight="120"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <Grid>
+                        <Image Source="{Binding ResultImage}" Stretch="Uniform" MaxHeight="420" Margin="6" ToolTip="{Binding ResultPath}"
+                               AutomationProperties.Name="Brows found"
+                               Visibility="{Binding HasResultImage, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                                   Text="{Binding ResultText}" Style="{StaticResource SecondaryText}"
+                                   Visibility="{Binding HasResultImage, Converter={StaticResource InverseBoolToVisibility}}" />
+                    </Grid>
+                </Border>
+                <ContentControl Margin="0,12,0,0" Content="{Binding Preview}" Focusable="False" />
+
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
+            <DataTemplate.Triggers>
+                <!-- The step Run does now has the accent edge. -->
+                <DataTrigger Binding="{Binding IsFindStep}" Value="True">
+                    <Setter TargetName="FindStep" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsFindStep}" Value="False">
+                    <Setter TargetName="ChooseStep" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding RunFailed}" Value="True">
+                    <Setter TargetName="BrowRunStatus" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type studio:ConvertTabViewModel}">

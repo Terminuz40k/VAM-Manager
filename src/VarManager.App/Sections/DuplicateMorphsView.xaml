@@ -119,23 +119,52 @@
                 </DataGrid.Columns>
             </DataGrid>
 
-            <!-- Packages ranked by what they load at startup. -->
-            <DataGrid ItemsSource="{Binding PackageRows}" SelectedItem="{Binding SelectedItem}" AutoGenerateColumns="False" IsReadOnly="True"
-                      HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single"
-                      CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"
-                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                      AutomationProperties.Name="Packages by morphs loaded at startup"
-                      Visibility="{Binding IsStartup, Converter={StaticResource BoolToVisibility}}">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="50" MinWidth="40" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="260" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Preload morphs" Binding="{Binding PreloadText}" Width="135" MinWidth="125" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="At startup" Binding="{Binding StartupMorphs, StringFormat=N0}" SortMemberPath="StartupMorphs" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Morphs" Binding="{Binding Morphs, StringFormat=N0}" SortMemberPath="Morphs" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
-                    <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="100" MinWidth="80" ElementStyle="{StaticResource GridCellNumber}" />
-                    <DataGridTextColumn Header="Listed twice" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="90" ElementStyle="{StaticResource GridCellNumber}" />
-                </DataGrid.Columns>
-            </DataGrid>
+            <!-- Packages ranked by what they load at startup; preload morphs can be turned off or on (D18-3). -->
+            <DockPanel Visibility="{Binding IsStartup, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8"
+                            Visibility="{Binding HasPreload, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                               Text="Turn off preload sets the flag in the package's meta.json, so VaM stops loading all its morphs at startup. The archive keeps the original; Undo or Restore original puts it back. Ctrl or Shift selects several rows." />
+                    <WrapPanel Margin="0,8,0,0" Orientation="Horizontal">
+                        <Button Margin="0,0,8,0" Padding="10,4" Content="{Binding TurnOffSelectedText}"
+                                Command="{Binding TurnOffSelectedCommand}"
+                                ToolTip="Stage setting preload morphs to off in the meta.json of each selected package that has it on. The archive keeps each original. Nothing changes until you apply it on the Pending screen." />
+                        <Button Padding="10,4" Content="{Binding TurnOnSelectedText}"
+                                Command="{Binding TurnOnSelectedCommand}"
+                                ToolTip="Stage setting preload morphs to on in the meta.json of each selected package that has it off or not set. The archive keeps each original. Nothing changes until you apply it on the Pending screen." />
+                    </WrapPanel>
+                </StackPanel>
+                <DataGrid x:Name="PackagesGrid" ItemsSource="{Binding PackageRows}" SelectedItem="{Binding SelectedItem}" AutoGenerateColumns="False" IsReadOnly="True"
+                          HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Extended" SelectionUnit="FullRow"
+                          SelectionChanged="OnPackagesSelectionChanged"
+                          CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"
+                          EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          AutomationProperties.Name="Packages by morphs loaded at startup">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="#" Binding="{Binding Rank}" Width="50" MinWidth="40" ElementStyle="{StaticResource GridCellText}" />
+                        <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="190" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
+                        <!-- The state, with Turn off / Turn on preload next to it (D18-3). -->
+                        <DataGridTemplateColumn Header="Preload morphs" SortMemberPath="PreloadText" Width="230" MinWidth="125">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate DataType="sections:MorphPackageRowViewModel">
+                                    <DockPanel VerticalAlignment="Center">
+                                        <TextBlock DockPanel.Dock="Left" Width="70" Text="{Binding PreloadText}" Style="{StaticResource GridCellText}" />
+                                        <Button Margin="4,2" Padding="10,2" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                Content="{Binding ToggleText}" Command="{Binding ToggleCommand}"
+                                                ToolTip="{Binding ToggleToolTip}" ToolTipService.ShowOnDisabled="True"
+                                                AutomationProperties.Name="{Binding ToggleText}"
+                                                Visibility="{Binding HasToggle, Converter={StaticResource BoolToVisibility}}" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="At startup" Binding="{Binding StartupMorphs, StringFormat=N0}" SortMemberPath="StartupMorphs" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
+                        <DataGridTextColumn Header="Morphs" Binding="{Binding Morphs, StringFormat=N0}" SortMemberPath="Morphs" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
+                        <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="100" MinWidth="80" ElementStyle="{StaticResource GridCellNumber}" />
+                        <DataGridTextColumn Header="Listed twice" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="90" ElementStyle="{StaticResource GridCellNumber}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
 
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="400"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">

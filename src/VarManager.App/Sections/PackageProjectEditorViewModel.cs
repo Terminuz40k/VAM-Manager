@@ -14,7 +14,7 @@ namespace VarManager.App.Sections;
 /// file or folder inside one excludes it. Ticking a scene, look or preset offers the local files it uses
 /// (<see cref="LocalFiles"/>), each of which can be unticked before adding. Every change is saved at once.
 /// </summary>
-public sealed class PackageProjectEditorViewModel : ObservableObject
+public sealed partial class PackageProjectEditorViewModel : ObservableObject
 {
     private const int SearchLimit = 500;
 
@@ -53,11 +53,15 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     /// <param name="changed">Called at once on every change, before the (delayed) save; the list shows the new name.</param>
     /// <param name="catalogue">The installed packages, for the reference check (D17-3); none when null.</param>
     /// <param name="showError">Shows an error notice (the section's toast); the check reports a failure through it.</param>
+    /// <param name="builds">Builds the package and stages it (D17-4); no Build button when null.</param>
+    /// <param name="records">The index's records, for the next version and where a build is (D17-4).</param>
     public PackageProjectEditorViewModel(
         PackageProject project, string? vamRoot, Func<PackageProject, bool> save,
         Func<IEnumerable<PackageProject>>? allProjects = null, Action? changed = null, Func<BuildCatalogue>? catalogue = null,
-        Action<string>? showError = null)
+        Action<string>? showError = null, PackageBuildService? builds = null, Func<IEnumerable<Core.Index.IndexRecord>>? records = null)
     {
+        _builds = builds;
+        _records = records ?? (() => []);
         _project = project;
         _save = save;
         _allProjects = allProjects ?? (() => []);
@@ -77,7 +81,12 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
         RemoveIncludedCommand = new RelayCommand(p => { if (p is IncludedItemViewModel item) RemoveIncluded(item); });
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         RebuildIncluded();
-        LastWork = RecountAsync();
+        BuildCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: false), () => CanBuild);
+        BuildAnywayCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: true), () => ConfirmingBuild && !IsBuilding);
+        CancelBuildCommand = new RelayCommand(CancelBuild, () => ConfirmingBuild);
+        LookForChangesCommand = new RelayCommand(() => LastWork = ChangesAsync(), () => _builds is not null && VamRoot is not null && _project.LastBuild is not null && !IsLookingForChanges);
+        CleanUpCommand = new RelayCommand(() => LastWork = PlanCleanupAsync(), () => CanCleanUp);
+        LastWork = Task.WhenAll(RecountAsync(), RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
     }
 
     public PackageProject Project => _project;
@@ -127,7 +136,7 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
 
     /// <summary>"Builds as Creator.Package.1.var", or what still needs filling in.</summary>
     public string FullNameText => NamesAreValid
-        ? $"Builds as {_project.Creator}.{_project.PackageName}.{(_project.LastBuildVersion ?? 0) + 1}.var"
+        ? $"Builds as {_project.Creator}.{_project.PackageName}.{NextVersion}.var"
         : "Fill in a valid creator and package name.";
 
     public string License
@@ -163,7 +172,7 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     }
 
     /// <summary>"Last built as version 3" or "Not built yet".</summary>
-    public string LastBuildText => _project.LastBuildText;
+    public string LastBuildText => _project.LastBuildText + (_buildStatus?.State == BuildStates.Gone ? " (not installed)" : "");
 
     // ---- Reference check (D17-3) ----
 
@@ -271,6 +280,8 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
     {
         if (_hasCheck)
             IsCheckStale = true;
+        // D17-4: Apply may have put a build into AddonPackages, and the next version may have moved.
+        LastWork = Task.WhenAll(RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
     }
 
     private async Task CheckAsync()
@@ -643,8 +654,14 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
             return;
         apply(value);
         ScheduleSave();
-        if (_hasCheck && (name == nameof(Creator) || name == nameof(PackageName)))
-            IsCheckStale = true; // the package's own references are compared with its name
+        if (name == nameof(Creator) || name == nameof(PackageName))
+        {
+            if (_hasCheck)
+                IsCheckStale = true; // the package's own references are compared with its name
+            NamesChanged();
+        }
+        if (name == nameof(License))
+            BuildStateChanged();
         OnPropertyChanged(name);
         foreach (var other in alsoChanged)
             OnPropertyChanged(other);
@@ -696,6 +713,7 @@ public sealed class PackageProjectEditorViewModel : ObservableObject
         LastWork = RecountAsync();
         if (_hasCheck)
             IsCheckStale = true;
+        BuildStateChanged();
     }
 
     private void RebuildIncluded()

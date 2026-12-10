@@ -230,6 +230,21 @@ Acceptance criteria:
 - Batch run converts every skin it can and lists the ones it skipped and why
 - User approves in VaM or follow-ups logged
 
+### T11-10 Convert tab: pick between several images for one map, or convert them all
+
+User feedback on 0.9.11: a skin folder with two face textures (two make-up variants, say) couldn't be converted on the Convert tab; the assignment stopped as ambiguous with no way to choose.
+
+Acceptance criteria:
+- [x] For each map and type where several images fit (any route map, any map type), the source list shows a picker with the candidate files (with thumbnails) and a "Convert all" choice. Picking a file passes it as an override and the run goes ahead
+- [x] "Convert all" runs the conversion once per candidate, as variants: each output set gets its own name suffix (from where the file names differ, else 1, 2, ...), shares the other maps, and reuses the cached correspondence. Each set is a separate result (its own name stem, review sheets and report). Several "Convert all" slots pair by suffix when their suffixes come from the names and match, otherwise every combination, at most 8 sets; a specular, gloss or roughness slot that other converted maps lack is left out with a note
+- [x] Choices are in job.json as additive fields (a pick is the input itself; "Convert all" is the `variants` parameter) and reachable from `vmtex convert` (`--map <map>[:<type>]=*`). Same job file, byte-identical output. Old convert jobs still load (test)
+- [x] Rescanning the folder shows the pickers again, preselected with the last choice for the same files (kept while the app runs; other candidate files ask again)
+- [x] Tests: two face diffuse images are blocked without a choice and convert after picking one; Convert all writes two complete output sets with different names and the shared maps byte-identical; a picker appears for an ambiguous non-face slot (view model test)
+- [x] A folder with only some maps (for example only the face) converts those maps: a map without a diffuse image is a note ("No torso image: the torso map won't be converted"), the tiles that read it are left out (listed on the tab and in the report), and only a folder with no diffuse image at all is blocked. Same in `vmtex convert`; a look staged from such a run carries only the converted zones
+- User checks in the app with the folder that failed
+
+Note, as built: staging converted outputs as looks doesn't exist yet (no Texture Studio tab stages); each set's files carry their own name stem (`<name>_<suffix>_face_D_<hash>.png`), so when staging lands each set is its own look. The preview and review-sheet area show the newest set's files.
+
 ## T3 Fill engine
 
 ### T3-1 Harmonic fill
@@ -483,6 +498,20 @@ USER GATE: clean the user's sample sets (blemishes, a scar via mask, pubic hair)
 Acceptance criteria:
 - User approves in VaM or follow-ups logged
 
+### T7-6 Pubic hair clean: fill only the hair, keep the labia
+
+Bug found by the user in 0.9.11 (Cleanup tab, pubic hair, a real torso diffuse with the vulva drawn on the torso tile): the hair layer's generated `pubic_search` region went to the clean job as the hair mask, so the whole region (about 280,000 texels at 4096, the hips included) was patch-filled, and the labia with it, in blocks. The detected hair region reached into the labia too (closed and hole-filled down to the cleft). T7-4 assumed the crotch lies under the genital graft in VaM, which is wrong for skins that draw the labia on the torso tile.
+
+Acceptance criteria:
+- [x] The pubic hair task fills only detected hair strands (darker than the local skin base, joined by hysteresis, slightly grown), bounded by the detected hair regions and the hair areas; a generated region never becomes the fill mask. The Cleanup tab sends a hair layer's region as a `hairArea` (strands found inside it), a painting added to it as a `hair` mask (filled as painted). The detected strands are their own mask (`<tile>_clean_hair_mask`, and a `hair` block in the candidate list and report), drawn in the overlay before anything is cleaned; the user paints additions (hair) and removals (protect)
+- [x] The vulva and mucosa are protected by default: a generated `vulva` zone on the torso tile (3D rule in `region-masks.json`, no DAZ values in code; `hairKeep`) is left out of detection and kept bit-identical by the hair task, and pink or red mucosa (a* above the skin's around it) never counts as hair and is kept; both change only where the user paints fix or hair over them. They apply only when hair is filled: blemish-only and fix-only jobs are unchanged
+- [x] The fill keeps the skin underneath: on the user's sample no blocks or smears, the skin tone continues and the strands' L* comes back to the skin's (49.3 → 58.0 against 59.0 round them)
+- [x] On the user's sample: 32,584 texels change (0.9.11: 293,363), all within the strands' fill reach, the vulva zone (34,010 texels, front of the crotch plus a 763-texel stub at the tile edges) bit-identical. Test `PubicHairCleanRealFileTests` (Large images, skips without the sample) and procedural `PubicHairStrandsTests` (synthetic skin, dark strands, a pink blob: strands only, mucosa and kept regions bit-identical, same job same bytes)
+- [x] Reachable from vmtex and job.json, additive only: role `hairArea`, parameters `hairFill` (`strands` default, `region` for the T7-4 behaviour), `hairKeep`, `strand…`, `mucosa…`. Old jobs load; an explicit `hair` mask is still filled as given (user intent), so the fix is where the tab builds the job
+- [ ] User checks in VaM: clean a skin with pubic hair and labia on the torso tile; hair gone, labia unchanged
+
+As built: SPEC 8.6 "As built T7-6".
+
 ## T8 Texture sets and preset output
 
 ### T8-1 Texture set index
@@ -607,6 +636,20 @@ Acceptance criteria:
 - [x] History lists jobs per look and re-runs them
 
 As built: each Texture Studio tab has **Run**, **Cancel** and **Open folder** (SPEC 11, as built T9-4). A run goes through the same runner as `vmtex run` (`JobRunner.Run` with a new `IProgress<JobProgress>` + `CancellationToken` overload, behind `TextureOutputRoots.Run`), on the thread pool, one job at a time. Progress is the current step (reading inputs, the handler's own steps, each file written) with a moving bar; the handlers say no fraction yet. Every studio job type checks for cancel between its stages, and the fill engine between iterations; the pickers and options are locked while a job runs, closing the app cancels it (up to 5 s for cleanup), and stray `.tmp` files under the studio folder are swept at start. A run that doesn't finish, cancelled or failed, keeps nothing: the output writer deletes every file the run wrote and every folder it created (files an earlier finished run of the same job left stay), in vmtex too. The results list the files and show the run's review sheet. History is `VarManagerData\studiohistory.json` (schema 1, `DataFile` save and load; a corrupt file is set aside and the history starts again; not in `UpgradeBackup`, since outputs can be regenerated), newest 500 runs. Each tab lists its runs for the look on screen (Convert: the skin folder), newest first, with Re-run (the recorded job.json) and Open outputs. When the library has a newer version of a job's input package, the entry says so and offers Re-run with the newer package: the same job with those inputs moved to the newest version, in its own output folder. Tests: Run from the screen writes the same bytes as `vmtex run` on the saved job (the converter on the synthetic DAZ library). No tab builds a generated look yet, so there is no "Stage for VaM" action; staging stays with `vmtex look --stage` (T8-2) until a tab builds a look. Chaining tone into seam is T9-5.
+
+### T9-7 Brows tab: a clear step-by-step flow, face maps only
+
+User feedback (0.9.11): the brow function is unintuitive, and the look list on the Brows tab should show only the face maps, not torso, limbs and genitals.
+
+Acceptance criteria:
+- [x] On the Brows tab the look list shows only the face: looks without a face diffuse are hidden, with a note saying how many; each row shows the face maps ("face: diffuse, normal") and the face resolution. A per-tab option the picker understands (`TextureSetScope`), so other tabs keep today's list. View model test
+- [x] The tab reads as numbered steps in plain words: (1) Find the brows, (2) choose Remove the brows or Remove and regrow, (3) Run, then compare before and after. One plain sentence each; no tool names in the main text (they stay in tooltips and job.json)
+- [x] Hair flow is no longer a separate choice: Find runs the hair flow job after it, and "Show hair flow" on the result shows it instead of the outline
+- [x] The result shows a before/after of the face around the brows (the face normal map, lit, after a remove), large enough to judge
+- [x] job.json and vmtex unchanged: old brow jobs still load, and for the same choices the tab writes the same job as before (test)
+- [ ] User checks in the app
+
+As built: the Brows tab has three numbered step cards; the step Run does now has the accent edge. Step 1's button and step 2's two buttons choose what Run does (the jobs are the ones the tab built before: `brow-detect`, and `brow-remove` with `mode` `removeOnly` or `generate`); step 3 holds **Run: find the brows** / **Run: remove the brows** / **Run: remove and regrow**, Cancel, Open folder, the status and the files written. After `brow-detect` finishes for the look on screen, Run starts `brow-flow` on the same face: the job the old Hair flow choice built, in its own folder and history entry, deterministic like any job (a new `FollowUpJob` hook in `StudioTabViewModel`). Under the steps, **Brows found** shows the outline sheet (`face_brow_overlay`) of the Find job for this face, or with **Show hair flow** the flow sheet (`face_brow_flow_overlay`); both are found by the jobs' own folders, so they stay on screen on step 2. The preview sits right under it and zooms on the brow on the tile's left with a margin (from Find's `face_brow.json` spine samples, else the edit mask's box), once per new record or mask; after a remove it shows the face normal map lit, before and after. The look picker takes a `TextureSetScope` (zones to show, map required) from the tab on screen: on Brows it lists looks with a readable face diffuse, rows say "face: diffuse, specular, gloss, normal" and the face resolution; the picked look stays listed (marked "no face maps") when it doesn't fit, so moving between tabs never drops it. The Look maps card shows only the face row on Brows. Shared changes: `StudioTabViewModel` (`LookScope`, `HasOwnResultLayout`, `FollowUpJob`, `LoadSheet` protected), `TextureSetPickerViewModel` (`Scope`, `HiddenCount`), `LooseMapsViewModel` (`ShownZones`, `ShownRows`), `StudioPreviewViewModel.ShowRegion`, and the shared tab body hides its own Run, review sheet and preview on a tab that lays them out itself. Tests: `BrowsTabTests`. Review: `out/review/T9-7/brows_*.png` (`BrowsTabReview`, `VM_REVIEW=1`: the screen rendered offscreen on the synthetic library, with real Find and Remove and regrow runs on a procedural face with painted brows when the samples' G2F files are there).
 
 ### T9-5 Body swap: tone match and neck seam in one run, either direction
 

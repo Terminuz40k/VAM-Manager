@@ -100,6 +100,41 @@ public sealed class FileDropTests : IDisposable
     }
 
     [Fact]
+    public void A_shift_drop_stages_moves_but_never_out_of_AddonPackages()
+    {
+        _settings.Folders.InboxFolder = _inbox;
+        _shell.FileDrop = new FileDropHandler(_queue, () => (_settings.Folders.InboxFolder, null), copyOnlyFolders: () => [_addon]);
+        var download = Write(_downloads, "Kestrel.Hana.3.var", "hana");
+        var installed = Write(_addon, "Gale.Bob.1.var", "bob");
+
+        _shell.DropFiles([download, installed], move: true);
+
+        Assert.Same(_inboxSection, _shell.SelectedSection);
+        var kinds = _queue.Entries.ToDictionary(e => Path.GetFileName(e.Steps[0].Source!), e => e.Steps[0].Kind);
+        Assert.Equal(PendingStepKind.Move, kinds["Kestrel.Hana.3.var"]);
+        Assert.Equal(PendingStepKind.Copy, kinds["Gale.Bob.1.var"]);
+        Assert.Contains("Copied, not moved", _inboxSection.Notice);
+    }
+
+    [Fact]
+    public void Open_folder_opens_the_inbox_folder_and_is_off_without_one()
+    {
+        string? folder = null;
+        var opened = new List<string>();
+        var vm = new InboxSectionViewModel(_queue, _ => [], () => null, () => _addon) { InboxFolder = () => folder, OpenFolder = opened.Add };
+
+        Assert.False(vm.OpenFolderCommand.CanExecute(null));
+        Assert.Contains("No Inbox folder is set", vm.OpenFolderToolTip);
+
+        folder = _inbox;
+        Assert.True(vm.OpenFolderCommand.CanExecute(null));
+        vm.OpenFolderCommand.Execute(null);
+
+        Assert.Equal([_inbox], opened);
+        Assert.Equal("Open the Inbox folder in Explorer", vm.OpenFolderToolTip);
+    }
+
+    [Fact]
     public void Dropping_only_other_files_is_ignored_with_a_short_message()
     {
         _settings.Folders.InboxFolder = _inbox;
@@ -219,7 +254,9 @@ public sealed class FileDropTests : IDisposable
 
         Assert.Contains("AllowDrop=\"True\"", xaml);
         Assert.Contains("protected override void OnPreviewDrop(DragEventArgs e)", code);
-        Assert.Contains("shell.DropFiles(paths)", code);
+        Assert.Contains("shell.DropFiles(paths, move)", code);
+        // U2-6: Shift moves; the drop reports Copy so Explorer never removes the source itself.
+        Assert.Contains("DragDropKeyStates.ShiftKey", code);
         Assert.Contains("DataFormats.FileDrop", code);
     }
 

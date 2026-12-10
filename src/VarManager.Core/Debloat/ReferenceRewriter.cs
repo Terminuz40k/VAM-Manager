@@ -130,13 +130,19 @@ public static class ReferenceRewriter
         }
 
         var stripped = new List<string>();
-        if (zip.GetEntry(VarRepacker.MetaEntry) is { } meta && (spec.AddDependencies.Count > 0 || removed.Count > 0 || spec.RemoveDependencies.Count > 0))
+        var updateMeta = spec.AddDependencies.Count > 0 || removed.Count > 0 || spec.RemoveDependencies.Count > 0;
+        if (zip.GetEntry(VarRepacker.MetaEntry) is { } meta && (updateMeta || spec.PreloadMorphs is not null))
         {
             var (text, bom) = ReadText(meta);
-            changes[meta.FullName] = Encode(UpdateMeta(text, spec.AddDependencies.Select(d => (d.FullName, d.License)), removed, spec.RemoveDependencies, stripped), bom);
+            if (updateMeta)
+                text = UpdateMeta(text, spec.AddDependencies.Select(d => (d.FullName, d.License)), removed, spec.RemoveDependencies, stripped);
+            if (spec.PreloadMorphs is not null)
+                text = SetPreloadMorphs(text, spec.PreloadMorphs);
+            changes[meta.FullName] = Encode(text, bom);
         }
         return new RepackChanges(changes, removedFiles, rewrittenEntries, [.. spec.AddDependencies.Select(d => d.FullName)], rewritten, bytes, stripped,
-            spec.RemovedFileUses is null ? null : new Dictionary<string, List<string>>(spec.RemovedFileUses, StringComparer.OrdinalIgnoreCase));
+            spec.RemovedFileUses is null ? null : new Dictionary<string, List<string>>(spec.RemovedFileUses, StringComparer.OrdinalIgnoreCase),
+            spec.PreloadMorphs);
     }
 
     /// <summary>
@@ -151,9 +157,7 @@ public static class ReferenceRewriter
         IReadOnlyCollection<string>? strip = null,
         List<string>? stripped = null)
     {
-        var node = JsonNode.Parse(json.TrimStart('﻿'), new JsonNodeOptions { PropertyNameCaseInsensitive = true },
-            new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
-            ?? throw new JsonException("meta.json doesn't contain a JSON object.");
+        var node = ParseMeta(json);
 
         if (node["dependencies"] is not JsonObject deps)
             node["dependencies"] = deps = [];
@@ -179,8 +183,34 @@ public static class ReferenceRewriter
                     content.RemoveAt(i);
             }
         }
-        return node.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        return Serialize(node);
     }
+
+    /// <summary>
+    /// Sets "customOptions" › "preloadMorphs" to <paramref name="value"/> ("true" or "false", as VaM
+    /// writes it) (D18-3). Every other field keeps its value and place; a missing customOptions is added
+    /// at the end. Written the way the other repacks write meta.json.
+    /// </summary>
+    /// <exception cref="JsonException">meta.json isn't an object, or its customOptions isn't one.</exception>
+    public static string SetPreloadMorphs(string json, string value)
+    {
+        var node = ParseMeta(json);
+        if (node["customOptions"] is null)
+            node["customOptions"] = new JsonObject { [VarReader.PreloadMorphsOption] = value };
+        else if (node["customOptions"] is JsonObject options)
+            options[VarReader.PreloadMorphsOption] = value;
+        else
+            throw new JsonException("meta.json's customOptions isn't an object.");
+        return Serialize(node);
+    }
+
+    private static JsonObject ParseMeta(string json) =>
+        JsonNode.Parse(json.TrimStart('\uFEFF'), new JsonNodeOptions { PropertyNameCaseInsensitive = true },
+            new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?.AsObject()
+        ?? throw new JsonException("meta.json doesn't contain a JSON object.");
+
+    private static string Serialize(JsonNode node) =>
+        node.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     internal static (string Text, bool Bom) ReadText(ZipArchiveEntry entry)
     {

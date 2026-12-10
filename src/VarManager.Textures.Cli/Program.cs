@@ -66,17 +66,20 @@ public static partial class Program
                      convert a legacy DAZ skin into VaM's tiles (diffuse, and normal, bump, specular, gloss,
                      roughness maps when it has them; on g9 the nails read the fingertip's nail area,
                      --no-nail-fix leaves them as converted): prints which image is which map and type (preset,
-                     then file names; --map chooses a file, an empty file means none), and
+                     then file names; --map chooses a file, an empty file means none, * converts every file
+                     that fits, one output set each named <stem>_<suffix>), and
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
                      --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
                      assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
-          vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,protect --tile <face|torso|limbs>
+          vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
                      clean blemishes, pubic hair and the user's fix masks on every map of a tile together;
                      protect masks are never changed. --detect-only writes the candidate list and overlay
                      only; --disable switches candidates off by id; --param blemish.deltaL=5 sets a value
-                     in the blemish (or pubic) detection object
+                     in the blemish (or pubic) detection object; hair is filled strand by strand inside the
+                     detected hair and hairArea masks (--param hairFill=region fills them whole), and the
+                     vulva zone and pink mucosa are kept unless a fix or hair mask covers them
           vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
           vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
           vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
@@ -360,8 +363,11 @@ public static partial class Program
             {
                 throw new JobException("vmtex convert: --map " + e.Message, e);
             }
-            return o.File is null ? o : o with { File = Path.GetFullPath(o.File) };
+            return o.File is null or ConvertVariants.All ? o : o with { File = Path.GetFullPath(o.File) };
         }).ToList();
+        // --map face=* (T11-10): convert every file that fits that map and type, one output set each.
+        var convertAll = overrides.Where(o => o.File == ConvertVariants.All).ToList();
+        overrides.RemoveAll(o => o.File == ConvertVariants.All);
         var assignOptions = new SourceMapOptions
         {
             Preset = options.FullPath("--preset") is { } preset ? DufMaterialPreset.Load(preset) : null,
@@ -391,10 +397,47 @@ public static partial class Program
         }
 
         Console.Write(assignment.Describe());
-        var inputs = ConvertInputs(table, assignment);
-        if (!assignment.Ready)
+        var slots = new List<VariantSlot>();
+        foreach (var all in convertAll)
+        {
+            var map = table.MapNames.FirstOrDefault(m => string.Equals(m, all.Map, StringComparison.OrdinalIgnoreCase))
+                ?? throw new JobException($"vmtex convert: --map {all.Map}={ConvertVariants.All}: this route has no {all.Map} map; its maps are {string.Join(", ", table.MapNames)}.");
+            var issue = assignment.Issues.FirstOrDefault(i => i.Kind == AssignmentIssueKind.Ambiguous && i.Type == all.Type
+                && string.Equals(i.Map, map, StringComparison.OrdinalIgnoreCase));
+            var files = issue?.Candidates.Where(File.Exists).ToList() ?? [];
+            if (files.Count >= 2)
+                slots.Add(new VariantSlot(map, all.Type, files));
+            else if (assignment.FileFor(map, all.Type) is not null || files.Count == 1)
+                Console.WriteLine($"note: --map {map}:{SkinMaps.Name(all.Type)}={ConvertVariants.All}: only one file fits, so there is nothing to convert all of.");
+            else
+                throw new JobException($"vmtex convert: --map {map}:{SkinMaps.Name(all.Type)}={ConvertVariants.All}: no file fits the {SkinMaps.Name(all.Type)} {map} map.");
+        }
+        // Specular, gloss and roughness need an image for every converted map: a "convert all" of one of
+        // them where another map has none is left out with a note, like any partial scalar type.
+        var chosenAll = slots.ToList();
+        var diffuseMaps = table.MapNames.Where(m => assignment.FileFor(m, MapType.Diffuse) is not null || chosenAll.Any(s => s.Type == MapType.Diffuse && s.Map == m)).ToList();
+        foreach (var slot in chosenAll.Where(s => SkinMaps.IsScalar(s.Type)))
+        {
+            var lacking = diffuseMaps.Where(m => assignment.FileFor(m, slot.Type) is null && !chosenAll.Any(s => s.Type == slot.Type && s.Map == m)).ToList();
+            if (lacking.Count == 0)
+                continue;
+            Console.WriteLine($"note: --map {slot.Map}:{SkinMaps.Name(slot.Type)}={ConvertVariants.All}: no {SkinMaps.Name(slot.Type)} map for {string.Join(", ", lacking)}, "
+                + $"so the {SkinMaps.Name(slot.Type)} maps are not converted.");
+            slots.Remove(slot);
+        }
+        var plan = ConvertVariants.Plan(slots);
+        if (plan.Problem is { } problem)
+            throw new JobException("vmtex convert: " + problem);
+        var allKeys = slots.Select(s => (s.Map, s.Type)).ToHashSet();
+        var ready = !assignment.Issues.Any(i => i.Blocking && !(i.Kind == AssignmentIssueKind.Ambiguous && i.Map is not null && i.Type is { } t
+            && chosenAll.Any(s => string.Equals(s.Map, i.Map, StringComparison.OrdinalIgnoreCase) && s.Type == t)));
+        if (plan.Variants.Count > 0)
+            Console.WriteLine(plan.Describe(options.Value("--name") ?? "converted"));
+        var inputs = ConvertInputs(table, assignment, allKeys);
+        if (!ready)
             throw new JobException("vmtex convert: the assignment needs your input (ERROR lines above). Choose a file with --map <map>=<file> "
-                + "(or <map>:<type>=<file>), or give the skin's material preset with --preset.");
+                + "(or <map>:<type>=<file>), convert every file that fits with --map <map>=*, or give the skin's material preset with --preset.");
+        var variants = ConvertVariants.AddTo(inputs, plan);
 
         if (!options.Has("--confirm") && !options.Has("--save"))
         {
@@ -408,6 +451,8 @@ public static partial class Program
         job.Parameters["maps"] = string.Join(",", inputs.Select(i => i.Map));
         if (inputs.Any(i => i.Type != MapType.Diffuse))
             job.Parameters["types"] = string.Join(",", inputs.Select(i => SkinMaps.Name(i.Type)));
+        if (variants is not null)
+            job.Parameters["variants"] = variants;
         if (options.Value("--bump-strength") is { } bump)
             job.Parameters["bumpStrength"] = ParamValue(bump);
         if (options.Value("--normal-convention") is { } convention)
@@ -463,7 +508,9 @@ public static partial class Program
     /// assignment holds. Specular, gloss and roughness only when every map has one (they have no
     /// neutral value); normal and bump maps for the maps that have them (the rest read as flat).
     /// </summary>
-    private static List<(string Map, MapType Type, string File)> ConvertInputs(TileTable table, SourceMapAssignment assignment)
+    /// <param name="convertAll">The map and type slots converted all (T11-10): their files are added with the variants, but count as there.</param>
+    private static List<(string Map, MapType Type, string File)> ConvertInputs(TileTable table, SourceMapAssignment assignment,
+        IReadOnlySet<(string Map, MapType Type)> convertAll)
     {
         var inputs = new List<(string Map, MapType Type, string File)>();
         foreach (var type in new[] { MapType.Diffuse, MapType.Normal, MapType.Bump, MapType.Specular, MapType.Gloss, MapType.Roughness })
@@ -475,7 +522,9 @@ public static partial class Program
                 inputs.AddRange(given.Select(f => (f.Map, type, f.File!)));
                 continue;
             }
-            var lacking = files.Where(f => f.File is null).Select(f => f.Map).ToList();
+            // A map without a diffuse image isn't converted (T11-10), so it needs no other type either.
+            var lacking = files.Where(f => f.File is null && !convertAll.Contains((f.Map, type))
+                && (assignment.FileFor(f.Map, MapType.Diffuse) is not null || convertAll.Contains((f.Map, MapType.Diffuse)))).Select(f => f.Map).ToList();
             if (lacking.Count > 0 && SkinMaps.IsScalar(type))
             {
                 Console.WriteLine($"note: no {SkinMaps.Name(type)} map for {string.Join(", ", lacking)}, so the {SkinMaps.Name(type)} maps are not converted. "
