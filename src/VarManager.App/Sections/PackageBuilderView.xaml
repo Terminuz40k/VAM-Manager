@@ -166,13 +166,12 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Files -->
+                    <!-- Files, and the check before building (D17-3) as a second tab, so each gets the full height. -->
                     <Border Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource Card}">
-                        <DockPanel>
-                            <DockPanel DockPanel.Dock="Top">
-                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding IncludedSummary}" Style="{StaticResource SecondaryText}" />
-                                <TextBlock Text="Files" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </DockPanel>
+                      <TabControl Padding="0" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Files and check">
+                       <TabItem Header="Files">
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding IncludedSummary}" Style="{StaticResource SecondaryText}" />
                             <TextBlock DockPanel.Dock="Top" Margin="0,4,0,8" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}"
                                        Text="Tick files and folders from your VaM folder's Custom and Saves. A ticked folder includes files you add to it later. Ticking a scene, look or preset offers the local files it uses." />
                             <TextBlock DockPanel.Dock="Top" Style="{StaticResource WarningText}" TextWrapping="Wrap" Margin="0,0,0,8"
@@ -180,7 +179,9 @@
                                        Text="Set the VaM folder in Settings to pick files." />
 
                             <!-- The local files a just-ticked scene, look or preset uses. -->
-                            <ContentControl DockPanel.Dock="Top" Content="{Binding Offer}" Focusable="False">
+                            <!-- Hidden without an offer: a ContentControl applies its template even to null content. -->
+                            <ContentControl DockPanel.Dock="Top" Content="{Binding Offer}" Focusable="False"
+                                            Visibility="{Binding HasOffer, Converter={StaticResource BoolToVisibility}}">
                                 <ContentControl.ContentTemplate>
                                     <DataTemplate DataType="{x:Type sections:LocalFileOfferViewModel}">
                             <Border Margin="0,0,0,10" Padding="10,8" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
@@ -307,6 +308,139 @@
                                 </DockPanel>
                             </Grid>
                         </DockPanel>
+                       </TabItem>
+
+                       <!-- Check before building (D17-3): the references a build would write, its dependencies and issues. -->
+                       <TabItem Header="Check before building">
+                        <DockPanel Margin="0,8,0,0">
+                            <DockPanel DockPanel.Dock="Top">
+                                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="10,4" VerticalAlignment="Top" Style="{DynamicResource AccentButtonStyle}" Command="{Binding CheckCommand}"
+                                        AutomationProperties.Name="Check references"
+                                        ToolTip="Check the references the package would hold: files left out, missing files and the packages it depends on. Nothing is written.">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE73E;" Margin="0,0,8,0" />
+                                        <TextBlock Text="Check" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                           Text="See what the package would refer to before it is built: files left out, missing files and the packages it needs. Nothing is written." />
+                            </DockPanel>
+                            <!-- How references to other packages are written (meta.json's two version options). -->
+                            <WrapPanel DockPanel.Dock="Top" Margin="0,8,0,0" Orientation="Horizontal">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,16,4">
+                                    <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" Text="Version for other packages" Style="{StaticResource SecondaryText}" />
+                                    <ComboBox Width="110" ItemsSource="{Binding ReferenceOptionChoices}" SelectedItem="{Binding StandardReferenceOption}"
+                                              AutomationProperties.Name="Version for other packages"
+                                              ToolTip="How references to other packages are written. Latest (recommended): the newest version installed. Minimum: this version or newer. Exact: only this version." />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" Text="Packages with scripts" Style="{StaticResource SecondaryText}" />
+                                    <ComboBox Width="110" ItemsSource="{Binding ReferenceOptionChoices}" SelectedItem="{Binding ScriptReferenceOption}"
+                                              AutomationProperties.Name="Version for packages with scripts"
+                                              ToolTip="How references to packages that hold plugins are written. Exact (recommended) keeps the version the plugin was tested with." />
+                                </StackPanel>
+                            </WrapPanel>
+                            <TextBlock DockPanel.Dock="Top" Margin="0,4,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                       Text="{Binding CheckSummary}" />
+                            <TextBlock DockPanel.Dock="Top" Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                                       Visibility="{Binding IsCheckStale, Converter={StaticResource BoolToVisibility}}"
+                                       Text="The project changed since this check. Check again." />
+
+                            <Grid Margin="0,8,0,0" Visibility="{Binding HasCheck, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Dependencies: installed or missing, with the version reference written. -->
+                                <DockPanel Grid.Column="0">
+                                    <TextBlock DockPanel.Dock="Top" Margin="0,0,0,4" FontWeight="SemiBold" Text="Dependencies" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <Grid>
+                                        <TextBlock FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                                   Visibility="{Binding HasCheckDependencies, Converter={StaticResource InverseBoolToVisibility}}"
+                                                   Text="None: the package only uses its own files and VaM's." />
+                                        <ListBox ItemsSource="{Binding CheckDependencies}" AutomationProperties.Name="Dependencies"
+                                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 Visibility="{Binding HasCheckDependencies, Converter={StaticResource BoolToVisibility}}">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type sections:BuildDependencyViewModel}">
+                                                    <DockPanel ToolTip="{Binding ToolTip}">
+                                                        <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="{StaticResource TextSizeSmall}" Text="{Binding StatusText}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource HealthyBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding IsOtherVersion}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Key}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                            <TextBlock Text="{Binding Detail}" FontSize="{StaticResource TextSizeCaption}" TextWrapping="Wrap"
+                                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </DockPanel>
+
+                                <!-- Issues: files left out or missing, with Add it and Fix. -->
+                                <DockPanel Grid.Column="2">
+                                    <TextBlock DockPanel.Dock="Top" Margin="0,0,0,4" FontWeight="SemiBold" Text="References" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <Grid>
+                                        <TextBlock FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                                                   Visibility="{Binding HasCheckIssues, Converter={StaticResource InverseBoolToVisibility}}"
+                                                   Text="Every file the package refers to is in it, in an installed package or part of VaM." />
+                                        <ListBox ItemsSource="{Binding CheckIssues}" AutomationProperties.Name="Reference issues"
+                                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 Visibility="{Binding HasCheckIssues, Converter={StaticResource BoolToVisibility}}">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type sections:BuildIssueViewModel}">
+                                                    <DockPanel ToolTip="{Binding ToolTip}">
+                                                        <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,3" VerticalAlignment="Center" Content="Fix"
+                                                                Command="{Binding FixCommand}" AutomationProperties.Name="Fix"
+                                                                ToolTip="Write the file's real path in the package. Your file in Custom or Saves isn't changed."
+                                                                Visibility="{Binding CanFix, Converter={StaticResource BoolToVisibility}}" />
+                                                        <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,3" VerticalAlignment="Center" Content="Add it"
+                                                                Command="{Binding AddCommand}" AutomationProperties.Name="Add it"
+                                                                ToolTip="Add this file to the project, with the files that go with it."
+                                                                Visibility="{Binding CanAdd, Converter={StaticResource BoolToVisibility}}" />
+                                                        <TextBlock DockPanel.Dock="Left" Margin="0,2,8,0" VerticalAlignment="Top" FontSize="{StaticResource TextSizeCompact}" Text="{Binding Glyph}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource IconText}">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsBroken}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                            <TextBlock Text="{Binding Detail}" FontSize="{StaticResource TextSizeCaption}" TextTrimming="CharacterEllipsis"
+                                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </DockPanel>
+                            </Grid>
+                        </DockPanel>
+                       </TabItem>
+                      </TabControl>
                     </Border>
             </Grid>
         </Grid>
