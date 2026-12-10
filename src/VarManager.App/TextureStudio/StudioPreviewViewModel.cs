@@ -275,6 +275,19 @@ public sealed class StudioPreviewViewModel : ObservableObject
         SetCenter(_centerX - dx * size, _centerY - dy * size);
     }
 
+    /// <summary>
+    /// Shows a part of the tile (T9-5: the brows): zoomed so the larger side of <paramref name="area"/>
+    /// fills the view, centred on it, within the zoom limits.
+    /// </summary>
+    public void ShowRegion(PreviewRect area)
+    {
+        var side = Math.Max(area.Width, area.Height);
+        if (!(side > 0) || double.IsNaN(area.X) || double.IsNaN(area.Y))
+            return;
+        _zoom = Math.Clamp(1 / side, 1, MaxZoom);
+        SetCenter(area.X + area.Width / 2, area.Y + area.Height / 2);
+    }
+
     public void ResetView()
     {
         _zoom = 1;

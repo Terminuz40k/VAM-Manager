@@ -119,8 +119,18 @@ public abstract partial class StudioTabViewModel
         }
         if (_job is null || _isRefreshing)
             return;
-        await RunJobAsync(_job.Clone(), HistorySubject());
+        var job = _job.Clone();
+        var subject = HistorySubject();
+        if (await RunJobAsync(job, subject) && FollowUpJob(job) is { } next)
+            await RunJobAsync(next, subject, followUp: true);
     }
+
+    /// <summary>
+    /// A second job that Run starts when the tab's job has finished for the look on screen, or null (every
+    /// tab but Brows). Brows draws the hair flow (<c>brow-flow</c>) after finding the brows (T9-5). It is
+    /// a job of its own, with its own folder and history entry, as the tab would build it.
+    /// </summary>
+    protected virtual JobFile? FollowUpJob(JobFile ran) => null;
 
     /// <summary>Runs a history entry's job again: the same job.json, or with its packages moved to the newest versions.</summary>
     public Task RerunAsync(StudioHistoryItem item, bool newer = false)
@@ -177,10 +187,12 @@ public abstract partial class StudioTabViewModel
         RelayCommand.RaiseCanExecuteChanged();
     }
 
-    private async Task RunJobAsync(JobFile job, (string Key, string Label)? subject)
+    /// <summary>Runs a job; true when it finished for the look on screen.</summary>
+    /// <param name="followUp">A follow-up job (<see cref="FollowUpJob"/>): the first job's results stay listed, and its files are added.</param>
+    private async Task<bool> RunJobAsync(JobFile job, (string Key, string Label)? subject, bool followUp = false)
     {
         if (Studio.Runs.IsBusy)
-            return;
+            return false;
         var text = job.ToJson();
         using var cancel = new CancellationTokenSource();
         _cancel = cancel;
@@ -189,8 +201,11 @@ public abstract partial class StudioTabViewModel
         IsRunning = true;
         RunFailed = false;
         OnPropertyChanged(nameof(RunFailed));
-        RunOutputs.Clear();
-        OnPropertyChanged(nameof(HasRunOutputs));
+        if (!followUp)
+        {
+            RunOutputs.Clear();
+            OnPropertyChanged(nameof(HasRunOutputs));
+        }
         _runFolder = job.Output;
         RunFraction = null;
         RunStatus = $"Running {job.Type}…";
@@ -277,6 +292,7 @@ public abstract partial class StudioTabViewModel
             UpdatePreview();
         }
         RelayCommand.RaiseCanExecuteChanged();
+        return sameSubject && result is not null;
     }
 
     /// <summary>A run of the look on screen finished (on the UI thread, after the history was recorded).</summary>

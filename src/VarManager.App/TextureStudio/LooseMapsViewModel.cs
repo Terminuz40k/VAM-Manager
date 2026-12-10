@@ -66,6 +66,25 @@ public sealed class LooseMapsViewModel : ObservableObject
     /// <summary>One row per zone, face first; each has a slot per map type.</summary>
     public IReadOnlyList<LooseZoneRow> Rows { get; }
 
+    private IReadOnlyList<string>? _shownZones;
+
+    /// <summary>
+    /// The zones the tab on screen reads (T9-5: Brows reads the face only), or null for all. Only the card's
+    /// rows change; loose files in the other zones are kept for the other tabs.
+    /// </summary>
+    public IReadOnlyList<string>? ShownZones
+    {
+        get => _shownZones;
+        set
+        {
+            if (SetProperty(ref _shownZones, value))
+                OnPropertyChanged(nameof(ShownRows));
+        }
+    }
+
+    /// <summary>The rows the card shows: <see cref="Rows"/> in <see cref="ShownZones"/>.</summary>
+    public IReadOnlyList<LooseZoneRow> ShownRows => _shownZones is null ? Rows : Rows.Where(r => _shownZones.Contains(r.Zone)).ToList();
+
     public IReadOnlyList<string> MapTitles { get; } = SlotMaps.Select(m => char.ToUpperInvariant(m[0]) + m[1..]).ToList();
 
     public ICommand PickFolderCommand { get; }

@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
+using VarManager.App.TextureSets;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Jobs;
 
@@ -129,6 +130,18 @@ public abstract partial class StudioTabViewModel : ObservableObject
 
     /// <summary>Whether the tab's job reads the body set's maps (Body swap).</summary>
     protected virtual bool UsesBodySet => false;
+
+    /// <summary>
+    /// What the tab reads of a look, for the look picker (T9-5): null lists every look with all its zones
+    /// (every tab but Brows); Brows lists only looks with a face diffuse, by their face maps.
+    /// </summary>
+    public virtual TextureSetScope? LookScope => null;
+
+    /// <summary>
+    /// True when the tab lays out its own run controls, result and preview (Brows, T9-5); the shared
+    /// body then shows only the sources, the job and the history.
+    /// </summary>
+    public virtual bool HasOwnResultLayout => false;
 
     /// <summary>The routes whose DAZ files the tab needs (the card adds the routes they build on): the G2F figure and UV set.</summary>
     protected virtual IReadOnlyList<string> DazRouteIds => [StudioDaz.G2fRouteId];
@@ -564,7 +577,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
         return null;
     }
 
-    private static ImageSource? LoadSheet(string? path)
+    protected static ImageSource? LoadSheet(string? path)
     {
         if (path is null)
             return null;

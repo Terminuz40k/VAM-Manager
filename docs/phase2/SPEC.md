@@ -534,6 +534,13 @@ As built (T9-5, body swap in one run, either direction):
 - The tone step edits only the diffuse (section 6: the other maps keep their values); the seam step levels every map given (diffuse, specular, gloss, normal) with one geometry, on both tiles (texture rule 6).
 - Body swap tab: **Tone match** and **Neck seam** boxes (both on) and a direction choice (**Body to the face's tone**, default; **Face to the body's tone**). One step in the body direction builds `tone-match` or `neck-seam` as before (the neck seam now also takes the normal maps when both sets have them, texture rule 6, so for such sets that job and its output differ from T9-4's); anything else builds `body-swap`. Face share keeps one value per direction (0.7 and 1). A look without a face diffuse says which box to change (untick Neck seam; in the face direction also choose Body to the face's tone) instead of leaving Run off without a reason.
 
+As built (T9-5, Brows tab as steps, face maps only):
+
+- The Brows tab reads as three numbered steps: **1 Find the brows** (outlines the brows on the face), **2 Choose what to do** (**Remove the brows** or **Remove and regrow**), **3 Run, then compare** (the Run button says what it runs). Tool names are only in tooltips and job.json. For the same choice the tab builds the same job as before (`brow-detect`; `brow-remove` with `mode` `removeOnly` or `generate`).
+- Hair flow is not a choice any more: when Find's `brow-detect` run finishes, Run starts `brow-flow` on the same face (its own job, folder and history entry, as the old choice built it). **Show hair flow** on the **Brows found** area swaps the outline sheet for the flow sheet.
+- The preview sits under the result and zooms on one brow with a margin (from `face_brow.json`, else the edit mask); after a remove it shows the face normal map, lit, before and after.
+- The look picker lists only looks with a readable face diffuse on this tab, by their face maps and face resolution, with a note saying how many are hidden; the picked look stays listed (marked) if it doesn't fit. The Look maps card shows the face row only. Other tabs are unchanged.
+
 As built (T9-4, run and history):
 
 - Each tab has **Run**, **Cancel** and **Open folder** under its job. Run takes the job the tab shows and runs it in-process with `TextureOutputRoots.Run` → `JobRunner.Run(job, base, registry, progress, cancellation)`, the runner `vmtex run` uses, on the thread pool. One job runs at a time across the tabs. Same job and seed, same bytes: a test runs the Convert tab's job from the screen and then `JobRunner.RunFile` on its saved job.json, and compares every file.
