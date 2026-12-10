@@ -346,6 +346,9 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         if (tone)
         {
             parameters["strength"] = strength;
+            // Written out (T5-5), so a job built now names its a/b transfer and keeps its meaning (and its
+            // hash and output folder) if a default changes again: chroma on the body, separate on the face.
+            parameters["abTransfer"] = toFace ? ToneMatchJob.DefaultFaceAbTransfer : ToneMatchJob.DefaultAbTransfer;
             if (spatial)
                 parameters["mode"] = "spatial";
         }
@@ -411,6 +414,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         {
             ["tiles"] = string.Join(",", tiles.Select(t => t.Tile)),
             ["strength"] = strength,
+            ["abTransfer"] = ToneMatchJob.DefaultAbTransfer, // written out (T5-5), as in the body-swap job
             ["cache"] = cache,
         };
         if (spatial)

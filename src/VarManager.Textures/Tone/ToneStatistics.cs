@@ -51,6 +51,28 @@ public sealed record ToneStats(double[] Mean, double[] Median, double[] Spread, 
     /// <summary>The trimmed mean as a Lab colour.</summary>
     public Lab MeanLab => new(Mean[0], Mean[1], Mean[2]);
 
+    /// <summary>
+    /// T5-5: the trimmed mean of the inliers' own chroma <c>√(a² + b²)</c> (not the chroma of the mean
+    /// a/b, which is lower wherever hues differ). NaN when the statistics weren't measured from texels.
+    /// </summary>
+    public double MeanChroma { get; init; } = double.NaN;
+
+    /// <summary>T5-5: 1.4826 × MAD of the inliers' chroma. NaN when not measured.</summary>
+    public double ChromaSpread { get; init; } = double.NaN;
+
+    /// <summary>
+    /// T5-5: the circular mean hue of the inliers, in degrees (−180 to 180), from the mean of their unit
+    /// (a, b) directions; texels with chroma below <see cref="ToneSampler.MinHueChroma"/> have no
+    /// meaningful hue and are left out. NaN when not measured or when no texel has a hue.
+    /// </summary>
+    public double MeanHue { get; init; } = double.NaN;
+
+    /// <summary>
+    /// T5-5: 1.4826 × MAD of the hues' deviation from <see cref="MeanHue"/>, in degrees, over the inliers
+    /// with at least half the mean chroma (a near-grey texel's hue is mostly noise). NaN when not measured.
+    /// </summary>
+    public double HueSpread { get; init; } = double.NaN;
+
     /// <summary>Skin's mean lightness lies inside this range; a mean outside it is a gutter or background.</summary>
     public const double MinMeanL = 10, MaxMeanL = 97;
 
@@ -191,6 +213,10 @@ public sealed class ToneSampler
         var inL = new List<float>(n);
         var inA = new List<float>(n);
         var inB = new List<float>(n);
+        var inC = new List<float>(n);
+        var hues = new List<float>(n);
+        var hueChroma = new List<float>(n);
+        double hueX = 0, hueY = 0;
         for (var i = 0; i < n; i++)
         {
             if (Math.Abs(l[i] - medL) > limitL || Math.Abs(chroma[i] - medC) > limitC)
@@ -198,6 +224,14 @@ public sealed class ToneSampler
             inL.Add(l[i]);
             inA.Add(a[i]);
             inB.Add(b[i]);
+            inC.Add(chroma[i]);
+            if (chroma[i] >= MinHueChroma)
+            {
+                hueX += a[i] / chroma[i];
+                hueY += b[i] / chroma[i];
+                hues.Add(MathF.Atan2(b[i], a[i]) * (180f / MathF.PI));
+                hueChroma.Add(chroma[i]);
+            }
         }
         if (inL.Count < ToneStatisticsOptions.MinSamples)
             throw new InvalidOperationException($"Only {inL.Count} skin texels are left after the outlier cut; at least {ToneStatisticsOptions.MinSamples} are needed.");
@@ -213,8 +247,48 @@ public sealed class ToneSampler
             mean[c] = TrimmedMean(sorted, options.Trim);
             (median[c], spread[c]) = MedianAndSpreadSorted(sorted);
         }
-        return new ToneStats(mean, median, spread, Correlation(channels[1], channels[2]), n, inL.Count);
+        var sortedC = inC.ToArray();
+        Array.Sort(sortedC);
+        var (_, spreadC) = MedianAndSpreadSorted(sortedC);
+        var meanHue = hueX * hueX + hueY * hueY > 1e-18 && hues.Count > 0 ? Math.Atan2(hueY, hueX) * 180 / Math.PI : double.NaN;
+        var meanChroma = TrimmedMean(sortedC, options.Trim);
+        var spreadHue = double.NaN;
+        if (!double.IsNaN(meanHue))
+        {
+            var deviations = new List<float>(hues.Count);
+            for (var i = 0; i < hues.Count; i++)
+            {
+                if (hueChroma[i] >= MinHueSpreadShare * meanChroma)
+                    deviations.Add((float)WrapDegrees(hues[i] - meanHue));
+            }
+            if (deviations.Count > 0)
+            {
+                var sortedDeviations = deviations.ToArray();
+                Array.Sort(sortedDeviations);
+                (_, spreadHue) = MedianAndSpreadSorted(sortedDeviations);
+            }
+        }
+        return new ToneStats(mean, median, spread, Correlation(channels[1], channels[2]), n, inL.Count)
+        {
+            MeanChroma = meanChroma,
+            ChromaSpread = spreadC,
+            MeanHue = meanHue,
+            HueSpread = spreadHue,
+        };
     }
+
+    /// <summary>An angle difference in degrees wrapped to −180..180.</summary>
+    public static double WrapDegrees(double d)
+    {
+        d %= 360;
+        return d > 180 ? d - 360 : d <= -180 ? d + 360 : d;
+    }
+
+    /// <summary>Texels below this chroma have no meaningful hue; the circular mean hue leaves them out.</summary>
+    public const float MinHueChroma = 0.5f;
+
+    /// <summary>The hue spread counts only texels with at least this share of the mean chroma.</summary>
+    public const double MinHueSpreadShare = 0.5;
 
     /// <summary>The mean of a sorted array with <paramref name="trim"/> of the values cut from each end.</summary>
     public static double TrimmedMean(float[] sorted, double trim)

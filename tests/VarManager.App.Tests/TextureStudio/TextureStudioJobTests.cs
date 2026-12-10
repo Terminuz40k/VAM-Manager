@@ -150,6 +150,7 @@ public class TextureStudioJobTests : IDisposable
         Assert.Equal("diffuse,specular,gloss", job.Parameters["maps"]!.GetValue<string>());
         Assert.Equal(0.7, job.Parameters["faceShare"]!.GetValue<double>());
         Assert.True(job.Parameters["strip"]!.GetValue<bool>());
+        Assert.Equal("chroma", job.Parameters["abTransfer"]!.GetValue<string>()); // written out (T5-5)
         // Figure and UV set, the look's three body tiles, the body set's, the look's face diffuse, specular
         // and gloss, the body set's torso specular and gloss.
         Assert.Equal(13, job.Inputs.Count);
@@ -169,6 +170,7 @@ public class TextureStudioJobTests : IDisposable
         var job = JobFile.Parse(view.JobJson);
         Assert.Equal("face", job.Parameters["direction"]!.GetValue<string>());
         Assert.Equal(1.0, job.Parameters["faceShare"]!.GetValue<double>());
+        Assert.Equal("separate", job.Parameters["abTransfer"]!.GetValue<string>()); // the face keeps separate (T5-5)
 
         view.FaceShare = 0.8;
         view.SelectDirection(BodySwapTabViewModel.DirectionBody);
@@ -190,6 +192,7 @@ public class TextureStudioJobTests : IDisposable
         Assert.Equal(BodySwapJob.TypeName, job.Type);
         Assert.False(job.Parameters["seam"]!.GetValue<bool>());
         Assert.False(job.Parameters.ContainsKey("faceShare"));
+        Assert.Equal("separate", job.Parameters["abTransfer"]!.GetValue<string>());
         Assert.Contains("toned maps", view.ReviewSheetText);
         JobRunner.Check(job, _fixture.Data);
 
@@ -230,6 +233,7 @@ public class TextureStudioJobTests : IDisposable
 
         var job = JobFile.Parse(view.JobJson);
         Assert.Equal(0.5, job.Parameters["strength"]!.GetValue<double>());
+        Assert.Equal("chroma", job.Parameters["abTransfer"]!.GetValue<string>()); // tone-match names its a/b transfer (T5-5)
         JobRunner.Check(job, _fixture.Data);
     }
 
