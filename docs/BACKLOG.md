@@ -1320,6 +1320,18 @@ Acceptance criteria:
 
 Built (D18-2): **Tools › Duplicate morphs**, with a Show choice: same name in several packages, same shape under other names, and preload at startup. Morphs are grouped by display name (the `.vmi`'s `displayName`, else the file name) per figure (female, male, …), since VaM lists morphs per figure. Byte-identical means every file of the morph matches by SHA-256; same shape means the `.vmb` (or `.dsf`) matches. Only installed packages the index says have morphs are opened (meta.json and the `.vmi` files), kept in memory by path + size + mtime; a file is hashed only when another copy shares its name or its shape file's size, into the de-bloat cache (`assethashes.json`). Off the UI thread with progress and Cancel; 2,500 synthetic packages with 12,750 morphs check in under a second here. Preload morphs is meta.json `customOptions` › `preloadMorphs` (`"true"`/`"false"`); absent counts as not set, shown as such and treated as off (D18-3 checks VaM's behaviour). The original pack, per content: the package other installed packages depend on most, then the one whose creator matches the creator folder in the morph's path, then a non-look, then the oldest file, then by name; the rule is on the screen and in docs/SPEC.md (Desktop app, 11). **Send identical copies to de-bloat** (per group, or for all) stages the D12 de-bloat for the packages holding a byte-identical copy of an original elsewhere; a package that is the original of any morph in the report (by name or same shape) is never sent, nor one other installed packages depend on (the summary counts those as "used by other packages"). Every de-bloat path (Looks, Library and this screen) goes through one rule (`DebloatHold`): a package a queued de-bloat points at is held back, and nothing sent at the same time or already queued is pointed at. Nothing new is stored: no index or `user.json` change.
 
+#### D18-7 Duplicate morphs: versions of one package aren't duplicates
+
+User report (2026-12-10): Duplicate morphs listed a duplicate every time several versions of one package were installed. Only the newest installed version of each package (Creator.Package) is compared now; older versions stay in the package list, since VaM still loads them, and the summary says how many were left out and why. Two files of the same version (one package in two folders) are still compared: that's a real duplicate.
+
+Acceptance criteria:
+- [x] Two versions of one package with the same morph give no duplicate group (test)
+- [x] Two different packages with the same morph are still a duplicate, using the newest version of each (test)
+- [x] Older versions are listed in the summary as not compared
+- [ ] User checks in the app
+
+As built (D18-7): `DuplicateMorphFinder.OlderVersions` picks, per package id, every installed file below the highest installed version (a package without a parsed id or version is always compared); their morphs are left out of the same-name and same-shape groups and of hashing, and `DuplicateMorphReport.OlderVersions` lists them. The screen's summary adds "N older versions of installed packages not compared (versions of one package aren't duplicates)". Tests: `DuplicateMorphFinderTests` (versions only, newest of each package).
+
 #### D18-3 Turn off preload morphs — **verify in VaM**
 
 Turn off preload morphs for selected packages. First verify in VaM whether VaM has its own per-package setting for this (Package Manager or user prefs). If it does, set that and leave the package untouched. If not, change the flag in meta.json with the repack primitive (D11-1), archive copy first, through Pending. After D18-2.
