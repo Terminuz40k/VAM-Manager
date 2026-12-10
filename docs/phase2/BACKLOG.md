@@ -208,7 +208,9 @@ Note, as built: the correspondence now carries its derivative solved per texel w
 Fill target nail islands with the fill engine, toned from the source fingertip nail area (SPEC 15.9). Depends on T3.
 
 Acceptance criteria:
-- Nail islands no longer soft or smeared on the G9 sample
+- [x] Nail islands no longer soft or smeared on the G9 sample
+
+Note, as built: the fix reads each target nail from the source's fingertip nail area itself (found from the UV data: the hand skin round each nail, through the route's correspondence), mapped by the fill engine's membrane (harmonic fill), then smoothed; the PatchMatch detail fill isn't used, because the G9 sample's nail area holds no texture at nail scale and the only donors (hand skin) are about five times coarser than G2F's nails, so it would paint pores onto the nails (SPEC 15.9 as built). Job parameters `nailFix` (default on for g9) and `nailSmoothing`; vmtex convert `--no-nail-fix`, `--nail-smoothing`.
 
 ### T11-8 Genitals tile
 
@@ -382,6 +384,8 @@ Acceptance criteria:
 - [x] Relit seam strip shows no line
 
 As built: job `neck-seam` (SPEC 7.2 "As built"): multi-band detail gain with fixed-point passes, a boost cap (`maxDetailBoost`, 2×) that hands the rest of the ratio to the other side as attenuation, and normal base leveling as 3D tilts, for diffuse, specular, gloss and normal maps together. Both criteria are measured independently of the leveler on the written PNGs (own high-pass detail ratio; own relit line contrast), with controls that fail them: the unleveled input, detail off, and the wrong normal convention. On 6 sample pairings the face/torso detail ratio went from 0.12–1.61 to 0.88–1.10, and the relit line from about 1.6 to 0.10–0.13 L*; T6-1's neck bound still holds (at most 1.25 / 1.39 ΔE). The samples hold no normal, specular or gloss maps for these sets, so those runs use pseudo maps made from the diffuse. Not yet checked on real normal maps; recheck at T6-4 (user gate).
+
+Test note (VM-250): the default test run checks these criteria at 2048, where the finest detail band is coarser and case 5's gloss ratio sits at 1.143 against the 1.15 limit. The 4096 acceptance numbers above need a run with `VM_REVIEW=1` whenever the leveler changes.
 
 ### T6-3 Material equalization
 

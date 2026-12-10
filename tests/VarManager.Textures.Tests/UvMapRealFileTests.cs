@@ -8,7 +8,7 @@ namespace VarManager.Textures.Tests;
 /// <summary>
 /// The UV maps on the user's own Genesis 2 Female files in samples/ (git-ignored), checked against
 /// VaM's UV templates (samples/Genesis2female/UV Maps). Returns early when the files are absent.
-/// Writes review sheets to out/review/T2-3/ in the repo (git-ignored).
+/// With VM_REVIEW set, writes review sheets to out/review/T2-3/ in the repo (git-ignored).
 /// </summary>
 [Collection(LargeImages.Name)]
 public class UvMapRealFileTests(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<UvMapRealFileTests>>
@@ -249,6 +249,9 @@ public class UvMapRealFileTests(ITestOutputHelper output) : IClassFixture<Releas
     /// </summary>
     private void WriteOverlay(UvTileMaps maps, bool[] line, bool[] boundary, string tileName)
     {
+        // VM-250: review output, written only with VM_REVIEW set.
+        if (Environment.GetEnvironmentVariable("VM_REVIEW") is not { Length: > 0 })
+            return;
         var n = maps.Resolution;
         var sheet = new PlanarImage(n, n, 3);
         Parallel.For(0, n, y =>

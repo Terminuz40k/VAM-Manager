@@ -21,13 +21,20 @@ namespace VarManager.Textures.Tests;
 /// twice as strong on the torso. One more case takes the first pair with its face diffuse softened (detail
 /// at 35%), so the diffuse check has an input that fails it. Every number is measured with
 /// <see cref="NeckSeamMeasures"/> on the PNG-encoded outputs, independently of the leveler.
-/// The [SamplesFact] checks the criteria; with VM_REVIEW set it also writes the seam strips
+/// The [SamplesFact] checks the criteria on the tiles shrunk to 2048 (VM-250: at 4096 the class
+/// alone took over 6 GB); with VM_REVIEW set it runs at the full 4096 and also writes the seam strips
 /// (relit for the normal maps) to out/review/T6-2/ (or VM_REVIEW_OUT/T6-2).
 /// </summary>
 [Collection(LargeImages.Name)]
 public class NeckSeamDetailReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<NeckSeamDetailReview>>
 {
-    private const int Resolution = 4096;
+    private static readonly bool Review = Environment.GetEnvironmentVariable("VM_REVIEW") is { Length: > 0 };
+
+    /// <summary>The tile size the criteria run at: the full 4096 for the review sheets, otherwise 2048.</summary>
+    private static readonly int Resolution = Review ? 4096 : 2048;
+
+    /// <summary>Pixel sizes below are given at 4096 and scaled by this.</summary>
+    private static float S => Resolution / 4096f;
     private const double MaxRatioOff = 0.15;
 
     /// <summary>The torso normal map's added base tilt (3D, y up): about 3°.</summary>
@@ -79,7 +86,7 @@ public class NeckSeamDetailReview(ITestOutputHelper output) : IClassFixture<Rele
     {
         var lab = ColorSpace.SrgbToLab(diffuse);
         var weight = Array.ConvertAll(maps.Island, id => id >= 0 ? 1f : 0f);
-        var blur = MaskedGaussian.Blur(lab[0], weight, diffuse.Width, diffuse.Height, 8f);
+        var blur = MaskedGaussian.Blur(lab[0], weight, diffuse.Width, diffuse.Height, 8f * S);
         var fine = new float[blur.Length];
         for (var i = 0; i < fine.Length; i++)
             fine[i] = lab[0][i] - blur[i];
@@ -122,7 +129,7 @@ public class NeckSeamDetailReview(ITestOutputHelper output) : IClassFixture<Rele
     private static PlanarImage Soften(PlanarImage diffuse, UvTileMaps maps, float keep)
     {
         var weight = Array.ConvertAll(maps.Island, id => id >= 0 ? 1f : 0f);
-        var blur = MaskedGaussian.Blur(diffuse, weight, 4f);
+        var blur = MaskedGaussian.Blur(diffuse, weight, 4f * S);
         var result = diffuse.Clone();
         for (var c = 0; c < 3; c++)
         {
@@ -145,6 +152,13 @@ public class NeckSeamDetailReview(ITestOutputHelper output) : IClassFixture<Rele
         return image;
     }
 
+    /// <summary>A sample diffuse at <see cref="Resolution"/>, quantized to 8 bit as a PNG of that size would be.</summary>
+    private static PlanarImage LoadAtResolution(string path)
+    {
+        var image = ImageIO.Load(path).Image;
+        return image.Width == Resolution ? image : Quantize(SheetImages.Shrink(image, image.Width / Resolution));
+    }
+
     /// <summary>The image as written to an 8-bit PNG and read back: what the checks see.</summary>
     private static PlanarImage RoundTrip(PlanarImage image) => ImageIO.Load(new MemoryStream(ImageIO.EncodePng(image, 8))).Image;
 
@@ -159,7 +173,7 @@ public class NeckSeamDetailReview(ITestOutputHelper output) : IClassFixture<Rele
         var faceMaps = new UvMapCache(cache).GetOrBuild(source, tiles["face"], Resolution);
         var torsoMaps = new UvMapCache(cache).GetOrBuild(source, tiles["torso"], Resolution);
         var table = new SeamTableCache(cache).GetOrBuild(source, tiles, Resolution);
-        var review = Environment.GetEnvironmentVariable("VM_REVIEW") is { Length: > 0 } ? ReviewFolder() : null;
+        var review = Review ? ReviewFolder() : null;
         var lines = new List<string>();
         var failures = new List<string>();
 
@@ -168,8 +182,8 @@ public class NeckSeamDetailReview(ITestOutputHelper output) : IClassFixture<Rele
         {
             var (faceSet, torsoSet, soft) = cases[c];
             var label = $"face of set {faceSet + 1}{(soft ? " (softened)" : "")}, torso of set {torsoSet + 1}";
-            var faceD = ImageIO.Load(sets[faceSet].Face).Image;
-            var torsoD = ImageIO.Load(sets[torsoSet].Torso).Image;
+            var faceD = LoadAtResolution(sets[faceSet].Face);
+            var torsoD = LoadAtResolution(sets[torsoSet].Torso);
             if (soft)
                 faceD = Soften(faceD, faceMaps, 0.35f);
             var (_, faceFine) = Luminance(faceD, faceMaps);
