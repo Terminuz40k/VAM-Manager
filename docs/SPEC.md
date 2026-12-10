@@ -156,6 +156,109 @@ Added after the MVP (docs/BACKLOG.md, D18-2). A report under Tools for morphs th
 - **Startup load:** every installed package with morphs, those with preload morphs on first, ranked by how many morphs they load at startup, then by their size.
 - **Send to de-bloat** stages, through the existing de-bloat flow (D12) and the Pending screen, the packages that hold a byte-identical copy of an original in another package. A package that is the original of any morph in the report (by name, or of a same-shape group) is never sent, and neither is a package other installed packages depend on; the summary says how many were left out for that reason. Every de-bloat path (Looks, Library, the plugin and this report) follows one rule, so two de-bloats never undo each other: a package that a de-bloat already in the queue points at (a repointed reference or an added dependency) is held back and the notice says so, and a new de-bloat never points at a package sent at the same time or already queued for de-bloat. De-bloat removes every bundled item of a package that has an identical original installed, not only the morph.
 
+### 12. Package Builder: how VaM writes packages
+
+Added after the MVP (docs/BACKLOG.md, D17). Var Manager's Package Builder (D17-2 to D17-4) should give the same result as VaM's own Package Builder, so D17-1 mapped what VaM does. The sources were six packages the user built with VaM 1.20 and 1.22 (two hair packs, a clothing item with presets, a skin texture pack, a skin preset with its textures, and a scene with an appearance preset, a morph, textures and a sub-scene), the prep folders VaM left in `AddonPackagesBuilder`, the source files still in Custom (the hair and skin presets; the others had been removed after packaging), and the builder's code in VaM 1.22's managed assembly, read without running VaM. The examples below are invented: the creator is `Alice` and her package is `Sample`; `Bob` is another creator.
+
+**How a build runs**
+
+1. **Content.** The user adds files and folders under the VaM folder. The file dialog offers `Saves`, `Saves\scene`, `Custom` and `Custom\Atom\Person` as shortcuts. Each addition is a content item. A folder is read again at prep time, with all its subfolders. Adding a file also adds these companion files if they exist, each as a content item of its own:
+   - a `.json`, `.vap`, `.vam`, `.scene` or `.assetbundle` brings the `.jpg` of the same name;
+   - a `.vam` brings its `.vaj` and `.vab`;
+   - a `.vmi` brings its `.vmb`.
+
+   Nothing a file refers to (textures, morphs, hair) is added automatically. The reference check below reports those files, and **Fix references** adds the ones that exist on disk and preps again. If the package name is empty, the first item added fills it with its file name without the extension.
+2. **Prep.**
+   - **Names.** The creator name comes from VaM's User Preferences, and VaM refuses to build if it's `Anonymous`. In the creator and package names, characters Windows doesn't allow in file names, dots and spaces become `_`.
+   - **Version.** It is the newest version of `Creator.Package` that VaM has loaded, plus 1, or 1 if VaM has none. VaM only knows the packages it has loaded from AddonPackages; it doesn't look in the archive or in its own prep folders.
+   - **Prep folder.** VaM uses `AddonPackagesBuilder\Creator.Package.N.var\` as the prep folder, deleting it first if it already exists. Every included file is copied to its own relative path there:
+     - `.json`, `.vap` and `.vaj` files (lower-case extension; the match is case-sensitive) go through the reference rewrite below.
+     - `.cslist` files are copied unchanged. Each of their lines is checked as a path relative to the `.cslist`'s folder.
+     - `.fav` files are left out.
+     - Everything else is copied byte for byte, including `.vam`, `.vmi`, `.psd` and `.prefs`.
+3. **Finalize.** VaM writes `meta.json` into the prep folder and zips the prep folder to `AddonPackages\Creator.Package.N.var`, overwriting a file of that name if there is one. When the package has dependencies, VaM also writes `Creator.Package.N.var.depend.txt` next to the package. Each line names one dependency, padded into columns: the id, `By:` and the creator, `License:` and the licence, then `Link:` and the promotional link if it has one.
+
+**Reference rewrite.** The rewrite works on the text, line by line, not on parsed JSON. VaM's JSON writer puts one key and value on each line, so it works for any file VaM saved.
+
+- **`SELF:/` is removed first.** If a source line contains `SELF:/` (copied from a package), VaM removes it, then treats the value like any other local path.
+- **What counts as a reference.** A line is checked when it holds `"key" : "value"` and the value ends in one of these extensions (any case): `mp3 ogg wav jpg jpeg png gif tif tiff avi mp4 assetbundle scene json vmi vam vap cs cslist dll`. Only the first such pair on a line is looked at.
+- **Keys that are never rewritten:** `name`, `displayName` and `audioClip`.
+- **Never touched:** values without one of those extensions. These include built-in hair and clothing names, built-in morph names, atom names (`"receiverAtom" : "Person#2"`), storable ids and `internalId` (`"Alice:Short Hair"`).
+- **Trigger targets** (VaM 1.22). When the key is `receiverTargetName` and the value starts with `toggle:`, `hair:` or `clothing:`, VaM sets the prefix aside while it checks the value and keeps the prefix in the output. A package reference behind such a prefix is never changed to the version option, but it is still recorded as a dependency.
+
+| Value in the source file | Written to the package | Recorded |
+| --- | --- | --- |
+| `Custom/Atom/Person/Textures/Alice/skin_D.png`, included | `SELF:/Custom/Atom/Person/Textures/Alice/skin_D.png` | nothing |
+| the same, not included, file exists | unchanged | issue `FIXABLE: References local file not included in package` |
+| the same, not included, file missing | unchanged | issue `BROKEN: References local file not included in package. File is missing` |
+| `./Textures/skin_D.png`, or a bare `skin_D.png` (no `/`): relative to the file's own folder | unchanged, even when included | when the resolved file isn't included: `FIXABLE: References local relative file <path> not included in package`, or `BROKEN: ... not included in package. File is missing` |
+| `Bob.Hair.3:/Custom/Hair/Female/Bob/Short/Short.vam`, option **Latest** | `Bob.Hair.latest:/Custom/Hair/Female/Bob/Short/Short.vam` | dependency `Bob.Hair.latest` |
+| the same, option **Minimum** | `Bob.Hair.min3:/...` (the version written in the reference; the newest installed version when that exact version isn't installed) | dependency `Bob.Hair.min3` |
+| the same, option **Exact** | unchanged | dependency `Bob.Hair.3` |
+| the same, `Bob.Hair` not installed at all | rewritten by the option as above | issue `BROKEN: Missing package that is referenced`; dependency marked missing |
+| `Alice.Sample.4:/Custom/Atom/Person/Textures/Alice/skin_D.png` (an earlier version of the package being built), included | `SELF:/Custom/Atom/Person/Textures/Alice/skin_D.png` | nothing |
+| the same, not included | unchanged | `FIXABLE: References older version of this package, but file not included in new one`, or `BROKEN: References older version of same package, but file not included and file is missing` |
+| `C:/Users/alice/skin_D.png`: anything with `:/` whose part before `:/` has fewer than three dot-separated parts | unchanged | `BROKEN: References file outside of install directory` |
+| `"receiverTargetName" : "clothing:Custom/Clothing/Female/Alice/Top/Top.vam"`, included | `"clothing:SELF:/Custom/Clothing/Female/Alice/Top/Top.vam"` | nothing |
+| `"receiverTargetName" : "hair:Bob.Hair.3:/Custom/Hair/Female/Bob/Short/Short.vam"` | unchanged, whatever the option | dependency `Bob.Hair.3` |
+
+- **Which option applies.** Each reference to another package follows one of two options. The **script option** (default **Exact**) applies when the referenced package (that exact version if installed, else the newest installed) has a `Custom/Scripts` folder. The **standard option** (default **Latest**) applies otherwise. The choice depends on the package, not on the reference. A clothing reference to a package that also ships a plugin therefore stays exact. That is the likely reason why one sample scene kept an exact clothing reference while its other non-plugin references became `.latest`.
+- **Hair and clothing by uid.** If a line holds no reference but is `"id" : "<value>"`, and `<value>` equals the `uid` of an included `.vam` (for example `Alice:Short Hair`), VaM writes `"id" : "SELF:/Custom/Hair/Female/Alice/Short Hair/Short Hair.vam"`. The match is exact, so `internalId` and storable ids such as `Alice:Short HairSim` stay as they are. Path-style ids are references like any other: `"id" : "Custom/Hair/Female/Alice/Short Hair/Short Hair.vam"` becomes `SELF:/...` when included, and `"id" : "Bob.Hair.3:/..."` follows the option.
+- **Presets by name.** If a line is `"presetName" : "Bob.Looks.2:Evening"`, VaM writes `SELF:Evening` for the package being built (`Alice.Sample.2:Evening`). For another package it applies the option as above and records the dependency.
+- **Morphs.** A local morph's `"uid" : "Custom/Atom/Person/Morphs/female/Alice/Smile.vmi"` becomes `SELF:/...` when the morph is included. Built-in morph uids and the `name` field are never touched.
+- **Plugins.** `"plugin#0" : "Custom/Scripts/Alice/Tool.cs"` becomes `SELF:/...` when included. A plugin in another package keeps its exact version under the default script option, for example `"plugin#0" : "Bob.Tools.13:/Custom/Scripts/Bob/Tool.cslist"`, and is recorded as dependency `Bob.Tools.13`.
+- **Textures** in skin and appearance presets and scenes (`faceDiffuseUrl`, `torsoNormalUrl`, decal and image `url`, sub-scene `storePath`) follow the table. Clothing and hair settings in `.vaj` and `.vap` usually use `./`-relative texture paths (`customTexture_MainTex : "./Textures/top_D.jpg"`), and those are left as they are.
+- **Case and slashes.** These come from reading VaM's code; the samples have no such case.
+  - A path is compared with the list of included files as an exact string: forward slashes, relative to the VaM folder, in the case the file has on disk. A reference whose case differs isn't matched. It stays a local path and is reported as `FIXABLE` (Windows finds the file anyway).
+  - A path written with backslashes has no `/`, so VaM treats it as relative to the file's folder.
+  - The comparison with the name of the package being built is case-sensitive.
+- **Text format.** A rewritten file is written back line by line with CRLF line endings, a final CRLF, UTF-8 with no BOM (a BOM in the source is dropped), and the source's modified date. The rest of the text is unchanged: the user's skin preset, with its references to an earlier version of its own package changed to `SELF:/` and its line endings changed, matched VaM's prep-folder copy byte for byte. Copied files (`.vam` included, which stay LF) are unchanged.
+
+**The zip**
+
+- **Entries.** The zip has one entry for every file in the prep folder, starting with `meta.json`, then the content in file-system order. There are no folder entries, and names carry the UTF-8 flag.
+- **Compression.** Every entry uses Deflate. Files whose extension matches `mp3 ogg wav jpg jpeg png gif tif tiff avi mp4 assetbundle scene vac zip` (any case) use level 0, so the compressed size is slightly larger than the file. Everything else uses level 9.
+- **Dates.** Each entry's date is the file's modified date. Content therefore keeps the dates of its source files, and `meta.json` carries the build time.
+- **Prep folder.** For two of the samples, the prep folder holds exactly what the zip holds, byte for byte.
+
+**meta.json**
+
+VaM's JSON writer formats it: `{ ` on the first line, 3-space indent, `"key" : "value", ` with a space before each line break, LF line endings, no BOM and no final newline. Every value is a string (`"false"`, not `false`). The fields, in this order:
+
+| Field | Value |
+| --- | --- |
+| `licenseType` | One of `FC`, `CC BY`, `CC BY-SA`, `CC BY-ND`, `CC BY-NC`, `CC BY-NC-SA`, `CC BY-NC-ND`, `PC`, `PC EA`, `Questionable`. VaM's descriptions: FC free content, credit not required; CC licences as their names; PC paid content, may not be distributed or built upon; PC EA paid early access until a date, then the secondary licence; Questionable "should not distribute". Found as string literals in VaM 1.22's `VaM_Data\Managed\Assembly-CSharp.dll`, next to the builder's other strings. |
+| `EAEndYear`, `EAEndMonth`, `EAEndDay`, `secondaryLicenseType` | Only for `PC EA`, written right after `licenseType`. Years `"2020"`…`"2030"`, months `"Jan"`…`"Dec"`, the day as a number string, and the secondary licence as a licence type. |
+| `creatorName`, `packageName` | The fixed names. They match the file name when VaM writes the package. One sample had been renamed afterwards, so its `meta.json` names differ from its file name. |
+| `standardReferenceVersionOption` | `"Latest"` (default, shown as "Latest (Recommended)"), `"Minimum"` or `"Exact"`. |
+| `scriptReferenceVersionOption` | `"Exact"` (default, shown as "Exact (Recommended)"), `"Minimum"` (shown as "MinVersion") or `"Latest"`. |
+| `description`, `credits`, `instructions`, `promotionalLink` | Free text, `""` when empty. |
+| `programVersion` | The VaM version that built it, for example `"1.22.0.8"`. |
+| `contentList` | The content items as the user added them, not the expanded file list. These are files and folders, relative to the VaM folder, with forward slashes and no trailing slash, in the order added, each companion right after its file. A folder and a file inside it can both be listed. |
+| `dependencies` | Keyed by the package reference as written after the rewrite (`Bob.Hair.latest`, `Bob.Tools.13`), in the order first met. Each value is `{ "licenseType" : "<that package's licence>", "dependencies" : { … } }`. The nested object holds that package's own `meta.json` dependencies, recursively, and each package appears only once in the whole tree. A package that isn't installed gets `{ "missing" : "true", "licenseType" : "MISSING", "dependencies" : { } }`. Empty: `{ }`. |
+| `customOptions` | `{ "preloadMorphs" : "false" }` (`"true"` when ticked). It was the only option seen. |
+| `hadReferenceIssues` | `"true"` when any reference issue was left at finalize. |
+| `referenceIssues` | One `{ "reference" : "<value>", "issue" : "<FIXABLE: … or BROKEN: …>" }` per issue left, otherwise `[ ]`. |
+
+Before zipping, VaM warns, without blocking, when a dependency is `PC`, `PC EA` or `Questionable`, and when a `PC` or `PC EA` package depends on an `NC` package.
+
+**What VaM leaves behind.** `AddonPackagesBuilder\` gets one folder per built version, `Creator.Package.N.var\`, holding `meta.json` and the processed files. VaM never removes these folders, so every earlier version's folder stays. One empty version folder was found, probably from a prep that was abandoned. The `.depend.txt` file, if written, stays in AddonPackages; none were found in the user's AddonPackages.
+
+**What this means for Var Manager (D17-3, D17-4)**
+
+- The default options rewrite exact references to other packages as `.latest`, except for packages with scripts. A scene saved against `Bob.Hair.3` ships as `Bob.Hair.latest`. Var Manager offers the same two options with the same defaults.
+- VaM's version number ignores the archive and versions that aren't loaded, and its zip step overwrites a file of the same name. Var Manager takes the next version after every version in AddonPackages *and* the archive, and never overwrites (D17-4).
+- The rewrite is line-based. A minified or hand-edited file, with several values on a line or a value split across lines, would be rewritten only partly by VaM. Var Manager may parse the JSON instead, as long as the strings it writes are the same as VaM's.
+- **Rebuilding the samples.** VaM strips `SELF:/` before it checks a value, so the rewrite is idempotent. Unpacking a sample into a scratch VaM-like folder, rebuilding it with its own `contentList` and options, and comparing the result gives the same references and dependency keys. That makes the samples usable for the D17-3 diff test, although most of their original sources are gone. Compare the entry names, the JSON strings and the `meta.json` fields, not the zip bytes or the entry order.
+- A licence type of a dependency needs that package installed. A test without the referenced packages sees them as missing.
+
+**Open questions**
+
+1. **Case and slash mismatches.** The behaviour for references whose case or slashes differ from the file on disk comes from the code, not from a sample. Should Var Manager copy VaM (leave them and warn) or fix them to the file's real path?
+2. **Minimum and `.latest`.** With the Minimum option, a source reference that already says `.latest` seems to become `.minlatest` (from the code, not seen). Var Manager should write `.min<newest installed>` instead.
+3. **`.depend.txt`.** Should Var Manager write it? The plan is no (nothing reads it), unless the user wants it for the Hub.
+4. **Line endings.** Should Var Manager write CRLF in rewritten JSON like VaM? It doesn't matter to VaM; the diff test should not depend on it.
+
 ## VaM plugin (later phase)
 
 The character workspace inside VaM. It reads the desktop app's index and never modifies a `.var`.

@@ -1247,9 +1247,11 @@ A replacement for VaM's built-in Package Builder: build .var packages from files
 Unpack packages the user built with VaM's Package Builder and compare them with their source files in Custom and Saves. Record in `docs/SPEC.md` how VaM rewrites references (local paths to `SELF:/`, other packages, triggers, `hair:`/`clothing:`/`toggle:` styles), which meta.json fields it writes and how, how versions are numbered, and what it leaves in AddonPackagesBuilder. Ask the user which of their packages to use.
 
 Acceptance criteria:
-- [ ] Every reference form found in the samples is listed with before and after examples
-- [ ] meta.json fields and their allowed values (licence types) documented
-- [ ] The comparison packages are kept as local test inputs outside git (they may hold third-party content)
+- [x] Every reference form found in the samples is listed with before and after examples
+- [x] meta.json fields and their allowed values (licence types) documented
+- [x] The comparison packages are kept as local test inputs outside git (they may hold third-party content)
+
+As built (D17-1): the mapping is `docs/SPEC.md` section 12 (Package Builder: how VaM writes packages), with invented examples only. It covers the reference rewrite rules with before and after examples, every `meta.json` field and value (licence types read from VaM 1.22's own builder strings), version numbering, the zip format, what VaM leaves in `AddonPackagesBuilder` and open questions. Sources: six packages the user built with VaM's Package Builder, their prep folders, the sources still in Custom, and the builder's code in VaM's managed assembly (read only; VaM was not run and nothing in the VaM folder was changed). The six packages stay on the user's machine in `test vars/builder samples/` at the repo root, which is git-ignored (`.gitignore`). The diff test (D17-3, used again in D17-4) reads them from there (from a worktree, through an environment variable pointing at the main checkout's folder) and skips cleanly when they're absent. Most of the samples' original sources are gone, so the test unpacks each sample into a scratch folder and rebuilds it (SPEC 12: VaM's rewrite is idempotent).
 
 #### D17-2 Package projects, metadata form and file picker
 
