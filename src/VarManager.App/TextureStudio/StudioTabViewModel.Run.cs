@@ -119,8 +119,25 @@ public abstract partial class StudioTabViewModel
         }
         if (_job is null || _isRefreshing)
             return;
-        await RunJobAsync(_job.Clone(), HistorySubject());
+        var job = _job.Clone();
+        var subject = HistorySubject();
+        if (await RunJobAsync(job, subject) && FollowUpJob(job) is { } next)
+            await RunJobAsync(next, subject, followUp: true);
     }
+
+    /// <summary>
+    /// A second job that Run starts when the tab's job has finished for the look on screen, or null (every
+    /// tab but Brows). Brows draws the hair flow (<c>brow-flow</c>) after finding the brows (T9-7). It is
+    /// a job of its own, with its own folder and history entry, as the tab would build it.
+    /// </summary>
+    protected virtual JobFile? FollowUpJob(JobFile ran) => null;
+
+    /// <summary>
+    /// How the status names a follow-up: what the first job achieved ("Brows found") and the follow-up
+    /// ("hair flow"), giving "Brows found; hair flow: done". A follow-up that fails or is cancelled never
+    /// marks the run as failed: the first job's results stand.
+    /// </summary>
+    protected virtual (string Done, string Name) FollowUpText => ("Done", "follow-up");
 
     /// <summary>Runs a history entry's job again: the same job.json, or with its packages moved to the newest versions.</summary>
     public Task RerunAsync(StudioHistoryItem item, bool newer = false)
@@ -177,30 +194,39 @@ public abstract partial class StudioTabViewModel
         RelayCommand.RaiseCanExecuteChanged();
     }
 
-    private async Task RunJobAsync(JobFile job, (string Key, string Label)? subject)
+    /// <summary>Runs a job; true when it finished for the look on screen and no cancel was asked for.</summary>
+    /// <param name="followUp">
+    /// A follow-up job (<see cref="FollowUpJob"/>): the first job's results and folder stay, its files are
+    /// added, and its status reads as a part of the first run's (<see cref="FollowUpText"/>).
+    /// </param>
+    private async Task<bool> RunJobAsync(JobFile job, (string Key, string Label)? subject, bool followUp = false)
     {
         if (Studio.Runs.IsBusy)
-            return;
+            return false;
         var text = job.ToJson();
         using var cancel = new CancellationTokenSource();
         _cancel = cancel;
         _isCancelling = false;
         Studio.Runs.IsBusy = true;
         IsRunning = true;
-        RunFailed = false;
-        OnPropertyChanged(nameof(RunFailed));
-        RunOutputs.Clear();
-        OnPropertyChanged(nameof(HasRunOutputs));
-        _runFolder = job.Output;
+        var (doneText, followName) = FollowUpText;
+        if (!followUp)
+        {
+            RunFailed = false;
+            OnPropertyChanged(nameof(RunFailed));
+            RunOutputs.Clear();
+            OnPropertyChanged(nameof(HasRunOutputs));
+            _runFolder = job.Output;
+        }
         RunFraction = null;
-        RunStatus = $"Running {job.Type}…";
+        RunStatus = followUp ? $"{doneText}; {followName}: running…" : $"Running {job.Type}…";
         RelayCommand.RaiseCanExecuteChanged();
 
         var progress = new UiProgress<JobProgress>(p =>
         {
             if (!_isRunning || _isCancelling)
                 return;
-            RunStatus = $"Running {job.Type}: {p.Step}";
+            RunStatus = followUp ? $"{doneText}; {followName}: {p.Step}" : $"Running {job.Type}: {p.Step}";
             RunFraction = p.Fraction;
         });
         var run = new StudioRun
@@ -216,29 +242,41 @@ public abstract partial class StudioTabViewModel
         };
         var clock = System.Diagnostics.Stopwatch.StartNew();
         JobResult? result = null;
+        var cancelAsked = false;
         try
         {
             result = await Studio.Runs.RunAsync(job, progress, cancel);
             run.Result = StudioRunResults.Done;
             run.Outputs = result.Files.Select(f => f.Path).ToList();
-            RunStatus = $"Done in {Seconds(clock.Elapsed)}, {Files(result.Files.Count)} in {result.OutputFolder}";
+            RunStatus = followUp
+                ? $"{doneText}; {followName}: done."
+                : $"Done in {Seconds(clock.Elapsed)}, {Files(result.Files.Count)} in {result.OutputFolder}";
         }
         catch (OperationCanceledException)
         {
             run.Result = StudioRunResults.Cancelled;
-            RunStatus = "Cancelled. Nothing the run wrote was kept.";
+            RunStatus = followUp ? $"{doneText}; {followName}: cancelled." : "Cancelled. Nothing the run wrote was kept.";
         }
         catch (Exception e)
         {
             // A job that fails (a missing input, a refused output, a bug in a handler) never takes the app down.
             run.Result = StudioRunResults.Failed;
             run.Message = e is JobException or IOException or UnauthorizedAccessException ? e.Message : $"{e.GetType().Name}: {e.Message}";
-            RunFailed = true;
-            OnPropertyChanged(nameof(RunFailed));
-            RunStatus = $"Failed: {run.Message} Nothing the run wrote was kept.";
+            if (followUp)
+            {
+                // The first job's results stand; only the follow-up's part failed.
+                RunStatus = $"{doneText}; {followName} failed: {run.Message}";
+            }
+            else
+            {
+                RunFailed = true;
+                OnPropertyChanged(nameof(RunFailed));
+                RunStatus = $"Failed: {run.Message} Nothing the run wrote was kept.";
+            }
         }
         finally
         {
+            cancelAsked = cancel.IsCancellationRequested;
             run.Finished = DateTimeOffset.Now;
             _cancel = null;
             _isCancelling = false;
@@ -277,6 +315,8 @@ public abstract partial class StudioTabViewModel
             UpdatePreview();
         }
         RelayCommand.RaiseCanExecuteChanged();
+        // Cancel pressed as the job finished: its files are kept, but nothing more is started.
+        return sameSubject && result is not null && !cancelAsked;
     }
 
     /// <summary>A run of the look on screen finished (on the UI thread, after the history was recorded).</summary>
