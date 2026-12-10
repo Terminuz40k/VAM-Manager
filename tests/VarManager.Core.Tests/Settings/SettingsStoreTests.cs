@@ -19,6 +19,7 @@ public class SettingsStoreTests : IDisposable
         Assert.Equal(AppSettings.CurrentSchemaVersion, result.Value.SchemaVersion);
         Assert.Null(result.Value.Ui.Window);
         Assert.Equal(UiState.DefaultDetailPaneWidth, result.Value.Ui.DetailPaneWidth);
+        Assert.Null(result.Value.Ui.DetailTab);
     }
 
     [Fact]
@@ -29,6 +30,7 @@ public class SettingsStoreTests : IDisposable
         settings.Ui.LastSection = "settings";
         settings.Ui.DetailPaneWidth = 410;
         settings.Ui.DetailPaneCollapsed = true;
+        settings.Ui.DetailTab = "dependencies";
         settings.Ui.Window = new WindowPlacement { Left = 10, Top = 20, Width = 1300, Height = 850, Maximized = true };
 
         store.Save(settings);
@@ -37,6 +39,7 @@ public class SettingsStoreTests : IDisposable
         Assert.Equal("settings", reloaded.Ui.LastSection);
         Assert.Equal(410, reloaded.Ui.DetailPaneWidth);
         Assert.True(reloaded.Ui.DetailPaneCollapsed);
+        Assert.Equal("dependencies", reloaded.Ui.DetailTab);
         Assert.NotNull(reloaded.Ui.Window);
         Assert.Equal(1300, reloaded.Ui.Window!.Width);
         Assert.True(reloaded.Ui.Window.Maximized);

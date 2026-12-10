@@ -254,6 +254,7 @@ public sealed class AssetsSectionViewModel : SectionViewModel
                 value.IsSelected = true;
             Detail = value is null ? null : new AssetDetailViewModel(value, _openInLibrary is null ? null : OpenInLibrary, _showInExplorer)
             {
+                Pane = DetailPane,
                 DisableCommand = DisableStager is null || value.Entry.InLook ? null : new RelayCommand(() => _ = DisablePackageAsync(value.Entry), () => !_isStaging),
             };
         }
@@ -413,6 +414,42 @@ public sealed class AssetDetailViewModel
     }
 
     public AssetTileViewModel Tile { get; }
+
+    /// <summary>U2-4: the remembered tab and the enlarged preview, shared with the other screens.</summary>
+    public DetailPaneState Pane { get; init; } = new();
+
+    /// <summary>U2-4: shows the item's picture large over the window.</summary>
+    public ICommand EnlargeCommand => _enlarge ??= new RelayCommand(() => Pane.Enlarge(Thumbnail?.Image, Name));
+
+    private ICommand? _enlarge;
+
+    public ThumbnailViewModel? Thumbnail => Tile.Thumbnail;
+
+    /// <summary>U2-4: the header's title (the item's name).</summary>
+    public string Title => Name;
+
+    /// <summary>"by Kestrel".</summary>
+    public string ByCreator => string.IsNullOrEmpty(Tile.Creator) ? "" : $"by {Tile.Creator}";
+
+    /// <summary>The type badge's source: the tile (Hair or Clothing).</summary>
+    public object BadgeSource => Tile;
+
+    /// <summary>No mono line: an item has no version or size of its own (Overview says Hair or Clothing).</summary>
+    public string? HeaderLine => null;
+
+    /// <summary>An item has no dependencies of its own: no health line.</summary>
+    public string? HealthText => null;
+
+    public string HealthKind => "";
+
+    /// <summary>"Used by (3)": packages and own files together.</summary>
+    public string DependenciesTabHeader => $"Used by ({UsedBy.Count + OwnUses.Count:N0})";
+
+    /// <summary>"Installed", "Archived" and so on: where the item's package is.</summary>
+    public string LocationLabel => Tile.LocationLabel;
+
+    /// <summary>What the item's package holds besides it, for the Contents tab.</summary>
+    public string? PackageContents => PackageDetailViewModel.ContentsText(Tile.Entry.Package.Content);
 
     public string Name => Tile.Name;
 

@@ -534,6 +534,134 @@
         </StackPanel>
     </DataTemplate>
 
+    <!--
+        U2-4: the detail pane's header, the same on Library, Looks, Assets and Inbox: the preview with an
+        enlarge button, the title, "by creator" and the type badge, a line in the mono font (version and size),
+        and the health line (green, amber, or nothing when HealthKind is empty). The item has Thumbnail, Title,
+        ByCreator, BadgeSource (with TypeKind and TypeLabel), HeaderLine, HealthText, HealthKind and EnlargeCommand.
+    -->
+    <DataTemplate x:Key="DetailHeaderTemplate">
+        <StackPanel>
+            <Border Height="{StaticResource DetailPreviewHeight}" CornerRadius="{StaticResource RadiusMedium}" ClipToBounds="True"
+                    Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                <Grid>
+                    <TextBlock x:Name="Initials" Text="{Binding Thumbnail.Initials}" FontSize="{StaticResource TextSizeHero}" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Image Source="{Binding Thumbnail.Image}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Button x:Name="Enlarge" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="{StaticResource DetailEnlargeMargin}" Padding="{StaticResource DetailEnlargePadding}" MinWidth="0" MinHeight="0"
+                            Background="{DynamicResource PreviewButtonBrush}" BorderThickness="0"
+                            Command="{Binding EnlargeCommand}"
+                            ToolTip="Show the preview bigger (Esc closes it)" AutomationProperties.Name="Enlarge preview"
+                            AutomationProperties.AutomationId="EnlargePreview">
+                        <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE740;" />
+                    </Button>
+                </Grid>
+            </Border>
+            <TextBlock Margin="{StaticResource DetailTitleMargin}" Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <WrapPanel Margin="{StaticResource DetailLineMargin}">
+                <TextBlock Margin="0,0,8,0" VerticalAlignment="Center" Text="{Binding ByCreator}" Style="{StaticResource CollapsedWhenEmpty}"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Border DataContext="{Binding BadgeSource}" Style="{StaticResource TypeBadge}" AutomationProperties.AutomationId="DetailTypeBadge">
+                    <TextBlock Text="{Binding TypeLabel}" />
+                </Border>
+            </WrapPanel>
+            <TextBlock Margin="{StaticResource DetailLineMargin}" Text="{Binding HeaderLine}" FontFamily="{StaticResource MonoFont}"
+                       Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <DockPanel x:Name="Health" Margin="{StaticResource DetailHealthMargin}" AutomationProperties.AutomationId="DetailHealth">
+                <TextBlock x:Name="HealthIcon" DockPanel.Dock="Left" Margin="{StaticResource DetailHealthIconMargin}" VerticalAlignment="Top"
+                           Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE73E;"
+                           Foreground="{DynamicResource HealthyBrush}" />
+                <TextBlock x:Name="HealthText" Text="{Binding HealthText}" TextWrapping="Wrap" Foreground="{DynamicResource HealthyBrush}" />
+            </DockPanel>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Thumbnail.HasImage}" Value="True">
+                <Setter TargetName="Initials" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Enlarge" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HealthKind}" Value="review">
+                <Setter TargetName="HealthIcon" Property="Text" Value="&#xE7BA;" />
+                <Setter TargetName="HealthIcon" Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+                <Setter TargetName="HealthText" Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HealthKind}" Value="">
+                <Setter TargetName="Health" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- U2-4: the detail pane's tabs: plain words on a line, the chosen one in the text colour with an accent underline. -->
+    <Style x:Key="DetailTabItem" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Border x:Name="Tab" Margin="{StaticResource DetailTabMargin}" Padding="{StaticResource DetailTabPadding}"
+                            Background="Transparent" BorderBrush="Transparent" BorderThickness="{StaticResource DetailTabUnderline}">
+                        <ContentPresenter ContentSource="Header" RecognizesAccessKey="False" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="DetailTabControl" TargetType="TabControl">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource DetailTabItem}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabControl">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
+                            <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
+                        </Border>
+                        <ContentPresenter Margin="{StaticResource DetailTabContentMargin}" ContentSource="SelectedContent" />
+                    </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- U2-4: a heading inside a detail tab ("Note", "Used by · 3"). -->
+    <Style x:Key="DetailSectionHeader" TargetType="TextBlock">
+        <Setter Property="Margin" Value="{StaticResource DetailSectionHeaderMargin}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <!-- U2-4: one field in Overview: the label in a column on the left, the value wrapping beside it. -->
+    <Style x:Key="DetailField" TargetType="DockPanel">
+        <Setter Property="Margin" Value="{StaticResource DetailFieldMargin}" />
+    </Style>
+    <Style x:Key="DetailFieldLabel" TargetType="TextBlock">
+        <Setter Property="DockPanel.Dock" Value="Left" />
+        <Setter Property="Width" Value="{StaticResource DetailFieldLabelWidth}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+    </Style>
+    <Style x:Key="DetailFieldValue" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    </Style>
+    <Style x:Key="DetailFieldNumber" TargetType="TextBlock" BasedOn="{StaticResource DetailFieldValue}">
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    </Style>
+
     <!-- A dependency or used-by entry: a link when it can be opened, its status on the right. -->
     <DataTemplate x:Key="LinkTemplate" DataType="{x:Type sections:PackageLinkViewModel}">
         <DockPanel Margin="0,2">

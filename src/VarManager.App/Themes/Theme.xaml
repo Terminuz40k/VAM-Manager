@@ -109,6 +109,9 @@
     <sys:Double x:Key="SubtleCheckedPressedOpacity">0.10</sys:Double>
     <!-- Behind a texture in the Texture Studio preview, where no tile is drawn yet. -->
     <SolidColorBrush x:Key="ImageBackdropBrush" Color="{StaticResource WindowColor}" />
+    <!-- U2-4: behind the enlarged preview (the window colour, nearly opaque), and behind the enlarge button on a preview. -->
+    <SolidColorBrush x:Key="OverlayScrimBrush" Color="{StaticResource WindowColor}" Opacity="0.97" />
+    <SolidColorBrush x:Key="PreviewButtonBrush" Color="{StaticResource WindowColor}" Opacity="0.72" />
 
     <!-- ============================== Fonts and text sizes ============================== -->
 
@@ -181,6 +184,24 @@
     <Thickness x:Key="TypeBadgePadding">6,1</Thickness>
     <!-- On a tile: the type badge and location line under the names. -->
     <Thickness x:Key="TileBadgeLineMargin">0,5,0,0</Thickness>
+
+    <!-- U2-4: the detail pane: the preview, the lines under the title, the tabs, the label column of a field, and the enlarged preview. -->
+    <sys:Double x:Key="DetailPreviewHeight">200</sys:Double>
+    <Thickness x:Key="DetailTitleMargin">0,12,0,0</Thickness>
+    <Thickness x:Key="DetailLineMargin">0,4,0,0</Thickness>
+    <Thickness x:Key="DetailHealthMargin">0,8,0,0</Thickness>
+    <Thickness x:Key="DetailHealthIconMargin">0,1,6,0</Thickness>
+    <Thickness x:Key="DetailActionsMargin">0,12,0,4</Thickness>
+    <Thickness x:Key="DetailEnlargeMargin">6</Thickness>
+    <Thickness x:Key="DetailEnlargePadding">6</Thickness>
+    <Thickness x:Key="DetailTabPadding">10,6</Thickness>
+    <Thickness x:Key="DetailTabMargin">0,0,2,-1</Thickness>
+    <Thickness x:Key="DetailTabUnderline">0,0,0,2</Thickness>
+    <Thickness x:Key="DetailTabContentMargin">0,4,0,0</Thickness>
+    <sys:Double x:Key="DetailFieldLabelWidth">84</sys:Double>
+    <Thickness x:Key="DetailFieldMargin">0,3,0,0</Thickness>
+    <Thickness x:Key="DetailSectionHeaderMargin">0,18,0,6</Thickness>
+    <Thickness x:Key="EnlargedPreviewMargin">48,56,48,48</Thickness>
 
     <!-- ============================== Fluent overrides ============================== -->
 

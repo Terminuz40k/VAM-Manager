@@ -730,6 +730,8 @@ public partial class App : Application
         {
             // U2-3: the type badge on inbox rows and tiles: the Library's type, with the Looks verdict.
             TypeOf = TypeOf,
+            // U2-4: a dependency in the inbox file's pane opens in the Library.
+            OpenInLibrary = librarySection.Open,
         };
         _ = inboxSection.LoadAsync(library.Current);
         // U2-3: Set type and the look marks change the inbox badges too; they are worked out again.
