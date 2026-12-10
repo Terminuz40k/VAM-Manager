@@ -23,8 +23,9 @@ public class PathRulesTests
     [InlineData(@"E:\Archive\Kestrel\a.var", @"e:\archive\", true)]
     [InlineData(@"E:\Archive", @"E:\Archive\", true)]
     [InlineData(@"E:\ArchiveOld\a.var", @"E:\Archive", false)]
-    [InlineData(@"\server\share\a.var", @"\server\share", true)]
-    [InlineData(@"\server\share\a.var", @"\server\share\", true)]
+    [InlineData(@"\\server\share\a.var", @"\\server\share", true)]
+    [InlineData(@"\\server\share\a.var", @"\\server\share\", true)]
+    [InlineData(@"\\server\other\a.var", @"\\server\share\", false)]
     public void IsSameOrInside_handles_drive_roots_trailing_separators_and_case(string path, string folder, bool expected) =>
         Assert.Equal(expected, PathRules.IsSameOrInside(path, folder));
 }

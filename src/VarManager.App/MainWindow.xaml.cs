@@ -50,7 +50,8 @@ public partial class MainWindow : Window
     {
         // U2-6: Shift moves the files into the inbox; a plain drop copies them.
         e.Effects = !e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.None
-            : e.KeyStates.HasFlag(DragDropKeyStates.ShiftKey) ? DragDropEffects.Move : DragDropEffects.Copy;
+            : e.KeyStates.HasFlag(DragDropKeyStates.ShiftKey) && e.AllowedEffects.HasFlag(DragDropEffects.Move)
+                ? DragDropEffects.Move : DragDropEffects.Copy;
         e.Handled = true;
     }
 
