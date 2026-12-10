@@ -272,7 +272,10 @@ public abstract partial class StudioTabViewModel
         }
         LoadHistory(force: true);
         if (sameSubject && result is not null)
+        {
             RunFinished(result);
+            UpdatePreview();
+        }
         RelayCommand.RaiseCanExecuteChanged();
     }
 

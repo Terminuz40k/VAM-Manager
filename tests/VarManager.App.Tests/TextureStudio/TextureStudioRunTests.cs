@@ -436,6 +436,8 @@ public sealed class TextureStudioRunBytesTests : IClassFixture<ReleaseAfterClass
         Assert.Contains(screen.Keys, n => n.StartsWith("V4 Skin_torso_D_", StringComparison.Ordinal));
 
         tab.SaveJobCommand.Execute(null);
+        // The preview (T9-3) reads the run's tiles in the background; let it finish before the folder goes.
+        await tab.Preview.Pending.WaitAsync(TextureStudioRunTests.Limit);
         Directory.Delete(tab.OutputFolder!, recursive: true);
         var vmtex = JobRunner.RunFile(tab.SavedJobPath!);
 
