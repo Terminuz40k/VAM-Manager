@@ -254,6 +254,69 @@ public class BodySwapJobTests : IDisposable, IClassFixture<ReleaseAfterClass<Bod
         Assert.False(Directory.Exists(job.Output) && Directory.EnumerateFileSystemEntries(job.Output).Any());
     }
 
+    [Fact]
+    public void A_cancel_inside_the_tone_step_is_seen_by_the_step_itself_before_it_writes()
+    {
+        // Cancelled at the tone step's first report: the step's own next Report must stop it there. If
+        // the step had another token, it would go on measuring and transferring until the writer stopped it.
+        var f = Write();
+        using var cancel = new CancellationTokenSource();
+        var steps = new List<string>();
+        var progress = new Recorder(step =>
+        {
+            steps.Add(step);
+            if (step.StartsWith("Tone match: Measuring", StringComparison.Ordinal))
+                cancel.Cancel();
+        });
+        var job = Job(f, "cancel-early");
+        Assert.ThrowsAny<OperationCanceledException>(() => JobRunner.Run(job, _temp.Path, null, progress, cancel.Token));
+        Assert.StartsWith("Tone match: Measuring", steps[^1]);
+        Assert.False(Directory.Exists(job.Output));
+    }
+
+    [Fact]
+    public void Face_direction_caps_the_detail_gain_at_the_boost_cap_unless_the_job_sets_one()
+    {
+        // A face with far weaker detail than the torso: with detailShare 1 the leveler's boost cap is
+        // skipped, so only maxDetailGain (2 by default in the face direction) keeps the face's detail
+        // from being raised many times over.
+        var f = Write();
+        var (faceMaps, _) = Built.Value;
+        ImageIO.SavePng(DetailFixture.Diffuse(faceMaps, (0.88f, 0.62f, 0.52f), 0.004f, 3), f.FaceD);
+        double Ratio(JobResult r, string key) => Report(r, "neck-seam_report_")["maps"]!["diffuse"]![key]!.GetValue<double>();
+
+        var capped = JobRunner.Run(Job(f, "capped", "face", allMaps: false), _temp.Path);
+        var seam = Report(capped, "neck-seam_report_");
+        Assert.Equal(1.0, seam["detailShare"]!.GetValue<double>());
+        var before = Ratio(capped, "detailRatioBefore");
+        Assert.True(before < 0.3, $"face/torso detail ratio before {before:0.00}");
+        Assert.True(Ratio(capped, "detailRatioAfter") < 2.3 * before, $"capped: {before:0.00} -> {Ratio(capped, "detailRatioAfter"):0.00}");
+
+        var free = Job(f, "free", "face", allMaps: false);
+        free.Parameters["maxDetailGain"] = 16;
+        var uncapped = JobRunner.Run(free, _temp.Path);
+        Assert.True(Ratio(uncapped, "detailRatioAfter") > 0.8, $"uncapped: {before:0.00} -> {Ratio(uncapped, "detailRatioAfter"):0.00}");
+    }
+
+    [Fact]
+    public void Face_direction_detail_share_follows_a_lower_face_share_so_the_torso_takes_part()
+    {
+        var f = Write();
+        var job = Job(f, "shared", "face", allMaps: false);
+        job.Parameters["faceShare"] = 0.6;
+        var result = JobRunner.Run(job, _temp.Path);
+        var seam = Report(result, "neck-seam_report_");
+        Assert.Equal(0.6, seam["faceShare"]!.GetValue<double>());
+        Assert.Equal(0.6, seam["detailShare"]!.GetValue<double>());
+        Assert.NotEqual(ImageIO.Load(f.BodyTorso).Image.Planes, ImageIO.Load(Output(result, "bodyTorsoD_neckseam_")).Image.Planes);
+
+        var copy = job.Clone();
+        copy.Output = _temp.File("shared-given");
+        copy.Parameters["detailShare"] = 1; // given: kept
+        var given = JobRunner.Run(copy, _temp.Path);
+        Assert.Equal(1.0, Report(given, "neck-seam_report_")["detailShare"]!.GetValue<double>());
+    }
+
     private sealed class Recorder(Action<string> onStep) : IProgress<JobProgress>
     {
         public void Report(JobProgress value) => onStep(value.Step);

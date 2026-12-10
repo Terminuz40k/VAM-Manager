@@ -196,6 +196,25 @@ public class TextureStudioSectionTests : IDisposable
     }
 
     [Fact]
+    public void A_look_without_a_face_says_which_box_to_untick_instead_of_silently_blocking_run()
+    {
+        // Both steps are on by default; Tan as the look has no face maps for the neck seam.
+        Studio.Looks.Selected = Studio.Looks.Items.Single(i => i.Label == "Tan");
+        Studio.BodySets.Selected = Studio.BodySets.Items.Single(i => i.Label == "Skin");
+        Studio.SelectedTab = Studio.BodySwap;
+
+        Assert.False(Studio.BodySwap.CanBuild);
+        Assert.Contains("untick Neck seam", Studio.BodySwap.ProblemsText);
+        Studio.BodySwap.SelectDirection(BodySwapTabViewModel.DirectionFace);
+        Assert.Contains("Body to the face's tone", Studio.BodySwap.ProblemsText);
+
+        Studio.BodySwap.SelectDirection(BodySwapTabViewModel.DirectionBody);
+        Studio.BodySwap.SeamOn = false;
+        Assert.True(Studio.BodySwap.CanBuild, Studio.BodySwap.ProblemsText);
+        Assert.Equal(ToneMatchJob.TypeName, JobFile.Parse(Studio.BodySwap.JobJson).Type);
+    }
+
+    [Fact]
     public void Picking_another_look_rebuilds_the_job()
     {
         _fixture.PickBoth();

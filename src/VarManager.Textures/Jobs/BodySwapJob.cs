@@ -19,8 +19,12 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>face</c>: the look's face diffuse is tone-matched to the body set's body tone
 /// (tone-match <c>direction: face</c>), then the toned face is leveled against the body set's torso.
 /// The body tiles are the reference: limbs and genitals are not edited, and by default the neck seam
-/// puts the whole step on the face (<c>faceShare</c> 1, <c>detailShare</c> 1), so the torso is not
-/// edited either. Give <c>faceShare</c> or <c>detailShare</c> to split the step as in the body direction.</item>
+/// puts the whole step on the face (<c>faceShare</c> 1), so the torso is not edited either. In this
+/// direction <c>detailShare</c> follows <c>faceShare</c> unless the job gives it (a lower face share
+/// hands the torso the same part of the detail step as of the colour step), and <c>maxDetailGain</c>
+/// defaults to the boost cap (<see cref="NeckSeamOptions.DefaultMaxDetailBoost"/>, 2): with
+/// <c>detailShare</c> 1 the leveler skips its boost cap, so without this the face's detail could be
+/// raised up to 16×.</item>
 /// </list>
 /// <para>Inputs, in order: the figure .dsf and its UV set .dsf (plain files); the look's body diffuse
 /// tiles (in <c>tiles</c> order); the body set's body diffuse tiles (same order); the look's face map
@@ -62,8 +66,12 @@ public sealed class BodySwapJob : IJobHandler
     /// <summary>The neck seam's face share in the face direction, unless the job gives one: the face takes the whole step.</summary>
     public const double FaceDirectionFaceShare = 1;
 
-    /// <summary>The neck seam's detail share in the face direction, unless the job gives one: only the face's detail moves.</summary>
-    public const double FaceDirectionDetailShare = 1;
+    /// <summary>
+    /// The neck seam's detail strength ratio cap in the face direction, unless the job gives one: the
+    /// boost cap, so the face's detail is never raised more than 2× (with detailShare 1 the leveler's
+    /// own boost cap doesn't apply).
+    /// </summary>
+    public const double FaceDirectionMaxDetailGain = NeckSeamOptions.DefaultMaxDetailBoost;
 
     internal static readonly string[] ToneParameters =
         ["strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "seamCheck"];
@@ -167,10 +175,16 @@ public sealed class BodySwapJob : IJobHandler
             }
             var parameters = Forward(p, SeamParameters);
             parameters["maps"] = string.Join(",", maps);
-            if (toFace && !p.Has("faceShare"))
-                parameters["faceShare"] = FaceDirectionFaceShare;
-            if (toFace && !p.Has("detailShare"))
-                parameters["detailShare"] = FaceDirectionDetailShare;
+            if (toFace)
+            {
+                var faceShare = p.GetDouble("faceShare", FaceDirectionFaceShare);
+                parameters["faceShare"] = faceShare;
+                // The detail step is split like the colour step: the torso keeps its detail at face share 1.
+                if (!p.Has("detailShare"))
+                    parameters["detailShare"] = faceShare;
+                if (!p.Has("maxDetailGain"))
+                    parameters["maxDetailGain"] = FaceDirectionMaxDetailGain;
+            }
             var written = RunStep(context, new NeckSeamJob(), parameters, seamInputs, "Neck seam");
             // neck-seam writes each pair face first, then its report and the strip (named neck-seam_…).
             var pngs = written.Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase)

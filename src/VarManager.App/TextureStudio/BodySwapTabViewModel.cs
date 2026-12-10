@@ -190,8 +190,11 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             if (map == TextureSlots.Diffuse)
             {
                 sources.Add(StudioSourceRow.For("Face diffuse (look)", face, look?.Label));
+                // Both steps are on by default: say which box to change, so Run isn't blocked without a way out.
                 if (look is not null && face is null)
-                    problems.Add("The look has no face diffuse map.");
+                    problems.Add(toFace
+                        ? "The look has no face diffuse map to match to the body's tone: choose \"Body to the face's tone\" and untick Neck seam to tone-match the body only."
+                        : "The look has no face diffuse map, so the neck seam can't run: untick Neck seam to tone-match the body only.");
                 if (face is not null)
                     maps.Add((map, face, null));
             }
