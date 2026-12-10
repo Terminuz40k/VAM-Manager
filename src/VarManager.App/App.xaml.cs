@@ -705,6 +705,11 @@ public partial class App : Application
         // Notes, look choices and the de-bloat badge choice change what the list would show.
         user.Changed += (_, _) => Dispatcher.BeginInvoke(healthSection.Invalidate);
 
+        // Package Builder (D17-2): saved package projects, their metadata and files. Building is D17-4.
+        var packageBuilderSection = new PackageBuilderSectionViewModel(
+            new Core.Builder.PackageProjectStore(dataDirectory, new WindowsRecycleBin()),
+            () => settingsSection.Validation.Vam?.Root);
+
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(
             () => (library.Current, record => LookDetection.For(record, user)),
@@ -935,7 +940,7 @@ public partial class App : Application
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, packageBuilderSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,

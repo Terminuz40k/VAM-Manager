@@ -68,8 +68,8 @@ public sealed class BackupException(string message, Exception? inner = null) : E
 
 /// <summary>
 /// Backs up the data that can't be downloaded again (D18-4): settings, your tags and marks (user.json),
-/// the pending queue, the action log, and the Texture Studio's history and saved job
-/// files. Not the index, thumbnails, caches or packages: a Refresh rebuilds those.
+/// the pending queue, the action log, the Texture Studio's history and saved job
+/// files, and the Package Builder's projects. Not the index, thumbnails, caches or packages: a Refresh rebuilds those.
 /// <para>
 /// Each backup is one zip, "VarManager backup yyyy-MM-dd HHmmss.zip", in a folder the user picks, with a
 /// manifest (app version, date, each file's size and SHA-256). It is written under a temp name and renamed
@@ -126,8 +126,15 @@ public static class DataBackup
     /// </summary>
     public const string CleanupMasksFolder = TextureSets.CleanupChoicesStore.MasksFolderName;
 
+    /// <summary>
+    /// The Package Builder's saved projects (D17-2), relative to VarManagerData: one *.json per project,
+    /// the user's own choices of files and metadata.
+    /// </summary>
+    public const string PackageProjectsFolder = Builder.PackageProjectStore.FolderName;
+
     /// <summary>Folders whose files (one pattern, top level only) are backed up besides the data files.</summary>
-    private static readonly (string Folder, string Pattern)[] Folders = [(JobsFolder, "*.json"), (CleanupMasksFolder, "*.png")];
+    private static readonly (string Folder, string Pattern)[] Folders =
+        [(JobsFolder, "*.json"), (CleanupMasksFolder, "*.png"), (PackageProjectsFolder, "*.json")];
 
     /// <summary>True for a path a backup may hold: a data file, a job file in the jobs folder, or a painted mask.</summary>
     public static bool IsBackupPath(string relative)

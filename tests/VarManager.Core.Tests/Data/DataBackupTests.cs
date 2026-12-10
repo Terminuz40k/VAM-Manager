@@ -348,6 +348,36 @@ public class DataBackupTests : IDisposable
     }
 
     [Fact]
+    public void Package_projects_join_the_backup_and_restore()
+    {
+        var data = DataFolder();
+        Write(data, "user.json", "{ \"schemaVersion\": 2 }");
+        var store = new VarManager.Core.Builder.PackageProjectStore(data);
+        var project = VarManager.Core.Builder.PackageProject.New(When);
+        project.Creator = "Wren";
+        project.PackageName = "Beach";
+        project.Folders.Add("Saves/scene/Wren");
+        store.Save(project, When);
+        store.Save(project, When); // leaves a .bak, which isn't backed up
+        Write(data, "PackageProjects/readme.txt", "x");
+
+        var backup = DataBackup.Create(data, Target(), "1.0.0", BackupReasons.Manual, When);
+
+        Assert.Equal([$"PackageProjects/{project.Id}.json", "user.json"], backup.Manifest.Files.Select(f => f.Path).Order(StringComparer.Ordinal));
+        Assert.True(DataBackup.IsBackupPath($"PackageProjects/{project.Id}.json"));
+        Assert.False(DataBackup.IsBackupPath("PackageProjects/sub/x.json"));
+        Assert.False(DataBackup.IsBackupPath("PackageProjects/../user.json"));
+
+        File.Delete(store.PathOf(project.Id));
+        File.Delete(store.PathOf(project.Id) + ".bak");
+        DataBackup.Restore(backup.Path, data, Target(), "1.0.0", When.AddMinutes(1));
+
+        var restored = Assert.Single(store.LoadAll().Projects);
+        Assert.Equal("Wren", restored.Creator);
+        Assert.Equal(["Saves/scene/Wren"], restored.Folders);
+    }
+
+    [Fact]
     public void A_manifest_naming_a_file_outside_the_data_files_is_refused()
     {
         Assert.True(DataBackup.IsBackupPath("user.json"));
