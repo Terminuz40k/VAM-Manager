@@ -208,7 +208,9 @@ Note, as built: the correspondence now carries its derivative solved per texel w
 Fill target nail islands with the fill engine, toned from the source fingertip nail area (SPEC 15.9). Depends on T3.
 
 Acceptance criteria:
-- Nail islands no longer soft or smeared on the G9 sample
+- [x] Nail islands no longer soft or smeared on the G9 sample
+
+Note, as built: the fix reads each target nail from the source's fingertip nail area itself (found from the UV data: the hand skin round each nail, through the route's correspondence), mapped by the fill engine's membrane (harmonic fill), then smoothed; the PatchMatch detail fill isn't used, because the G9 sample's nail area holds no texture at nail scale and the only donors (hand skin) are about five times coarser than G2F's nails, so it would paint pores onto the nails (SPEC 15.9 as built). Job parameters `nailFix` (default on for g9) and `nailSmoothing`; vmtex convert `--no-nail-fix`, `--nail-smoothing`.
 
 ### T11-8 Genitals tile
 
