@@ -1,6 +1,7 @@
 using VarManager.Core.Files;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
+using VarManager.Core.TextureSets;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Looks;
 
@@ -54,7 +55,12 @@ public static partial class Program
 
         var fileOps = new FileOps(() => new FileOpsLocations(vam is null ? null : new VamFolders(vam).AddonPackages, null), new VamProcessDetector(), new WindowsRecycleBin());
         var queue = new PendingQueue(data, fileOps, new VamProcessDetector(), () => new QueueLocations(vam is null ? null : new VamFolders(vam).AddonPackages, null, null));
-        var service = new GeneratedLookService(roots, queue, () => vam);
+        // T8-3: the characters the plugin reported, for a look with a uvSet and no character.
+        var characters = new CharacterUvSetStore(data);
+        characters.Import(vam is null ? null : new VamFolders(vam).PluginData, DateTimeOffset.Now);
+        if (characters.ImportProblem is { } problem)
+            Console.Error.WriteLine($"warning: {problem}");
+        var service = new GeneratedLookService(roots, queue, () => vam, characterFor: characters.CharacterFor);
 
         var result = service.Generate(job, Path.GetDirectoryName(Path.GetFullPath(jobPath))!);
         Report(result);

@@ -67,6 +67,7 @@ namespace VarManager.Plugin
         private readonly Dictionary<string, string> _physicsText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _physicsBadge = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private PluginIndex _index;
+        private VarManagerUvCheck _uvCheck;
         private List<PluginLook> _shown = new List<PluginLook>();
         private PluginLook _selected;
         private int _page;
@@ -90,6 +91,13 @@ namespace VarManager.Plugin
             {
                 SuperController.LogError("Var Manager: " + e);
             }
+        }
+
+        /// <summary>Unity calls this every frame; the UV set check (T8-3) runs every few seconds.</summary>
+        public void Update()
+        {
+            if (_uvCheck != null)
+                _uvCheck.Tick();
         }
 
         private void BuildControls()
@@ -144,6 +152,12 @@ namespace VarManager.Plugin
             CreateButton("Read physics defaults from a Person").button.onClick.AddListener(() => ReadPhysicsDefaults(true));
             // Optional (T2-5): only for checking a VaM UV set against its .dsf with vmtex mesh compare.
             CreateButton("Dump Person mesh (UV check, optional)").button.onClick.AddListener(() => VarManagerMeshDump.Dump(TargetPerson()));
+
+            // T8-3: warns when a Person wears a generated look made for another UV set than its character's.
+            var uvStatus = new JSONStorableString("UV set check", "");
+            CreateTextField(uvStatus).height = 160f;
+            _uvCheck = new VarManagerUvCheck(uvStatus);
+            CreateButton("Switch character to the look's UV set").button.onClick.AddListener(() => _uvCheck.Switch());
 
             // Preset generation (P4-2): from a Person atom in one of the look's scenes.
             _personChooser = new JSONStorableStringChooser("Make a preset from", new List<string>(), "", "Make a preset from");

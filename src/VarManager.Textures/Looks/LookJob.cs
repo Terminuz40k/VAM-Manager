@@ -33,8 +33,11 @@ namespace VarManager.Textures.Looks;
 /// <c>atom</c> (the Person atom of a scene; default the first), <c>material</c> (T6-3, SPEC 7.3:
 /// <c>character</c>, the default, keeps the look's skin material as it is; <c>set</c> takes the
 /// specular, gloss and bump settings from <c>setMaterial</c>, the body set's values; see
-/// <see cref="LookMaterial"/>). Apart from the texture paths and the chosen material group the preset
-/// is the look's own, unchanged.</para>
+/// <see cref="LookMaterial"/>). <c>uvSet</c> (T8-3) records the VaM UV set the textures are made
+/// for ("Base Female"); it stays in the kept job file, where the plugin reads it to warn when a
+/// Person's character uses another UV set. <c>character</c> (T8-3) is the character to set when the
+/// look's preset names none (see <see cref="ApplyCharacter"/>). Apart from the texture paths, the
+/// chosen material group and that character the preset is the look's own, unchanged.</para>
 /// <para>The job file kept with the look holds no absolute paths: its inputs are the look's own files
 /// (relative to the job file) or VaM package references, and it has no <c>output</c> or
 /// <c>packages</c>. Running it again gives the same files, byte for byte.</para>
@@ -53,7 +56,7 @@ public sealed class LookJob : IJobHandler
 
     public string Type => TypeName;
 
-    public IReadOnlyCollection<string>? ParameterNames { get; } = ["creator", "look", "slots", "atom", "material", "setMaterial"];
+    public IReadOnlyCollection<string>? ParameterNames { get; } = ["creator", "look", "slots", "atom", "material", "setMaterial", "uvSet", "character"];
 
     /// <summary>A look job, ready for <see cref="GeneratedLookService.Generate"/> (which fills in the output and packages folders).</summary>
     /// <param name="appearance">The look's preset or scene: a VaM reference, a .var path with entry, or a file.</param>
@@ -62,8 +65,10 @@ public sealed class LookJob : IJobHandler
     /// The body set's specular, gloss and bump settings (<see cref="LookMaterial.ReadSurface"/>) to use
     /// instead of the look's (T6-3); null keeps the look's skin material as it is.
     /// </param>
+    /// <param name="uvSet">The VaM UV set the maps are made for ("Base Female"); null records none.</param>
+    /// <param name="character">The character to set when the look's preset names none; null sets none.</param>
     public static JobFile Create(string appearance, string creator, string look, IEnumerable<KeyValuePair<string, string>> maps, string? atom = null, int seed = 0,
-        IReadOnlyDictionary<string, string>? setMaterial = null)
+        IReadOnlyDictionary<string, string>? setMaterial = null, string? uvSet = null, string? character = null)
     {
         var list = maps.ToList();
         var parameters = new JsonObject
@@ -86,6 +91,10 @@ public sealed class LookJob : IJobHandler
             }
             parameters["setMaterial"] = values;
         }
+        if (!string.IsNullOrWhiteSpace(uvSet))
+            parameters["uvSet"] = uvSet.Trim();
+        if (!string.IsNullOrWhiteSpace(character))
+            parameters["character"] = character.Trim();
         return new JobFile
         {
             Type = TypeName,
@@ -163,12 +172,13 @@ public sealed class LookJob : IJobHandler
         }
 
         SetTextures(preset, assigned);
+        var notes = new List<string>();
         if (material == LookMaterial.FromSet)
-        {
-            var notes = LookMaterial.Apply(preset, setMaterial);
-            if (notes.Count > 0) // at the top of the output folder: never staged into VaM
-                context.Output.Write("look-log", ".txt", new UTF8Encoding(false).GetBytes(string.Concat(notes.Select(n => n + "\n"))));
-        }
+            notes.AddRange(LookMaterial.Apply(preset, setMaterial));
+        if (context.Parameters.GetString("character", null) is { } character && !string.IsNullOrWhiteSpace(character))
+            notes.Add(ApplyCharacter(preset, character.Trim(), context.Parameters.GetString("uvSet", null)));
+        if (notes.Count > 0) // at the top of the output folder: never staged into VaM
+            context.Output.Write("look-log", ".txt", new UTF8Encoding(false).GetBytes(string.Concat(notes.Select(n => n + "\n"))));
         presets.Write("Preset_" + look, ".vap", new UTF8Encoding(false).GetBytes(JsonLite.Write(preset)));
         textures.Write("job", ".json", StoredJob(context.Job, stored, dropAtom));
     }
@@ -332,6 +342,33 @@ public sealed class LookJob : IJobHandler
                 return dir;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Sets the character a look's textures fit (T8-3, SPEC 12 "As built"), only where that is safe:
+    /// <list type="bullet">
+    /// <item>A preset that names a character keeps it: the look is unchanged.</item>
+    /// <item>A preset with a <c>geometry</c> storable but no character gets <paramref name="character"/>.
+    /// That storable already sets the Person's morphs, hair and clothing, so the preset becomes what VaM
+    /// itself saves for a full appearance.</item>
+    /// <item>A preset without a <c>geometry</c> storable gets none: one holding only the character could
+    /// reset the Person's morphs, hair and clothing (the preset sets unlisted values to their defaults).
+    /// It keeps the Person's character, and the plugin warns when that character's UV set differs.</item>
+    /// </list>
+    /// Returns a line for the look's log saying which it was.
+    /// </summary>
+    internal static string ApplyCharacter(Dictionary<string, object> preset, string character, string? uvSet)
+    {
+        var storables = (List<object>)preset["storables"];
+        var geometry = storables.OfType<Dictionary<string, object>>()
+            .FirstOrDefault(s => s.TryGetValue("id", out var id) && id is string text && text.Equals("geometry", StringComparison.OrdinalIgnoreCase));
+        var forSet = string.IsNullOrWhiteSpace(uvSet) ? "" : $" (UV set {uvSet.Trim()})";
+        if (geometry is null)
+            return $"character: not set to {character}{forSet}: the look's preset has no geometry storable, and one holding only the character could reset the Person's morphs, hair and clothing. The preset keeps the Person's character; the plugin warns when its UV set differs.";
+        if (geometry.TryGetValue("character", out var named) && named is string name && name.Trim().Length > 0)
+            return $"character: kept {name}, which the look's preset names (not {character}{forSet}).";
+        geometry["character"] = character;
+        return $"character: set to {character}{forSet}; the look's preset named none.";
     }
 
     private static void SetTextures(Dictionary<string, object> preset, List<(string Slot, string Path)> assigned)

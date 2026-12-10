@@ -8,6 +8,7 @@ How the desktop app and the VaM plugin talk. They share one folder, `<VaM>/Saves
 | `queue.json` | plugin | desktop app | D13-2 |
 | `queue-done.json` | desktop app | plugin | D13-2 |
 | `meshdump-<uvset>.json` (optional) | plugin | `vmtex mesh compare` | T2-5 |
+| `characters.json` | plugin | desktop app, `vmtex look` | T8-3 |
 
 All files are UTF-8 JSON with a `schemaVersion` field. A reader that finds a newer `schemaVersion` than it knows should treat the file as unreadable and say so, not guess. The desktop app writes atomically (temp file, then replace) and keeps the previous version as `index.json.bak`.
 
@@ -156,3 +157,29 @@ Written only when you press **Dump Person mesh (UV check, optional)** in the plu
 The desktop reader is lenient (BOM, comments, trailing commas, numbers as strings) and refuses a newer `schemaVersion` with a message.
 
 What `vmtex mesh compare` checks: vertex positions by index, and the UVs at each vertex in both directions (every VaM UV is one the `.dsf` gives that vertex, and every UV a `.dsf` corner uses at that vertex is in VaM's). It does not check which face uses which UV. A different unit (m or cm), mirrored axes or a flipped v still count as a MATCH, and the report names the conversion it used. UV vertices without a base vertex, or a dump without UVs, give DIFFERENT.
+
+## characters.json (plugin → desktop)
+
+Which UV set each VaM character uses (Phase 2 T8-3). No preset or scene records it, so the plugin reads it from VaM: every female and male character the Person's character list has, with its `DAZCharacter.UVname` and gender. It writes the file when the plugin is loaded and a Person is in the scene, and again only when that list changes. Each character once, sorted by name.
+
+```json
+{
+   "schemaVersion" : "1",
+   "app" : "Var Manager plugin",
+   "writtenAt" : "2026-12-10T12:00:00+01:00",
+   "characters" : [
+      { "character" : "Female 3", "uvSet" : "UV: Olympia", "gender" : "female" },
+      { "character" : "Lexi", "uvSet" : "UV: Base Female", "gender" : "female" }
+   ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `character` | The name in VaM's Character list. |
+| `uvSet` | The UV set as VaM names it. Readers compare UV set names without the `UV:` prefix and case: `UV: Base Female` is the UV set a look job calls `Base Female`. |
+| `gender` | `female` or `male`. |
+
+The desktop app copies it into `VarManagerData\characteruvsets.json` on start and Refresh (`vmtex look` does the same before it runs), keeping characters a later file no longer lists. The reader is lenient (BOM, comments, trailing commas, numbers as strings) and ignores a file with a newer `schemaVersion`, saying so.
+
+The plugin also reads, never writes, the job files of generated looks in VaM's `Custom/Atom/Person/Textures/VarManager/<Creator>/<Look>/` (T8-2): when a Person wears textures from such a folder and the `job_<hash>.json` that made them has a `uvSet` parameter different from the Person's character's UV set, it warns and offers to switch the character.

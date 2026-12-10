@@ -14,14 +14,21 @@ public sealed class GeneratedLookService
     private readonly PendingQueue _queue;
     private readonly Func<string?> _vamRoot;
     private readonly JobRegistry? _registry;
+    private readonly Func<string, string?>? _characterFor;
 
     /// <param name="vamRoot">The VaM folder from settings, read on every call.</param>
-    public GeneratedLookService(TextureOutputRoots roots, PendingQueue queue, Func<string?> vamRoot, JobRegistry? registry = null)
+    /// <param name="characterFor">
+    /// A character known to use a UV set (T8-3, <see cref="Core.TextureSets.CharacterUvSetStore.CharacterFor"/>),
+    /// or null when none is known; null leaves the job's <c>character</c> as it is.
+    /// </param>
+    public GeneratedLookService(TextureOutputRoots roots, PendingQueue queue, Func<string?> vamRoot, JobRegistry? registry = null,
+        Func<string, string?>? characterFor = null)
     {
         Roots = roots;
         _queue = queue;
         _vamRoot = vamRoot;
         _registry = registry;
+        _characterFor = characterFor;
     }
 
     public TextureOutputRoots Roots { get; }
@@ -29,13 +36,19 @@ public sealed class GeneratedLookService
     /// <summary>
     /// Runs a look job. Without an output folder it goes to the look's staging folder; without a
     /// packages folder references resolve in AddonPackages. Any output folder outside the roots is
-    /// refused before anything runs.
+    /// refused before anything runs. A job with a <c>uvSet</c> and no <c>character</c> gets the
+    /// character this machine knows to use that UV set, if any (T8-3); it is written into the job, so
+    /// the kept job file runs the same everywhere.
     /// </summary>
     public JobResult Generate(JobFile job, string baseFolder)
     {
         if (!string.Equals(job.Type, LookJob.TypeName, StringComparison.OrdinalIgnoreCase))
             throw new JobException($"Not a look job: \"{job.Type}\".");
         var run = job.Clone();
+        var given = new JobParameters(run.Parameters);
+        if (_characterFor is not null && !given.Has("character") && given.GetString("uvSet", null) is { } uvSet
+            && !string.IsNullOrWhiteSpace(uvSet) && _characterFor(uvSet.Trim()) is { Length: > 0 } character)
+            run.Parameters["character"] = character;
         if (string.IsNullOrWhiteSpace(run.Output))
         {
             var parameters = new JobParameters(run.Parameters);
