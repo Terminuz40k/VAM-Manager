@@ -40,6 +40,20 @@ public class UpgradeBackupTests : IDisposable
     }
 
     [Fact]
+    public void The_cleanup_choices_are_backed_up_before_another_version_uses_them()
+    {
+        var folder = _temp.Combine("VarManagerData");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "cleanupchoices.json"), "{ \"schemaVersion\": 1 }");
+        UpgradeBackup.Run(folder, "0.9.0", When);
+
+        var backup = UpgradeBackup.Run(folder, "1.0.0", When);
+
+        Assert.NotNull(backup);
+        Assert.Equal("{ \"schemaVersion\": 1 }", File.ReadAllText(Path.Combine(backup, "cleanupchoices.json")));
+    }
+
+    [Fact]
     public void Going_back_to_an_older_version_is_backed_up_too_and_names_never_clash()
     {
         var folder = _temp.Combine("VarManagerData");

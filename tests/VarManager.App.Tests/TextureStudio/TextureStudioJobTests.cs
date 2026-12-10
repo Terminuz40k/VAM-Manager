@@ -92,7 +92,7 @@ public class TextureStudioJobTests : IDisposable
     [InlineData("body-swap", "seam", "neck-seam")]
     [InlineData("body-swap", "both", "body-swap")]
     [InlineData("body-swap", "face", "body-swap")]
-    [InlineData("cleanup", "torso", "blemish-detect")]
+    [InlineData("cleanup", "torso", "clean")]
     [InlineData("brows", BrowsTabViewModel.Detect, "brow-detect")]
     [InlineData("brows", BrowsTabViewModel.Flow, "brow-flow")]
     [InlineData("brows", BrowsTabViewModel.Remove, "brow-remove")]
