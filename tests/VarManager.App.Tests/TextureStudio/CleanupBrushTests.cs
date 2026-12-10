@@ -1,4 +1,6 @@
+using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VarManager.App.TextureStudio;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Imaging;
@@ -156,6 +158,24 @@ public class CleanupBrushTests : IDisposable
         Assert.Equal(64 * 64, MaskFiles.Load(path, 64).Length);
     }
 
+    [Fact]
+    public void An_empty_or_damaged_file_under_the_hash_name_is_written_again()
+    {
+        using var temp = new VarManager.Fixtures.TempDirectory();
+        var values = new byte[32 * 32];
+        values[40] = 255;
+        var path = Path.Combine(temp.Path, MaskFiles.NameFor("protect", 32, values));
+
+        File.WriteAllBytes(path, []);
+        MaskFiles.Save(temp.Path, "protect", 32, values);
+        Assert.Equal(values, MaskFiles.Load(path, 32));
+
+        File.WriteAllText(path, "not a png");
+        MaskFiles.Save(temp.Path, "protect", 32, values);
+        Assert.Equal(values, MaskFiles.Load(path, 32));
+        Assert.Single(Directory.GetFiles(temp.Path));
+    }
+
     // ---- The tab --------------------------------------------------------------------------------
 
     [Fact]
@@ -257,6 +277,8 @@ public class CleanupBrushTests : IDisposable
         tab.BrushSize = 20;
         tab.SelectTool(CleanupTabViewModel.Tools.Fix);
         tab.Paint((60, 60));
+        tab.SelectTool(CleanupTabViewModel.Tools.Region);
+        tab.Paint((65, 66));
         tab.SelectTool(CleanupTabViewModel.Tools.Protect);
         tab.Paint((70, 60));
         tab.SelectTool(CleanupTabViewModel.Tools.Eraser);
@@ -266,10 +288,137 @@ public class CleanupBrushTests : IDisposable
 
         Assert.False(Painted(tab, "fix", 65, 60));
         Assert.False(Painted(tab, "protect", 65, 60));
+        Assert.False(Painted(tab, "region", 65, 60));
         Assert.True(Painted(tab, "fix", 55, 60));
         Assert.True(Painted(tab, "protect", 76, 60));
+        Assert.True(Painted(tab, "region", 65, 72));
         // The eraser leaves the brush it followed as the layer Mirror and Clear act on.
         Assert.Equal("protect", tab.ActiveLayer.Role);
+
+        // One undo puts back what the eraser took from every layer.
+        tab.UndoCommand.Execute(null);
+        await tab.Pending.WaitAsync(Limit);
+        Assert.True(Painted(tab, "fix", 65, 60));
+        Assert.True(Painted(tab, "protect", 65, 60));
+        Assert.True(Painted(tab, "region", 65, 60));
+    }
+
+    [Fact]
+    public async Task A_stroke_is_stored_at_once_so_a_quick_look_change_keeps_it()
+    {
+        var work = new HeldWork();
+        var (fixture, _, tab) = Arrange(work);
+        work.Held = true;
+        tab.SelectTool(CleanupTabViewModel.Tools.Fix);
+        tab.Paint((60, 60));
+
+        // The refresh hasn't run, yet the painting is in its file and named in the choices.
+        var stored = Assert.Single(new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(fixture.Studio.Look!.Key, "face"));
+        Assert.Equal(255, Png(Path.Combine(fixture.Paths.CleanupMasksFolder, stored.File))[60 * 256 + 60]);
+
+        fixture.Studio.Looks.Selected = fixture.Studio.Looks.Items.Single(i => i.Label == "Tan");
+        fixture.Studio.Looks.Selected = fixture.Studio.Looks.Items.Single(i => i.Label == "Hana");
+        work.ReleaseAll();
+        await tab.Pending.WaitAsync(Limit);
+
+        Assert.True(Painted(tab, "fix", 60, 60));
+    }
+
+    [Fact]
+    public async Task The_view_maps_the_pointer_to_texels_of_the_full_tile_before_and_after_the_spots_are_found()
+    {
+        // A 4096 diffuse: the tile view shows a 2048 preview, the masks are 4096.
+        var fake = new BigClean();
+        var fixture = new StudioFixture(registry: new JobRegistry().Register(fake), faceDiffuse: _ => StudioFixture.Grey(BigClean.Size, 0.6f));
+        _fixtures.Add(fixture);
+        var tab = (CleanupTabViewModel)TextureStudioJobTests.Arrange(fixture, "cleanup", "face");
+        Assert.True(tab.CanBuild, tab.ProblemsText);
+        Assert.Equal(2048, ((BitmapSource)tab.TileImage!).PixelWidth);
+        Assert.Equal(BigClean.Size, tab.MaskResolution);
+
+        Assert.Equal(BigClean.Size, tab.Resolution);
+        CheckMapping(tab, 1000);
+        await FindSpots(tab);
+        Assert.Equal(BigClean.Size, tab.Resolution);
+        CheckMapping(tab, 3000);
+
+        // An image saved at 72 dpi is 2048 pixels, not 2731 DIPs: with no resolution the view counts pixels.
+        var odd = BitmapSource.Create(2048, 2048, 72, 72, PixelFormats.Gray8, null, new byte[2048 * 2048], 2048);
+        odd.Freeze();
+        var centre = OnSta(() =>
+        {
+            var view = new TileView { Source = odd };
+            view.Measure(new Size(400, 400));
+            view.Arrange(new Rect(0, 0, 400, 400));
+            return view.ToTexels(new Point(200, 200));
+        });
+        Assert.Equal(1024, centre.X, 3);
+        Assert.Equal(1024, centre.Y, 3);
+    }
+
+    /// <summary>
+    /// Maps view points to texels through a TileView the way the screen binds it (the tab's image and
+    /// resolution), paints there, and checks the stroke lands on that texel of the full-size mask.
+    /// </summary>
+    private static void CheckMapping(CleanupTabViewModel tab, int at)
+    {
+        var (centre, point) = OnSta(() =>
+        {
+            var view = new TileView { Source = tab.TileImage, Resolution = tab.Resolution };
+            view.Measure(new Size(400, 400));
+            view.Arrange(new Rect(0, 0, 400, 400));
+            return (view.ToTexels(new Point(200, 200)), view.ToTexels(new Point(at / (double)BigClean.Size * 400, at / (double)BigClean.Size * 400)));
+        });
+        Assert.Equal(BigClean.Size / 2, centre.X, 3);
+        Assert.Equal(BigClean.Size / 2, centre.Y, 3);
+        Assert.Equal(at, point.X, 3);
+        tab.SelectTool(CleanupTabViewModel.Tools.Fix);
+        tab.BrushSize = 8;
+        tab.Paint((point.X, point.Y));
+        Assert.True(Painted(tab, "fix", at, at));
+        Assert.False(Painted(tab, "fix", at / 2, at / 2));
+    }
+
+    private static T OnSta<T>(Func<T> work)
+    {
+        T result = default!;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                result = work();
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "the view check didn't finish");
+        if (failure is not null)
+            throw new Xunit.Sdk.XunitException($"view check failed: {failure}");
+        return result;
+    }
+
+    /// <summary>Stands in for the clean job on a 4096 tile: the spot list is in texels of 4096.</summary>
+    private sealed class BigClean : IJobHandler
+    {
+        public const int Size = 4096;
+
+        public string Type => CleanupTabViewModel.CleanJobType;
+
+        public void Run(JobContext context)
+        {
+            if (!context.Parameters.GetBool("detectOnly", false))
+                return;
+            context.Output.Write("face_clean_candidates", ".json", System.Text.Encoding.UTF8.GetBytes($$"""
+                { "schemaVersion": 1, "tile": "face", "resolution": {{Size}}, "detectOnly": true,
+                  "candidates": [ { "id": "face-d0001", "task": "blemish", "source": "diffuse", "channel": "L", "enabled": true, "score": 3,
+                    "x": 2000, "y": 2100, "box": { "x": 1990, "y": 2090, "width": 20, "height": 20 }, "areaPx": 300, "radiusPx": 10 } ] }
+                """));
+        }
     }
 
     [Fact]
@@ -404,6 +553,22 @@ public class CleanupBrushTests : IDisposable
         Assert.Contains(file, again.MaskNotice);
         Assert.False(again.Layer("fix").HasPaint);
         Assert.True(File.Exists(file));
+
+        // The stored entry still names the file after another refresh and a save of another layer.
+        again.Refresh();
+        await again.Pending.WaitAsync(Limit);
+        again.SelectTool(CleanupTabViewModel.Tools.Protect);
+        again.Paint((200, 200));
+        await again.Pending.WaitAsync(Limit);
+        var stored = new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(fixture.Studio.Look!.Key, "face");
+        Assert.Equal(Path.GetFileName(file), stored.Single(m => m.Role == "fix").File);
+        Assert.Contains(stored, m => m.Role == "protect");
+
+        // Painting that layer is the user's choice: then it names the new painting.
+        again.SelectTool(CleanupTabViewModel.Tools.Fix);
+        again.Paint((30, 30));
+        stored = new CleanupChoicesStore(fixture.Paths.ChoicesFile).Masks(fixture.Studio.Look!.Key, "face");
+        Assert.NotEqual(Path.GetFileName(file), stored.Single(m => m.Role == "fix").File);
     }
 
     /// <summary>A new start of the app over the fixture's data folder: Hana picked, Cleanup on the face.</summary>

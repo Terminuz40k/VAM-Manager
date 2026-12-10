@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Masks;
@@ -40,7 +41,7 @@ public static class MaskOps
 public static class MaskColors
 {
     public static readonly Color Fix = Color.FromRgb(0xFF, 0x4D, 0x4D);
-    public static readonly Color Hair = Color.FromRgb(0xC8, 0x50, 0xFF);
+    public static readonly Color Hair = Color.FromRgb(0xFF, 0x8C, 0x1A);
     public static readonly Color Protect = Color.FromRgb(0x2E, 0xCC, 0x71);
     public static readonly Color Region = Color.FromRgb(0x00, 0xD2, 0xD2);
 }
@@ -287,24 +288,31 @@ public static class MaskFiles
         return $"{role}_{Convert.ToHexStringLower(sha.GetHashAndReset())[..16]}.png";
     }
 
-    /// <summary>Saves a mask unless a file with its name (so its content) is already there; returns the file name.</summary>
+    /// <summary>
+    /// Saves a mask unless a readable file with its name (so its content) is already there; returns the
+    /// file name. The PNG is written to a temp file, flushed to disk, then moved into place; a file under
+    /// the name that is empty or can't be read (a crash mid-write) is written again.
+    /// </summary>
     public static string Save(string folder, string role, int resolution, byte[] values)
     {
         var name = NameFor(role, resolution, values);
         var path = Path.Combine(folder, name);
-        if (File.Exists(path))
+        if (IsReadable(path, resolution))
             return name;
         Directory.CreateDirectory(folder);
-        var plane = new float[values.Length];
-        for (var i = 0; i < plane.Length; i++)
-            plane[i] = values[i] / 255f;
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            ImageIO.SavePng(PlanarImage.FromPlanes(resolution, resolution, plane), temp);
-            File.Move(temp, path, overwrite: false);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(resolution, resolution, 96, 96, PixelFormats.Gray8, null, values, resolution)));
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                encoder.Save(stream);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temp, path, overwrite: true);
         }
-        catch (IOException) when (File.Exists(path))
+        catch (IOException) when (IsReadable(path, resolution))
         {
             // Saved at the same moment by another refresh: same name, same content.
         }
@@ -314,6 +322,24 @@ public static class MaskFiles
                 File.Delete(temp);
         }
         return name;
+    }
+
+    /// <summary>True when the file is there, not empty, and decodes as an image of the mask's size.</summary>
+    private static bool IsReadable(string path, int resolution)
+    {
+        try
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length == 0)
+                return false;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0];
+            return frame.PixelWidth == resolution && frame.PixelHeight == resolution;
+        }
+        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException
+            or InvalidOperationException or FileFormatException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Loads a mask at <paramref name="resolution"/> (a painting made at another size is resampled).</summary>
@@ -471,6 +497,12 @@ public sealed class CleanupMaskLayer : ObservableObject
     internal string? SavedFile { get; set; }
 
     internal int SavedVersion { get; set; } = -1;
+
+    /// <summary>
+    /// The stored entry of a painting that couldn't be read: kept in the choices file, unchanged, until
+    /// the user paints, clears or mirrors this layer, so a damaged file never loses the link to it.
+    /// </summary>
+    internal Core.TextureSets.CleanupMask? KeptStored { get; set; }
 
     /// <summary>Tells the view the mask's pixels changed (a stroke, an undo, a mirror).</summary>
     internal void Touched()

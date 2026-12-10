@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using VarManager.Core.Data;
 
 namespace VarManager.Core.TextureSets;
@@ -32,6 +34,10 @@ public sealed class CleanupChoice
     public List<CleanupMask> Masks { get; set; } = [];
 
     public DateTimeOffset Changed { get; set; }
+
+    /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>
@@ -55,6 +61,10 @@ public sealed class CleanupMask
 
     /// <summary>How the painting changes the region: <c>add</c>, <c>subtract</c> or <c>replace</c>; null without a region.</summary>
     public string? Op { get; set; }
+
+    /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>A spot the user switched off: its id when it was unticked, and where it is on the tile.</summary>
@@ -82,6 +92,10 @@ public sealed class CleanupChoicesFile : IVersionedData
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
     public List<CleanupChoice> Choices { get; set; } = [];
+
+    /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>
@@ -190,6 +204,9 @@ public sealed class CleanupChoicesStore
         EnsureLoaded();
         var list = masks.Select(Copy).OrderBy(m => m.Role, StringComparer.OrdinalIgnoreCase).ToList();
         var choice = Find(look, tile);
+        // Fields a newer version stored on a layer stay with that layer.
+        foreach (var mask in list.Where(m => m.Extra is null))
+            mask.Extra = choice?.Masks.FirstOrDefault(m => string.Equals(m.Role, mask.Role, StringComparison.OrdinalIgnoreCase))?.Extra;
         if (choice is null)
         {
             if (list.Count == 0)
@@ -211,7 +228,7 @@ public sealed class CleanupChoicesStore
         && a.Resolution == b.Resolution && string.Equals(a.Region, b.Region, StringComparison.OrdinalIgnoreCase)
         && string.Equals(a.Op, b.Op, StringComparison.OrdinalIgnoreCase);
 
-    private static CleanupMask Copy(CleanupMask m) => new() { Role = m.Role, File = m.File ?? "", Resolution = m.Resolution, Region = m.Region, Op = m.Op };
+    private static CleanupMask Copy(CleanupMask m) => new() { Role = m.Role, File = m.File ?? "", Resolution = m.Resolution, Region = m.Region, Op = m.Op, Extra = m.Extra };
 
     private static CleanupSpot Copy(CleanupSpot s) => new() { Id = s.Id, X = s.X, Y = s.Y, Radius = s.Radius, Resolution = s.Resolution };
 

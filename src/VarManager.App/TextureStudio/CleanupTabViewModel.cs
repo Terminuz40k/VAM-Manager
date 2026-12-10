@@ -139,8 +139,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     public bool HasCandidates => Candidates.Count > 0;
 
-    /// <summary>The tile's size in texels: the candidates' coordinates are in these. 0 before the spots are found.</summary>
-    public int Resolution => _list?.Resolution ?? 0;
+    /// <summary>
+    /// The tile's size in texels (the diffuse's own width, not the preview's): the masks and the candidates'
+    /// coordinates are in these, before and after the spots are found. 0 until the diffuse is read.
+    /// </summary>
+    public int Resolution => _previewWidth > 0 ? _previewWidth : _list?.Resolution ?? 0;
 
     /// <summary>The look's diffuse for the tile, decoded at most <see cref="PreviewSize"/> wide; null until loaded.</summary>
     public ImageSource? TileImage
@@ -377,6 +380,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         if (edits.Count == 0)
             return;
         PushUndo(edits);
+        SaveNow(layers);
         Refresh();
     }
 
@@ -407,10 +411,12 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         _undo.RemoveAt(_undo.Count - 1);
         foreach (var edit in Enumerable.Reverse(step))
             edit.Undo();
-        foreach (var layer in _layers.Where(l => step.Any(e => ReferenceEquals(e.Mask, l.Mask))))
+        var undone = _layers.Where(l => step.Any(e => ReferenceEquals(e.Mask, l.Mask))).ToList();
+        foreach (var layer in undone)
             layer.Touched();
         OnPropertyChanged(nameof(CanUndo));
         RelayCommand.RaiseCanExecuteChanged();
+        SaveNow(undone);
         Refresh();
     }
 
@@ -420,6 +426,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             return;
         _activeLayer.Touched();
         PushUndo([edit]);
+        SaveNow([_activeLayer]);
         Refresh();
     }
 
@@ -450,8 +457,10 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     private void LayerChanged()
     {
-        if (!_loadingLayers)
-            Refresh();
+        if (_loadingLayers)
+            return;
+        SaveMasks();
+        Refresh();
     }
 
     private void RefreshRegionChoices()
@@ -531,7 +540,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         if (plan is null)
             return;
         _previewInput = plan.PreviewInput;
-        _previewWidth = plan.PreviewWidth;
+        if (_previewWidth != plan.PreviewWidth)
+        {
+            _previewWidth = plan.PreviewWidth;
+            OnPropertyChanged(nameof(Resolution));
+        }
         TileImage = plan.PreviewImage;
         if (!ReferenceEquals(plan.List, _list))
             ShowList(plan.List);
@@ -603,6 +616,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             {
                 var mask = stored.FirstOrDefault(m => string.Equals(m.Role, layer.Role, StringComparison.OrdinalIgnoreCase));
                 layer.Mask = null;
+                layer.KeptStored = null;
                 layer.Load(mask?.Region, mask?.Op);
             }
         }
@@ -644,6 +658,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             if (done.Loaded is { } values)
             {
                 layer.Mask = new PaintedMask(result.Resolution, values);
+                layer.KeptStored = done.Unreadable;
                 loaded = true;
             }
             if (layer.Mask is not { } mask)
@@ -652,6 +667,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             {
                 if (mask.ReplaceAll(mirrored) is { } edit)
                     PushUndo([edit]);
+                layer.KeptStored = null;
                 _mirrorRole = null;
                 MaskNotice = null;
                 RelayCommand.RaiseCanExecuteChanged();
@@ -685,6 +701,31 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         SaveMasks();
     }
 
+    /// <summary>
+    /// Saves the changed layers' PNGs and stores them with the look's choices at once, on the UI thread,
+    /// so a stroke is kept even when the look changes or the app closes before the refresh has run.
+    /// </summary>
+    private void SaveNow(IEnumerable<CleanupMaskLayer> layers)
+    {
+        try
+        {
+            foreach (var layer in layers)
+            {
+                if (layer.Mask is not { } mask || mask.Version == layer.SavedVersion)
+                    continue;
+                layer.KeptStored = null;
+                layer.SavedFile = mask.HasPaint ? MaskFiles.Save(Studio.Paths.CleanupMasksFolder, layer.Role, mask.Resolution, mask.Values) : "";
+                layer.SavedVersion = mask.Version;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MaskNotice = $"Your painting couldn't be saved ({e.Message}); it is tried again with the next change.";
+            return;
+        }
+        SaveMasks();
+    }
+
     /// <summary>Stores the layers' files, regions and ops with the look's choices (only what was saved).</summary>
     private void SaveMasks()
     {
@@ -692,12 +733,14 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             return;
         if (_layers[0].Mask is null)
             return;
-        var masks = _layers.Where(l => !string.IsNullOrEmpty(l.SavedFile) || l.Region is not null)
+        // A stored painting that couldn't be read stays named until the user paints or clears that layer.
+        static CleanupMask? Kept(CleanupMaskLayer l) => l.KeptStored is { } kept && !l.HasPaint ? kept : null;
+        var masks = _layers.Where(l => !string.IsNullOrEmpty(l.SavedFile) || l.Region is not null || Kept(l) is not null)
             .Select(l => new CleanupMask
             {
                 Role = l.Role,
-                File = l.SavedFile ?? "",
-                Resolution = l.Mask!.Resolution,
+                File = Kept(l)?.File ?? l.SavedFile ?? "",
+                Resolution = Kept(l)?.Resolution ?? l.Mask!.Resolution,
                 Region = l.Region,
                 Op = l.Region is null ? null : l.Op,
             }).ToList();

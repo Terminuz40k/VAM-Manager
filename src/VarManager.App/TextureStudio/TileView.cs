@@ -144,7 +144,10 @@ public sealed class TileView : FrameworkElement
         set => SetValue(ZoomProperty, value);
     }
 
-    private double Texels => Resolution > 0 ? Resolution : Source is { } s ? Math.Max(1, s.Width) : 1;
+    /// <summary>The tile's size in texels: <see cref="Resolution"/>, else the image's pixel width (not its DPI-dependent width).</summary>
+    private double Texels => Resolution > 0 ? Resolution
+        : Source is BitmapSource b ? Math.Max(1, b.PixelWidth)
+        : Source is { } s ? Math.Max(1, s.Width) : 1;
 
     /// <summary>Screen pixels per texel.</summary>
     private double Scale => Math.Min(ActualWidth, ActualHeight) / Texels * Zoom;

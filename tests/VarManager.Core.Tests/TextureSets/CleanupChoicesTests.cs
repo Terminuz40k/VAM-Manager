@@ -159,6 +159,38 @@ public class CleanupChoicesTests
         Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(path));
     }
 
+    /// <summary>Fields a newer version writes (on the file, a choice and a mask) survive a load and a save here.</summary>
+    [Fact]
+    public void Fields_from_a_newer_version_survive_a_save()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.Combine(CleanupChoicesStore.FileName);
+        File.WriteAllText(path, """
+            {
+              "schemaVersion": 1,
+              "futureFile": "keep-file",
+              "choices": [
+                {
+                  "look": "look", "tile": "face", "disabled": [], "spots": [],
+                  "masks": [ { "role": "fix", "file": "fix_aa.png", "resolution": 256, "futureMask": { "softness": 0.3 } } ],
+                  "futureChoice": [ 1, 2 ]
+                }
+              ]
+            }
+            """);
+
+        var store = new CleanupChoicesStore(path);
+        store.SetSpots("look", "face", [new CleanupSpot { Id = "face-d0001", X = 1, Y = 2, Radius = 3, Resolution = 256 }]);
+        // The app writes the layer again as a new object, without the field it doesn't know.
+        store.SetMasks("look", "face", [new CleanupMask { Role = "fix", File = "fix_bb.png", Resolution = 256 }]);
+
+        var text = File.ReadAllText(path);
+        Assert.Contains("\"futureFile\": \"keep-file\"", text);
+        Assert.Contains("\"futureChoice\"", text);
+        Assert.Contains("\"softness\": 0.3", text);
+        Assert.Contains("fix_bb.png", text);
+    }
+
     [Fact]
     public void A_missing_file_is_no_choices()
     {

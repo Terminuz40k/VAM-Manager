@@ -216,4 +216,76 @@ public sealed class CleanupBrushRealJobTests : IDisposable
         Assert.True(regionChanged, "the generated region outside the protect brush was not cleaned");
         Assert.True(otherSpotCleaned, "the spot outside the masks was not cleaned");
     }
+
+    /// <summary>
+    /// Protect painted over a generated region (add): the region round the face's centre (with the ticked
+    /// spot and a fix stroke in it) and a painted disc that a hair stroke runs through are all kept
+    /// bit-identical on every map; the hair outside the disc is cleaned.
+    /// </summary>
+    [Fact]
+    public async Task Protect_over_a_region_beats_detection_the_fix_brush_and_the_hair_brush()
+    {
+        var tab = (CleanupTabViewModel)TextureStudioJobTests.Arrange(_fixture, "cleanup", "face");
+        tab.BlemishParameters = new JsonObject { ["exclude"] = "none", ["normalExclude"] = "none" };
+        var rules = _fixture.Combine("rules.json");
+        File.WriteAllText(rules, CleanupBrushTests.Rules);
+        tab.RegionRules = rules;
+        tab.Refresh();
+        await tab.Pending.WaitAsync(TextureStudioRunTests.Limit);
+        await tab.RunAsync().WaitAsync(TimeSpan.FromMinutes(5));
+        Assert.True(tab.IsReviewing, tab.ProblemsText);
+        Assert.Contains(tab.Candidates, c => Math.Abs(c.X - 512) < 3 && Math.Abs(c.Y - 512) < 3 && c.IsEnabled);
+
+        tab.SelectTool(CleanupTabViewModel.Tools.Fix);
+        tab.BrushSize = 60;
+        tab.Paint((512.5, 512.5));
+        tab.SelectTool(CleanupTabViewModel.Tools.Hair);
+        tab.BrushSize = 100;
+        tab.Paint((400.5, 750.5), (470.5, 750.5));
+        tab.SelectTool(CleanupTabViewModel.Tools.Protect);
+        tab.ActiveLayer.Region = "test_patch";
+        tab.BrushSize = 60;
+        tab.Paint((400.5, 750.5));
+        await tab.Pending.WaitAsync(TextureStudioRunTests.Limit);
+        Assert.True(tab.CanBuild, tab.ProblemsText);
+
+        await tab.RunAsync().WaitAsync(TimeSpan.FromMinutes(5));
+        Assert.False(tab.RunFailed, tab.RunStatus);
+
+        var job = JobFile.Parse(tab.History[0].Run.Job);
+        var roles = job.Parameters["roles"]!.GetValue<string>().Split(',');
+        Assert.Equal(["diffuse", "normal", "specular", "gloss", "fix", "hair", "protect"], roles);
+        var protect = ImageIO.Load(job.Inputs[2 + 6]).Image[0];
+        Assert.True(protect[512 * N + 512] > 0.5f && protect[750 * N + 400] > 0.5f, "the protect mask holds the region and the disc");
+
+        // The region (inside its edge) and the disc.
+        bool Protected(int x, int y) =>
+            (Math.Abs(x - 512) <= 85 && Math.Abs(y - 512) <= 85)
+            || (x + 0.5 - 400.5) * (x + 0.5 - 400.5) + (y + 0.5 - 750.5) * (y + 0.5 - 750.5) <= 29 * 29;
+        var hairCleaned = false;
+        for (var k = 0; k < 4; k++)
+        {
+            var input = JobInput.Resolve(job.Inputs[2 + k], Path.GetTempPath(), null);
+            var source = input.LoadImage().Image;
+            var output = tab.RunOutputs.Single(o => o.Name.StartsWith(input.Name + "_clean_", StringComparison.Ordinal) && o.Name.EndsWith(".png", StringComparison.Ordinal));
+            var result = ImageIO.Load(new MemoryStream(File.ReadAllBytes(output.Path))).Image;
+            for (var y = 360; y <= 790; y++)
+            {
+                for (var x = 360; x <= 670; x++)
+                {
+                    if (!Protected(x, y))
+                        continue;
+                    for (var c = 0; c < source.Channels; c++)
+                        Assert.True(source[c][y * N + x] == result[c][y * N + x], $"{roles[k]} channel {c} changed at ({x}, {y}) under the protect mask");
+                }
+            }
+            if (roles[k] == "diffuse")
+            {
+                // Texels of the hair stroke outside the disc (x 440 to 510 on its centre line).
+                var changed = Enumerable.Range(440, 71).Count(x => Enumerable.Range(0, 3).Any(c => source[c][750 * N + x] != result[c][750 * N + x]));
+                hairCleaned = changed > 35;
+            }
+        }
+        Assert.True(hairCleaned, "the hair stroke outside the protect mask was not cleaned");
+    }
 }

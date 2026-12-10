@@ -26,6 +26,9 @@ internal sealed class LayerDone
     /// <summary>The mask read from the stored file (a new look or tile).</summary>
     public byte[]? Loaded { get; set; }
 
+    /// <summary>The stored entry whose painting couldn't be read (the layer starts empty), or null.</summary>
+    public CleanupMask? Unreadable { get; set; }
+
     /// <summary>The mask with its mirror image added.</summary>
     public byte[]? Mirrored { get; set; }
 
@@ -96,7 +99,8 @@ internal sealed class MaskPlan(
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
                         values = new byte[n];
-                        notice = $"Your painted {label} mask ({path}) couldn't be read ({e.Message}), so it starts empty. The file is left as it is.";
+                        result.Unreadable = stored;
+                        notice =$"Your painted {label} mask ({path}) couldn't be read ({e.Message}), so it starts empty. The file is left as it is.";
                     }
                 }
                 result.Loaded = values;
