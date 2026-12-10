@@ -437,11 +437,13 @@ User decision (2026-12-09): automatic detection is a suggestion and is never app
 - A **detect only** run writes the candidate list and an overlay sheet without changing anything, so the UI can show the spots for review first.
 
 Acceptance criteria:
-- One command cleans diffuse, normal, specular and gloss consistently
-- Relit preview shows no bald-but-bumpy areas
-- Texels under the protect mask are bit-identical on every map, whatever detection, fix masks or region masks say (test)
-- A candidate switched off by id in job.json leaves its texels bit-identical on every map (test)
-- A detect-only run writes the candidate list and overlay sheet and no maps
+- [x] One command cleans diffuse, normal, specular and gloss consistently (job `clean` / `vmtex clean`: one MultiMapFill correspondence per task for all four maps, hair then blemishes, seam fix-up after. Synthetic: every unprotected spot's darkness goes from 0.14–0.16 to at most 0.002 and its mole dome from mean slope 0.13–0.18 to 0.006–0.007, specular and gloss changed at the same spots; nothing changes outside the written edit mask)
+- [x] Relit preview shows no bald-but-bumpy areas (`<tile>_clean_relit` and `out/review/T7-4/torso_hair_1to1.png`, four lights before/after. Real torso at 2048 with painted hair: slope detail on the strands 0.080 → 0.027 against 0.022 on the skin round the patch, L* 38.5 → 68.2 against 69.4; synthetic: relief 0.097 → 0.006)
+- [x] Texels under the protect mask are bit-identical on every map, whatever detection, fix masks or region masks say (test: protect discs under a detected spot and over detected hair, covered by a fix mask and a fixRegions region mask; on the real torso and face 0 of all protected channel values differ)
+- [x] A candidate switched off by id in job.json leaves its texels bit-identical on every map (test: `disable` with a `both` candidate's id; its box is bit-identical on all four maps while the other spots are cleaned; an id the run didn't find is refused)
+- [x] A detect-only run writes the candidate list and overlay sheet and no maps (test: `detectOnly` writes `_clean_candidates`, `_clean_overlay` and `_clean_normal_overlay` only)
+
+As built: SPEC 8.6. One tile per run; the genitals tile and torso|genitals seam wait for O7 (T11-8), and the fill pass then needs the multi-tile job. Hair outside `pubic_search` isn't detected; the user's `hair` mask cleans it. The crotch-notch false positive of T7-3 is filled too unless switched off (it lies under the genital graft in VaM).
 
 ### T7-5 Cleanup user gate
 
@@ -547,6 +549,19 @@ Acceptance criteria:
 - [x] It runs from the screen through the T9-4 Run, Cancel and history, with cancel checkpoints in the combined run (each step reports "Tone match: …" / "Neck seam: …"; a cancel during the seam step removes the tone step's files too)
 
 As built: job `body-swap` (`BodySwapJob`) runs `ToneMatchJob` and then `NeckSeamJob` themselves through the run's output writer (`JobContext.ForStep`); no algorithm of its own. The neck seam reads the toned map back from the file the tone step wrote. Inputs: figure and UV set .dsf, the look's body tiles, the body set's, the look's face map per `maps` type, the body set's torso map per `maps` type other than diffuse. Writes both steps' files and `body-swap_report` (for each tile and map, the file to use). Face direction: `tone-match direction: face` fits the transform from the two sets' body statistics with the roles swapped (the look's body tone onto the body set's) and applies it to the look's face, so the face keeps its own relation to the body it was made with; global only. In the face direction the neck seam then defaults to `faceShare` 1, `detailShare` follows `faceShare` (so at the default the body set's maps stay as they are and the face takes the whole step; a lower Face share hands the torso the same part of the detail step as of the colour step), and `maxDetailGain` defaults to 2: with β 1 the leveler's 2× boost cap doesn't apply, and without this the face's detail could be raised up to 16×. The tab builds `body-swap` for both steps or for the face direction, and `tone-match` / `neck-seam` as before for one step in the body direction (same jobs, same output folders); Face share keeps its own value per direction (0.7 body, 1 face); normal maps now go along to the neck seam when both sets have them. Samples (2048, palest and darkest skin both ways): neck step 2.8–3.8 → 1.0–1.2 ΔE in all four runs (face direction 1.04 and 1.19 with the gain cap; 1.24 and 1.24 without it, where one face's detail ratio went 0.58 → 1.01 uncapped and 0.81 capped); face direction moves the face 6.7–9.0 ΔE and the torso 0.00; body direction moves the face at most 0.02.
+
+### T9-6 Pick loose map files from anywhere
+
+User request (2026-12-09): "I also want the ability to manually select loose map files from outside the VAM folder structure."
+
+Acceptance criteria:
+- [x] Each map slot (diffuse, normal, specular, gloss, per tile) can be set to a file picked with a file dialog, anywhere on disk: PNG, JPG, BMP and TIFF, which is what WPF's built-in codecs read. TGA isn't supported (Windows has no TGA decoder); the dialog's filter says so, and a TGA in a slot or a picked folder gets a line saying to save it as PNG. No package added
+- [x] A whole loose set can be picked by choosing a folder. Maps are assigned by the usual name rules (`TextureFileNames`, as for folder sets) and can be changed by hand
+- [x] Loose files are only read, never moved or changed (texture rule 1) (test: a run leaves the file's bytes, date and folder as they were)
+- [x] The job.json records the full paths, and the screen shows which slots are loose files (marked in the maps card and as "loose file" in Sources)
+- [x] It works in every tab that takes maps (Body swap: look and body set; Cleanup and Brows: the look). Convert already takes a folder
+
+As built: a "Look maps" card on Body swap, Cleanup and Brows, and a "Body set maps" card on Body swap (`LooseMapsViewModel`): a grid of the four zones by diffuse, specular, gloss and normal showing the file in each slot, with "…" to pick a file and × to go back to the set's map, plus **Pick folder…** and **Clear loose files**. Loose files replace the picked set's maps in those slots (`TextureStudioSectionViewModel.Look` / `BodySet`); with no set picked they form a set of their own, named and keyed (`loose:<folder>`, for the history) after their folder. A folder replaces the picker's choice; choosing another set in the picker drops the loose files (a list rebuild or filter keeps them). Before a job is built, each loose file the job reads is checked off the UI thread: missing, not a readable format or an unreadable header gives a problem line naming the slot and path, the Sources row turns into a warning, and Run is off; sizes come from the file header, so the size checks between maps apply. If a refresh starts before an earlier check has stored a loose file's size, it is built again with the size. A folder read is dropped when the user picks a set while it is read, and a folder with no skin maps leaves the look as it was. A history entry whose job reads a plain file that is gone (a loose map, or the DAZ figure or UV set) says "Can't re-run: … is gone (moved, renamed or deleted)" and Re-run is off. `TextureSetMap.IsLoose` (in memory only) and `TextureSetCatalog.FolderMaps(minMaps)` are the Core changes. Not done: remembering loose choices per look between sessions (no stored data was added).
 
 ## T10 Optional extras
 

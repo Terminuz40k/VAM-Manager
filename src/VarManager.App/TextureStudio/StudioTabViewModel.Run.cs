@@ -103,6 +103,15 @@ public abstract partial class StudioTabViewModel
     /// <summary>Runs a history entry's job again: the same job.json, or with its packages moved to the newest versions.</summary>
     public Task RerunAsync(StudioHistoryItem item, bool newer = false)
     {
+        if (item.MissingText is { } missing)
+        {
+            // A file the job reads outside a package (a loose map, T9-6, or a DAZ file) is gone: nothing is
+            // run or recorded; the status says which file, shown as a failure.
+            RunFailed = true;
+            OnPropertyChanged(nameof(RunFailed));
+            RunStatus = missing;
+            return Task.CompletedTask;
+        }
         JobFile job;
         if (newer)
         {

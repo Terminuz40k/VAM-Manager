@@ -85,4 +85,11 @@ public class TextureNamingTests
         Assert.Equal(2, TextureSetCatalog.FolderMaps([("x/faceD.png", 8, 8), ("x/faceN.png", 8, 8)]).Count);
         Assert.Equal(2, TextureSetCatalog.FolderMaps([("x/torsoN.png", 8, 8), ("x/limbsN.png", 8, 8)]).Count);
     }
+
+    [Fact]
+    public void A_folder_the_user_picked_by_hand_may_hold_one_map()
+    {
+        var one = Assert.Single(TextureSetCatalog.FolderMaps([("x/faceD.png", 8, 8), ("x/makeup face.png", 8, 8)], minMaps: 1));
+        Assert.Equal(("face", "diffuse"), (one.Zone, one.Map));
+    }
 }

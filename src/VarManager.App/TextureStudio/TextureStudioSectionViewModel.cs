@@ -112,6 +112,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <param name="checkDazAgain">Runs the DAZ scan again (Settings' scan, which hands its result to <see cref="SetDazScan"/>); null in tests.</param>
     /// <param name="openFolder">Opens a folder in Explorer; null in tests.</param>
     /// <param name="registry">The job types runs use (T9-4); vmtex's own (<see cref="JobRegistry.CreateDefault"/>) when null.</param>
+    /// <param name="pickFile">Opens an image file dialog (title, current file) for a loose map (T9-6); null in tests.</param>
     public TextureStudioSectionViewModel(
         Func<IReadOnlyList<TextureSetEntry>> buildCatalog,
         UserStore user,
@@ -121,7 +122,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         StudioWork? work = null,
         Action? checkDazAgain = null,
         Action<string>? openFolder = null,
-        JobRegistry? registry = null)
+        JobRegistry? registry = null,
+        Func<string, string?, string?>? pickFile = null)
         : base(SectionKey, "Texture Studio", "")
     {
         _buildCatalog = buildCatalog;
@@ -141,6 +143,11 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         BodySets = new TextureSetPickerViewModel(() => _sets, user, loadThumbnail);
         Looks.PropertyChanged += OnPickerChanged;
         BodySets.PropertyChanged += OnPickerChanged;
+        // Loose map files (T9-6): picked by hand, anywhere on disk, on top of (or instead of) the picker's set.
+        LookMaps = new LooseMapsViewModel("look", pickFile, pickFolder, Work, () => OnLooseChanged(nameof(Look)));
+        BodyMaps = new LooseMapsViewModel("body set", pickFile, pickFolder, Work, () => OnLooseChanged(nameof(BodySet)));
+        LookMaps.FolderChosen += (_, _) => Looks.Selected = null;
+        BodyMaps.FolderChosen += (_, _) => BodySets.Selected = null;
 
         BodySwap = new BodySwapTabViewModel(this);
         Cleanup = new CleanupTabViewModel(this);
@@ -181,9 +188,17 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <summary>The set to take the body from (Body swap): every texture set, favorites first.</summary>
     public TextureSetPickerViewModel BodySets { get; }
 
-    public TextureSetEntry? Look => Looks.Selected?.Entry;
+    /// <summary>The look the tabs work on: the picked one with its loose map files (T9-6), or only loose files.</summary>
+    public TextureSetEntry? Look => LookMaps.Apply(Looks.Selected?.Entry);
 
-    public TextureSetEntry? BodySet => BodySets.Selected?.Entry;
+    /// <summary>The body set Body swap works on: the picked one with its loose map files, or only loose files.</summary>
+    public TextureSetEntry? BodySet => BodyMaps.Apply(BodySets.Selected?.Entry);
+
+    /// <summary>The look's loose map files (T9-6): any slot set to a file anywhere on disk, or a folder as the set.</summary>
+    public LooseMapsViewModel LookMaps { get; }
+
+    /// <summary>The body set's loose map files (T9-6), for Body swap.</summary>
+    public LooseMapsViewModel BodyMaps { get; }
 
     public BodySwapTabViewModel BodySwap { get; }
 
@@ -310,7 +325,17 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     {
         if (e.PropertyName != nameof(TextureSetPickerViewModel.Selected))
             return;
+        if (sender == Looks)
+            LookMaps.OnPickerChanged(Looks.Selected?.Entry);
+        else
+            BodyMaps.OnPickerChanged(BodySets.Selected?.Entry);
         OnPropertyChanged(sender == Looks ? nameof(Look) : nameof(BodySet));
+        RefreshTabs();
+    }
+
+    private void OnLooseChanged(string property)
+    {
+        OnPropertyChanged(property);
         RefreshTabs();
     }
 

@@ -40,8 +40,14 @@ internal static class SyntheticBody
 
     /// <param name="rightEyeShift">Moves the right eyeball quad sideways (cm): an asymmetric mesh for the landmark checks.</param>
     /// <param name="navelDepth">How deep the navel dent is (cm).</param>
-    public static (string Figure, string UvSet) Json(float rightEyeShift = 0, float navelDepth = 0.6f)
+    /// <param name="midlineSeam">
+    /// The right half's polygons use the left half's midline vertices (with the right half's UVs,
+    /// through <c>polygon_vertex_indices</c>), so the two halves are joined on the mesh and the
+    /// midline is a UV seam. Off by default: the halves are separate pieces of mesh.
+    /// </param>
+    public static (string Figure, string UvSet) Json(float rightEyeShift = 0, float navelDepth = 0.6f, bool midlineSeam = false)
     {
+        var overrides = new List<(int Polygon, int Vertex, int Uv)>();
         var vertices = new List<(float X, float Y, float Z)>();
         var uvs = new List<(float U, float V)>();
         var polygons = new List<(int Group, int Material, int[] Corners)>();
@@ -72,6 +78,21 @@ internal static class SyntheticBody
                     var corners = side > 0
                         ? new[] { V(i, y), V(i + 1, y), V(i + 1, y + 1), V(i, y + 1) }
                         : new[] { V(i + 1, y), V(i, y), V(i, y + 1), V(i + 1, y + 1) };
+                    if (midlineSeam && side < 0 && i == 0)
+                    {
+                        // The left half's midline vertex (index y * 11, the left half starts at 0),
+                        // with this half's own UV at its own (otherwise unused) vertex index.
+                        for (var k = 0; k < corners.Length; k++)
+                        {
+                            if (corners[k] == V(0, y) || corners[k] == V(0, y + 1))
+                            {
+                                var own = corners[k];
+                                var row = own == V(0, y) ? y : y + 1;
+                                corners[k] = row * 11;
+                                overrides.Add((polygons.Count, corners[k], own));
+                            }
+                        }
+                    }
                     polygons.Add((0, material, corners));
                 }
             }
@@ -100,7 +121,9 @@ internal static class SyntheticBody
         uvSet.Append("""{ "uv_set_library": [ { "id": "SyntheticUv", "vertex_count": """).Append(vertices.Count)
             .Append(""", "uvs": { "count": """).Append(uvs.Count).Append(""", "values": [ """)
             .AppendJoin(", ", uvs.Select(u => string.Create(CultureInfo.InvariantCulture, $"[{u.U}, {u.V}]")))
-            .Append(""" ] }, "polygon_vertex_indices": [] } ] }""");
+            .Append(""" ] }, "polygon_vertex_indices": [ """)
+            .AppendJoin(", ", overrides.Select(o => $"[{o.Polygon}, {o.Vertex}, {o.Uv}]"))
+            .Append(" ] } ] }");
         return (figure.ToString(), uvSet.ToString());
     }
 
@@ -112,10 +135,10 @@ internal static class SyntheticBody
     }
 
     /// <summary>Writes the two .dsf files into a folder; returns their paths.</summary>
-    public static (string Figure, string UvSet) Write(string folder)
+    public static (string Figure, string UvSet) Write(string folder, bool midlineSeam = false)
     {
         Directory.CreateDirectory(folder);
-        var (figure, uv) = Json();
+        var (figure, uv) = Json(midlineSeam: midlineSeam);
         var figurePath = Path.Combine(folder, "SyntheticBody.dsf");
         var uvPath = Path.Combine(folder, "SyntheticUv.dsf");
         File.WriteAllText(figurePath, figure);

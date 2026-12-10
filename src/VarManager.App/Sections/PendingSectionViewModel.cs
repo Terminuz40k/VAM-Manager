@@ -30,6 +30,27 @@ public sealed class PendingSectionViewModel : SectionViewModel
     /// </summary>
     public Func<Guid, Task<string>>? UndoApply { get; init; }
 
+    /// <summary>
+    /// Runs before each Apply (D18-4: the backup of your own data); returns a warning to show, or null.
+    /// It never stops the Apply. Set by the app; null skips it.
+    /// </summary>
+    public Func<Task<string?>>? BeforeApply { get; init; }
+
+    private string? _backupWarning;
+
+    /// <summary>Why no backup was made before the last Apply, or null.</summary>
+    public string? BackupWarning
+    {
+        get => _backupWarning;
+        private set
+        {
+            if (SetProperty(ref _backupWarning, value))
+                OnPropertyChanged(nameof(HasBackupWarning));
+        }
+    }
+
+    public bool HasBackupWarning => _backupWarning is not null;
+
     private string? _undoNotice;
     private bool _isUndoing;
     private readonly Func<string, string> _shorten;
@@ -192,6 +213,8 @@ public sealed class PendingSectionViewModel : SectionViewModel
             }
             else
             {
+                // D18-4: back up your own data first; a failed or slow backup warns and Apply goes ahead.
+                BackupWarning = BeforeApply is null ? null : await BeforeApply();
                 var progress = new Progress<QueueProgress>(OnProgress);
                 var token = _cancellation.Token;
                 report = await Task.Run(() => _queue.Apply(allowWhileVamRunning, progress, token));
