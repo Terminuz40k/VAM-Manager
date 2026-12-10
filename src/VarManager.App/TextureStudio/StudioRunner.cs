@@ -184,8 +184,9 @@ public sealed class StudioHistoryItem
         var newerInputs = NewerInputs(run.Job, newer);
         NewerJob = newerInputs.Job;
         NewerText = newerInputs.Text;
-        RerunCommand = new RelayCommand(() => _ = tab.RerunAsync(this), () => tab.CanRunNow);
-        RerunNewerCommand = new RelayCommand(() => _ = tab.RerunAsync(this, newer: true), () => NewerJob is not null && tab.CanRunNow);
+        MissingText = MissingFiles(run.Job);
+        RerunCommand = new RelayCommand(() => _ = tab.RerunAsync(this), () => MissingText is null && tab.CanRunNow);
+        RerunNewerCommand = new RelayCommand(() => _ = tab.RerunAsync(this, newer: true), () => NewerJob is not null && MissingText is null && tab.CanRunNow);
         OpenOutputsCommand = new RelayCommand(() => tab.OpenOutputs(this), () => Directory.Exists(run.OutputFolder));
     }
 
@@ -213,11 +214,54 @@ public sealed class StudioHistoryItem
 
     public bool HasNewer => NewerJob is not null;
 
+    /// <summary>
+    /// "Can't re-run: C:\…aceD.png is gone (moved, renamed or deleted)." when a file the job reads
+    /// outside a package (a loose map file, T9-6, or a DAZ file) isn't there any more; null otherwise.
+    /// Re-run is off then: the recorded job names that file.
+    /// </summary>
+    public string? MissingText { get; }
+
+    public bool HasMissing => MissingText is not null;
+
     public ICommand RerunCommand { get; }
 
     public ICommand RerunNewerCommand { get; }
 
     public ICommand OpenOutputsCommand { get; }
+
+    private static string? MissingFiles(string jobText)
+    {
+        JobFile job;
+        try
+        {
+            job = JobFile.Parse(jobText);
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or JobException or NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
+        var missing = new List<string>();
+        foreach (var input in job.Inputs)
+        {
+            // Package entries are the library's business (a newer version, the archive); plain files are checked here.
+            if (PackageEntryReader.TryParse(input, out _) || !Path.IsPathFullyQualified(input))
+                continue;
+            try
+            {
+                if (!File.Exists(input) && !Directory.Exists(input))
+                    missing.Add(input);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                missing.Add(input);
+            }
+        }
+        if (missing.Count == 0)
+            return null;
+        return missing.Count == 1
+            ? $"Can't re-run: {missing[0]} is gone (moved, renamed or deleted). Pick the file again and run from the tab."
+            : $"Can't re-run: {missing.Count} files it reads are gone (moved, renamed or deleted): {string.Join(", ", missing)}. Pick them again and run from the tab.";
+    }
 
     /// <summary>
     /// Moves every input of the form <c>C:\…\Creator.Package.12.var:/entry</c> whose package has a newer

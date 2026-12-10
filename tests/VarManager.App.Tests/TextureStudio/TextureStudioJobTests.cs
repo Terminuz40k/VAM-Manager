@@ -22,6 +22,8 @@ public class TextureStudioJobTests : IDisposable
         { "body-swap", "tone" },
         { "body-swap", "tone-spatial" },
         { "body-swap", "seam" },
+        { "body-swap", "both" },
+        { "body-swap", "face" },
         { "cleanup", "face" },
         { "cleanup", "torso" },
         { "cleanup", "limbs" },
@@ -41,7 +43,11 @@ public class TextureStudioJobTests : IDisposable
         {
             case "body-swap":
                 studio.SelectedTab = studio.BodySwap;
-                studio.BodySwap.SelectStep(variant == "seam" ? BodySwapTabViewModel.SeamStep : BodySwapTabViewModel.ToneStep);
+                // tone, tone-spatial: the tone match alone; seam: the neck seam alone; both: the two in the
+                // body direction (the default); face: the two in the face direction.
+                studio.BodySwap.ToneOn = variant != "seam";
+                studio.BodySwap.SeamOn = variant is "seam" or "both" or "face";
+                studio.BodySwap.SelectDirection(variant == "face" ? BodySwapTabViewModel.DirectionFace : BodySwapTabViewModel.DirectionBody);
                 studio.BodySwap.SelectMode(variant == "tone-spatial" ? "spatial" : "global");
                 return studio.BodySwap;
             case "cleanup":
@@ -84,6 +90,8 @@ public class TextureStudioJobTests : IDisposable
     [Theory]
     [InlineData("body-swap", "tone", "tone-match")]
     [InlineData("body-swap", "seam", "neck-seam")]
+    [InlineData("body-swap", "both", "body-swap")]
+    [InlineData("body-swap", "face", "body-swap")]
     [InlineData("cleanup", "torso", "blemish-detect")]
     [InlineData("brows", BrowsTabViewModel.Detect, "brow-detect")]
     [InlineData("brows", BrowsTabViewModel.Flow, "brow-flow")]
@@ -124,6 +132,70 @@ public class TextureStudioJobTests : IDisposable
         Assert.EndsWith("faceD.png", job.Inputs[2]);
         Assert.EndsWith("torsoD.png", job.Inputs[3]);
         Assert.Contains("Moss.Tan.1.var:/", job.Inputs[3]);
+    }
+
+    [Fact]
+    public void Both_steps_are_on_by_default_and_build_one_body_swap_job_in_the_body_direction()
+    {
+        _fixture.PickBoth();
+        _fixture.Studio.SelectedTab = _fixture.Studio.BodySwap;
+        var view = _fixture.Studio.BodySwap;
+        Assert.True(view.ToneOn && view.SeamOn);
+        Assert.Equal(BodySwapTabViewModel.DirectionBody, view.Direction);
+
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal(BodySwapJob.TypeName, job.Type);
+        Assert.Equal("body", job.Parameters["direction"]!.GetValue<string>());
+        Assert.Equal("torso,limbs,genitals", job.Parameters["tiles"]!.GetValue<string>());
+        Assert.Equal("diffuse,specular,gloss", job.Parameters["maps"]!.GetValue<string>());
+        Assert.Equal(0.7, job.Parameters["faceShare"]!.GetValue<double>());
+        Assert.True(job.Parameters["strip"]!.GetValue<bool>());
+        // Figure and UV set, the look's three body tiles, the body set's, the look's face diffuse, specular
+        // and gloss, the body set's torso specular and gloss.
+        Assert.Equal(13, job.Inputs.Count);
+        Assert.EndsWith("Genesis2Female.dsf", job.Inputs[0]);
+        Assert.All(job.Inputs.Skip(2).Take(3), i => Assert.Contains("Kestrel.Hana.1.var:/", i));
+        Assert.All(job.Inputs.Skip(5).Take(3), i => Assert.Contains("Moss.Tan.1.var:/", i));
+        Assert.All(job.Inputs.Skip(8).Take(3), i => Assert.Contains("Kestrel.Hana.1.var:/", i));
+        Assert.EndsWith("faceD.png", job.Inputs[8]);
+        Assert.All(job.Inputs.Skip(11), i => Assert.Contains("Moss.Tan.1.var:/", i));
+        Assert.Contains("neck-seam_strip", view.ReviewSheetText);
+    }
+
+    [Fact]
+    public void The_face_direction_has_its_own_face_share_and_refuses_the_spatial_mode()
+    {
+        var view = (BodySwapTabViewModel)Arrange(_fixture, "body-swap", "face");
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal("face", job.Parameters["direction"]!.GetValue<string>());
+        Assert.Equal(1.0, job.Parameters["faceShare"]!.GetValue<double>());
+
+        view.FaceShare = 0.8;
+        view.SelectDirection(BodySwapTabViewModel.DirectionBody);
+        Assert.Equal(0.7, view.FaceShare);
+        view.SelectDirection(BodySwapTabViewModel.DirectionFace);
+        Assert.Equal(0.8, view.FaceShare);
+
+        view.SelectMode("spatial");
+        Assert.False(view.CanBuild);
+        Assert.Contains("Spatial mode works only", view.ProblemsText);
+    }
+
+    [Fact]
+    public void Switching_both_steps_off_says_so_and_tone_alone_in_the_face_direction_is_a_body_swap_job()
+    {
+        var view = (BodySwapTabViewModel)Arrange(_fixture, "body-swap", "face");
+        view.SeamOn = false;
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal(BodySwapJob.TypeName, job.Type);
+        Assert.False(job.Parameters["seam"]!.GetValue<bool>());
+        Assert.False(job.Parameters.ContainsKey("faceShare"));
+        Assert.Contains("toned maps", view.ReviewSheetText);
+        JobRunner.Check(job, _fixture.Data);
+
+        view.ToneOn = false;
+        Assert.False(view.CanBuild);
+        Assert.Contains("Switch on", view.ProblemsText);
     }
 
     [Theory]

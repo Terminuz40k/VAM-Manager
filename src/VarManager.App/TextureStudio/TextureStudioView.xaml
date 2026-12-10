@@ -163,9 +163,109 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
+        <!-- Loose map files (T9-6): each slot of the look (or body set) can be a file picked anywhere on disk,
+             or a whole folder can be the set. Loose slots are marked; x puts a slot back to the set's map. -->
+        <DataTemplate DataType="{x:Type studio:LooseMapsViewModel}">
+            <Border Margin="0,0,0,12" Padding="12,8" CornerRadius="6" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    AutomationProperties.Name="{Binding Title}">
+                <StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Padding="12,5" Command="{Binding PickFolderCommand}" AutomationProperties.Name="{Binding Role, StringFormat=Pick a folder as the {0}}"
+                                    ToolTip="Use a folder of map files from anywhere on disk as the whole set. Maps are assigned by file name (TorsoD, face_normal…); change any slot afterwards. The files are only read.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource IconText}" Text="&#xE838;" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Pick folder…" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Margin="8,0,0,0" Padding="12,5" Content="Clear loose files" Command="{Binding ClearCommand}"
+                                    ToolTip="Put every slot back to the picked set's maps" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource StudioHeading}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Margin="0,4,0,0" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}" ToolTip="{Binding Folder}"
+                               Visibility="{Binding HasFolder, Converter={StaticResource BoolToVisibility}}">
+                        <Run Text="Folder:" /> <Run Text="{Binding Folder, Mode=OneWay}" />
+                    </TextBlock>
+                    <Grid Margin="0,8,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="80" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding MapTitles}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" FontSize="12" Style="{StaticResource SecondaryText}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type studio:LooseZoneRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Slots}" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Rows="1" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type studio:LooseSlotViewModel}">
+                                                <Border x:Name="Cell" Margin="0,2,6,2" Padding="6,0,0,0" CornerRadius="4" BorderThickness="1" ToolTip="{Binding Path}"
+                                                        Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Padding="6,1" MinWidth="0" MinHeight="0" Content="…" Background="Transparent" BorderThickness="0"
+                                                                Command="{Binding PickCommand}" ToolTip="Pick a file from anywhere on disk (PNG, JPG, BMP, TIFF; TGA can't be read)"
+                                                                AutomationProperties.Name="{Binding Name, StringFormat=Pick a file for the {0} map}" />
+                                                        <Button x:Name="Clear" DockPanel.Dock="Right" Padding="4,1" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
+                                                                Command="{Binding ClearCommand}" ToolTip="Back to the set's map" Visibility="Collapsed"
+                                                                AutomationProperties.Name="{Binding Name, StringFormat=Clear the loose file for the {0} map}">
+                                                            <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="&#xE711;" />
+                                                        </Button>
+                                                        <TextBlock x:Name="Icon" DockPanel.Dock="Left" Margin="0,0,4,0" VerticalAlignment="Center" Style="{StaticResource IconText}" FontSize="12"
+                                                                   Text="&#xE8E5;" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed" />
+                                                        <TextBlock x:Name="Text" Text="{Binding Text}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    </DockPanel>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsLoose}" Value="True">
+                                                        <Setter TargetName="Clear" Property="Visibility" Value="Visible" />
+                                                        <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
+                                                        <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                        <Setter TargetName="Cell" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,6,0,0" Text="{Binding Notice}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                               Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
         <!-- What every tab shows below its options: the source assignment, the job and the review sheet. -->
         <DataTemplate x:Key="TabBodyTemplate" DataType="{x:Type studio:StudioTabViewModel}">
             <StackPanel>
+                <ContentControl Content="{Binding LookMaps}" Focusable="False" IsEnabled="{Binding CanRunNow}" />
+                <ContentControl Content="{Binding BodyMaps}" Focusable="False" IsEnabled="{Binding CanRunNow}" />
                 <StackPanel>
                     <TextBlock Text="Sources" Style="{StaticResource StudioHeading}" Margin="0,4,0,6" />
                     <ItemsControl ItemsSource="{Binding Sources}" Focusable="False" AutomationProperties.Name="Sources">
@@ -181,6 +281,9 @@
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 </Grid>
                                 <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsLoose}" Value="True">
+                                        <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsMissing}" Value="True">
                                         <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
                                     </DataTrigger>
@@ -278,6 +381,8 @@
                                                 <Run Text="{Binding When, Mode=OneWay}" /><Run Text="   " /><Run Text="{Binding What, Mode=OneWay}" FontWeight="SemiBold" />
                                             </TextBlock>
                                             <TextBlock x:Name="Result" Text="{Binding ResultText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Margin="0,2,0,0" Text="{Binding MissingText}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                                                       Visibility="{Binding HasMissing, Converter={StaticResource BoolToVisibility}}" />
                                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding HasNewer, Converter={StaticResource BoolToVisibility}}">
                                                 <TextBlock Text="{Binding NewerText}" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                                                 <Button Margin="8,0,0,0" Padding="10,2" Content="Re-run with newer package" Command="{Binding RerunNewerCommand}"
@@ -306,24 +411,30 @@
         <DataTemplate DataType="{x:Type studio:BodySwapTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
-                <StackPanel IsEnabled="{Binding CanRunNow}" Visibility="{Binding IsToneStep, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" IsEnabled="{Binding CanRunNow}">
+                    <CheckBox Content="Tone match" IsChecked="{Binding ToneOn}" Margin="0,0,16,0" AutomationProperties.Name="Tone match"
+                              ToolTip="Match the skin tone of one side to the other (tone-match)." />
+                    <CheckBox Content="Neck seam" IsChecked="{Binding SeamOn}" AutomationProperties.Name="Neck seam"
+                              ToolTip="Level the step where the face meets the torso, after the tone match (neck-seam)." />
+                </StackPanel>
+                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Directions}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <StackPanel IsEnabled="{Binding CanRunNow}" Visibility="{Binding ToneOn, Converter={StaticResource BoolToVisibility}}">
                     <ItemsControl ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
                     <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left">
                         <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Strength" />
                         <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding Strength, StringFormat=0.00}" />
                         <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding Strength}"
                                 AutomationProperties.Name="Strength"
-                                ToolTip="0 leaves the new body as it is; 1 matches the look's skin tone fully." />
+                                ToolTip="0 leaves the maps as they are; 1 matches the other side's skin tone fully." />
                     </DockPanel>
                 </StackPanel>
                 <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left" IsEnabled="{Binding CanRunNow}"
-                           Visibility="{Binding IsSeamStep, Converter={StaticResource BoolToVisibility}}">
+                           Visibility="{Binding SeamOn, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Face share" />
                     <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding FaceShare, StringFormat=0.00}" />
                     <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding FaceShare}"
                             AutomationProperties.Name="Face share"
-                            ToolTip="How much of the colour step the face takes; the torso takes the rest." />
+                            ToolTip="How much of the colour step at the neck the face takes; the torso takes the rest." />
                 </DockPanel>
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>

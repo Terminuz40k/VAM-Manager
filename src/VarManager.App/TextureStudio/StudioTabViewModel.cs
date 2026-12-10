@@ -16,13 +16,14 @@ namespace VarManager.App.TextureStudio;
 /// <param name="Value">The file name, or what is missing.</param>
 /// <param name="Detail">The full input (tooltip), or null.</param>
 /// <param name="IsMissing">True when the job can't be built without it.</param>
-public sealed record StudioSourceRow(string Role, string Value, string? Detail = null, bool IsMissing = false)
+/// <param name="IsLoose">True for a loose file picked by hand (T9-6).</param>
+public sealed record StudioSourceRow(string Role, string Value, string? Detail = null, bool IsMissing = false, bool IsLoose = false)
 {
     /// <summary>A row for one map of a texture set; missing when the set has no readable file for it.</summary>
     public static StudioSourceRow For(string role, TextureSetMap? map, string? whose)
     {
         if (map?.Input is { } input)
-            return new StudioSourceRow(role, FileName(map.Path) + Size(map), input);
+            return new StudioSourceRow(role, FileName(map.Path) + Size(map) + (map.IsLoose ? "  · loose file" : ""), input, IsLoose: map.IsLoose);
         return new StudioSourceRow(role, whose is null ? "Pick a set first" : $"{whose} has none", null, IsMissing: true);
     }
 
@@ -116,6 +117,18 @@ public abstract partial class StudioTabViewModel : ObservableObject
 
     /// <summary>The DAZ files the tab needs, found or missing, and where to put a missing one (T9-1a).</summary>
     public DazFilesViewModel DazFiles { get; }
+
+    /// <summary>The look's loose map files card (T9-6), or null on a tab that takes no look (Convert).</summary>
+    public LooseMapsViewModel? LookMaps => UsesLook ? Studio.LookMaps : null;
+
+    /// <summary>The body set's loose map files card (T9-6), on Body swap only.</summary>
+    public LooseMapsViewModel? BodyMaps => UsesBodySet ? Studio.BodyMaps : null;
+
+    /// <summary>Whether the tab's job reads the look's maps (every tab but Convert).</summary>
+    protected virtual bool UsesLook => true;
+
+    /// <summary>Whether the tab's job reads the body set's maps (Body swap).</summary>
+    protected virtual bool UsesBodySet => false;
 
     /// <summary>The routes whose DAZ files the tab needs (the card adds the routes they build on): the G2F figure and UV set.</summary>
     protected virtual IReadOnlyList<string> DazRouteIds => [StudioDaz.G2fRouteId];
@@ -255,13 +268,21 @@ public abstract partial class StudioTabViewModel : ObservableObject
         RouteText = routeText;
         DazFiles.Update(Studio.DazScan, DazRouteIds);
 
+        // Taken before the plan, so a size stored in between makes the check ask for another build, never miss one.
+        var loose = LooseFiles();
         var plan = Plan();
         var tabFolder = Path.Combine(Studio.Paths.StudioFolder, Key);
         var roots = Studio.Paths.Roots;
         var patterns = ReviewSheetPatterns;
-        var draft = await Studio.Work.Run(() => Draft(plan, available, routeText, tabFolder, roots, patterns));
+        var draft = await Studio.Work.Run(() => Draft(plan, available, routeText, tabFolder, roots, patterns, loose));
         if (generation != _generation)
             return;
+        if (draft.SizesChanged)
+        {
+            // A loose file's size was read just now: build the job again with it (sizes are checked between maps).
+            Refresh();
+            return;
+        }
 
         Sources.Clear();
         foreach (var row in draft.Sources)
@@ -275,7 +296,21 @@ public abstract partial class StudioTabViewModel : ObservableObject
         RelayCommand.RaiseCanExecuteChanged();
     }
 
-    private sealed record StudioDraft(IReadOnlyList<StudioSourceRow> Sources, IReadOnlyList<string> Problems, JobFile? Job, string? ReviewSheet);
+    private sealed record StudioDraft(IReadOnlyList<StudioSourceRow> Sources, IReadOnlyList<string> Problems, JobFile? Job, string? ReviewSheet, bool SizesChanged = false);
+
+    /// <summary>The loose map files the tab's job would read (T9-6), with who checks them and how the problem line names them.</summary>
+    private sealed record LooseCheck(LooseMapsViewModel Owner, IReadOnlyList<(string Label, string Path, (int Width, int Height)? Used)> Files);
+
+    private IReadOnlyList<LooseCheck> LooseFiles()
+    {
+        var checks = new List<LooseCheck>();
+        foreach (var owner in new[] { LookMaps, BodyMaps })
+        {
+            if (owner is { HasLoose: true })
+                checks.Add(new LooseCheck(owner, owner.Files.Select(f => ($"The {owner.Role}'s {f.Zone} {f.Map} file", f.Path, owner.SizeFor(f.Path))).ToList()));
+        }
+        return checks;
+    }
 
     /// <summary>
     /// Off the UI thread: builds the job from the plan, then puts it through the checks
@@ -289,11 +324,30 @@ public abstract partial class StudioTabViewModel : ObservableObject
         string routeText,
         string tabFolder,
         TextureOutputRoots roots,
-        IReadOnlyList<string> patterns)
+        IReadOnlyList<string> patterns,
+        IReadOnlyList<LooseCheck> loose)
     {
         var sources = new List<StudioSourceRow>();
         var problems = new List<string>();
         JobFile? job = null;
+
+        // Loose files (T9-6) are checked first: one the job reads that is gone or unreadable is a clear line
+        // and no job, never a crash.
+        var bad = new Dictionary<string, (string Label, string Why)>(StringComparer.OrdinalIgnoreCase);
+        var sizesChanged = false;
+        foreach (var check in loose)
+        {
+            var (found, changed) = check.Owner.Check(check.Files.Select(f => (f.Path, f.Used)));
+            sizesChanged |= changed;
+            foreach (var (label, path, _) in check.Files)
+            {
+                if (found.TryGetValue(path, out var why) && !bad.ContainsKey(path))
+                    bad[path] = (label, why);
+            }
+        }
+        if (sizesChanged)
+            return new StudioDraft([], [], null, null, SizesChanged: true);
+
         try
         {
             job = plan(sources, problems);
@@ -301,6 +355,16 @@ public abstract partial class StudioTabViewModel : ObservableObject
         catch (JobException e)
         {
             problems.Add(e.Message);
+        }
+        // Every row that reads a bad file is marked (the same file can be in both sets); one problem line per file.
+        var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < sources.Count; i++)
+        {
+            if (sources[i].Detail is not { } detail || !bad.TryGetValue(detail, out var problem))
+                continue;
+            sources[i] = sources[i] with { Value = $"{StudioSourceRow.FileName(detail)} {problem.Why}", IsMissing = true };
+            if (named.Add(detail))
+                problems.Insert(0, $"{problem.Label} {detail} {problem.Why}.");
         }
         if (!available && problems.Count == 0)
             problems.Add(routeText);
