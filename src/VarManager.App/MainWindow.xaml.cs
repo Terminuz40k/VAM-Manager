@@ -48,7 +48,9 @@ public partial class MainWindow : Window
 
     private static void SetDropEffect(DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        // U2-6: Shift moves the files into the inbox; a plain drop copies them.
+        e.Effects = !e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.None
+            : e.KeyStates.HasFlag(DragDropKeyStates.ShiftKey) ? DragDropEffects.Move : DragDropEffects.Copy;
         e.Handled = true;
     }
 
@@ -58,8 +60,11 @@ public partial class MainWindow : Window
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && DataContext is ShellViewModel shell)
         {
             e.Handled = true;
-            // After the drag ends, so Explorer isn't held while the queue is saved.
-            Dispatcher.BeginInvoke(() => shell.DropFiles(paths));
+            var move = e.KeyStates.HasFlag(DragDropKeyStates.ShiftKey);
+            // After the drag ends, so Explorer isn't held while the queue is saved. The drop reports Copy even for a
+            // move, so Explorer never deletes the source itself: the move is staged and done by Apply.
+            e.Effects = DragDropEffects.Copy;
+            Dispatcher.BeginInvoke(() => shell.DropFiles(paths, move));
         }
         base.OnPreviewDrop(e);
     }

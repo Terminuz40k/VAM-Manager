@@ -82,6 +82,11 @@ public sealed class InboxSectionViewModel : SectionViewModel
         Selection.Changed += (_, _) => UpdateDetail();
         AddSelectedCommand = new RelayCommand(() => Notice = AddToQueue(Selection.SelectedItems), () => Selection.HasSelection && !_isLoading);
         AddAllCommand = new RelayCommand(() => Notice = AddToQueue(_rows), () => _rows.Count > 0 && !_isLoading);
+        OpenFolderCommand = new RelayCommand(() =>
+        {
+            if (InboxFolder?.Invoke() is { Length: > 0 } folder)
+                OpenFolder?.Invoke(folder);
+        }, () => HasInboxFolder);
         _queue.Changed += (_, _) => RefreshQueued();
     }
 
@@ -183,10 +188,32 @@ public sealed class InboxSectionViewModel : SectionViewModel
 
     public ICommand AddAllCommand { get; }
 
+    /// <summary>U2-6: opens the Inbox folder in Explorer; off while no Inbox folder is set.</summary>
+    public ICommand OpenFolderCommand { get; }
+
+    /// <summary>U2-6: the Inbox folder from Settings, read when Open folder is pressed; null or empty when none is set.</summary>
+    public Func<string?>? InboxFolder { get; init; }
+
+    /// <summary>U2-6: opens a folder in Explorer (opening a window, not a file action).</summary>
+    public Action<string>? OpenFolder { get; init; }
+
+    public bool HasInboxFolder => InboxFolder?.Invoke() is { Length: > 0 };
+
+    /// <summary>U2-6: the Open folder tooltip, which says why it is off.</summary>
+    public string OpenFolderToolTip => HasInboxFolder
+        ? "Open the Inbox folder in Explorer"
+        : "No Inbox folder is set. Choose one in Settings.";
+
+    /// <summary>U2-6: how to drop files into the inbox.</summary>
+    public const string DropHint = "Drop .var files here to copy them into the inbox. Hold Shift to move them instead.";
+
     /// <summary>Classifies the inbox off the UI thread; actions chosen earlier are kept by file path.</summary>
     public async Task LoadAsync(PackageIndex index)
     {
         var version = ++_loadVersion;
+        // U2-6: the Inbox folder may have changed in Settings since the last scan.
+        OnPropertyChanged(nameof(HasInboxFolder));
+        OnPropertyChanged(nameof(OpenFolderToolTip));
         IsLoading = true;
         try
         {
