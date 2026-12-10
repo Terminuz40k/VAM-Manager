@@ -127,6 +127,9 @@ public sealed class CleanJob : IJobHandler
         public bool Enabled { get; set; } = true;
     }
 
+    /// <summary>Texel counts of the masks, for the candidate list.</summary>
+    private sealed record MaskCounts(int Fix, int Hair, int Protect, int BlemishEdit, int HairEdit);
+
     private sealed record MapInput(FillMapKind Kind, JobInput Input, PlanarImage Image, int BitDepth);
 
     private static void RunChecked(JobContext context)
@@ -303,6 +306,8 @@ public sealed class CleanJob : IJobHandler
                 candidates.Add(new Candidate(BlemishDetectJob.NormalId(tile.Name, c), BlemishTask, BlemishSource.Normal, [], c.Texels, c.X, c.Y,
                     (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, BlemishSource.Normal, c.Relief));
             }
+            detection = null!;
+            cross = null;
         }
         PubicHairDetection? pubic = null;
         if (detect.Contains(DetectPubic))
@@ -352,8 +357,12 @@ public sealed class CleanJob : IJobHandler
                     (float)texels.Average(i => i % w), (float)texels.Average(i => i / w), box,
                     MathF.Sqrt(texels.Length / MathF.PI), region.AreaPx, null, null));
             }
+            ids = null!;
+            texelsOf = null!;
+            pubic = null;
         }
         slopes = null;
+        regionMasks = null!;
 
         // Switch off by id: a candidate's own id or one of its aliases (a matched normal-map id).
         var known = new HashSet<string>(candidates.SelectMany(c => c.Aliases.Prepend(c.Id)), StringComparer.OrdinalIgnoreCase);
@@ -401,6 +410,10 @@ public sealed class CleanJob : IJobHandler
         var userAny = new float[n];
         for (var i = 0; i < n; i++)
             userAny[i] = Math.Max(userFix[i], userHair[i]);
+        var maskCounts = new MaskCounts(userFix.Count(v => v > 0.5f), userHair.Count(v => v > 0.5f), protectAll.Count(v => v > 0.5f),
+            blemishMask.Count(v => v > 0.5f), hairMask.Count(v => v > 0.5f));
+        userFix = null!;
+        userHair = null!;
         var files = new Dictionary<string, string>();
         context.Report("Drawing the overlay");
         var marks = candidates.Select(c => new CleanOverlay.Mark(c.Texels, c.X, c.Y, c.RadiusPx,
@@ -420,7 +433,7 @@ public sealed class CleanJob : IJobHandler
         if (detectOnly)
         {
             context.Output.Write($"{tile.Name}_clean_candidates", ".json",
-                CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, blemishMask, hairMask, userFix, userHair, files, true));
+                CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, true));
             return;
         }
 
@@ -466,7 +479,14 @@ public sealed class CleanJob : IJobHandler
             current = [.. result.Images];
             if (debug)
                 context.Output.WritePng($"{tile.Name}_clean_{task}_footprint", PlanarImage.FromPlanes(w, h, result.Footprint));
+            result = null!;
+            fillMaps = null!;
         }
+
+        // Protect, first time: before the seam fix-up, so a filled value in a protected texel never
+        // reaches the seam's band means and is never carried across the seam.
+        context.Report("Restoring the protected texels");
+        var restored = Restore(maps, current, protectAll, null);
 
         // SPEC 5.3 step 7: level the seams the edit touched, against the untouched source.
         JsonObject? seamReport = null;
@@ -500,36 +520,49 @@ public sealed class CleanJob : IJobHandler
             };
         }
 
-        // Protect: bit-identical on every map, whatever the fills and the seam fix-up did.
-        context.Report("Restoring the protected texels");
-        var restored = 0L;
+        // Protect, again: bit-identical on every map, whatever the fills and the seam fix-up did.
         var changed = new float[n];
-        for (var k = 0; k < maps.Count; k++)
+        var restoredTexels = new float[n];
+        restored += Restore(maps, current, protectAll, restoredTexels);
+
+        // Texture rule 4: gutter texels within the padding width of a restored island texel that
+        // still hold padding made from filled values are padded again from the islands as written.
+        var repadded = 0;
+        var padRadius = fillOptions.PadRadius ?? EdgePadding.RadiusFor(w);
+        if (padRadius > 0 && restoredTexels.Any(v => v > 0))
         {
-            var before = maps[k].Image;
-            var after = current[k];
-            if (ReferenceEquals(before, after))
-                continue;
-            for (var c = 0; c < before.Channels; c++)
+            for (var i = 0; i < n; i++)
             {
-                float[] src = before[c], dst = after[c];
-                if (ReferenceEquals(src, dst))
-                    continue;
-                for (var i = 0; i < n; i++)
+                if (islands[i] < 0)
+                    restoredTexels[i] = 0f;
+            }
+            var reach = Morphology.Dilate(restoredTexels, w, h, padRadius, StructuringElement.Square);
+            var ring = new List<int>();
+            for (var i = 0; i < n; i++)
+            {
+                if (islands[i] < 0 && reach[i] > 0.5f && protectAll[i] <= 0.5f && Differs(maps, current, i))
+                    ring.Add(i);
+            }
+            if (ring.Count > 0)
+            {
+                var plan = EdgePadding.Plan(islands, w, h, padRadius);
+                foreach (var image in current)
                 {
-                    if (BitConverter.SingleToInt32Bits(src[i]) == BitConverter.SingleToInt32Bits(dst[i]))
-                        continue;
-                    if (protectAll[i] > 0.5f)
+                    foreach (var plane in image.Planes)
                     {
-                        dst[i] = src[i];
-                        restored++;
-                    }
-                    else
-                    {
-                        changed[i] = 1f;
+                        var full = (float[])plane.Clone();
+                        plan.Fill(full);
+                        foreach (var i in ring)
+                            plane[i] = full[i];
                     }
                 }
+                repadded = ring.Count;
             }
+        }
+        for (var i = 0; i < n; i++)
+        {
+            if (Differs(maps, current, i))
+                changed[i] = 1f;
         }
 
         context.Report("Writing the maps");
@@ -563,12 +596,13 @@ public sealed class CleanJob : IJobHandler
             ["seamFix"] = seamReport,
             ["protectedTexels"] = protectAll.Count(v => v > 0.5f),
             ["protectRestoredValues"] = restored,
+            ["protectRepaddedTexels"] = repadded,
             ["changedTexels"] = changed.Count(v => v > 0),
             ["files"] = new JsonObject(files.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Value))),
         };
         context.Output.Write($"{tile.Name}_clean-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         context.Output.Write($"{tile.Name}_clean_candidates", ".json",
-            CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, blemishMask, hairMask, userFix, userHair, files, false));
+            CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, false));
     }
 
     /// <summary>The fill's own checks, as cleanup-fill makes them; the pass's report entry.</summary>
@@ -709,8 +743,7 @@ public sealed class CleanJob : IJobHandler
     }
 
     private static byte[] CandidateRecord(JobContext context, string tile, int resolution, IReadOnlyList<string> detect, HashSet<string> disable,
-        List<Candidate> candidates, float[] protect, float[] blemishMask, float[] hairMask, float[] userFix, float[] userHair,
-        Dictionary<string, string> files, bool detectOnly)
+        List<Candidate> candidates, float[] protect, MaskCounts counts, Dictionary<string, string> files, bool detectOnly)
     {
         using var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
@@ -736,11 +769,11 @@ public sealed class CleanJob : IJobHandler
             json.WriteNumber("disabled", candidates.Count(c => !c.Enabled));
             json.WriteEndObject();
             json.WriteStartObject("masks");
-            json.WriteNumber("fixTexels", userFix.Count(v => v > 0.5f));
-            json.WriteNumber("hairTexels", userHair.Count(v => v > 0.5f));
-            json.WriteNumber("protectTexels", protect.Count(v => v > 0.5f));
-            json.WriteNumber("blemishEditTexels", blemishMask.Count(v => v > 0.5f));
-            json.WriteNumber("hairEditTexels", hairMask.Count(v => v > 0.5f));
+            json.WriteNumber("fixTexels", counts.Fix);
+            json.WriteNumber("hairTexels", counts.Hair);
+            json.WriteNumber("protectTexels", counts.Protect);
+            json.WriteNumber("blemishEditTexels", counts.BlemishEdit);
+            json.WriteNumber("hairEditTexels", counts.HairEdit);
             json.WriteEndObject();
             json.WriteStartObject("detection");
             json.WritePropertyName("blemish");
@@ -972,6 +1005,57 @@ public sealed class CleanJob : IJobHandler
     }
 
     // Helpers -----------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Copies every protected texel back from the source on every map; returns the channel values
+    /// put back and, with <paramref name="restoredTexels"/>, marks the texels.
+    /// </summary>
+    private static long Restore(List<MapInput> maps, List<PlanarImage> current, float[] protect, float[]? restoredTexels)
+    {
+        var restored = 0L;
+        for (var k = 0; k < maps.Count; k++)
+        {
+            var before = maps[k].Image;
+            var after = current[k];
+            if (ReferenceEquals(before, after))
+                continue;
+            for (var c = 0; c < before.Channels; c++)
+            {
+                float[] src = before[c], dst = after[c];
+                if (ReferenceEquals(src, dst))
+                    continue;
+                for (var i = 0; i < src.Length; i++)
+                {
+                    if (protect[i] > 0.5f && BitConverter.SingleToInt32Bits(src[i]) != BitConverter.SingleToInt32Bits(dst[i]))
+                    {
+                        dst[i] = src[i];
+                        restored++;
+                        if (restoredTexels is not null)
+                            restoredTexels[i] = 1f;
+                    }
+                }
+            }
+        }
+        return restored;
+    }
+
+    /// <summary>Whether texel <paramref name="i"/> differs from the source on any map and channel.</summary>
+    private static bool Differs(List<MapInput> maps, List<PlanarImage> current, int i)
+    {
+        for (var k = 0; k < maps.Count; k++)
+        {
+            var before = maps[k].Image;
+            var after = current[k];
+            if (ReferenceEquals(before, after))
+                continue;
+            for (var c = 0; c < before.Channels; c++)
+            {
+                if (BitConverter.SingleToInt32Bits(before[c][i]) != BitConverter.SingleToInt32Bits(after[c][i]))
+                    return true;
+            }
+        }
+        return false;
+    }
 
     private static void Max(float[] target, float[] other)
     {

@@ -369,6 +369,153 @@ public class CleanJobTests(ITestOutputHelper output)
     [Fact]
     public void Is_registered() => Assert.Contains(CleanJob.TypeName, JobRegistry.CreateDefault().Types);
 
+    /// <summary>
+    /// A protected strip along the synthetic body's midline seam (left side), with fix areas on both
+    /// sides of the seam whose fill grows into the strip. The halves are dark (left) and light
+    /// (right); the fix areas darker still. Cleaned, the right side comes up to its light level, which
+    /// grows the step across the seam, so the seam fix-up pulls the right side back towards the
+    /// texels it meets on the left. Those are the protected strip's: restored before the fix-up, the
+    /// right side matches the protected (source) values. Had the strip's filled values reached the
+    /// fix-up, the right side would match them instead and the step would stay grown.
+    /// </summary>
+    [Fact]
+    public void A_filled_value_in_a_protected_texel_never_crosses_a_seam()
+    {
+        using var temp = new TempDir();
+        var (figure, uv) = SyntheticBody.Write(temp.File("daz"), midlineSeam: true);
+        var skin = BlemishDetectionTests.Skin(N);
+        var (lx, ly0) = SyntheticBody.Texel(0f, 20f, N);
+        var (_, ly1) = SyntheticBody.Texel(0f, 16f, N);
+        var (rx, ra) = SyntheticBody.Texel(-1e-4f, 16f, N);
+        var (_, rb) = SyntheticBody.Texel(-1e-4f, 20f, N);
+        int ry0 = Math.Min(ra, rb), ry1 = Math.Max(ra, rb);
+        var protect = new float[N * N];
+        var fix = new float[N * N];
+        for (var y = 0; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                var i = y * N + x;
+                var k = x < N / 2 ? 0.75f : 1.1f;
+                var inFix = (y >= ly0 && y <= ly1 && x >= lx - 4 && x <= lx + 24)
+                    || (y >= ry0 && y <= ry1 && x >= rx - 4 && x <= rx + 24);
+                if (inFix)
+                {
+                    k *= 0.8f;
+                    fix[i] = 1f;
+                }
+                for (var c = 0; c < 3; c++)
+                    skin[c][i] = Math.Clamp(skin[c][i] * k, 0f, 1f);
+                if (y >= ly0 - 2 && y <= ly1 + 2 && x >= lx - 4 && x <= lx + 3)
+                    protect[i] = 1f;
+            }
+        }
+        var folder = Directory.CreateDirectory(temp.File("textures")).FullName;
+        string Save(string name, PlanarImage image)
+        {
+            var path = Path.Combine(folder, name);
+            ImageIO.SavePng(image, path);
+            return path;
+        }
+        var diffusePath = Save("torsoD.png", skin);
+        var job = new JobFile
+        {
+            Type = CleanJob.TypeName,
+            Output = temp.File("out"),
+            Inputs = [figure, uv, diffusePath, Save("fix.png", PlanarImage.FromPlanes(N, N, fix)), Save("protect.png", PlanarImage.FromPlanes(N, N, protect))],
+            Seed = 3,
+        };
+        job.Parameters["roles"] = "diffuse,fix,protect";
+        job.Parameters["tile"] = "torso";
+        job.Parameters["detect"] = "none";
+        job.Parameters["review"] = false;
+        job.Parameters["dilate"] = 3;
+        job.Parameters["seamBand"] = 4;
+        var result = JobRunner.Run(job, temp.Path);
+        var report = JsonNode.Parse(File.ReadAllText(Output(result, "torso_clean-report_")))!;
+        output.WriteLine(report["seamFix"]!.ToJsonString() + $" restored {report["protectRestoredValues"]}, re-padded {report["protectRepaddedTexels"]}");
+        Assert.True(report["protectRestoredValues"]!.GetValue<long>() > 0, "the fill didn't reach the protected strip; the test sets nothing up");
+        Assert.True(report["seamFix"]!["samples"]!.GetValue<int>() > 0, "no seam samples: the midline isn't a seam");
+
+        var before = Load(diffusePath);
+        var after = Load(Output(result, "torsoD_clean_"));
+        foreach (var i in Enumerable.Range(0, N * N).Where(i => protect[i] > 0.5f))
+        {
+            for (var c = 0; c < 3; c++)
+                Assert.True(SameByte(before, after, c, i));
+        }
+        // The step across the seam along the middle of the fix areas, from the two seam columns' means
+        // (green): the source's, and the output's. The left column is protected, so only the right
+        // side moves; the fix-up brings its step back to the source's.
+        double Mean(PlanarImage image, int x, int y0, int y1) =>
+            Enumerable.Range(y0, y1 - y0 + 1).Average(y => (double)image[1][y * N + x]);
+        int lm0 = ly0 + 2, lm1 = ly1 - 2, rm0 = ry0 + 2, rm1 = ry1 - 2;
+        var sourceStep = Mean(before, rx, rm0, rm1) - Mean(before, lx, lm0, lm1);
+        var outputStep = Mean(after, rx, rm0, rm1) - Mean(after, lx, lm0, lm1);
+        var farRight = Mean(after, rx + 18, rm0, rm1) - Mean(before, rx + 18, rm0, rm1);
+        output.WriteLine($"step across the seam: source {sourceStep:0.0000}, output {outputStep:0.0000}; right side lifted {farRight:0.0000} away from the seam");
+        Assert.True(farRight > 0.05, "the right fix area wasn't cleaned; the test sets nothing up");
+        Assert.True(outputStep < sourceStep + 0.25 * farRight,
+            $"the step across the seam grew from {sourceStep:0.0000} to {outputStep:0.0000}: the right side followed the fill's values, not the protected texels");
+    }
+
+    /// <summary>A fix mask round a switched-off candidate with a wide fill growth: the fill would grow over it, the candidate stays.</summary>
+    [Fact]
+    public void A_fill_growing_over_a_switched_off_candidate_leaves_it_unchanged()
+    {
+        using var f = Build();
+        var detect = JobRunner.Run(f.Job("detect", ("detectOnly", true)), f.Temp.Path);
+        var candidates = JsonNode.Parse(File.ReadAllText(Output(detect, "torso_clean_candidates_")))!["candidates"]!.AsArray();
+        var (sx, sy) = SyntheticBody.Texel(Spots[2].X, Spots[2].Y, N);
+        var spot = candidates.Single(c => c!["task"]!.GetValue<string>() == "blemish"
+            && Math.Abs(c["x"]!.GetValue<double>() - sx) < 4 && Math.Abs(c["y"]!.GetValue<double>() - sy) < 4)!;
+        float cx = (float)spot["x"]!.GetValue<double>(), cy = (float)spot["y"]!.GetValue<double>(), r = (float)spot["radiusPx"]!.GetValue<double>();
+        var box = spot["box"]!;
+        var half = Math.Max(box["width"]!.GetValue<int>(), box["height"]!.GetValue<int>()) / 2f + 1;
+
+        // A ring from just outside the box to 6 texels further; the fill grows 10 texels.
+        var ring = new float[N * N];
+        for (var y = 0; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                var d = MathF.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+                if (d >= half + 1 && d <= half + 7)
+                    ring[y * N + x] = 1f;
+            }
+        }
+        var ringPath = f.Temp.File(Path.Combine("textures", "ring.png"));
+        ImageIO.SavePng(PlanarImage.FromPlanes(N, N, ring), ringPath);
+        var job = f.Job("clean", ("disable", spot["id"]!.GetValue<string>()), ("review", false), ("dilate", 10), ("blemishGrowPx", 16));
+        job.Inputs.Add(ringPath);
+        job.Parameters["roles"] = "diffuse,normal,specular,gloss,protect,fix,fix";
+        var result = JobRunner.Run(job, f.Temp.Path);
+        var edit = Load(Output(result, "torso_clean_edit_"))[0];
+        // The fill did reach the box (the ring and its growth changed texels inside it)...
+        var boxChanged = 0;
+        for (var y = (int)(cy - half); y <= (int)(cy + half); y++)
+        {
+            for (var x = (int)(cx - half); x <= (int)(cx + half); x++)
+                boxChanged += edit[y * N + x] > 0.5f ? 1 : 0;
+        }
+        output.WriteLine($"candidate {spot["id"]} r {r:0.0}, box half {half}: {boxChanged} texels in its box changed");
+        Assert.True(boxChanged > 0, "the growth didn't reach the candidate's box; the test sets nothing up");
+        // ...but the candidate's own texels (its core, well inside the footprint) are unchanged on every map.
+        foreach (var name in MapNames)
+        {
+            var before = Load(f.Maps[name]);
+            var after = CleanMap(f, result, name);
+            for (var y = (int)(cy - r / 2); y <= (int)(cy + r / 2); y++)
+            {
+                for (var x = (int)(cx - r / 2); x <= (int)(cx + r / 2); x++)
+                {
+                    for (var c = 0; c < before.Channels; c++)
+                        Assert.True(SameByte(before, after, c, y * N + x), $"{name}: the switched-off candidate's texel {x},{y} changed");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void Vmtex_clean_builds_and_runs_the_job_with_nested_detection_values()
     {

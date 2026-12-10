@@ -16,14 +16,16 @@ namespace VarManager.Textures.Tests;
 /// come without their own diffuse) and specular and gloss maps made from the diffuse. The torso gets
 /// dense painted pubic hair (strands on the diffuse, relief on the normal map) at the mons and a
 /// protect disc over its strongest detected blemish and over part of the hair. Both tiles are
-/// cleaned with one clean job each at 4096; sheets go to out/review/T7-4/ (or VM_REVIEW_OUT/T7-4).
+/// cleaned with one clean job each at <see cref="Size"/>; sheets go to out/review/T7-4/ (or VM_REVIEW_OUT/T7-4).
 /// </summary>
 [Collection(LargeImages.Name)]
 public class CleanReview(ITestOutputHelper output) : IClassFixture<ReleaseAfterClass<CleanReview>>
 {
     /// <summary>
-    /// The tile size the review runs at: 2048 by default (the samples are 4096 and are shrunk), so the
-    /// test host stays under 4 GB; VM_T74_SIZE=4096 runs at full size (peaks at about 12 GB).
+    /// The tile size the review runs at: 2048 by default (the samples are 4096 and are shrunk). The
+    /// test host's working set then peaks at about 4.1 GB, mostly garbage not yet collected; run with
+    /// DOTNET_GCHeapHardLimit=0xE0000000 (3.5 GB) to keep it under 4 GB (about 3.9 GB). VM_T74_SIZE=4096
+    /// runs at full size (peaks at about 12 GB).
     /// </summary>
     private static readonly int Size = int.TryParse(Environment.GetEnvironmentVariable("VM_T74_SIZE"), out var size) ? size : 2048;
 
