@@ -229,6 +229,13 @@ public sealed class InboxSectionViewModel : SectionViewModel
         }
     }
 
+    /// <summary>U2-3: the user changed a type or a look verdict (user.json): every row's badge is worked out again.</summary>
+    public void RefreshTypes()
+    {
+        foreach (var row in _rows)
+            row.RefreshType();
+    }
+
     /// <summary>Makes these rows the selection, as the list's own selection does; it drives the detail pane.</summary>
     public void SetSelection(IReadOnlyList<InboxRowViewModel> rows) => Selection.SelectOnly(rows);
 
@@ -349,6 +356,15 @@ public sealed class InboxRowViewModel : ObservableObject, ISelectable
     public string TypeKind => Badge.Kind;
 
     public string TypeLabel => Badge.Label;
+
+    /// <summary>The type may have changed (Set type, a look marked or unmarked): the badge is worked out again.</summary>
+    public void RefreshType()
+    {
+        _badge = null;
+        OnPropertyChanged(nameof(Badge));
+        OnPropertyChanged(nameof(TypeKind));
+        OnPropertyChanged(nameof(TypeLabel));
+    }
 
     /// <summary>U2-3: an inbox file is always in the inbox; the tile and list say so in the inbox colour.</summary>
     public string LocationKind => LocationKinds.Inbox;

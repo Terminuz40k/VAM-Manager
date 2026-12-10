@@ -157,8 +157,9 @@
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding RowTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Text="{Binding RowSubtitle}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <!-- Collapsed when empty (a file whose name isn't Creator.Package.Version), so the name centres. -->
+                <TextBlock Text="{Binding RowSubtitle}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                           Style="{StaticResource CollapsedWhenEmpty}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             </StackPanel>
         </DockPanel>
         <DataTemplate.Triggers>

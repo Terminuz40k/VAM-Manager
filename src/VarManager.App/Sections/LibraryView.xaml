@@ -9,18 +9,25 @@
     <UserControl.Resources>
         <!--
             U2-3: the "Creator" part of the name column's header: a click sorts by creator (the rest of the
-            header sorts by package). Muted text, the accent while the list is sorted by creator.
+            header sorts by package). Muted text, the accent while the list is sorted by creator. Tab reaches it
+            (Enter or Space sorts); it then shows an accent outline.
         -->
         <Style x:Key="HeaderLinkButton" TargetType="Button">
-            <Setter Property="Focusable" Value="False" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="Transparent" Padding="2,0">
+                        <Border x:Name="Frame" Background="Transparent" Padding="2,0" BorderThickness="1" BorderBrush="Transparent"
+                                CornerRadius="{StaticResource RadiusSmall}">
                             <ContentPresenter VerticalAlignment="Center" />
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -242,7 +249,7 @@
                             <Border DockPanel.Dock="Left" Style="{StaticResource TypeBadge}">
                                 <TextBlock Text="{Binding TypeLabel}" TextTrimming="CharacterEllipsis" />
                             </Border>
-                            <TextBlock Margin="8,0,0,0" HorizontalAlignment="Right" Text="{Binding LocationLabel}" FontSize="{StaticResource TextSizeCaption}"
+                            <TextBlock x:Name="Location" Margin="8,0,0,0" HorizontalAlignment="Right" Text="{Binding LocationLabel}" FontSize="{StaticResource TextSizeCaption}"
                                        Style="{StaticResource LocationText}" AutomationProperties.Name="{Binding LocationLabel, StringFormat=Location: {0}}" />
                         </DockPanel>
                         <Grid Height="16" Margin="0,2,0,0">
@@ -275,6 +282,8 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsInstalled}" Value="False">
                     <Setter TargetName="NotInstalledBadge" Property="Visibility" Value="Visible" />
+                    <!-- U2-3: the picture's badge already says Archived, Kept or Inbox; the location line doesn't repeat it. -->
+                    <Setter TargetName="Location" Property="Visibility" Value="Collapsed" />
                     <!-- R1-2: archived packages stay in the grid, greyed out. -->
                     <Setter TargetName="Picture" Property="Opacity" Value="0.4" />
                     <Setter TargetName="Names" Property="Opacity" Value="0.55" />

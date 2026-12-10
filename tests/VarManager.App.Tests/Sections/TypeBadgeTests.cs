@@ -75,9 +75,12 @@ public class TypeBadgeTests(ITestOutputHelper output)
 
         Assert.Equal(TypeBadge.HairBadge, TypeBadge.For(PackageTypeInfo.Of(record, false, null), record));
         Assert.Equal(TypeBadge.TextureBadge, TypeBadge.For(PackageTypeInfo.Of(record, false, "Textures"), record));
-        Assert.Equal(TypeBadge.SceneBadge, TypeBadge.For(PackageTypeInfo.Of(Record(content: new IndexContent { Scenes = [new IndexScene("Saves/scene/a.json", 1)] }), false, null), record));
-        Assert.Equal(TypeBadge.MorphBadge, TypeBadge.For(PackageTypeInfo.Of(Record(content: new IndexContent { Morphs = 3 }), false, null), record));
-        Assert.Equal(TypeBadge.OtherBadge, TypeBadge.For(PackageTypeInfo.Of(Record(), false, null), Record()));
+        var scene = Record(content: new IndexContent { Scenes = [new IndexScene("Saves/scene/a.json", 1)] });
+        Assert.Equal(TypeBadge.SceneBadge, TypeBadge.For(PackageTypeInfo.Of(scene, false, null), scene));
+        var morph = Record(content: new IndexContent { Morphs = 3 });
+        Assert.Equal(TypeBadge.MorphBadge, TypeBadge.For(PackageTypeInfo.Of(morph, false, null), morph));
+        var other = Record();
+        Assert.Equal(TypeBadge.OtherBadge, TypeBadge.For(PackageTypeInfo.Of(other, false, null), other));
     }
 
     [Theory]
@@ -115,6 +118,7 @@ public class TypeBadgeTests(ITestOutputHelper output)
     {
         var record = Record(content: new IndexContent { Clothing = 2 });
         var row = new PackageRowViewModel(record, "", 0) { Type = PackageTypeInfo.Of(record, false, null) };
+        Assert.Equal(TypeBadge.Clothing, row.TypeKind); // read first: the badge is cached until the type changes
         var changed = new List<string?>();
         row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
@@ -221,6 +225,97 @@ public class TypeBadgeTests(ITestOutputHelper output)
         Assert.Equal((TypeBadge.Clothing, "Clothing"), (dress.TypeKind, dress.TypeLabel));
         Assert.Equal("Kestrel · v3", hair.CreatorVersionText);
         Assert.Equal((LocationKinds.Archive, "Archived"), (hair.LocationKind, hair.LocationLabel));
+    }
+
+    [Fact]
+    public void Set_type_in_the_library_changes_the_badge_and_re_sorts_a_list_sorted_by_type()
+    {
+        using var temp = new VarManager.Fixtures.TempDirectory();
+        var user = new VarManager.Core.User.UserStore(temp.Combine("data"));
+        user.Load();
+        var vm = new LibrarySectionViewModel(new ListViewState(), () => @"C:\A", user: user);
+        vm.Load(new PackageIndex(
+        [
+            Record(package: "Dress", content: new IndexContent { Clothing = 1 }),
+            Record(package: "Skin", content: new IndexContent { Textures = 3 }),
+            Record(package: "Grove", content: new IndexContent { Scenes = [new IndexScene("Saves/scene/a.json", 1)] }),
+        ]));
+        vm.SortBy(LibrarySectionViewModel.TypeColumn);
+        Assert.Equal(["Dress", "Grove", "Skin"], vm.Rows.Select(r => r.Package));
+        var dress = vm.Rows[0];
+        Assert.Equal(TypeBadge.Clothing, dress.TypeKind); // the badge is read (and cached) before the change
+
+        vm.Selection.Select([dress]);
+        vm.SetTypeCommand.Execute("Textures");
+
+        Assert.Equal((TypeBadge.Texture, "Texture"), (dress.TypeKind, dress.TypeLabel));
+        Assert.Equal(["Grove", "Dress", "Skin"], vm.Rows.Select(r => r.Package));
+    }
+
+    [Fact]
+    public void An_inbox_badge_is_worked_out_again_after_set_type()
+    {
+        var record = Record(content: new IndexContent { Clothing = 1 }, location: PackageLocation.Inbox);
+        var chosen = (string?)null;
+        var row = new InboxRowViewModel(new InboxItem(record, InboxClass.New, [], null, null), InboxAction.Import,
+            typeOf: r => PackageTypeInfo.Of(r, false, chosen));
+        Assert.Equal(TypeBadge.Clothing, row.TypeKind);
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        chosen = "Morphs";
+        row.RefreshType();
+
+        Assert.Equal((TypeBadge.Morph, "Morph"), (row.TypeKind, row.TypeLabel));
+        Assert.Contains(nameof(InboxRowViewModel.TypeKind), changed);
+        Assert.Contains(nameof(InboxRowViewModel.TypeLabel), changed);
+    }
+
+    [Fact]
+    public async Task The_inbox_section_gives_its_rows_the_apps_type_and_refreshes_them()
+    {
+        using var temp = new VarManager.Fixtures.TempDirectory();
+        var data = temp.Combine("data");
+        var fileOps = new VarManager.Core.Logging.LoggingFileOps(
+            new VarManager.Core.Files.FileOps(() => new VarManager.Core.Files.FileOpsLocations(temp.Path, null), new NoVam(), new NoRecycleBin()),
+            new VarManager.Core.Logging.ActionLog(data));
+        var queue = new VarManager.Core.Pending.PendingQueue(data, fileOps, new NoVam(), () => new VarManager.Core.Pending.QueueLocations(temp.Path, null, null));
+        var record = Record(content: new IndexContent { Clothing = 1 }, location: PackageLocation.Inbox);
+        var chosen = "Looks";
+        var section = new InboxSectionViewModel(queue, _ => [new InboxItem(record, InboxClass.New, [], null, null)], () => null, () => null)
+        {
+            TypeOf = r => PackageTypeInfo.Of(r, false, chosen),
+        };
+        await section.LoadAsync(new PackageIndex());
+
+        Assert.Equal(TypeBadge.Look, section.Rows[0].TypeKind);
+        chosen = "Scenes";
+        section.RefreshTypes();
+        Assert.Equal(TypeBadge.Scene, section.Rows[0].TypeKind);
+    }
+
+    [Fact]
+    public void Location_kinds_put_installed_first_then_kept_and_name_every_place()
+    {
+        Assert.Equal(LocationKinds.Installed, LocationKinds.For([PackageLocation.Keep, PackageLocation.AddonPackages], PackageLocation.Keep));
+        Assert.Equal(LocationKinds.Keep, LocationKinds.For([PackageLocation.Archive, PackageLocation.Keep], PackageLocation.Archive));
+        Assert.Equal(LocationKinds.Archive, LocationKinds.For([PackageLocation.Archive], PackageLocation.Archive));
+        Assert.Equal(LocationKinds.Installed, LocationKinds.Of(PackageLocation.AddonPackages));
+        Assert.Equal(LocationKinds.Archive, LocationKinds.Of(PackageLocation.Archive));
+        Assert.Equal(LocationKinds.Keep, LocationKinds.Of(PackageLocation.Keep));
+        Assert.Equal(LocationKinds.Inbox, LocationKinds.Of(PackageLocation.Inbox));
+        Assert.Equal(["Installed", "Archived", "Kept", "Inbox"],
+            new[] { LocationKinds.Installed, LocationKinds.Archive, LocationKinds.Keep, LocationKinds.Inbox }.Select(LocationKinds.Label));
+    }
+
+    private sealed class NoVam : VarManager.Core.Files.IVamProcessDetector
+    {
+        public bool IsVamRunning() => false;
+    }
+
+    private sealed class NoRecycleBin : VarManager.Core.Files.IRecycleBin
+    {
+        public void Send(string path) => throw new InvalidOperationException("The test never deletes anything.");
     }
 
     [Fact]

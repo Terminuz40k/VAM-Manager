@@ -732,6 +732,8 @@ public partial class App : Application
             TypeOf = TypeOf,
         };
         _ = inboxSection.LoadAsync(library.Current);
+        // U2-3: Set type and the look marks change the inbox badges too; they are worked out again.
+        user.Changed += (_, _) => Dispatcher.BeginInvoke(inboxSection.RefreshTypes);
         // The plugin's index (D13-1): written after every refresh and whenever your marks change.
         var exportGate = new SemaphoreSlim(1, 1);
         async Task ExportBridgeAsync()

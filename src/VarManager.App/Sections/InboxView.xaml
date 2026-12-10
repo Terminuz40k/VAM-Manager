@@ -184,6 +184,13 @@
                       EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                       VirtualizingStackPanel.CleanUpVirtualizedItem="OnListRowCleanUp"
                       SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Inbox files">
+                <DataGrid.Resources>
+                    <!--
+                        U2-3: a selected row has the Library's light fill (from the row style) and the orange bar, not the
+                        DataGrid's strong accent fill, so the badges keep their contrast. The cells paint nothing of their own.
+                    -->
+                    <StaticResource x:Key="DataGridRowSelectedBackgroundThemeBrush" ResourceKey="ListSelectedCellBrush" />
+                </DataGrid.Resources>
                 <DataGrid.Columns>
                     <!-- U2-3: the thumbnail, the package name and "creator · v3"; the row's tooltip has the file name. -->
                     <DataGridTemplateColumn Header="Package" SortMemberPath="RowTitle" Width="*" MinWidth="220"

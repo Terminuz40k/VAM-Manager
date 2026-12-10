@@ -73,7 +73,7 @@ public partial class LibraryView : UserControl
         {
             if (string.IsNullOrEmpty(column.SortMemberPath))
                 continue;
-            column.Width = vm.ColumnWidths.TryGetValue(column.SortMemberPath, out var width) && double.IsFinite(width) && width > 0
+            column.Width = vm.ColumnWidths.TryGetValue(WidthKey(column), out var width) && double.IsFinite(width) && width > 0
                 ? new DataGridLength(Math.Max(width, column.MinWidth))
                 : _defaultWidths[column];
             ColumnWidth.AddValueChanged(column, OnColumnWidthChanged);
@@ -192,8 +192,18 @@ public partial class LibraryView : UserControl
     {
         // Only widths the user dragged are absolute; the star column keeps filling the rest.
         if (sender is DataGridColumn { Width.IsAbsolute: true } column && ViewModel is { } vm)
-            vm.ColumnWidths[column.SortMemberPath] = column.Width.Value;
+            vm.ColumnWidths[WidthKey(column)] = column.Width.Value;
     }
+
+    /// <summary>
+    /// The key a column's width is remembered under: its sort column, except the name column (U2-3), which holds
+    /// the thumbnail and the creator too and so has its own key; a width saved for the old Package column is left
+    /// where it is and not used.
+    /// </summary>
+    private string WidthKey(DataGridColumn column) => column == NameColumn ? NameWidthKey : column.SortMemberPath;
+
+    /// <summary>U2-3: the remembered width of the name column (thumbnail, package name, creator and version).</summary>
+    public const string NameWidthKey = "name";
 
     private void OnSorting(object sender, DataGridSortingEventArgs e)
     {

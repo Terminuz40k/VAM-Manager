@@ -43,13 +43,14 @@
 
     <!--
         U2-3: package types, for the type badge on list rows and tiles (Sections/TypeBadge.cs maps the D16-1
-        types onto these seven). Light tints: the text reads at 4.7:1 to 8.1:1 on its own 16% tint over a panel or card.
+        types onto these seven). Light tints: the text reads at 4.8:1 or more on its own 12% tint over a panel, a card
+        or a selected row (the light fill on a card is the worst case).
         Other uses the neutral colour.
     -->
-    <Color x:Key="TypeLookColor">#F48FB1</Color>
+    <Color x:Key="TypeLookColor">#F7A3C0</Color>
     <Color x:Key="TypeTextureColor">#4DD0C4</Color>
-    <Color x:Key="TypeSceneColor">#82AAFF</Color>
-    <Color x:Key="TypeClothingColor">#B39DFF</Color>
+    <Color x:Key="TypeSceneColor">#93B6FF</Color>
+    <Color x:Key="TypeClothingColor">#C0AEFF</Color>
     <Color x:Key="TypeMorphColor">#C5E17A</Color>
     <Color x:Key="TypePresetColor">#E8C39E</Color>
     <!-- U2-3: the Keep folder's colour in the location column; the other places reuse the status colours. -->
@@ -76,21 +77,27 @@
     <SolidColorBrush x:Key="NeutralSoftBrush" Color="{StaticResource NeutralColor}" Opacity="0.16" />
     <SolidColorBrush x:Key="HealthySoftBrush" Color="{StaticResource HealthyColor}" Opacity="0.16" />
     <SolidColorBrush x:Key="NeedsReviewSoftBrush" Color="{StaticResource NeedsReviewColor}" Opacity="0.16" />
-    <!-- U2-3: the type badge: the type's colour for the text, the same at 16% behind it. -->
+    <!-- U2-3: the type badge: the type's colour for the text, the same at 12% behind it. Other's text is the muted text colour. -->
+    <sys:Double x:Key="TypeSoftOpacity">0.12</sys:Double>
     <SolidColorBrush x:Key="TypeLookBrush" Color="{StaticResource TypeLookColor}" />
     <SolidColorBrush x:Key="TypeTextureBrush" Color="{StaticResource TypeTextureColor}" />
     <SolidColorBrush x:Key="TypeSceneBrush" Color="{StaticResource TypeSceneColor}" />
     <SolidColorBrush x:Key="TypeClothingBrush" Color="{StaticResource TypeClothingColor}" />
     <SolidColorBrush x:Key="TypeMorphBrush" Color="{StaticResource TypeMorphColor}" />
     <SolidColorBrush x:Key="TypePresetBrush" Color="{StaticResource TypePresetColor}" />
-    <SolidColorBrush x:Key="TypeOtherBrush" Color="{StaticResource NeutralColor}" />
-    <SolidColorBrush x:Key="TypeLookSoftBrush" Color="{StaticResource TypeLookColor}" Opacity="0.16" />
-    <SolidColorBrush x:Key="TypeTextureSoftBrush" Color="{StaticResource TypeTextureColor}" Opacity="0.16" />
-    <SolidColorBrush x:Key="TypeSceneSoftBrush" Color="{StaticResource TypeSceneColor}" Opacity="0.16" />
-    <SolidColorBrush x:Key="TypeClothingSoftBrush" Color="{StaticResource TypeClothingColor}" Opacity="0.16" />
-    <SolidColorBrush x:Key="TypeMorphSoftBrush" Color="{StaticResource TypeMorphColor}" Opacity="0.16" />
-    <SolidColorBrush x:Key="TypePresetSoftBrush" Color="{StaticResource TypePresetColor}" Opacity="0.16" />
-    <SolidColorBrush x:Key="TypeOtherSoftBrush" Color="{StaticResource NeutralColor}" Opacity="0.16" />
+    <SolidColorBrush x:Key="TypeOtherBrush" Color="{StaticResource MutedTextColor}" />
+    <SolidColorBrush x:Key="TypeLookSoftBrush" Color="{StaticResource TypeLookColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeTextureSoftBrush" Color="{StaticResource TypeTextureColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeSceneSoftBrush" Color="{StaticResource TypeSceneColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeClothingSoftBrush" Color="{StaticResource TypeClothingColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeMorphSoftBrush" Color="{StaticResource TypeMorphColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypePresetSoftBrush" Color="{StaticResource TypePresetColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <SolidColorBrush x:Key="TypeOtherSoftBrush" Color="{StaticResource NeutralColor}" Opacity="{StaticResource TypeSoftOpacity}" />
+    <!--
+        U2-3: what the cells of a selected Inbox row paint (nothing): the row paints the same light fill as the
+        Library's (SubtleFillColorSecondaryBrush) and the orange bar, so badges keep their contrast.
+    -->
+    <SolidColorBrush x:Key="ListSelectedCellBrush" Color="{StaticResource TextColor}" Opacity="0" />
     <!-- U2-3: where a package is, as coloured text: installed green, archived neutral, kept light blue, inbox amber. -->
     <SolidColorBrush x:Key="LocationInstalledBrush" Color="{StaticResource HealthyColor}" />
     <SolidColorBrush x:Key="LocationArchiveBrush" Color="{StaticResource NeutralColor}" />
