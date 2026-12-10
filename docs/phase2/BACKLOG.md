@@ -537,6 +537,14 @@ Acceptance criteria:
 
 As built: the tile view's tools are Spots (click to tick, as in T9-2a), Fix, Protect, Hair, Donor area and Eraser, with a brush size (1 to 256 px of the tile) shown as a ring round the pointer; with a brush, left-drag paints and right-drag moves the tile. The eraser rubs out every layer under it. Each layer (`PaintedMask`) is a byte per texel at the tile's size, with a preview at most 1024 px wide kept in step stamp by stamp; the view copies only the changed part into its `WriteableBitmap`. Undo puts back the last stroke, mirror or clear (up to 30 steps, 256 MB). Fix, hair and protect can be painted over a generated region mask of the tile (picker under the tools, add, subtract or replace): the app makes the region at run time from the figure (`RegionMaskCache`, the same cache the jobs use) and the job reads the painting applied to it. Mirror uses `MaskMirror` (add mode) on the figure's UV maps built at run time (`UvMapCache`), nothing DAZ-derived in code. Masks are PNGs in `VarManagerData\CleanupMasks\`, named `<role>_<16 hex of SHA-256 of the content>.png` and never rewritten, so a job in the history still reads what it ran with; the clean job (not the detect-only job, so painting never makes the spots be found again) gets them as `fix`, `hair`, `protect` and `region` inputs. `cleanupchoices.json` names them per look and tile in the additive field `masks` (role, file, resolution, region, op); a file without it loads as before. A painting made at another tile size is resampled; one that can't be read is named and starts empty, the file left as it is. Painting is enough to clean when no spot is ticked. The masks folder's PNGs are in the D18-4 backup; they aren't in the upgrade backup, since the app never rewrites or deletes them. A stroke ends with a refresh, so Run waits for the job with it.
 
+Review fixes (same PR):
+- The tile view always maps the pointer in texels of the full tile (the diffuse's own width), before and after Find spots, so a 4096 tile with its 2048 preview paints where the pointer is. With no resolution, the view counts the image's pixels, not its DPI-dependent size.
+- A stroke, undo or clear writes its PNG and the choices entry at once, on the UI thread, so a quick look change or closing the app keeps it.
+- A stored painting that can't be read stays named in the choices file until the user paints, clears or mirrors that layer.
+- A mask PNG is flushed to disk before it is moved into place, and an empty or unreadable file under a hash name is written again.
+- `CleanupChoicesFile`, `CleanupChoice` and `CleanupMask` keep fields written by newer versions (`JsonExtensionData`).
+- The hair brush is orange, so it stands apart from the violet and magenta spot outlines.
+
 ### T9-3 Previews
 
 Relit preview with draggable light, before/after slider, seam strip view.
