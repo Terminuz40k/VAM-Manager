@@ -140,6 +140,10 @@ public class PageHeaderReview
         var content = (FrameworkElement)window.Content;
         window.Content = null;
         var host = new Border { Child = content, DataContext = shell };
+        // The window's own resources and the dictionaries it merges (the header buttons, Shell/HeaderActions.xaml).
+        foreach (var merged in window.Resources.MergedDictionaries)
+            foreach (var key in merged.Keys)
+                host.Resources[key] = merged[key];
         foreach (var key in window.Resources.Keys)
             host.Resources[key] = window.Resources[key];
         host.SetResourceReference(Border.BackgroundProperty, "WindowBackgroundBrush");

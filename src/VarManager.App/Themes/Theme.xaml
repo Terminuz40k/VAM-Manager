@@ -62,6 +62,10 @@
     <SolidColorBrush x:Key="NeutralSoftBrush" Color="{StaticResource NeutralColor}" Opacity="0.16" />
     <SolidColorBrush x:Key="HealthySoftBrush" Color="{StaticResource HealthyColor}" Opacity="0.16" />
     <SolidColorBrush x:Key="NeedsReviewSoftBrush" Color="{StaticResource NeedsReviewColor}" Opacity="0.16" />
+    <!-- U2-2: a toggle that is on without being the main action (the detail pane toggle): a light fill, not the accent. -->
+    <sys:Double x:Key="SubtleCheckedOpacity">0.14</sys:Double>
+    <sys:Double x:Key="SubtleCheckedPointerOverOpacity">0.18</sys:Double>
+    <sys:Double x:Key="SubtleCheckedPressedOpacity">0.10</sys:Double>
     <!-- Behind a texture in the Texture Studio preview, where no tile is drawn yet. -->
     <SolidColorBrush x:Key="ImageBackdropBrush" Color="{StaticResource WindowColor}" />
 

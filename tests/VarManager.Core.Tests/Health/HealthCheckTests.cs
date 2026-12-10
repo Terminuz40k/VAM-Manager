@@ -151,9 +151,13 @@ public class HealthCheckTests : IDisposable
             report.Groups.Select(g => g.Type));
 
         var paths = HealthCheck.PackagesNeedingReview(new HealthInputs { Index = index, Graph = new DependencyGraph(index) });
-        var names = index.Records.Where(r => paths.Contains(r.Path)).Select(r => r.FullName ?? Path.GetFileName(r.Path)).Order().ToList();
+        var names = index.Records.Where(r => paths.ContainsKey(r.Path)).Select(r => r.FullName ?? Path.GetFileName(r.Path)).Order().ToList();
         // Hana needs two missing packages; both Dup copies; the broken zip; the flagged plugin. Old versions, morphs and notes aren't counted.
         Assert.Equal(["Broken.Zip.1", "Kestrel.Hana.1", "Lark.Dup.1", "Lark.Dup.1", "Synth.Risky.1"], names);
+        // Each package says why.
+        Assert.Equal([HealthProblemTypes.MissingDependency], paths[index.Records.Single(r => r.FullName == "Kestrel.Hana.1").Path]);
+        Assert.Equal([HealthProblemTypes.Security], paths[index.Records.Single(r => r.FullName == "Synth.Risky.1").Path]);
+        Assert.All(index.Records.Where(r => r.FullName == "Lark.Dup.1"), r => Assert.Equal([HealthProblemTypes.Duplicate], paths[r.Path]));
     }
 
     [Fact]
@@ -167,14 +171,14 @@ public class HealthCheckTests : IDisposable
         };
 
         var paths = HealthCheck.PackagesNeedingReview(new HealthInputs { Index = index, Ignored = ignored });
-        var names = index.Records.Where(r => paths.Contains(r.Path)).Select(r => r.FullName ?? Path.GetFileName(r.Path)).Order().ToList();
+        var names = index.Records.Where(r => paths.ContainsKey(r.Path)).Select(r => r.FullName ?? Path.GetFileName(r.Path)).Order().ToList();
 
         // Hana still needs Velvet.Noor.2, which isn't ignored.
         Assert.Equal(["Broken.Zip.1", "Kestrel.Hana.1", "Synth.Risky.1"], names);
 
         ignored.Add(HealthCheck.KeyOf(HealthProblemTypes.MissingDependency, "Velvet.Noor.2"));
         paths = HealthCheck.PackagesNeedingReview(new HealthInputs { Index = index, Ignored = ignored });
-        Assert.DoesNotContain(index.Records.Single(r => r.FullName == "Kestrel.Hana.1").Path, paths);
+        Assert.False(paths.ContainsKey(index.Records.Single(r => r.FullName == "Kestrel.Hana.1").Path));
     }
 
     [Fact]

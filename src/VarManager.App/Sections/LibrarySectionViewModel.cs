@@ -1319,7 +1319,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
             Ignored = _user?.HealthIgnored() ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase),
         });
         foreach (var row in _all)
-            row.NeedsReview = paths.Contains(row.Path);
+            row.ReviewReasons = paths.TryGetValue(row.Path, out var types) ? types : [];
     }
 
     /// <summary>The numbers on the cards, over the rows the location filter lists.</summary>

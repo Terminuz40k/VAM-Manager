@@ -303,15 +303,25 @@ public static class HealthCheck
     }
 
     /// <summary>
-    /// The paths of the packages with a problem of the <see cref="HealthProblemTypes.PerPackage"/> types that
-    /// isn't ignored (U2-2's Needs review card): the packages each problem is about, as the Health check lists them.
+    /// The packages with a problem of the <see cref="HealthProblemTypes.PerPackage"/> types that isn't ignored
+    /// (U2-2's Needs review card), by path: the packages each problem is about, as the Health check lists them,
+    /// each with its problem types in screen order, so the Library can say why.
     /// </summary>
-    public static IReadOnlySet<string> PackagesNeedingReview(HealthInputs inputs) =>
-        Gather(inputs, DateTimeOffset.MinValue, HealthProblemTypes.PerPackage).Groups
-            .SelectMany(g => g.Shown)
-            .SelectMany(p => p.Packages)
-            .Select(r => r.Path)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> PackagesNeedingReview(HealthInputs inputs)
+    {
+        var found = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in Gather(inputs, DateTimeOffset.MinValue, HealthProblemTypes.PerPackage).Groups)
+        {
+            foreach (var record in group.Shown.SelectMany(p => p.Packages))
+            {
+                if (!found.TryGetValue(record.Path, out var types))
+                    found[record.Path] = types = [];
+                if (!types.Contains(group.Type))
+                    types.Add(group.Type);
+            }
+        }
+        return found.ToDictionary(e => e.Key, e => (IReadOnlyList<string>)e.Value, StringComparer.OrdinalIgnoreCase);
+    }
 
     private static string Name(IndexRecord record) => record.FullName ?? Path.GetFileName(record.Path);
 

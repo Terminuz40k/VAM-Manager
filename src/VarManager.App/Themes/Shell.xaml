@@ -103,6 +103,20 @@
         </Setter>
     </Style>
 
+    <!--
+        A toggle that is on without being the screen's main action (U2-2: the detail pane toggle in the page header):
+        Fluent's look, but on draws a light fill instead of the accent, so only the main button is orange.
+    -->
+    <Style x:Key="SubtleToggleButton" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+        <Style.Resources>
+            <!-- The theme's subtle fills (Theme.xaml, U2-2) under the Fluent keys the toggle's template reads. -->
+            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="{StaticResource TextColor}" Opacity="{StaticResource SubtleCheckedOpacity}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="{StaticResource TextColor}" Opacity="{StaticResource SubtleCheckedPointerOverOpacity}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="{StaticResource TextColor}" Opacity="{StaticResource SubtleCheckedPressedOpacity}" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="{StaticResource TextColor}" />
+        </Style.Resources>
+    </Style>
+
     <!-- A summary card's frame (U2-2): a panel with a line around it, lighter under the mouse, a ring when focused by keyboard. -->
     <Style x:Key="SummaryCardButton" TargetType="Button">
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />

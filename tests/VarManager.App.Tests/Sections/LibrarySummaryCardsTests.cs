@@ -242,6 +242,90 @@ public sealed class LibrarySummaryCardsTests(ITestOutputHelper output) : IDispos
     }
 
     [Fact]
+    public void A_package_is_healthy_only_when_none_of_its_versions_needs_review()
+    {
+        // Hana 1 needs a missing package, Hana 2 doesn't; both installed, so one row per package shows Hana 2.
+        var library = Library(new PackageIndex(
+        [
+            Rec(PackageLocation.AddonPackages, "Kestrel.Hana.1", dependencies: "Moss.Gone.latest"),
+            Rec(PackageLocation.AddonPackages, "Kestrel.Hana.2"),
+            Rec(PackageLocation.AddonPackages, "Gale.Bob.1"),
+        ]));
+
+        Assert.Equal("2", Value(library, LibrarySectionViewModel.TotalCard));
+        Assert.Equal("1", Value(library, LibrarySectionViewModel.NeedsReviewCard));
+        Assert.Equal("1", Value(library, LibrarySectionViewModel.HealthyCard));
+
+        library.StatusFilter = LibrarySectionViewModel.HealthyFilter;
+        Assert.Equal(["Gale.Bob.1"], Names(library));
+
+        library.StatusFilter = LibrarySectionViewModel.NeedsReviewFilter;
+        Assert.Equal(["Kestrel.Hana.1"], Names(library));
+        Assert.Equal("Needs review: Missing dependencies", library.Rows[0].ReviewText);
+        Assert.Contains("Needs review: Missing dependencies", library.Rows[0].ToolTip);
+
+        // Every version: files, so the healthy Hana 2 counts as healthy.
+        library.StatusFilter = LibrarySectionViewModel.HealthyFilter;
+        library.AllVersions = true;
+        Assert.Equal(["Gale.Bob.1", "Kestrel.Hana.2"], Names(library));
+        Assert.Equal("2", Value(library, LibrarySectionViewModel.HealthyCard));
+    }
+
+    [Fact]
+    public void Duplicates_say_why_they_need_review()
+    {
+        var library = Library();
+
+        var dup = library.Rows.Single(r => r.Record.FullName == "Lark.Dup.1");
+        Assert.True(dup.IsDuplicate);
+        Assert.Equal("Needs review: Duplicates", dup.ReviewText);
+        Assert.False(library.Rows.Single(r => r.Record.FullName == "Wren.Look.1").IsDuplicate);
+        Assert.Equal("", library.Rows.Single(r => r.Record.FullName == "Kestrel.Hana.1").ReviewText);
+    }
+
+    [Fact]
+    public void Kept_looks_count_only_while_the_Keep_folder_is_shown()
+    {
+        var kept = new IndexRecord
+        {
+            Path = @"D:\VaM Keep\Kestrel.Kept.1.var",
+            Location = PackageLocation.Keep,
+            FullName = "Kestrel.Kept.1",
+            Creator = "Kestrel",
+            Package = "Kept",
+            Version = 1,
+            Size = 8 * MB,
+        };
+        var library = Library(new PackageIndex([.. Index().Records, kept]));
+
+        Assert.Equal("6", Value(library, LibrarySectionViewModel.TotalCard));
+        Assert.Equal(Formatting.Bytes(11 * MB), Value(library, LibrarySectionViewModel.SizeCard));
+
+        library.ShowKept = true;
+        Assert.Equal("7", Value(library, LibrarySectionViewModel.TotalCard));
+        Assert.Equal(Formatting.Bytes(19 * MB), Value(library, LibrarySectionViewModel.SizeCard));
+        Assert.Equal("4", Value(library, LibrarySectionViewModel.HealthyCard));
+
+        library.ShowKeptOnly = true;
+        Assert.Equal("1", Value(library, LibrarySectionViewModel.TotalCard));
+    }
+
+    [Fact]
+    public void The_cards_stay_four_wide_at_exactly_the_narrow_width_and_before_the_view_reports_one()
+    {
+        var library = Library();
+
+        library.CardsWidth = LibrarySectionViewModel.NarrowCardsWidth;
+        Assert.Equal(4, library.CardColumns);
+
+        library.CardsWidth = LibrarySectionViewModel.NarrowCardsWidth - 1;
+        Assert.Equal(2, library.CardColumns);
+
+        library.CardsWidth = 0;
+        Assert.Equal(4, library.CardColumns);
+    }
+
+    [Fact]
     public void Looks_has_no_cards()
     {
         var looks = new LibrarySectionViewModel(new ListViewState(), () => Addon, looks: _ => new Core.Shared.LookVerdict(true, "", false), looksOnly: true, user: _user);
