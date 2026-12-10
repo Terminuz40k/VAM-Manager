@@ -383,6 +383,8 @@ Acceptance criteria:
 
 As built: job `neck-seam` (SPEC 7.2 "As built"): multi-band detail gain with fixed-point passes, a boost cap (`maxDetailBoost`, 2×) that hands the rest of the ratio to the other side as attenuation, and normal base leveling as 3D tilts, for diffuse, specular, gloss and normal maps together. Both criteria are measured independently of the leveler on the written PNGs (own high-pass detail ratio; own relit line contrast), with controls that fail them: the unleveled input, detail off, and the wrong normal convention. On 6 sample pairings the face/torso detail ratio went from 0.12–1.61 to 0.88–1.10, and the relit line from about 1.6 to 0.10–0.13 L*; T6-1's neck bound still holds (at most 1.25 / 1.39 ΔE). The samples hold no normal, specular or gloss maps for these sets, so those runs use pseudo maps made from the diffuse. Not yet checked on real normal maps; recheck at T6-4 (user gate).
 
+Test note (VM-250): the default test run checks these criteria at 2048, where the finest detail band is coarser and case 5's gloss ratio sits at 1.143 against the 1.15 limit. The 4096 acceptance numbers above need a run with `VM_REVIEW=1` whenever the leveler changes.
+
 ### T6-3 Material equalization
 
 Per-group material handling when writing the preset (SPEC 7.3), remembered per favorite set.
