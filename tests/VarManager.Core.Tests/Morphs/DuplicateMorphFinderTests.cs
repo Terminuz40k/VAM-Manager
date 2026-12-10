@@ -107,6 +107,22 @@ public class DuplicateMorphFinderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_morph_only_an_older_version_has_is_still_compared()
+    {
+        // D18-7 review: VaM still loads the older version, so a morph the newest version dropped is a real copy.
+        Morph(Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")),
+            "Gale", "LongNeck", "Long Neck", Shape("long", 700)).Build(_addon);
+        Morph(new VarBuilder("Gale", "NeckPack", 2), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        Morph(new VarBuilder("Moss", "Necks", 1), "Moss", "LongNeck", "Long Neck", Shape("long", 700)).Build(_addon);
+
+        var report = Find(await Index());
+
+        var group = Assert.Single(report.SameName);
+        Assert.Equal("Long Neck", group.DisplayName);
+        Assert.Equal(["Gale.NeckPack.1", "Moss.Necks.1"], group.Copies.Select(c => c.Package.FullName).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Same_name_with_different_content_is_detected_and_each_content_keeps_its_own_original()
     {
         Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);

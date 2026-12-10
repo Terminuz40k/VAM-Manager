@@ -135,7 +135,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
                 $"{Plural(r.PreloadPackages, "package preloads", "packages preload")} {Plural(r.PreloadMorphs, "morph", "morphs")} at every startup",
             };
             if (r.OlderVersions.Count > 0)
-                parts.Add($"{Plural(r.OlderVersions.Count, "older version", "older versions")} of installed packages not compared (versions of one package aren't duplicates)");
+                parts.Add($"{Plural(r.OlderVersions.Count, "older package version", "older package versions")}: morphs the newest version also has are not compared");
             if (r.Problems.Count > 0)
                 parts.Add($"{Plural(r.Problems.Count, "package", "packages")} couldn't be opened");
             if (r.UsedByOthers().Count is var used and > 0)

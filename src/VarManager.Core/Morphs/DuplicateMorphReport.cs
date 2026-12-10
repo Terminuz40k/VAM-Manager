@@ -269,10 +269,12 @@ public sealed class DuplicateMorphFinder
             copies.AddRange(infos[i].Morphs.Select(m => new MorphCopy(packages[i], m, mp.Preload)));
         }
 
-        // D18-7: several installed versions of one package are not duplicates of each other. Only the newest
-        // installed version of each package is compared; the older ones stay in the package list (startup load).
+        // D18-7: several installed versions of one package are not duplicates of each other. A morph in an older
+        // installed version is left out when the newest version has the same morph (same path, or same figure and
+        // name); a morph only the older version has is still compared. The older packages stay in the package
+        // list (startup load).
         var older = OlderVersions(morphPackages.Select(p => p.Package));
-        var compared = copies.Where(c => !older.Contains(c.Package)).ToList();
+        var compared = copies.Where(c => !older.Contains(c.Package) || !NewestHasSameMorph(c, copies, older)).ToList();
 
         // 2. Which copies need hashing: those sharing a name, and those whose shape file shares a size.
         var byName = compared.GroupBy(c => (c.Morph.Figure, Name: c.DisplayName.ToLowerInvariant())).Where(g => g.Count() > 1).ToList();
@@ -363,6 +365,13 @@ public sealed class DuplicateMorphFinder
         }
         return older;
     }
+
+    private static bool NewestHasSameMorph(MorphCopy copy, List<MorphCopy> copies, HashSet<IndexRecord> older) =>
+        copies.Any(c => !older.Contains(c.Package)
+            && string.Equals(c.Package.PackageId, copy.Package.PackageId, StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(c.Morph.Key, copy.Morph.Key, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(c.Morph.Figure, copy.Morph.Figure, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(c.DisplayName, copy.DisplayName, StringComparison.OrdinalIgnoreCase))));
 
     private static int Workers => Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
 
