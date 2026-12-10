@@ -285,6 +285,46 @@ public class PendingQueueTests : IDisposable
         Assert.Equal(EntryRunStatus.Done, Assert.Single(queue.Apply(false).Entries).Status);
     }
 
+    [Fact]
+    public void Moving_a_loose_file_out_of_Custom_or_Saves_is_blocked_while_VaM_runs()
+    {
+        var vamRoot = _temp.Combine("VaM");
+        var scene = Write(Directory.CreateDirectory(Path.Combine(vamRoot, "Saves", "scene", "Alice")).FullName, "Beach.json", "{}");
+        var skin = Write(Directory.CreateDirectory(Path.Combine(vamRoot, "Custom", "Atom", "Person", "Textures", "Alice")).FullName, "faceD.png", "png");
+        var queue = Queue(vamRoot);
+        queue.Stage("Archive loose originals", "scene", [PendingStep.Move(scene, ArchivePath("Alice", "_loose", "Beach.json"))]);
+        _vam.Running = true;
+
+        var report = queue.Apply(allowWhileVamRunning: false);
+
+        Assert.True(report.BlockedByVam);
+        Assert.True(File.Exists(scene));
+        Assert.Equal(1, queue.Count);
+        // FileOps checks it too, for any caller that doesn't go through Apply's check.
+        var fileOps = new FileOps(() => new FileOpsLocations(_addon, _archive, vamRoot), _vam, _bin);
+        Assert.Equal(FileOpOutcome.Blocked, fileOps.Move(skin, ArchivePath("faceD.png"), new FileOpOptions()).Outcome);
+        Assert.Equal(FileOpOutcome.Blocked, fileOps.Delete(skin, null, new FileOpOptions()).Outcome);
+        Assert.True(File.Exists(skin));
+
+        _vam.Running = false;
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(queue.Apply(false).Entries).Status);
+        Assert.False(File.Exists(scene));
+    }
+
+    [Fact]
+    public void Writing_a_new_loose_file_into_Custom_is_not_blocked_while_VaM_runs()
+    {
+        var vamRoot = _temp.Combine("VaM");
+        var source = Write(_inbox, "faceD.png", "png");
+        var destination = Path.Combine(vamRoot, "Custom", "Atom", "Person", "Textures", "Alice", "faceD.png");
+        var queue = Queue(vamRoot);
+        queue.Stage("Copy", "skin", [PendingStep.Copy(source, destination)]);
+        _vam.Running = true;
+
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(queue.Apply(false).Entries).Status);
+        Assert.True(File.Exists(destination));
+    }
+
     // ---- conflicts ----
 
     [Fact]
@@ -476,11 +516,11 @@ public class PendingQueueTests : IDisposable
 
     // ---- helpers ----
 
-    private PendingQueue Queue() =>
+    private PendingQueue Queue(string? vamRoot = null) =>
         new(_data,
-            new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, _archive), _vam, _bin), _log),
+            new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, _archive, vamRoot), _vam, _bin), _log),
             _vam,
-            () => new QueueLocations(_addon, _archive, _inbox));
+            () => new QueueLocations(_addon, _archive, _inbox, VamRoot: vamRoot));
 
     private string ArchivePath(params string[] parts) => Path.Combine([_archive, .. parts]);
 

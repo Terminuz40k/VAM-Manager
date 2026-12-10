@@ -86,8 +86,7 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         CancelBuildCommand = new RelayCommand(CancelBuild, () => ConfirmingBuild);
         LookForChangesCommand = new RelayCommand(() => LastWork = ChangesAsync(), () => _builds is not null && VamRoot is not null && _project.LastBuild is not null && !IsLookingForChanges);
         CleanUpCommand = new RelayCommand(() => LastWork = PlanCleanupAsync(), () => CanCleanUp);
-        RefreshBuildStatus();
-        LastWork = Task.WhenAll(RecountAsync(), RefreshBuildInfoAsync());
+        LastWork = Task.WhenAll(RecountAsync(), RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
     }
 
     public PackageProject Project => _project;
@@ -173,7 +172,7 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
     }
 
     /// <summary>"Last built as version 3" or "Not built yet".</summary>
-    public string LastBuildText => _project.LastBuildText;
+    public string LastBuildText => _project.LastBuildText + (_buildStatus?.State == BuildStates.Gone ? " (not installed)" : "");
 
     // ---- Reference check (D17-3) ----
 
@@ -282,8 +281,7 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         if (_hasCheck)
             IsCheckStale = true;
         // D17-4: Apply may have put a build into AddonPackages, and the next version may have moved.
-        RefreshBuildStatus();
-        LastWork = RefreshBuildInfoAsync();
+        LastWork = Task.WhenAll(RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
     }
 
     private async Task CheckAsync()

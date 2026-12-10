@@ -10,8 +10,9 @@ namespace VarManager.Core.Tests.Builder;
 /// D17-4, the diff test used again (SPEC 12): each package the user built with VaM's Package Builder is unpacked
 /// into a scratch VaM folder (its JSON without SELF:/, as the sources were), made into a project from its own
 /// meta.json and contentList, and built with <see cref="PackageWriter"/>. The built package must hold the same
-/// files, the same JSON values, the same top-level dependency keys and the same meta.json fields. Skipped when
-/// the samples aren't there; output gives sample numbers and counts only.
+/// files, the same JSON values, the same dependency trees (top-level keys, and each key's licence and nested
+/// dependencies), the same customOptions and the same meta.json fields. Skipped when the samples aren't there;
+/// output gives sample numbers, the VaM version that built each, and counts only.
 /// </summary>
 public sealed class BuilderSampleBuildTests(ITestOutputHelper output)
 {
@@ -29,7 +30,7 @@ public sealed class BuilderSampleBuildTests(ITestOutputHelper output)
         for (var i = 0; i < samples.Count; i++)
         {
             var summary = Rebuild(samples[i]);
-            output.WriteLine($"Sample {i + 1}: {summary.Text}");
+            output.WriteLine($"Sample {i + 1} (programVersion {summary.ProgramVersion ?? "none"}): {summary.Text}");
             if (!summary.Matches)
                 failures.Add($"Sample {i + 1}: {summary.Text}");
         }
@@ -72,11 +73,14 @@ public sealed class BuilderSampleBuildTests(ITestOutputHelper output)
         Assert.Equal(1, summary.JsonFiles);
     }
 
-    private sealed record Summary(int Files, int JsonFiles, int FileMismatches, int ValueMismatches, int DependencyMismatches, int FieldMismatches, string? Error)
+    private sealed record Summary(int Files, int JsonFiles, int FileMismatches, int ValueMismatches, int DependencyMismatches, int FieldMismatches, string? Error,
+        int TreeMismatches = 0, bool OptionsMatch = true, string? ProgramVersion = null)
     {
-        public bool Matches => Error is null && FileMismatches == 0 && ValueMismatches == 0 && DependencyMismatches == 0 && FieldMismatches == 0;
+        public bool Matches => Error is null && FileMismatches == 0 && ValueMismatches == 0 && DependencyMismatches == 0 && FieldMismatches == 0
+            && TreeMismatches == 0 && OptionsMatch;
 
-        public string Text => Error ?? $"{Files} files ({FileMismatches} differ), {JsonFiles} JSON files ({ValueMismatches} differ), {DependencyMismatches} dependency differences, {FieldMismatches} meta.json field differences";
+        public string Text => Error ?? $"{Files} files ({FileMismatches} differ), {JsonFiles} JSON files ({ValueMismatches} differ), {DependencyMismatches} dependency key differences, "
+            + $"{TreeMismatches} nested dependency trees differ, customOptions {(OptionsMatch ? "same" : "differ")}, {FieldMismatches} meta.json field differences";
     }
 
     private static Summary Rebuild(string sample)
@@ -138,7 +142,7 @@ public sealed class BuilderSampleBuildTests(ITestOutputHelper output)
             AllowProblems = true,
         });
         if (!outcome.Built)
-            return new Summary(0, 0, 0, 0, 0, 0, $"not built: {(outcome.Error is null ? "problems" : "error")}");
+            return new Summary(0, 0, 0, 0, 0, 0, $"not built: {(outcome.Error is null ? "problems" : "error")}", ProgramVersion: Text(root, "programVersion"));
 
         var built = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         using (var zip = ZipFile.OpenRead(outcome.OutputPath!))
@@ -168,7 +172,23 @@ public sealed class BuilderSampleBuildTests(ITestOutputHelper output)
         var builtKeys = Keys(builtMeta.RootElement);
         var dependencyMismatches = expectedKeys.Except(builtKeys).Count() + builtKeys.Except(expectedKeys).Count();
         var fieldMismatches = Fields.Count(f => (Text(root, f) ?? DefaultOf(f)) != (Text(builtMeta.RootElement, f) ?? DefaultOf(f)));
-        return new Summary(expected.Count, jsonFiles, fileMismatches, valueMismatches, dependencyMismatches, fieldMismatches, null);
+        // Each top-level dependency's value: its licence, the missing form, and its nested dependencies, recursively (property order aside).
+        var treeMismatches = expectedKeys.Intersect(builtKeys).Count(k => !JsonElement.DeepEquals(Dependency(root, k), Dependency(builtMeta.RootElement, k)));
+        var optionsMatch = SameOptions(root, builtMeta.RootElement);
+        return new Summary(expected.Count, jsonFiles, fileMismatches, valueMismatches, dependencyMismatches, fieldMismatches, null,
+            treeMismatches, optionsMatch, Text(root, "programVersion"));
+    }
+
+    private static JsonElement Dependency(JsonElement meta, string key) => meta.GetProperty("dependencies").GetProperty(key);
+
+    /// <summary>customOptions as VaM wrote it; a package from a VaM that left it out counts as preloadMorphs "false", what the builder writes.</summary>
+    private static bool SameOptions(JsonElement expected, JsonElement built)
+    {
+        if (!built.TryGetProperty("customOptions", out var b))
+            return false;
+        if (expected.TryGetProperty("customOptions", out var e))
+            return JsonElement.DeepEquals(e, b);
+        return Text(b, "preloadMorphs") == "false" && b.EnumerateObject().Count() == 1;
     }
 
     /// <summary>What VaM writes for a field an older VaM left out.</summary>

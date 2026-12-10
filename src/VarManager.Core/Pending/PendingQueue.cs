@@ -5,7 +5,8 @@ using VarManager.Core.Packages;
 namespace VarManager.Core.Pending;
 
 /// <summary>Where things live, for the space summary and the VaM check.</summary>
-public sealed record QueueLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox, string? Keep = null, string? ToBeDeleted = null);
+/// <param name="VamRoot">The VaM folder (D17-4): taking away or changing a file in its Custom or Saves needs VaM closed. Null leaves them unchecked.</param>
+public sealed record QueueLocations(string? AddonPackages, string? ArchiveRoot, string? Inbox, string? Keep = null, string? ToBeDeleted = null, string? VamRoot = null);
 
 /// <summary>
 /// The pending changes queue (CLAUDE.md hard rule 4, docs/UI.md). Features stage entries; nothing
@@ -146,7 +147,7 @@ public sealed class PendingQueue
         var entries = _entries.ToList();
         var locations = _locations();
 
-        if (!dryRun && !allowWhileVamRunning && TouchesAddonPackages(entries, locations) && _vam.IsVamRunning())
+        if (!dryRun && !allowWhileVamRunning && NeedsVamClosed(entries, locations) && _vam.IsVamRunning())
         {
             var blocked = entries.Select(e => new EntryRunResult(e, EntryRunStatus.Blocked, "VaM is running. Close VaM before applying, or override.", [])).ToList();
             return new QueueRunReport(dryRun, blocked, new SpaceChange(0, 0, 0, 0), BlockedByVam: true);
@@ -404,12 +405,15 @@ public sealed class PendingQueue
         return set;
     }
 
-    private static bool TouchesAddonPackages(IEnumerable<PendingEntry> entries, QueueLocations locations) =>
-        !string.IsNullOrEmpty(locations.AddonPackages)
-        && entries.SelectMany(e => e.Steps)
-            .SelectMany(s => new[] { s.Source, s.Destination })
-            .OfType<string>()
-            .Any(p => PathRules.IsSameOrInside(p, locations.AddonPackages));
+    /// <summary>
+    /// Whether Apply needs VaM closed: a step in AddonPackages, or one that takes away or changes a loose file in
+    /// the VaM folder's Custom or Saves (D17-4). A copy, or a file written new there, doesn't.
+    /// </summary>
+    private static bool NeedsVamClosed(IEnumerable<PendingEntry> entries, QueueLocations locations) =>
+        entries.SelectMany(e => e.Steps).Any(s => PathRules.NeedsVamClosed(
+            new[] { s.Source, s.Destination }.OfType<string>(),
+            s.Kind is PendingStepKind.Copy or PendingStepKind.Extract ? null : s.Source,
+            locations.AddonPackages, locations.VamRoot));
 
     private static SpaceChange SpaceFor(IEnumerable<EntryRunResult> results, QueueLocations locations)
     {

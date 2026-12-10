@@ -19,6 +19,7 @@ public sealed class PackageBuilderBuildTests : IDisposable
     private readonly string _vam;
     private readonly string _addon;
     private readonly string _archive;
+    private readonly string _data;
     private readonly PendingQueue _queue;
     private readonly PackageBuildService _service;
     private readonly List<PackageProject> _saved = [];
@@ -28,7 +29,7 @@ public sealed class PackageBuilderBuildTests : IDisposable
         _vam = _temp.Combine("VaM");
         _addon = Path.Combine(_vam, "AddonPackages");
         _archive = _temp.Combine("Archive");
-        var data = _temp.Combine("Data");
+        var data = _data = _temp.Combine("Data");
         foreach (var folder in new[] { _vam, _addon, _archive, data })
             Directory.CreateDirectory(folder);
         var vam = new NoVam();
@@ -178,12 +179,17 @@ public sealed class PackageBuilderBuildTests : IDisposable
         var cleanup = editor.Cleanup!;
         Assert.NotNull(cleanup);
         Assert.False(editor.CanCleanUp);
-        // The skin is identical; the scene is rewritten (SELF:/), so it and its thumbnail stay unless ticked.
-        Assert.Equal(1, cleanup.SelectedCount);
-        Assert.Equal("Archive 1 file", cleanup.StageText);
+        // The scene is rewritten (SELF:/), so it stays unless ticked, and keeps its thumbnail and the skin it
+        // names by plain path, although the skin is identical.
+        Assert.Equal(0, cleanup.SelectedCount);
+        Assert.False(cleanup.StageCommand.CanExecute(null));
         Assert.True(cleanup.HasRewritten);
         Assert.Equal("Kept: rewritten in the package", cleanup.Items.Single(i => i.Path == Scene).Action);
         Assert.Equal("Kept: goes with a file that stays", cleanup.Items.Single(i => i.Path == Thumb).Action);
+        var skin = cleanup.Items.Single(i => i.Path == Skin);
+        Assert.Equal("Kept: a loose file that stays uses it", skin.Action);
+        Assert.Contains(Scene, skin.ToolTip);
+        Assert.Contains("outside this package", cleanup.OutsideUsesText);
         cleanup.IncludeRewritten = true;
         Assert.Equal(3, cleanup.SelectedCount);
 
@@ -208,6 +214,66 @@ public sealed class PackageBuilderBuildTests : IDisposable
         Assert.Equal([("faceD.png", "Changed"), ("Second.json", "Added")], reopened.Changes.Select(c => (c.Name, c.KindText)));
         Assert.StartsWith("Since version 1: 1 changed, 1 added.", reopened.ChangesSummary);
         Assert.Equal("Builds as Alice.Beach.2.var", reopened.FullNameText);
+    }
+
+    [Fact]
+    public async Task A_last_build_that_never_got_installed_shows_not_installed_in_the_list_and_the_editor()
+    {
+        var store = new PackageProjectStore(_data);
+        var project = Project();
+        Assert.Null(_service.Stage(project, _service.Build(project, _vam, BuildCatalogue.Empty, _service.Context([]), allowProblems: false)));
+        store.Save(project, DateTimeOffset.Now);
+        var section = new PackageBuilderSectionViewModel(store, () => _vam, builds: _service, records: () => []);
+        section.Load();
+        await section.StatusWork;
+        Assert.Equal("Last built as version 1", Assert.Single(section.Projects).LastBuildText); // waiting in Pending
+
+        _queue.Clear();
+        section.QueueChanged();
+        await section.StatusWork;
+        await section.Editor!.LastWork;
+
+        Assert.Equal("Last built as version 1 (not installed)", Assert.Single(section.Projects).LastBuildText);
+        Assert.Equal("Last built as version 1 (not installed)", section.Editor.LastBuildText);
+    }
+
+    [Fact]
+    public async Task A_slower_earlier_look_for_changes_never_overwrites_a_newer_one()
+    {
+        var entered = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        var calls = 0;
+        var service = new PackageBuildService(_temp.Combine("Data2"), _queue, () => new BuildLocations(_addon, _archive), hash: path =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+            return FileHash.Sha256(path);
+        });
+        var project = Project();
+        var editor = new PackageProjectEditorViewModel(project, _vam, p => true, catalogue: () => BuildCatalogue.Empty, builds: service, records: () => []);
+        await editor.LastWork;
+        await Build(editor);
+        // Same bytes, new date: the comparison hashes the skin, and the first hash waits.
+        var skin = Path.Combine(_vam, Skin.Replace('/', Path.DirectorySeparatorChar));
+        File.SetLastWriteTimeUtc(skin, DateTime.UtcNow.AddMinutes(5));
+
+        editor.LookForChangesCommand.Execute(null);
+        var first = editor.LastWork;
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(30)));
+        Write("Saves/scene/Alice/Second.json", "{}");
+        editor.LookForChangesCommand.Execute(null);
+        await editor.LastWork;
+        Assert.StartsWith("Since version 1: 1 added.", editor.ChangesSummary);
+
+        release.Set();
+        await first;
+
+        Assert.StartsWith("Since version 1: 1 added.", editor.ChangesSummary);
+        Assert.Equal(["Second.json"], editor.Changes.Select(c => c.Name));
+        Assert.False(editor.IsLookingForChanges);
     }
 
     private sealed class NoVam : IVamProcessDetector

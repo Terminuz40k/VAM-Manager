@@ -39,8 +39,26 @@ public sealed class PackageBuildRecord
     /// <summary>The licence warnings shown at build time.</summary>
     public List<string> Warnings { get; set; } = [];
 
+    /// <summary>
+    /// An older build whose file list, meta.json and messages were dropped to keep the project small
+    /// (<see cref="PackageProject.FullBuilds"/>): only its version, date, file name, size and SHA-256 are kept.
+    /// Left out of the file when false.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Trimmed { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    /// <summary>Drops the file list, meta.json and messages; keeps version, date, file name, size and SHA-256.</summary>
+    public void Trim()
+    {
+        Files = [];
+        MetaJson = "";
+        ReferenceIssues = [];
+        Warnings = [];
+        Trimmed = true;
+    }
 
     /// <summary>Fills what a hand-edited file left null.</summary>
     public void Normalize()
@@ -186,10 +204,10 @@ public sealed class BuildOutcome
 public static class PackageWriter
 {
     /// <summary>
-    /// The VaM version written as meta.json's programVersion: VaM 1.22.0.3, the last 1.x release, whose
-    /// Package Builder the rules were mapped from (D17-1).
+    /// The VaM version written as meta.json's programVersion: "1.22.0.8", what VaM 1.22's own Package Builder
+    /// writes (the newest of the user's builder samples, D17-1/D17-4), whose rules the builder follows.
     /// </summary>
-    public const string ProgramVersion = "1.22.0.3";
+    public const string ProgramVersion = "1.22.0.8";
 
     public const string MetaFileName = "meta.json";
 

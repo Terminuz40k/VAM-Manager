@@ -32,6 +32,8 @@ public sealed partial class PackageProjectEditorViewModel
     private LooseCleanupViewModel? _cleanup;
     private int _selectedTab;
     private int _infoRun;
+    private int _statusRun;
+    private int _changesRun;
     /// <summary>The message says a build waits in Pending; cleared once it doesn't.</summary>
     private bool _messageIsStagedBuild;
 
@@ -262,8 +264,7 @@ public sealed partial class PackageProjectEditorViewModel
         ShowBuildMessage(message, isError: false);
         _messageIsStagedBuild = true;
         _nextVersion = null;
-        RefreshBuildStatus();
-        await RefreshBuildInfoAsync();
+        await Task.WhenAll(RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
     }
 
     private PackageProject Snapshot() => new()
@@ -287,22 +288,32 @@ public sealed partial class PackageProjectEditorViewModel
         Builds = [.. _project.Builds],
     };
 
-    /// <summary>Where the last build is now; cheap (a file check), on the UI thread.</summary>
-    public void RefreshBuildStatus()
+    /// <summary>Works out where the last build is now (<see cref="RefreshBuildStatusAsync"/>).</summary>
+    public void RefreshBuildStatus() => LastWork = RefreshBuildStatusAsync();
+
+    /// <summary>
+    /// Where the last build is now: a file check, and the package's SHA-256 the first time it is seen (off the
+    /// UI thread). A newer call wins over a slower earlier one.
+    /// </summary>
+    private async Task RefreshBuildStatusAsync()
     {
-        if (_builds is null || _project.LastBuild is not { } last)
-            _buildStatus = null;
-        else
+        var run = ++_statusRun;
+        BuildStatus? status = null;
+        if (_builds is { } builds && _project.LastBuild is { } last)
         {
             try
             {
-                _buildStatus = _builds.StatusOf(last, _builds.Context(_records()));
+                var context = builds.Context(_records());
+                status = await Task.Run(() => builds.StatusOf(last, context));
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
-                _buildStatus = null;
+                status = null;
             }
         }
+        if (run != _statusRun)
+            return;
+        _buildStatus = status;
         OnPropertyChanged(nameof(HasLastBuild));
         OnPropertyChanged(nameof(LastBuildDetail));
         OnPropertyChanged(nameof(LastBuildState));
@@ -350,41 +361,74 @@ public sealed partial class PackageProjectEditorViewModel
             await ChangesAsync();
     }
 
+    /// <summary>
+    /// Compares the included files with the newest build that is installed or in Pending (<see cref="PackageBuildService.Baseline"/>),
+    /// off the UI thread. Only the newest call shows its result: a slower earlier one is dropped.
+    /// </summary>
     private async Task ChangesAsync()
     {
-        if (_builds is null || VamRoot is not { } root || _project.LastBuild is not { } last)
+        var run = ++_changesRun;
+        if (_builds is not { } builds || VamRoot is not { } root || _project.LastBuild is not { } last)
         {
             Changes.Clear();
             OnPropertyChanged(nameof(HasChanges));
             ChangesSummary = "";
+            IsLookingForChanges = false;
             return;
         }
         IsLookingForChanges = true;
         ChangesSummary = "Looking for changes…";
         var snapshot = Snapshot();
+        BuildContext context;
         try
         {
-            var changes = await Task.Run(() => _builds.Changes(snapshot, root));
+            context = builds.Context(_records());
+        }
+        catch (InvalidOperationException)
+        {
+            context = BuildContext.Empty; // the index is being refreshed: the top of AddonPackages and Pending still count
+        }
+        try
+        {
+            var (baseline, changes) = await Task.Run(() =>
+            {
+                var b = builds.Baseline(snapshot, context) ?? last;
+                return (b, builds.Changes(snapshot, b, root));
+            });
+            if (run != _changesRun)
+                return;
             Changes.Clear();
             foreach (var change in changes)
                 Changes.Add(new BuildChangeViewModel(change));
             OnPropertyChanged(nameof(HasChanges));
-            ChangesSummary = SummarizeChanges(last.Version, changes);
+            ChangesSummary = SummarizeChanges(baseline.Version, changes, installedOlder: !ReferenceEquals(baseline, last));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            ChangesSummary = $"The files couldn't be compared with the last build: {ex.Message}";
+            if (run == _changesRun)
+                ChangesSummary = $"The files couldn't be compared with the last build: {ex.Message}";
         }
         finally
         {
-            IsLookingForChanges = false;
+            if (run == _changesRun)
+                IsLookingForChanges = false;
         }
     }
 
-    private static string SummarizeChanges(int version, IReadOnlyList<BuildFileChange> changes)
+    /// <param name="installedOlder">The comparison is with an older build than the last, because the last isn't installed.</param>
+    private static string SummarizeChanges(int version, IReadOnlyList<BuildFileChange> changes, bool installedOlder = false)
     {
+        if (installedOlder)
+            return changes.Count == 0
+                ? $"No changes since version {version}, the newest build installed or waiting in Pending."
+                : $"Since version {version}, the newest build installed or waiting in Pending: {Counts(changes)}. Build again for a new version.";
         if (changes.Count == 0)
             return $"No changes since version {version}: a build now holds the same files.";
+        return $"Since version {version}: {Counts(changes)}. Build again for version {version + 1} or later.";
+    }
+
+    private static string Counts(IReadOnlyList<BuildFileChange> changes)
+    {
         var parts = new List<string>();
         void Part(string kind, string word)
         {
@@ -395,7 +439,7 @@ public sealed partial class PackageProjectEditorViewModel
         Part(BuildChangeKinds.Changed, "changed");
         Part(BuildChangeKinds.Added, "added");
         Part(BuildChangeKinds.Removed, "removed");
-        return $"Since version {version}: {string.Join(", ", parts)}. Build again for version {version + 1} or later.";
+        return string.Join(", ", parts);
     }
 
     private async Task PlanCleanupAsync()
@@ -555,6 +599,10 @@ public sealed class LooseCleanupViewModel : ObservableObject
 
     public string Summary { get; private set; } = "";
 
+    /// <summary>Only the package's own loose files are checked: other loose scenes may use these files too.</summary>
+    public string OutsideUsesText =>
+        "Only this package's own loose files are checked. Other loose scenes and presets outside this package that use these files will lose them; they can use the package instead.";
+
     /// <summary>Where they go: the creator's archive folder, under _loose.</summary>
     public string DestinationText
     {
@@ -570,11 +618,13 @@ public sealed class LooseCleanupViewModel : ObservableObject
 
     private void Refresh()
     {
-        var selected = LooseCleanup.Select(Plan, _includeRewritten).Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var selection = LooseCleanup.Choose(Plan, _includeRewritten);
+        var selected = selection.Archive.Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var kept = selection.Kept.ToDictionary(k => k.Item.Path, StringComparer.OrdinalIgnoreCase);
         SelectedCount = selected.Count;
         Items.Clear();
         foreach (var item in Plan.Items.Where(i => i.Kind != LooseCleanupKinds.Missing))
-            Items.Add(new LooseCleanupItemViewModel(item, selected.Contains(item.Path)));
+            Items.Add(new LooseCleanupItemViewModel(item, selected.Contains(item.Path), kept.GetValueOrDefault(item.Path)));
         var left = Plan.Items.Count(i => i.Kind != LooseCleanupKinds.Missing) - SelectedCount;
         var gone = Plan.Count(LooseCleanupKinds.Missing);
         var parts = new List<string> { $"{PackageProjectEditorViewModel.Files(SelectedCount)} to archive" };
@@ -593,7 +643,8 @@ public sealed class LooseCleanupViewModel : ObservableObject
 }
 
 /// <summary>One loose file in the cleanup card.</summary>
-public sealed class LooseCleanupItemViewModel(LooseCleanupItem item, bool selected)
+/// <param name="kept">Set when an archivable file stays: a loose file that stays uses it, or it goes with one.</param>
+public sealed class LooseCleanupItemViewModel(LooseCleanupItem item, bool selected, LooseCleanupKept? kept = null)
 {
     public LooseCleanupItem Item { get; } = item;
 
@@ -601,9 +652,13 @@ public sealed class LooseCleanupItemViewModel(LooseCleanupItem item, bool select
 
     public bool IsSelected { get; } = selected;
 
+    public LooseCleanupKept? Kept { get; } = kept;
+
     /// <summary>"Archive", "Already archived", "Kept: rewritten in the package", "Kept: changed since the build", ...</summary>
     public string Action => IsSelected
         ? Item.AlreadyArchived ? "Already archived: removed here" : "Archive"
+        : Kept?.UsedBy is not null ? "Kept: a loose file that stays uses it"
+        : Kept is not null ? "Kept: goes with a file that stays"
         : Item.Kind switch
         {
             LooseCleanupKinds.Rewritten => "Kept: rewritten in the package",
@@ -612,5 +667,5 @@ public sealed class LooseCleanupItemViewModel(LooseCleanupItem item, bool select
             _ => "Kept: goes with a file that stays",
         };
 
-    public string ToolTip => Item.Reason is { } reason ? $"{Path}\n{reason}" : Item.Destination is { } d && IsSelected ? $"{Path}\n→ {d}" : Path;
+    public string ToolTip => (Item.Reason ?? Kept?.Reason) is { } reason ?$"{Path}\n{reason}" : Item.Destination is { } d && IsSelected ? $"{Path}\n→ {d}" : Path;
 }

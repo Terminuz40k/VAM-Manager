@@ -33,7 +33,18 @@ public static class LooseCleanupKinds
 /// <param name="Kind">One of <see cref="LooseCleanupKinds"/>.</param>
 /// <param name="Destination">Where it goes in the archive.</param>
 /// <param name="AlreadyArchived">An identical copy is already at <paramref name="Destination"/>: the loose file is deleted against it instead of moved.</param>
-public sealed record LooseCleanupItem(string Path, string FullPath, string Kind, string? Destination, bool AlreadyArchived = false, string? Reason = null);
+/// <param name="Sha256">The loose file's SHA-256 when it was compared; Apply skips the step if the file no longer has it.</param>
+/// <param name="Uses">The loose files this one names by plain path (a scene's or preset's), relative to the VaM folder.</param>
+public sealed record LooseCleanupItem(string Path, string FullPath, string Kind, string? Destination, bool AlreadyArchived = false, string? Reason = null,
+    string? Sha256 = null, IReadOnlyList<string>? Uses = null);
+
+/// <summary>A loose file the cleanup could archive but keeps, because a file that stays needs it.</summary>
+/// <param name="Reason">Why, in words for the card.</param>
+/// <param name="UsedBy">The loose file that stays and names it by plain path; null when it goes with (same name as) a file that stays.</param>
+public sealed record LooseCleanupKept(LooseCleanupItem Item, string Reason, string? UsedBy = null);
+
+/// <summary>What the cleanup archives, and the archivable files it keeps for a file that stays.</summary>
+public sealed record LooseCleanupSelection(IReadOnlyList<LooseCleanupItem> Archive, IReadOnlyList<LooseCleanupKept> Kept);
 
 /// <summary>The cleanup of one build: every packaged file found loose, and what can happen to it.</summary>
 public sealed record LooseCleanupPlan(string PackageName, IReadOnlyList<LooseCleanupItem> Items, string? Error = null)
@@ -92,19 +103,21 @@ public static class LooseCleanup
                     items.Add(new LooseCleanupItem(path, full, LooseCleanupKinds.Missing, null));
                     continue;
                 }
-                var kind = Compare(entry, full, source, hash);
+                var (kind, looseHash) = Compare(entry, full, source, hash);
+                var uses = LocalFiles.Uses(vamRoot, path);
                 if (kind is LooseCleanupKinds.Identical or LooseCleanupKinds.Rewritten && File.Exists(destination))
                 {
                     // Append-only: an identical archive copy stands in for the move; a different one is never replaced.
-                    if (string.Equals(hash(destination), hash(full), StringComparison.OrdinalIgnoreCase))
-                        items.Add(new LooseCleanupItem(path, full, kind, destination, AlreadyArchived: true));
+                    if (string.Equals(hash(destination), looseHash, StringComparison.OrdinalIgnoreCase))
+                        items.Add(new LooseCleanupItem(path, full, kind, destination, AlreadyArchived: true, Sha256: looseHash, Uses: uses));
                     else
                         items.Add(new LooseCleanupItem(path, full, LooseCleanupKinds.Blocked, destination,
-                            Reason: "A different file is already at its place in the archive, which is never overwritten."));
+                            Reason: "A different file is already at its place in the archive, which is never overwritten.", Uses: uses));
                     continue;
                 }
                 items.Add(new LooseCleanupItem(path, full, kind, kind == LooseCleanupKinds.Different ? null : destination,
-                    Reason: kind == LooseCleanupKinds.Different ? "Changed since the build, so it isn't what the package holds." : null));
+                    Reason: kind == LooseCleanupKinds.Different ? "Changed since the build, so it isn't what the package holds." : null,
+                    Sha256: looseHash, Uses: uses));
             }
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
@@ -114,17 +127,45 @@ public static class LooseCleanup
         return new LooseCleanupPlan(name, items.OrderBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList());
     }
 
+    /// <inheritdoc cref="Choose"/>
+    public static IReadOnlyList<LooseCleanupItem> Select(LooseCleanupPlan plan, bool includeRewritten) => Choose(plan, includeRewritten).Archive;
+
     /// <summary>
     /// The files to archive: the identical ones, and the rewritten ones when <paramref name="includeRewritten"/>.
-    /// A file whose companion (same folder and name, another extension: a scene's thumbnail, an item's .vaj
-    /// and .vab, a morph's .vmb) stays loose stays with it, so nothing is left half there.
+    /// A file that stays loose keeps what it needs, so nothing it uses goes missing: its companions (same folder
+    /// and name, another extension: a scene's thumbnail, an item's .vaj and .vab, a morph's .vmb), and every
+    /// loose file it names by plain path (a scene or preset that stays keeps its textures, presets and items).
+    /// Repeated until nothing more stays. Only the build's own loose files are looked at: other loose scenes
+    /// outside the package that use these files aren't.
     /// </summary>
-    public static IReadOnlyList<LooseCleanupItem> Select(LooseCleanupPlan plan, bool includeRewritten)
+    public static LooseCleanupSelection Choose(LooseCleanupPlan plan, bool includeRewritten)
     {
         bool Chosen(LooseCleanupItem i) => i.Kind == LooseCleanupKinds.Identical || includeRewritten && i.Kind == LooseCleanupKinds.Rewritten;
-        var staying = plan.Items.Where(i => i.Kind != LooseCleanupKinds.Missing && !Chosen(i))
-            .Select(i => Stem(i.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return plan.Items.Where(i => Chosen(i) && !staying.Contains(Stem(i.Path))).ToList();
+        var staying = plan.Items.Where(i => i.Kind != LooseCleanupKinds.Missing && !Chosen(i)).ToList();
+        var candidates = plan.Items.Where(Chosen).ToList();
+        var kept = new List<LooseCleanupKept>();
+        while (true)
+        {
+            var stems = staying.Select(i => Stem(i.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var users = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in staying)
+                foreach (var used in item.Uses ?? [])
+                    users.TryAdd(used, item.Path);
+            var more = new List<LooseCleanupKept>();
+            foreach (var item in candidates)
+            {
+                if (users.TryGetValue(item.Path, out var user))
+                    more.Add(new LooseCleanupKept(item, $"{user} stays loose and uses it.", user));
+                else if (stems.Contains(Stem(item.Path)))
+                    more.Add(new LooseCleanupKept(item, "Goes with a file that stays loose."));
+            }
+            if (more.Count == 0)
+                break;
+            kept.AddRange(more);
+            staying.AddRange(more.Select(k => k.Item));
+            candidates.RemoveAll(i => more.Any(k => ReferenceEquals(k.Item, i)));
+        }
+        return new LooseCleanupSelection(candidates, kept);
     }
 
     /// <summary>Stages one entry per file, grouped under the package; files already queued for this are skipped. Returns how many were staged.</summary>
@@ -138,7 +179,9 @@ public static class LooseCleanup
         {
             if (item.Destination is null || !queued.Add(Path.GetFullPath(item.FullPath)))
                 continue;
-            var step = item.AlreadyArchived ? PendingStep.Delete(item.FullPath, item.Destination) : PendingStep.Move(item.FullPath, item.Destination);
+            // Apply skips it if the loose file changed after the comparison (its SHA-256 differs).
+            var step = (item.AlreadyArchived ? PendingStep.Delete(item.FullPath, item.Destination) : PendingStep.Move(item.FullPath, item.Destination))
+                with { ExpectedSha256 = item.Sha256 };
             var warnings = item.Kind == LooseCleanupKinds.Rewritten
                 ? new[] { $"The package holds this file with its references rewritten to SELF:/; this loose copy is the source it was built from." }
                 : null;
@@ -147,7 +190,8 @@ public static class LooseCleanup
         return queue.StageMany(stagings).Count;
     }
 
-    private static string Compare(ZipArchiveEntry entry, string full, BuiltFile source, Func<string, string> hash)
+    /// <returns>The kind, and the loose file's SHA-256 when it was hashed (always for Identical and Rewritten).</returns>
+    private static (string Kind, string? Hash) Compare(ZipArchiveEntry entry, string full, BuiltFile source, Func<string, string> hash)
     {
         var length = new FileInfo(full).Length;
         string? looseHash = null;
@@ -155,16 +199,16 @@ public static class LooseCleanup
         {
             looseHash = hash(full);
             if (string.Equals(looseHash, EntryHash(entry), StringComparison.OrdinalIgnoreCase))
-                return LooseCleanupKinds.Identical;
+                return (LooseCleanupKinds.Identical, looseHash);
         }
         if (source.Rewritten && length == source.Size)
         {
             looseHash ??= hash(full);
             if (string.Equals(looseHash, source.Sha256, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(EntryHash(entry), source.PackagedSha256, StringComparison.OrdinalIgnoreCase))
-                return LooseCleanupKinds.Rewritten;
+                return (LooseCleanupKinds.Rewritten, looseHash);
         }
-        return LooseCleanupKinds.Different;
+        return (LooseCleanupKinds.Different, looseHash);
     }
 
     private static string EntryHash(ZipArchiveEntry entry)

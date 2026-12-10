@@ -27,6 +27,7 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     private PackageProjectItemViewModel? _selected;
     private PackageProjectEditorViewModel? _editor;
     private bool _loaded;
+    private int _statusRun;
     private bool _confirmingDelete;
 
     /// <param name="store">Where projects are saved.</param>
@@ -105,10 +106,55 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     public void Flush() => _editor?.Flush();
 
     /// <summary>The library was refreshed (also after Apply): the open project's check may be out of date (D17-3).</summary>
-    public void LibraryChanged() => _editor?.LibraryChanged();
+    public void LibraryChanged()
+    {
+        _editor?.LibraryChanged();
+        StatusWork = RefreshStatusesAsync();
+    }
 
     /// <summary>Pending changed (an entry removed, or Apply ran): where the open project's last build is may have changed (D17-4).</summary>
-    public void QueueChanged() => _editor?.RefreshBuildStatus();
+    public void QueueChanged()
+    {
+        _editor?.RefreshBuildStatus();
+        StatusWork = RefreshStatusesAsync();
+    }
+
+    /// <summary>The last list status refresh, for tests.</summary>
+    public Task StatusWork { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// Marks the projects whose last build isn't in AddonPackages or Pending any more: "(not installed)" in the
+    /// list (D17-4). Off the UI thread (it may hash a package once); a newer refresh wins.
+    /// </summary>
+    private async Task RefreshStatusesAsync()
+    {
+        if (_builds is not { } builds || _records is null)
+            return;
+        var run = ++_statusRun;
+        var items = Projects.Where(p => p.Project.LastBuild is not null).Select(p => (Item: p, Build: p.Project.LastBuild!)).ToList();
+        Core.Builder.BuildContext context;
+        try
+        {
+            context = builds.Context(_records());
+        }
+        catch (InvalidOperationException)
+        {
+            return; // the index is being refreshed; LibraryChanged comes after it
+        }
+        List<bool> gone;
+        try
+        {
+            gone = await Task.Run(() => items.Select(i => builds.StatusOf(i.Build, context).State == BuildStates.Gone).ToList());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        if (run != _statusRun)
+            return;
+        for (var i = 0; i < items.Count; i++)
+            items[i].Item.NotInstalled = gone[i];
+    }
 
     /// <summary>Reads the projects the first time the screen is shown.</summary>
     public override void OnActivated()
@@ -128,6 +174,7 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         OnPropertyChanged(nameof(HasProjects));
         ShowNotice(load.Problems.Count == 0 ? null : string.Join("\n", load.Problems.Select(p => p.Message)), isError: true);
         SelectedProject = Projects.FirstOrDefault();
+        StatusWork = RefreshStatusesAsync();
     }
 
     private void NewProject()
@@ -190,8 +237,21 @@ public sealed class PackageProjectItemViewModel(PackageProject project) : Observ
 
     public string Name => Project.DisplayName;
 
-    /// <summary>"Last built as version 3" or "Not built yet".</summary>
-    public string LastBuildText => Project.LastBuildText;
+    private bool _notInstalled;
+
+    /// <summary>"Last built as version 3", with "(not installed)" when that build is neither in AddonPackages nor Pending; or "Not built yet".</summary>
+    public string LastBuildText => Project.LastBuildText + (_notInstalled && Project.LastBuild is not null ? " (not installed)" : "");
+
+    /// <summary>The last build is neither in AddonPackages nor waiting in Pending (D17-4).</summary>
+    public bool NotInstalled
+    {
+        get => _notInstalled;
+        set
+        {
+            if (SetProperty(ref _notInstalled, value))
+                OnPropertyChanged(nameof(LastBuildText));
+        }
+    }
 
     public void Refresh()
     {

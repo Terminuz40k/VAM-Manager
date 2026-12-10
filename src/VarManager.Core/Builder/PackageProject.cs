@@ -73,6 +73,17 @@ public sealed class PackageProject : IVersionedData
     /// </summary>
     public List<PackageBuildRecord> Builds { get; set; } = [];
 
+    /// <summary>How many of the newest builds keep their full file list; older ones keep version, date and SHA-256 only.</summary>
+    public const int FullBuilds = 3;
+
+    /// <summary>Trims every build but the newest <see cref="FullBuilds"/> (<see cref="PackageBuildRecord.Trim"/>).</summary>
+    public void TrimBuilds()
+    {
+        for (var i = 0; i < Builds.Count - FullBuilds; i++)
+            if (!Builds[i].Trimmed)
+                Builds[i].Trim();
+    }
+
     /// <summary>The newest build, or null before the first one.</summary>
     [JsonIgnore]
     public PackageBuildRecord? LastBuild => Builds.Count == 0 ? null : Builds[^1];

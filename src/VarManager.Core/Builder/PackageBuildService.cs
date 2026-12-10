@@ -64,6 +64,7 @@ public sealed class PackageBuildService
     private readonly Func<BuildLocations> _locations;
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<string, string> _hash;
+    private readonly HashCache _hashes;
 
     /// <param name="dataFolder">VarManagerData; the staging folder is made inside it.</param>
     /// <param name="hash">SHA-256 of a file; tests count calls through it.</param>
@@ -74,6 +75,7 @@ public sealed class PackageBuildService
         _locations = locations;
         _now = now ?? (() => DateTimeOffset.Now);
         _hash = hash ?? FileHash.Sha256;
+        _hashes = new HashCache(_hash);
     }
 
     public string StagingFolder { get; }
@@ -168,30 +170,70 @@ public sealed class PackageBuildService
                 ? "Built with 1 reference problem left (recorded in its meta.json)."
                 : $"Built with {record.ReferenceIssues.Count} reference problems left (recorded in its meta.json).");
         _queue.Stage(BuildAction, $"Build {Path.GetFileNameWithoutExtension(record.FileName)}", [PendingStep.Move(outcome.OutputPath!, destination)], warnings);
+        // A move keeps the file's size and date, so the installed check needn't hash it again.
+        var staged = new FileInfo(outcome.OutputPath!);
+        if (staged.Exists && !string.IsNullOrEmpty(record.Sha256))
+            _hashes.Remember(destination, staged.Length, staged.LastWriteTimeUtc, record.Sha256);
         project.Builds.Add(record);
+        project.TrimBuilds();
         project.LastBuildVersion = record.Version;
         project.LastBuilt = record.Built;
         return null;
     }
 
-    /// <summary>Where the build's package is: in AddonPackages, waiting in Pending, or neither.</summary>
+    /// <summary>
+    /// Where the build's package is: in AddonPackages (same size and SHA-256 as built; each file is hashed once,
+    /// then remembered by size and date), waiting in Pending, or neither.
+    /// </summary>
     public BuildStatus StatusOf(PackageBuildRecord record, BuildContext context)
     {
         var addon = _locations().AddonPackages;
         if (!string.IsNullOrEmpty(addon))
         {
             var top = Path.Combine(addon, record.FileName);
-            if (File.Exists(top) && new FileInfo(top).Length == record.Size)
+            if (IsBuilt(top, record))
                 return new BuildStatus(BuildStates.Installed, top);
             // Moved into a subfolder of AddonPackages since.
             var name = Path.GetFileNameWithoutExtension(record.FileName);
             var moved = context.Records.FirstOrDefault(r => r.Location == PackageLocation.AddonPackages && r.Size == record.Size
-                && string.Equals(r.FullName, name, StringComparison.OrdinalIgnoreCase) && File.Exists(r.Path));
+                && string.Equals(r.FullName, name, StringComparison.OrdinalIgnoreCase) && IsBuilt(r.Path, record));
             if (moved is not null)
                 return new BuildStatus(BuildStates.Installed, moved.Path);
         }
         var staged = Path.GetFullPath(Path.Combine(StagingFolder, record.FileName));
         return context.PendingSources.Contains(staged) ? new BuildStatus(BuildStates.Pending, null) : new BuildStatus(BuildStates.Gone, null);
+    }
+
+    /// <summary>Whether <paramref name="path"/> is the package the build wrote: same size, and same SHA-256 when recorded.</summary>
+    private bool IsBuilt(string path, PackageBuildRecord record)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length != record.Size)
+                return false;
+            return string.IsNullOrEmpty(record.Sha256) || string.Equals(_hashes.GetSha256(path), record.Sha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The build "changed since the last build" compares with: the newest build that is in AddonPackages or
+    /// waiting in Pending, so a build that never got installed (removed from Pending) doesn't hide changes since
+    /// the one that is; the last build when none is. Only builds that kept their file list count. Reads the disk.
+    /// </summary>
+    public PackageBuildRecord? Baseline(PackageProject project, BuildContext context)
+    {
+        for (var i = project.Builds.Count - 1; i >= 0; i--)
+        {
+            var build = project.Builds[i];
+            if (!build.Trimmed && StatusOf(build, context).State != BuildStates.Gone)
+                return build;
+        }
+        return project.LastBuild;
     }
 
     /// <summary>
@@ -201,6 +243,10 @@ public sealed class PackageBuildService
     /// </summary>
     public IReadOnlyList<BuildFileChange> Changes(PackageProject project, string vamRoot, CancellationToken cancellationToken = default) =>
         project.LastBuild is { } last ? Compare(last, project, vamRoot, _hash, cancellationToken) : [];
+
+    /// <summary>The included files that differ from <paramref name="baseline"/> (see <see cref="Baseline"/>).</summary>
+    public IReadOnlyList<BuildFileChange> Changes(PackageProject project, PackageBuildRecord baseline, string vamRoot, CancellationToken cancellationToken = default) =>
+        Compare(baseline, project, vamRoot, _hash, cancellationToken);
 
     /// <inheritdoc cref="Changes"/>
     public static IReadOnlyList<BuildFileChange> Compare(PackageBuildRecord last, PackageProject project, string vamRoot, Func<string, string> hash, CancellationToken cancellationToken = default)

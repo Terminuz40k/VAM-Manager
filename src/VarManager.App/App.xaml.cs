@@ -146,11 +146,11 @@ public partial class App : Application
 
         // Every file change goes through the queue, and every file operation writes the action log.
         var fileOps = new LoggingFileOps(
-            new FileOps(() => new FileOpsLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot), vam, new WindowsRecycleBin()),
+            new FileOps(() => new FileOpsLocations(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot, settingsSection.Validation.Vam?.Root), vam, new WindowsRecycleBin()),
             actionLog);
         QueueLocations QueueLocations() =>
             new(settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot, settingsSection.Validation.InboxFolder,
-                settingsSection.Validation.Keep, settingsSection.Validation.ToBeDeleted);
+                settingsSection.Validation.Keep, settingsSection.Validation.ToBeDeleted, settingsSection.Validation.Vam?.Root);
         var queue = new PendingQueue(dataDirectory, fileOps, vam, QueueLocations);
 
         // Archive (D4-2): plan off the UI thread (it may hash), then stage on it.

@@ -6,6 +6,7 @@ using VarManager.Core.Files;
 using VarManager.Core.Index;
 using VarManager.Core.Logging;
 using VarManager.Core.Pending;
+using VarManager.Core.Undo;
 using VarManager.Fixtures;
 
 namespace VarManager.Core.Tests.Builder;
@@ -440,6 +441,71 @@ public sealed class PackageBuildTests : IDisposable
         Assert.Equal(BuildStates.Gone, _service.StatusOf(first.Record!, _service.Context([])).State);
     }
 
+    [Fact]
+    public void Installed_means_the_same_SHA_256_and_the_package_is_hashed_at_most_once()
+    {
+        var (project, record, package) = Installed();
+        _hashes = 0;
+
+        // The move kept the file's size and date, so the hash recorded at build time stands in.
+        Assert.Equal(BuildStates.Installed, _service.StatusOf(record, _service.Context([])).State);
+        Assert.Equal(BuildStates.Installed, _service.StatusOf(record, _service.Context([])).State);
+        Assert.Equal(0, _hashes);
+
+        // Same size, other bytes: not the build.
+        var bytes = File.ReadAllBytes(package);
+        bytes[^1] ^= 0xFF;
+        File.WriteAllBytes(package, bytes);
+        File.SetLastWriteTimeUtc(package, DateTime.UtcNow.AddMinutes(1));
+        Assert.Equal(BuildStates.Gone, _service.StatusOf(record, _service.Context([])).State);
+        Assert.Equal(BuildStates.Gone, _service.StatusOf(record, _service.Context([])).State);
+        Assert.Equal(1, _hashes);
+    }
+
+    [Fact]
+    public void Changes_compare_with_the_newest_build_that_is_installed_or_in_Pending()
+    {
+        var (project, first, _) = Installed();
+        File.AppendAllText(Full(Morph), " ");
+        var second = Build(project);
+        Assert.Null(_service.Stage(project, second));
+        Assert.Same(second.Record, _service.Baseline(project, _service.Context([])));
+        Assert.Empty(_service.Changes(project, second.Record!, _vam));
+
+        _queue.Clear(); // the second build never gets installed
+
+        Assert.Same(first, _service.Baseline(project, _service.Context([])));
+        Assert.Equal([(Morph, BuildChangeKinds.Changed)], _service.Changes(project, first, _vam).Select(c => (c.Path, c.Kind)));
+    }
+
+    [Fact]
+    public void Only_the_last_three_builds_keep_their_file_lists()
+    {
+        var project = SceneProject();
+        project.Id = "trim";
+        for (var i = 0; i < 4; i++)
+            Assert.Null(_service.Stage(project, Build(project)));
+
+        Assert.Equal([1, 2, 3, 4], project.Builds.Select(b => b.Version));
+        var oldest = project.Builds[0];
+        Assert.True(oldest.Trimmed);
+        Assert.Empty(oldest.Files);
+        Assert.Equal("", oldest.MetaJson);
+        Assert.False(string.IsNullOrEmpty(oldest.Sha256));
+        Assert.Equal("Alice.Beach.1.var", oldest.FileName);
+        Assert.All(project.Builds.Skip(1), b => Assert.False(b.Trimmed));
+        Assert.All(project.Builds.Skip(1), b => Assert.NotEmpty(b.Files));
+
+        var store = new PackageProjectStore(_data);
+        store.Save(project, When);
+        var loaded = store.LoadAll().Projects.Single(p => p.Id == "trim");
+        Assert.Equal([true, false, false, false], loaded.Builds.Select(b => b.Trimmed));
+        Assert.Equal(oldest.Sha256, loaded.Builds[0].Sha256);
+        Assert.Equal(4, loaded.LastBuildVersion);
+        var text = File.ReadAllText(Path.Combine(_data, PackageProjectStore.FolderName, "trim.json"));
+        Assert.Equal(1, text.Split("\"trimmed\"").Length - 1); // left out where false
+    }
+
     // ---- Changed files ----
 
     [Fact]
@@ -518,25 +584,93 @@ public sealed class PackageBuildTests : IDisposable
         var folder = Path.Combine(_archive, "Alice", "_loose", "Alice.Beach.1");
         Assert.Equal(Path.Combine(folder, "Custom", "Atom", "Person", "Textures", "Alice", "faceD.png"), plan.Items.Single(i => i.Path == Skin).Destination);
 
-        // By default only byte-identical files, and not the thumbnail of the scene that stays loose, nor the
-        // morph whose .vmb changed.
-        Assert.Equal([Skin], LooseCleanup.Select(plan, includeRewritten: false).Select(i => i.Path));
+        // By default the scene (rewritten) stays loose, and it keeps what it needs: its thumbnail, and the skin it
+        // names by plain path although the skin is identical. The morph stays with its changed .vmb.
+        var selection = LooseCleanup.Choose(plan, includeRewritten: false);
+        Assert.Empty(selection.Archive);
+        Assert.Equal(Scene, selection.Kept.Single(k => k.Item.Path == Skin).UsedBy);
+        Assert.Null(selection.Kept.Single(k => k.Item.Path == Thumb).UsedBy);
+        Assert.Equal(0, _service.StageCleanup(plan, includeRewritten: false));
         Assert.Equal([Skin, Thumb, Scene], LooseCleanup.Select(plan, includeRewritten: true).Select(i => i.Path));
 
-        Assert.Equal(1, _service.StageCleanup(plan, includeRewritten: false));
-        var entry = Assert.Single(_queue.Entries);
+        Assert.Equal(3, _service.StageCleanup(plan, includeRewritten: true));
+        var entry = _queue.Entries.Single(e => e.Steps[0].Source == Full(Skin));
         Assert.Equal(LooseCleanup.Action, entry.Action);
         Assert.Equal("Archive loose originals · Alice.Beach.1", entry.Group);
-        Assert.Equal(0, _service.StageCleanup(plan, includeRewritten: false)); // queued already
+        Assert.Equal(0, _service.StageCleanup(plan, includeRewritten: true)); // queued already
 
         var skinBytes = File.ReadAllBytes(Full(Skin));
-        Assert.Equal(EntryRunStatus.Done, Assert.Single(_queue.Apply(allowWhileVamRunning: false).Entries).Status);
+        Assert.All(_queue.Apply(allowWhileVamRunning: false).Entries, e => Assert.Equal(EntryRunStatus.Done, e.Status));
         Assert.False(File.Exists(Full(Skin)));
         Assert.Equal(skinBytes, File.ReadAllBytes(Path.Combine(folder, "Custom", "Atom", "Person", "Textures", "Alice", "faceD.png")));
         Assert.True(File.Exists(Full("Saves/scene/Alice/Later.json")));
         Assert.True(File.Exists(Full(Fav)));
         Assert.True(File.Exists(Full(MorphData)));
+        Assert.True(File.Exists(Full(Morph)));
+        Assert.False(File.Exists(Full(Scene)));
+    }
+
+    [Fact]
+    public void Cleanup_keeps_what_a_loose_scene_that_stays_uses_even_with_rewritten_files_included()
+    {
+        var (project, record, package) = Installed();
+        // The scene changed since the build: it stays loose whatever is ticked, and keeps the skin it names.
+        Write(Scene, Lines(("faceDiffuseUrl", Skin), ("uid", Morph), ("note", "edited")));
+
+        var plan = _service.PlanCleanup(project, record, package, _vam);
+        var selection = LooseCleanup.Choose(plan, includeRewritten: true);
+
+        Assert.Equal(LooseCleanupKinds.Different, plan.Items.Single(i => i.Path == Scene).Kind);
+        Assert.DoesNotContain(selection.Archive, i => i.Path == Skin);
+        Assert.Contains($"{Scene} stays loose and uses it.", selection.Kept.Single(k => k.Item.Path == Skin).Reason);
+        Assert.DoesNotContain(selection.Archive, i => i.Path == Thumb); // goes with the scene
+        Assert.Empty(selection.Archive); // the morph's .vmi is used by the scene too
+    }
+
+    [Fact]
+    public void Cleanup_steps_carry_the_loose_files_hash_so_a_later_change_is_skipped()
+    {
+        var (project, record, package) = Installed();
+        var plan = _service.PlanCleanup(project, record, package, _vam);
+        _service.StageCleanup(plan, includeRewritten: true);
+
+        var steps = _queue.Entries.SelectMany(e => e.Steps).ToList();
+        Assert.All(steps, s => Assert.Equal(FileHash.Sha256(s.Source), s.ExpectedSha256));
+
+        // Same size and date, other bytes: only the hash tells, and Apply leaves it alone.
+        var skin = Full(Skin);
+        var stamp = File.GetLastWriteTimeUtc(skin);
+        var bytes = File.ReadAllBytes(skin);
+        bytes[0] ^= 0xFF;
+        File.WriteAllBytes(skin, bytes);
+        File.SetLastWriteTimeUtc(skin, stamp);
+
+        var report = _queue.Apply(allowWhileVamRunning: false);
+
+        Assert.NotEqual(EntryRunStatus.Done, report.Entries.Single(e => e.Entry.Steps[0].Source == skin).Status);
+        Assert.True(File.Exists(skin));
+    }
+
+    [Fact]
+    public void Undoing_a_cleanup_copies_the_loose_files_back_from_the_archive()
+    {
+        var (project, record, package) = Installed();
+        var plan = _service.PlanCleanup(project, record, package, _vam);
+        _service.StageCleanup(plan, includeRewritten: true);
+        var skinBytes = File.ReadAllBytes(Full(Skin));
+        Assert.All(_queue.Apply(allowWhileVamRunning: false).Entries, e => Assert.Equal(EntryRunStatus.Done, e.Status));
+        Assert.False(File.Exists(Full(Skin)));
+
+        var run = ApplyHistory.From(_log.ReadAll().Entries)[0];
+        var undo = new UndoPlanner(() => new QueueLocations(_addon, _archive, null)).Plan(run);
+        Assert.True(UndoPlanner.Stage(_queue, undo) > 0);
+        Assert.All(_queue.Apply(allowWhileVamRunning: false).Entries, e => Assert.Equal(EntryRunStatus.Done, e.Status));
+
+        Assert.Equal(skinBytes, File.ReadAllBytes(Full(Skin)));
         Assert.True(File.Exists(Full(Scene)));
+        Assert.True(File.Exists(Full(Thumb)));
+        // The archive is append-only: its copies stay.
+        Assert.True(File.Exists(Path.Combine(_archive, "Alice", "_loose", "Alice.Beach.1", "Custom", "Atom", "Person", "Textures", "Alice", "faceD.png")));
     }
 
     [Fact]
@@ -575,7 +709,8 @@ public sealed class PackageBuildTests : IDisposable
 
         Assert.True(plan.Items.Single(i => i.Path == Skin).AlreadyArchived);
         Assert.Equal(LooseCleanupKinds.Blocked, plan.Items.Single(i => i.Path == Morph).Kind);
-        _service.StageCleanup(plan, includeRewritten: false);
+        // With the scene archived too, nothing that stays loose names the skin.
+        _service.StageCleanup(plan, includeRewritten: true);
         var steps = _queue.Entries.SelectMany(e => e.Steps).ToList();
         Assert.Equal(PendingStepKind.Delete, steps.Single(s => s.Source == Full(Skin)).Kind);
         Assert.DoesNotContain(steps, s => s.Source == Full(Morph));

@@ -549,8 +549,9 @@
                                                     </DockPanel>
                                                     <TextBlock Margin="0,4,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding Summary}" />
                                                     <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding DestinationText}" />
+                                                    <TextBlock Margin="0,2,0,0" FontSize="{StaticResource TextSizeSmall}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding OutsideUsesText}" />
                                                     <CheckBox Margin="0,6,0,0" IsChecked="{Binding IncludeRewritten}" Visibility="{Binding HasRewritten, Converter={StaticResource BoolToVisibility}}"
-                                                              ToolTip="The package holds these with SELF:/ references, so their bytes differ from your loose copies. Each loose copy is checked against the SHA-256 the build read. Left loose, they still point at loose files that are archived.">
+                                                              ToolTip="The package holds these with SELF:/ references, so their bytes differ from your loose copies. Each loose copy is checked against the SHA-256 the build read. Left loose, they keep the loose files they use, which then stay loose too.">
                                                         <TextBlock TextWrapping="Wrap" Text="{Binding IncludeRewrittenText}" />
                                                     </CheckBox>
                                                     <ListBox Margin="0,6,0,0" MaxHeight="200" ItemsSource="{Binding Items}" AutomationProperties.Name="Loose originals"
