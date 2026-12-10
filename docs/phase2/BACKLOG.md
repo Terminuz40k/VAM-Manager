@@ -388,7 +388,9 @@ As built: job `neck-seam` (SPEC 7.2 "As built"): multi-band detail gain with fix
 Per-group material handling when writing the preset (SPEC 7.3), remembered per favorite set.
 
 Acceptance criteria:
-- Generated preset differs from the original only in texture paths and the chosen material groups (diff test)
+- [x] Generated preset differs from the original only in texture paths and the chosen material groups (diff test: `LookMaterialTests`, with the look's own material and with the body set's)
+
+As built: job `look` parameters `material` (`character` default, `set`) and `setMaterial` (the body set's surface values), `LookMaterial` in `src/VarManager.Textures/Looks/`. The choice is `textureSetMaterials` in user.json, by texture set key; the Body swap tab has the switch (SPEC 7.3, as built).
 
 ### T6-4 Body swap user gate
 

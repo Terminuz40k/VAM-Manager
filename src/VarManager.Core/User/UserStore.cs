@@ -161,6 +161,16 @@ public sealed class UserFile : IVersionedData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? TextureSetFavorites { get; set; }
 
+    /// <summary>
+    /// Where a generated look's specular, gloss and bump settings come from when the body is taken
+    /// from a texture set (T6-3, SPEC 7.3), by the set's key (<c>TextureSetKey</c>): <c>"set"</c> for
+    /// the set's own. A set not listed keeps the look's (the default), so only <c>"set"</c> is stored.
+    /// A value this version doesn't know (written by a newer one) is kept but not used. Null, and left
+    /// out of the file, when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? TextureSetMaterials { get; set; }
+
     /// <summary>Fields written by a newer version of the app, kept as they are (forward compatibility).</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -236,6 +246,14 @@ public sealed class UserStore
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
             result.Value.TextureSetFavorites = favorites.Count == 0 ? null : favorites;
+            // Material choices per set: case-insensitive keys, blanks dropped.
+            var materials = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in result.Value.TextureSetMaterials ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+                    materials[key.Trim()] = value.Trim();
+            }
+            result.Value.TextureSetMaterials = materials.Count == 0 ? null : materials;
             _file = result.Value;
             LoadResult = result;
             LoadWarnings = warnings;
@@ -312,6 +330,46 @@ public sealed class UserStore
                 TextureSetFavoritesChanged?.Invoke(this, changed);
         }
     }
+
+    /// <summary>
+    /// The material choice for a texture set (T6-3): <c>"set"</c> when the generated look takes the
+    /// set's specular, gloss and bump settings; null for the default, the look's own.
+    /// </summary>
+    public string? TextureSetMaterial(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+        lock (_gate)
+            return _file.TextureSetMaterials?.GetValueOrDefault(key.Trim());
+    }
+
+    /// <summary>
+    /// Remembers a texture set's material choice and saves user.json (T6-3). Null, empty or
+    /// <c>"character"</c> (the default) forgets it.
+    /// </summary>
+    public void SetTextureSetMaterial(string key, string? choice)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return;
+        var k = key.Trim();
+        var value = string.IsNullOrWhiteSpace(choice) || choice.Trim().Equals(DefaultTextureSetMaterial, StringComparison.OrdinalIgnoreCase) ? null : choice.Trim();
+        lock (_gate)
+        {
+            var map = _file.TextureSetMaterials ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var old = map.GetValueOrDefault(k);
+            if (string.Equals(old, value, StringComparison.Ordinal))
+                return;
+            if (value is null)
+                map.Remove(k);
+            else
+                map[k] = value;
+            _file.TextureSetMaterials = map.Count == 0 ? null : map;
+            DataFile.Save(FilePath, _file);
+        }
+    }
+
+    /// <summary>The default material choice, not stored: the look's own settings.</summary>
+    public const string DefaultTextureSetMaterial = "character";
 
     /// <summary>1 to 5, or 0 when not rated.</summary>
     public int Rating(string? packageId) => Read(packageId, d => d.Rating);

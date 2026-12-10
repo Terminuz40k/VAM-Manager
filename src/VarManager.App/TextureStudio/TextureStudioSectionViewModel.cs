@@ -125,6 +125,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         : base(SectionKey, "Texture Studio", "")
     {
         _buildCatalog = buildCatalog;
+        User = user;
         _checkDazAgain = checkDazAgain;
         _openFolder = openFolder;
         Work = work ?? StudioWork.Background;
@@ -151,6 +152,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     }
 
     public TextureStudioPaths Paths { get; }
+
+    /// <summary>The user's data: texture set favorites and the material choice per set (T6-3).</summary>
+    internal UserStore User { get; }
 
     /// <summary>Runs the tabs' jobs and keeps their history (T9-4).</summary>
     public StudioRunner Runs { get; }
