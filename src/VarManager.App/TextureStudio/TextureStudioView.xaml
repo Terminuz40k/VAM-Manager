@@ -763,7 +763,7 @@
                 <Border CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" MinHeight="120"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                     <Grid>
-                        <Image Source="{Binding ResultImage}" Stretch="Uniform" MaxHeight="420" Margin="6" ToolTip="{Binding OutlinePath}"
+                        <Image Source="{Binding ResultImage}" Stretch="Uniform" MaxHeight="420" Margin="6" ToolTip="{Binding ResultPath}"
                                AutomationProperties.Name="Brows found"
                                Visibility="{Binding HasResultImage, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"

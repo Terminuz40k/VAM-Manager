@@ -77,6 +77,9 @@ public class BrowsTabTests : IDisposable
         Assert.Contains(tan, studio.Looks.Items);
         Assert.False(tan.FitsScope);
         Assert.Equal("no face maps", tan.ZonesText);
+        // Listed (it is the pick), so not counted as hidden.
+        Assert.Equal(0, studio.Looks.HiddenCount);
+        Assert.False(studio.Brows.HasLookListNote);
         Assert.Contains("no face diffuse", studio.Brows.ProblemsText);
 
         // A reload (a refresh of the library) keeps it too.
@@ -175,9 +178,16 @@ public class BrowsTabTests : IDisposable
 
         public List<string> Ran { get; } = [];
 
+        /// <summary>"finish" (default), "fail" (throws), or "cancel" (runs <see cref="OnFinish"/>, the test's Cancel press, as it ends).</summary>
+        public string Then { get; set; } = "finish";
+
+        public Action? OnFinish { get; set; }
+
         public void Run(JobContext context)
         {
             Ran.Add(type);
+            if (Then == "fail")
+                throw new JobException($"{type}: the face diffuse is damaged");
             var sheet = new PlanarImage(8, 8, 3);
             if (type == BrowDetectJob.TypeName)
             {
@@ -195,16 +205,70 @@ public class BrowsTabTests : IDisposable
                 sheet[0][0] = 1;
                 context.Output.Write("face_brow_flow_overlay", ".png", ImageIO.EncodePng(sheet));
             }
+            if (Then == "cancel")
+                OnFinish?.Invoke();
         }
     }
 
-    [Fact]
-    public async Task Find_runs_the_hair_flow_after_it_and_the_result_shows_either_and_zooms_on_the_brows()
+    private (FakeBrowJob Detect, FakeBrowJob Flow, BrowsTabViewModel Brows) WithFakes()
     {
         var detect = new FakeBrowJob(BrowDetectJob.TypeName);
         var flow = new FakeBrowJob(BrowFlowJob.TypeName);
         var fixture = Fixture(new JobRegistry().Register(detect).Register(flow).Register(new FakeBrowJob(BrowRemoveJob.TypeName)));
         var brows = (BrowsTabViewModel)TextureStudioJobTests.Arrange(fixture, "brows", BrowsTabViewModel.Detect);
+        return (detect, flow, brows);
+    }
+
+    [Theory]
+    [InlineData("fail")]
+    [InlineData("cancel")]
+    public async Task A_failed_or_cancelled_Find_does_not_start_the_hair_flow(string then)
+    {
+        var (detect, flow, brows) = WithFakes();
+        detect.Then = then;
+        // Cancel pressed just as the detect job ends: what it wrote may stay, but nothing more starts.
+        detect.OnFinish = () => brows.CancelCommand.Execute(null);
+
+        await brows.RunAsync().WaitAsync(TextureStudioRunTests.Limit);
+
+        Assert.Single(detect.Ran);
+        Assert.Empty(flow.Ran);
+        Assert.Equal([BrowDetectJob.TypeName], brows.History.Select(h => h.Run.JobType));
+        Assert.False(brows.IsRunning);
+        if (then == "fail")
+        {
+            Assert.True(brows.RunFailed);
+            Assert.StartsWith("Failed:", brows.RunStatus);
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_hair_flow_keeps_the_brows_outline_and_says_what_failed()
+    {
+        var (detect, flow, brows) = WithFakes();
+        flow.Then = "fail";
+        var folder = brows.OutputFolder;
+
+        await brows.RunAsync().WaitAsync(TextureStudioRunTests.Limit);
+        await brows.ResultPending.WaitAsync(TextureStudioRunTests.Limit);
+
+        Assert.Single(flow.Ran);
+        Assert.False(brows.RunFailed);
+        Assert.StartsWith("Brows found; hair flow failed:", brows.RunStatus);
+        Assert.NotNull(brows.OutlinePath);
+        Assert.Null(brows.FlowPath);
+        Assert.True(brows.HasResultImage);
+        Assert.Contains(brows.RunOutputs, o => o.Name.StartsWith("face_brow_overlay_", StringComparison.Ordinal));
+        Assert.Equal([StudioRunResults.Failed, StudioRunResults.Done], brows.History.Select(h => h.Run.Result));
+        // Open folder opens Find's folder, not the hair flow's.
+        Assert.True(brows.OpenFolderCommand.CanExecute(null));
+        Assert.Equal(folder, brows.OutputFolder);
+    }
+
+    [Fact]
+    public async Task Find_runs_the_hair_flow_after_it_and_the_result_shows_either_and_zooms_on_the_brows()
+    {
+        var (detect, flow, brows) = WithFakes();
         Assert.False(brows.HasResultImage);
         Assert.Contains("step 1", brows.ResultText);
 
@@ -213,6 +277,8 @@ public class BrowsTabTests : IDisposable
 
         Assert.Single(detect.Ran);
         Assert.Single(flow.Ran);
+        Assert.Equal("Brows found; hair flow: done.", brows.RunStatus);
+        Assert.False(brows.RunFailed);
         Assert.Equal(2, brows.History.Count);
         Assert.Equal([BrowFlowJob.TypeName, BrowDetectJob.TypeName], brows.History.Select(h => h.Run.JobType));
         Assert.Contains(brows.RunOutputs, o => o.Name.StartsWith("face_brow_overlay_", StringComparison.Ordinal));
@@ -222,8 +288,10 @@ public class BrowsTabTests : IDisposable
         Assert.Contains(brows.Companion(brows.Job!, BrowFlowJob.TypeName).Output, brows.FlowPath);
         Assert.True(brows.HasResultImage);
 
+        Assert.Equal(brows.OutlinePath, brows.ResultPath);
         brows.ShowHairFlow = true;
         Assert.True(brows.HasResultImage);
+        Assert.Equal(brows.FlowPath, brows.ResultPath);
 
         // The preview zooms on the brow on the tile's left (x 56 to 116, y 80 to 90), with the margin.
         var region = brows.Preview.Region;
@@ -233,10 +301,19 @@ public class BrowsTabTests : IDisposable
 
         // Another step keeps the outline and the hair flow of the same face.
         brows.SelectOperation(BrowsTabViewModel.Remove);
+        await brows.Pending.WaitAsync(TextureStudioRunTests.Limit);
         await brows.ResultPending.WaitAsync(TextureStudioRunTests.Limit);
         Assert.True(brows.CanBuild, brows.ProblemsText);
         Assert.NotNull(brows.OutlinePath);
         Assert.NotNull(brows.FlowPath);
+
+        // No look (so no brows found): the preview leaves the last look's brows and shows the whole tile.
+        var studio = _fixtures[0].Studio;
+        studio.Looks.Selected = null;
+        await brows.Pending.WaitAsync(TextureStudioRunTests.Limit);
+        await brows.ResultPending.WaitAsync(TextureStudioRunTests.Limit);
+        Assert.Equal(1, brows.Preview.Zoom);
+        Assert.Null(brows.OutlinePath);
     }
 
     [Fact]

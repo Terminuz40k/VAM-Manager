@@ -244,8 +244,11 @@ public abstract partial class StudioTabViewModel : ObservableObject
 
     public bool HasReviewSheet => _reviewSheetPath is not null;
 
-    /// <summary>The review sheet image, decoded on first read; null when there is none or it can't be read.</summary>
-    public ImageSource? ReviewSheet => _reviewSheet ??= LoadSheet(_reviewSheetPath);
+    /// <summary>
+    /// The review sheet image, decoded on first read; null when there is none or it can't be read, and on
+    /// a tab that lays out its own result (<see cref="HasOwnResultLayout"/>), whose hidden sheet is never decoded.
+    /// </summary>
+    public ImageSource? ReviewSheet => HasOwnResultLayout ? null : _reviewSheet ??= LoadSheet(_reviewSheetPath);
 
     /// <summary>A line after Save, or null.</summary>
     public string? Notice

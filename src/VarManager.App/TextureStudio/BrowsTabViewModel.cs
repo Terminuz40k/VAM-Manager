@@ -47,6 +47,11 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
     private string? _outlinePath;
     private string? _flowPath;
     private ImageSource? _resultImage;
+
+    /// <summary>The decoded outline and flow sheets (frozen), by path and write time; only the current ones are kept.</summary>
+    private Dictionary<string, ImageSource?> _sheets = new(StringComparer.OrdinalIgnoreCase);
+    private string? _outlineKey;
+    private string? _flowKey;
     private int _resultVersion;
     private string? _focusedOn;
     private string? _mapPickedFor;
@@ -75,6 +80,9 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
     public override TextureSetScope? LookScope => FaceScope;
 
     public override bool HasOwnResultLayout => true;
+
+    /// <summary>The status after Find: "Brows found; hair flow: done".</summary>
+    protected override (string Done, string Name) FollowUpText => ("Brows found", "hair flow");
 
     /// <summary>Find, Remove, Remove and regrow: exactly one is selected.</summary>
     public IReadOnlyList<StudioChoice> Operations { get; }
@@ -142,6 +150,9 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
 
     /// <summary>The outline or the hair flow, as the toggle says; null when that one isn't there yet.</summary>
     public ImageSource? ResultImage => _resultImage;
+
+    /// <summary>The file <see cref="ResultImage"/> shows (its tooltip), or null.</summary>
+    public string? ResultPath => _showHairFlow ? _flowPath : _outlinePath;
 
     public bool HasResultImage => _resultImage is not null;
 
@@ -261,13 +272,26 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
         var detect = job is null ? null : Companion(job, BrowDetectJob.TypeName).Output;
         var flow = job is null ? null : Companion(job, BrowFlowJob.TypeName).Output;
         var own = job?.Output;
-        (string? Outline, string? Flow, PreviewRect? Area, string? AreaKey) found;
+        var known = _sheets;
+        (string? Outline, string? Flow, PreviewRect? Area, string? AreaKey, string? OutlineKey, string? FlowKey, Dictionary<string, ImageSource?> Sheets) found;
         try
         {
             found = await Studio.Work.Run(() =>
             {
                 var outline = Newest(detect, "face_brow_overlay*.png");
                 var flowSheet = Newest(flow, "face_brow_flow_overlay*.png");
+                // The sheets are decoded here, off the UI thread, frozen; one already decoded is reused.
+                var sheets = new Dictionary<string, ImageSource?>(StringComparer.OrdinalIgnoreCase);
+                string? Decode(string? path)
+                {
+                    if (path is null)
+                        return null;
+                    var key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+                    sheets[key] = known.TryGetValue(key, out var image) ? image : LoadSheet(path);
+                    return key;
+                }
+                var outlineKey = Decode(outline);
+                var flowKey = Decode(flowSheet);
                 var record = Newest(detect, "face_brow_*.json", f => BrowRecordName().IsMatch(f.Name));
                 var edit = Newest(own, "face_brow_edit*.png");
                 PreviewRect? area = null;
@@ -276,18 +300,21 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
                     (area, source) = (fromRecord, record);
                 else if (edit is not null && BrowArea.FromMask(edit) is { } fromMask)
                     (area, source) = (fromMask, edit);
-                return (outline, flowSheet, area, source is null ? null : source + "|" + File.GetLastWriteTimeUtc(source).Ticks);
+                return (outline, flowSheet, area, source is null ? null : source + "|" + File.GetLastWriteTimeUtc(source).Ticks, outlineKey, flowKey, sheets);
             });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
             // A sheet or record that can't be read leaves the result empty; never a crash.
-            found = (null, null, null, null);
+            found = (null, null, null, null, null, null, new(StringComparer.OrdinalIgnoreCase));
         }
         if (version != _resultVersion)
             return;
         _outlinePath = found.Outline;
         _flowPath = found.Flow;
+        _outlineKey = found.OutlineKey;
+        _flowKey = found.FlowKey;
+        _sheets = found.Sheets;
         OnPropertyChanged(nameof(OutlinePath));
         OnPropertyChanged(nameof(FlowPath));
         ShowResult();
@@ -296,12 +323,21 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
             _focusedOn = found.AreaKey;
             Preview.ShowRegion(brows);
         }
+        else if (found.Area is null && _focusedOn is not null)
+        {
+            // Another look (or one not found yet): don't keep the last look's brows in view.
+            _focusedOn = null;
+            Preview.ResetView();
+        }
     }
 
+    /// <summary>Shows the decoded outline or flow sheet, as the toggle says; never decodes on the UI thread.</summary>
     private void ShowResult()
     {
-        _resultImage = LoadSheet(_showHairFlow ? _flowPath : _outlinePath);
+        var key = _showHairFlow ? _flowKey : _outlineKey;
+        _resultImage = key is not null ? _sheets.GetValueOrDefault(key) : null;
         OnPropertyChanged(nameof(ResultImage));
+        OnPropertyChanged(nameof(ResultPath));
         OnPropertyChanged(nameof(HasResultImage));
         OnPropertyChanged(nameof(ResultText));
     }

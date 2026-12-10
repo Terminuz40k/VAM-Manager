@@ -171,8 +171,11 @@ public sealed class TextureSetPickerViewModel : ObservableObject
         }
     }
 
-    /// <summary>How many sets the scope hides (0 without one).</summary>
-    public int HiddenCount => _scope is null ? 0 : _all.Count(i => !i.FitsScope);
+    /// <summary>How many sets the scope hides (0 without one); the selected set, still listed, isn't counted.</summary>
+    public int HiddenCount => _scope is null ? 0 : _all.Count(i => !i.FitsScope && !IsSelected(i));
+
+    private bool IsSelected(TextureSetItemViewModel item) =>
+        _selected is not null && string.Equals(item.Key, _selected.Key, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Text to match in the name, package, character or zones; empty shows all.</summary>
     public string Filter
@@ -188,7 +191,11 @@ public sealed class TextureSetPickerViewModel : ObservableObject
     public TextureSetItemViewModel? Selected
     {
         get => _selected;
-        set => SetProperty(ref _selected, value);
+        set
+        {
+            if (SetProperty(ref _selected, value))
+                OnPropertyChanged(nameof(HiddenCount));
+        }
     }
 
     /// <summary>Builds the list again (after a refresh), keeping the selection when the set is still there.</summary>
