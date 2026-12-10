@@ -1,0 +1,173 @@
+<UserControl x:Class="VarManager.App.Sections.HealthCheckView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sections="clr-namespace:VarManager.App.Sections"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance sections:HealthCheckSectionViewModel}">
+    <DockPanel>
+        <!-- D18-5: what the check does. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,10" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource IconText}" FontSize="16" Text="&#xE946;" Margin="0,1,10,0"
+                           VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Text="One list of what the other screens find: missing dependencies, unreadable packages, duplicates, old versions, security warnings, looks that can be de-bloated, duplicate morphs, preload morphs and your notes. Fix stages that screen's own fix; nothing changes until you apply it on the Pending screen. Ignore hides a line on later runs too." />
+            </DockPanel>
+        </Border>
+
+        <!-- Summary and the date of the last run. -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,5" VerticalAlignment="Center" Style="{DynamicResource AccentButtonStyle}"
+                    Content="{Binding RunText}" Command="{Binding RunCommand}"
+                    ToolTip="Gather every problem again. Reads the index and checks the installed packages' morphs; changes nothing." />
+            <CheckBox DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Content="Show ignored"
+                      IsChecked="{Binding ShowIgnored}"
+                      Visibility="{Binding HasIgnored, Converter={StaticResource BoolToVisibility}}" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding Summary}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Margin="0,2,0,0" Text="{Binding LastRunText}" Style="{StaticResource SecondaryText}" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Progress while the check runs; Cancel stops it. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="10,4" VerticalAlignment="Center" Content="Cancel" Command="{Binding CancelCommand}" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ProgressText}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                    <ProgressBar Margin="0,6,0,0" Height="4" IsIndeterminate="True" AutomationProperties.Name="Progress" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- The library changed since the run. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding IsStale, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                       Text="Your library changed since this run (a Refresh or an Apply). Run again to bring the list up to date." />
+        </Border>
+
+        <Border DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Dismiss" Command="{Binding DismissNoticeCommand}" />
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Content="Open Pending" Command="{Binding OpenPendingCommand}" />
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="8,2" VerticalAlignment="Center" Style="{DynamicResource AccentButtonStyle}"
+                        Content="{Binding QuickApply.ButtonText}" Command="{Binding ApplyNowCommand}" ToolTip="{Binding QuickApply.ToolTip}"
+                        Visibility="{Binding QuickApply.HasPending, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Border>
+
+        <Grid>
+            <!-- Before the first run in this session. -->
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"
+                        Visibility="{Binding ShowIntro, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Check your library" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}"
+                           Text="Press Run health check. It reads what the app already knows about your packages and checks the installed packages' morphs, which can take a minute the first time." />
+            </StackPanel>
+
+            <!-- One group per problem type. -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Visibility="{Binding ShowResults, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" AutomationProperties.Name="Problems by type">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type sections:HealthGroupViewModel}">
+                            <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="6"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <Expander IsExpanded="{Binding IsExpanded}" IsEnabled="{Binding HasRows}" HorizontalContentAlignment="Stretch"
+                                          AutomationProperties.Name="{Binding Title}">
+                                    <Expander.Header>
+                                        <DockPanel LastChildFill="True">
+                                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" VerticalAlignment="Center"
+                                                    Content="{Binding FixAllText}" Command="{Binding FixAllCommand}"
+                                                    Visibility="{Binding HasFixAll, Converter={StaticResource BoolToVisibility}}"
+                                                    ToolTip="Stage the fix of every line in this group that has one. Nothing changes until you apply it on the Pending screen." />
+                                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" VerticalAlignment="Center"
+                                                    Content="Ignore all" Command="{Binding IgnoreAllCommand}"
+                                                    Visibility="{Binding CanIgnoreAll, Converter={StaticResource BoolToVisibility}}"
+                                                    ToolTip="Hide every line of this group, on later runs too. Show ignored brings them back." />
+                                            <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding CountText}"
+                                                       FontFamily="Cascadia Mono, Consolas" Style="{StaticResource SecondaryText}" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Description}" FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Expander.Header>
+                                    <ItemsControl ItemsSource="{Binding Rows}" Margin="0,6,0,0" MaxHeight="420" Focusable="False"
+                                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                                  ScrollViewer.CanContentScroll="True">
+                                        <ItemsControl.Template>
+                                            <ControlTemplate TargetType="ItemsControl">
+                                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True">
+                                                    <ItemsPresenter />
+                                                </ScrollViewer>
+                                            </ControlTemplate>
+                                        </ItemsControl.Template>
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <VirtualizingStackPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type sections:HealthRowViewModel}">
+                                                <Border x:Name="RowBorder" Padding="8,6" CornerRadius="4" Background="Transparent" Cursor="Hand">
+                                                    <Border.InputBindings>
+                                                        <MouseBinding MouseAction="LeftClick" Command="{Binding SelectCommand}" />
+                                                    </Border.InputBindings>
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" VerticalAlignment="Center"
+                                                                Content="{Binding IgnoreText}" Command="{Binding IgnoreCommand}"
+                                                                ToolTip="Ignore hides this line on later runs too; it is stored with your own data." />
+                                                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" VerticalAlignment="Center"
+                                                                Content="{Binding FixText}" Command="{Binding FixCommand}" ToolTip="{Binding FixNote}"
+                                                                Visibility="{Binding HasFix, Converter={StaticResource BoolToVisibility}}" />
+                                                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" VerticalAlignment="Center"
+                                                                Content="Open" Command="{Binding OpenCommand}" ToolTip="Show the package in the Library."
+                                                                Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}" />
+                                                        <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding SizeText}"
+                                                                   FontFamily="Cascadia Mono, Consolas" Style="{StaticResource SecondaryText}" />
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                            <TextBlock Text="{Binding Detail}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"
+                                                                       Style="{StaticResource SecondaryText}" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsIgnored}" Value="True">
+                                                        <Setter TargetName="RowBorder" Property="Opacity" Value="0.6" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

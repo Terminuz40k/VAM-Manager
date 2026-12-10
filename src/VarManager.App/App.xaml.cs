@@ -617,17 +617,18 @@ public partial class App : Application
         user.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));
 
         // Cleanup (D9-5): unused and old versions are disabled through D8; duplicate extras removed.
+        Task<string> StageRemoveDuplicatesAsync(IReadOnlyList<DuplicateGroup> groups)
+        {
+            var toBeDeleted = settingsSection.Validation.ToBeDeleted;
+            var staged = DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages, toBeDeleted);
+            var waiting = toBeDeleted is null ? DuplicateRemoval.NotArchived(groups, library.Current) : 0;
+            var notice = DuplicateRemoval.Notice(groups.Sum(g => g.Extras.Count) - waiting, staged);
+            return Task.FromResult(waiting > 0 ? $"{notice} · {waiting:N0} with no archive copy need a To be deleted folder (Settings)" : notice);
+        }
         var cleanupSection = new CleanupSectionViewModel(
             () => (library.Current, ownContent.Current, record => LookDetection.For(record, user)),
             StageDisableGroupAsync,
-            groups =>
-            {
-                var toBeDeleted = settingsSection.Validation.ToBeDeleted;
-                var staged = DuplicateRemoval.Stage(queue, groups, library.Current, settingsSection.Validation.Vam?.AddonPackages, toBeDeleted);
-                var waiting = toBeDeleted is null ? DuplicateRemoval.NotArchived(groups, library.Current) : 0;
-                var notice = DuplicateRemoval.Notice(groups.Sum(g => g.Extras.Count) - waiting, staged);
-                return Task.FromResult(waiting > 0 ? $"{notice} · {waiting:N0} with no archive copy need a To be deleted folder (Settings)" : notice);
-            });
+            StageRemoveDuplicatesAsync);
         cleanupSection.SortLibraryStager = StageSortLibraryAsync;
         ownContent.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
@@ -645,6 +646,80 @@ public partial class App : Application
             looksSection.Load(library.Current);
         });
         user.Changed += (_, _) => cleanupSection.Invalidate();
+
+        // Health check (D18-5): what the other screens find, in one list. Each Fix is the owning
+        // feature's own staging (the same functions those screens call); nothing is planned here.
+        async Task<string> StageHealthFixAsync(IReadOnlyList<Core.Health.HealthProblem> problems)
+        {
+            var notices = new List<string>();
+            foreach (var kind in problems.GroupBy(p => p.FixKind))
+            {
+                var targets = kind.SelectMany(p => p.FixTargets).DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                switch (kind.Key)
+                {
+                    case Core.Health.HealthFixKinds.Restore:
+                        notices.Add(await StageRestoreAsync(targets));
+                        break;
+                    case Core.Health.HealthFixKinds.StripDependency:
+                        foreach (var missing in kind.Select(p => p.Subject).OfType<MissingDependency>())
+                            notices.Add(await StageBulkStripAsync(missing));
+                        break;
+                    case Core.Health.HealthFixKinds.MoveToBeDeleted:
+                        notices.Add(await StageDeleteAsync(targets));
+                        break;
+                    case Core.Health.HealthFixKinds.RemoveDuplicates:
+                        notices.Add(await StageRemoveDuplicatesAsync(kind.Select(p => p.Subject).OfType<DuplicateGroup>().ToList()));
+                        break;
+                    case Core.Health.HealthFixKinds.Disable:
+                        notices.Add(await StageDisableGroupAsync(targets, CleanupSectionViewModel.OldVersionsGroup));
+                        break;
+                    case Core.Health.HealthFixKinds.StripCode:
+                        notices.Add(await StageCodeStripAsync(targets));
+                        break;
+                    case Core.Health.HealthFixKinds.Debloat:
+                        notices.Add(await StageDebloatAsync(targets));
+                        break;
+                }
+            }
+            return string.Join(" · ", notices.Where(n => !string.IsNullOrWhiteSpace(n)));
+        }
+        var healthSection = new HealthCheckSectionViewModel(
+            async (progress, cancel) =>
+            {
+                var index = library.Current;
+                var own = ownContent.Current;
+                bool IsLook(IndexRecord record) => LookDetection.For(record, user).IsLook;
+                // The duplicate morph report (D18-2), with its own cache; a failure leaves the morph groups "not checked".
+                DuplicateMorphReport? morphs = null;
+                try
+                {
+                    var morphProgress = new Progress<MorphScanProgress>(p => progress.Report(p.Phase == MorphScanProgress.Reading
+                        ? $"Reading morphs: {p.Done:N0} of {p.Total:N0} packages"
+                        : $"Comparing morphs: {p.Done:N0} of {p.Total:N0} packages"));
+                    morphs = await Task.Run(() => morphFinder.Find(index, IsLook, morphProgress, cancel), cancel);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !cancel.IsCancellationRequested)
+                {
+                    Trace.WriteLine("Health check: the morph check failed: " + ex.Message);
+                }
+                progress.Report("Gathering problems…");
+                var bundled = bundledOriginals;
+                var ignored = user.HealthIgnored();
+                return await Task.Run(() => Core.Health.HealthCheck.Gather(new Core.Health.HealthInputs
+                {
+                    Index = index,
+                    Own = own,
+                    IsLook = IsLook,
+                    BundledOriginals = record => bundled.TryGetValue(record.Path, out var count) ? count : 0,
+                    BundleAccepted = record => user.BundleAccepted(record.PackageId),
+                    Note = record => user.Note(record.PackageId, record.Version),
+                    Morphs = morphs,
+                    Ignored = ignored,
+                }, DateTimeOffset.Now), cancel);
+            },
+            user,
+            librarySection.Open,
+            StageHealthFixAsync);
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(
@@ -706,6 +781,7 @@ public partial class App : Application
                 missingSection.Load(library.Current);
                 securitySection.Load(library.Current);
                 morphsSection.Invalidate();
+                healthSection.Invalidate();
                 _ = assetsSection.LoadAsync(library.Current);
                 cleanupSection.Invalidate();
                 reportSection.Invalidate();
@@ -871,11 +947,11 @@ public partial class App : Application
 
         // R1-17: Apply straight from the "Staged …" notice on each screen that stages changes.
         var quickApply = new QuickApplyViewModel(queue, pendingSection);
-        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, morphsSection })
+        foreach (var staging in new SectionViewModel[] { librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, morphsSection, healthSection })
             staging.QuickApply = quickApply;
 
         var shell = new ShellViewModel(
-            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
+            [librarySection, looksSection, assetsSection, inboxSection, cleanupSection, reportSection, missingSection, securitySection, morphsSection, healthSection, studioSection, pendingSection, new LogSectionViewModel(actionLog.ReadAll, PlanUndoAsync, StageUndo), settingsSection],
             _settings.Ui,
             string.Join(" ", new[] { StatusFor(loaded.Status), UserStatusFor(userLoad.Status) }.Where(m => m.Length > 0)),
             _scan,
