@@ -27,7 +27,14 @@ public enum TextureSetKind
 /// </param>
 /// <param name="Package">The package file holding it; null for a loose file or when not found.</param>
 /// <param name="Entry">The entry inside <paramref name="Package"/>; null for a loose file.</param>
-public sealed record TextureSetMap(string Zone, string Map, string Path, string? Input, IndexRecord? Package, string? Entry, int? Width, int? Height);
+public sealed record TextureSetMap(string Zone, string Map, string Path, string? Input, IndexRecord? Package, string? Entry, int? Width, int? Height)
+{
+    /// <summary>
+    /// A file the user picked by hand in the Texture Studio (T9-6), anywhere on disk: only read, never
+    /// moved or changed. Never stored; the catalog never sets it.
+    /// </summary>
+    public bool IsLoose { get; init; }
+}
 
 /// <summary>A texture set as the Texture Studio pickers show it (T8-1, used by T9-1's body set picker).</summary>
 public sealed record TextureSetEntry
@@ -232,9 +239,10 @@ public static class TextureSetCatalog
     /// <summary>
     /// The skin maps among a folder's images, by file name. When two images claim the same slot, one
     /// whose name says the map ("TorsoD") beats one that doesn't ("Torso"); then the first by name.
-    /// Fewer than <see cref="MinFolderMaps"/> maps give none: a lone image is more likely an overlay.
+    /// Fewer than <paramref name="minMaps"/> (<see cref="MinFolderMaps"/>) maps give none: a lone image is
+    /// more likely an overlay. A folder the user picked by hand (T9-6) passes 1.
     /// </summary>
-    public static IReadOnlyList<(string Zone, string Map, string Path, int? Width, int? Height)> FolderMaps(IEnumerable<(string Path, int? Width, int? Height)> images)
+    public static IReadOnlyList<(string Zone, string Map, string Path, int? Width, int? Height)> FolderMaps(IEnumerable<(string Path, int? Width, int? Height)> images, int minMaps = MinFolderMaps)
     {
         var chosen = new Dictionary<(string, string), (string Path, int? W, int? H, bool Named)>();
         foreach (var (path, w, h) in images.OrderBy(i => i.Path, StringComparer.OrdinalIgnoreCase))
@@ -246,7 +254,7 @@ public static class TextureSetCatalog
                 continue;
             chosen[(zone, map)] = (path, w, h, named);
         }
-        if (chosen.Count < MinFolderMaps)
+        if (chosen.Count < Math.Max(1, minMaps))
             return [];
         return chosen.OrderBy(c => TextureSlots.Order(c.Key.Item1, c.Key.Item2))
             .Select(c => (c.Key.Item1, c.Key.Item2, c.Value.Path, c.Value.W, c.Value.H))

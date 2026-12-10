@@ -853,7 +853,9 @@ public partial class App : Application
             PickFolder,
             // T9-1a: the DAZ files card checks again with Settings' scan and opens the DAZ files folder.
             checkDazAgain: () => settingsSection.RescanDazCommand.Execute(null),
-            openFolder: OpenFolderInExplorer);
+            openFolder: OpenFolderInExplorer,
+            // T9-6: a loose map file from anywhere on disk; only read, never moved or changed.
+            pickFile: PickImageFile);
         studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         _studioRuns = studioSection.Runs;
         studioSection.SetDazScan(settingsSection.DazScan);
@@ -1026,6 +1028,16 @@ public partial class App : Application
         if (!string.IsNullOrEmpty(current) && Directory.Exists(current))
             dialog.InitialDirectory = current;
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
+    }
+
+    /// <summary>An image file dialog for a loose map (T9-6), opening where the current file is.</summary>
+    private static string? PickImageFile(string title, string? current)
+    {
+        var dialog = new OpenFileDialog { Title = title, Filter = LooseMapsViewModel.FileFilter, CheckFileExists = true };
+        var folder = string.IsNullOrEmpty(current) ? null : Path.GetDirectoryName(current);
+        if (folder is not null && Directory.Exists(folder))
+            dialog.InitialDirectory = folder;
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 
     /// <summary>Problems loading user.json, which can't be rebuilt, so the user is always told.</summary>

@@ -111,6 +111,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
 
     protected override (bool Available, string Text) Route() => G2fRoute();
 
+    protected override bool UsesBodySet => true;
+
     private void OnStepsChanged()
     {
         OnPropertyChanged(nameof(ReviewSheetText));
