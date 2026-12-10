@@ -30,8 +30,9 @@ internal sealed class StudioFixture : IDisposable
     /// <param name="lookVersion">The version of the look's package (Kestrel.Hana.N).</param>
     /// <param name="pickFile">Stands in for the image file dialog (T9-6).</param>
     /// <param name="pickFolder">Stands in for the folder dialog.</param>
+    /// <param name="work">Where the studio's disk work runs; inline when null.</param>
     public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null, JobRegistry? registry = null, int lookVersion = 1,
-        Func<string, string?, string?>? pickFile = null, Func<string?, string?>? pickFolder = null)
+        Func<string, string?, string?>? pickFile = null, Func<string?, string?>? pickFolder = null, StudioWork? work = null)
     {
         Data = Directory.CreateDirectory(_temp.Combine("VarManagerData")).FullName;
         var addon = Directory.CreateDirectory(_temp.Combine("VaM", "AddonPackages")).FullName;
@@ -64,7 +65,7 @@ internal sealed class StudioFixture : IDisposable
         DazRoot = dazRoot ?? SyntheticDaz.Write(_temp.Combine("DAZ"));
         Daz = DazLibraryScanner.Scan(DazRoot);
         Paths = TextureStudioPaths.ForDataFolder(Data);
-        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, pickFolder, work: StudioWork.Inline, registry: registry, pickFile: pickFile);
+        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, pickFolder, work: work ?? StudioWork.Inline, registry: registry, pickFile: pickFile);
         Studio.SetDazScan(Daz);
         // Inline work: the reload and every tab refresh finish before the call returns.
         Studio.ReloadAsync().GetAwaiter().GetResult();

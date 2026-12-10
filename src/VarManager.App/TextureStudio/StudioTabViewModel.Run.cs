@@ -105,7 +105,8 @@ public abstract partial class StudioTabViewModel
     {
         if (item.MissingText is { } missing)
         {
-            // A loose file (T9-6) or another file the job reads was moved: say so; never a failed run.
+            // A file the job reads outside a package (a loose map, T9-6, or a DAZ file) is gone: nothing is
+            // run or recorded; the status says which file, shown as a failure.
             RunFailed = true;
             OnPropertyChanged(nameof(RunFailed));
             RunStatus = missing;

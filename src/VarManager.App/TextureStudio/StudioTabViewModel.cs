@@ -268,11 +268,12 @@ public abstract partial class StudioTabViewModel : ObservableObject
         RouteText = routeText;
         DazFiles.Update(Studio.DazScan, DazRouteIds);
 
+        // Taken before the plan, so a size stored in between makes the check ask for another build, never miss one.
+        var loose = LooseFiles();
         var plan = Plan();
         var tabFolder = Path.Combine(Studio.Paths.StudioFolder, Key);
         var roots = Studio.Paths.Roots;
         var patterns = ReviewSheetPatterns;
-        var loose = LooseFiles();
         var draft = await Studio.Work.Run(() => Draft(plan, available, routeText, tabFolder, roots, patterns, loose));
         if (generation != _generation)
             return;
@@ -298,7 +299,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
     private sealed record StudioDraft(IReadOnlyList<StudioSourceRow> Sources, IReadOnlyList<string> Problems, JobFile? Job, string? ReviewSheet, bool SizesChanged = false);
 
     /// <summary>The loose map files the tab's job would read (T9-6), with who checks them and how the problem line names them.</summary>
-    private sealed record LooseCheck(LooseMapsViewModel Owner, IReadOnlyList<(string Label, string Path)> Files);
+    private sealed record LooseCheck(LooseMapsViewModel Owner, IReadOnlyList<(string Label, string Path, (int Width, int Height)? Used)> Files);
 
     private IReadOnlyList<LooseCheck> LooseFiles()
     {
@@ -306,7 +307,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
         foreach (var owner in new[] { LookMaps, BodyMaps })
         {
             if (owner is { HasLoose: true })
-                checks.Add(new LooseCheck(owner, owner.Files.Select(f => ($"The {owner.Role}'s {f.Zone} {f.Map} file", f.Path)).ToList()));
+                checks.Add(new LooseCheck(owner, owner.Files.Select(f => ($"The {owner.Role}'s {f.Zone} {f.Map} file", f.Path, owner.SizeFor(f.Path))).ToList()));
         }
         return checks;
     }
@@ -336,11 +337,11 @@ public abstract partial class StudioTabViewModel : ObservableObject
         var sizesChanged = false;
         foreach (var check in loose)
         {
-            var (found, changed) = check.Owner.Check(check.Files.Select(f => f.Path));
+            var (found, changed) = check.Owner.Check(check.Files.Select(f => (f.Path, f.Used)));
             sizesChanged |= changed;
-            foreach (var (label, path) in check.Files)
+            foreach (var (label, path, _) in check.Files)
             {
-                if (found.TryGetValue(path, out var why))
+                if (found.TryGetValue(path, out var why) && !bad.ContainsKey(path))
                     bad[path] = (label, why);
             }
         }
@@ -355,12 +356,15 @@ public abstract partial class StudioTabViewModel : ObservableObject
         {
             problems.Add(e.Message);
         }
+        // Every row that reads a bad file is marked (the same file can be in both sets); one problem line per file.
+        var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < sources.Count; i++)
         {
-            if (sources[i].Detail is not { } detail || !bad.Remove(detail, out var problem))
+            if (sources[i].Detail is not { } detail || !bad.TryGetValue(detail, out var problem))
                 continue;
             sources[i] = sources[i] with { Value = $"{StudioSourceRow.FileName(detail)} {problem.Why}", IsMissing = true };
-            problems.Insert(0, $"{problem.Label} {detail} {problem.Why}.");
+            if (named.Add(detail))
+                problems.Insert(0, $"{problem.Label} {detail} {problem.Why}.");
         }
         if (!available && problems.Count == 0)
             problems.Add(routeText);

@@ -25,9 +25,9 @@ public class LooseMapFilesTests : IDisposable
         _outside.Dispose();
     }
 
-    private StudioFixture Fixture(JobRegistry? registry = null)
+    private StudioFixture Fixture(JobRegistry? registry = null, StudioWork? work = null)
     {
-        var fixture = new StudioFixture(registry: registry, pickFile: (_, _) => _files.Count > 0 ? _files.Dequeue() : null, pickFolder: _ => _folders.Count > 0 ? _folders.Dequeue() : null);
+        var fixture = new StudioFixture(registry: registry, work: work, pickFile: (_, _) => _files.Count > 0 ? _files.Dequeue() : null, pickFolder: _ => _folders.Count > 0 ? _folders.Dequeue() : null);
         _fixtures.Add(fixture);
         return fixture;
     }
@@ -60,6 +60,32 @@ public class LooseMapFilesTests : IDisposable
             }
             context.Output.Write("face_blemish_overlay", ".png", StudioFixture.Grey(8, 0.5f));
         }
+    }
+
+    /// <summary>
+    /// Inline work that, while <see cref="Gated"/>, holds each piece of work until the test releases it,
+    /// in order, so refreshes and folder reads can overlap the way they do on the thread pool.
+    /// </summary>
+    private sealed class GatedWork : StudioWork
+    {
+        private readonly Queue<TaskCompletionSource> _held = new();
+
+        public bool Gated { get; set; }
+
+        public int Held => _held.Count;
+
+        public override async Task<T> Run<T>(Func<T> work)
+        {
+            if (Gated)
+            {
+                var gate = new TaskCompletionSource();
+                _held.Enqueue(gate);
+                await gate.Task.WaitAsync(TextureStudioRunTests.Limit);
+            }
+            return work();
+        }
+
+        public void ReleaseNext() => _held.Dequeue().SetResult();
     }
 
     private static LooseSlotViewModel Slot(LooseMapsViewModel maps, string zone, string map) =>
@@ -288,5 +314,77 @@ public class LooseMapFilesTests : IDisposable
         Assert.Equal("Downloads (loose files)", studio.Look!.Label);
         Assert.True(studio.Cleanup.CanBuild, studio.Cleanup.ProblemsText);
         Assert.Equal(TextureSetKind.Folder, studio.Look.Kind);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_started_before_a_size_was_stored_is_built_again_with_it()
+    {
+        var work = new GatedWork();
+        var fixture = Fixture(work: work);
+        var studio = fixture.Studio;
+        var tab = TextureStudioJobTests.Arrange(fixture, "brows", BrowsTabViewModel.Remove);
+        var small = Outside("faceN.png", StudioFixture.FlatNormal(128));
+
+        work.Gated = true;
+        studio.LookMaps.SetFile("face", "normal", small); // refresh A, held before its check
+        tab.Refresh();                                    // refresh B, planned without the size too
+        Assert.Equal(2, work.Held);
+        work.ReleaseNext();                               // A stores the size, but B has superseded it
+        work.Gated = false;
+        work.ReleaseNext();                               // B: its plan had no size, so it builds again
+        await tab.Pending.WaitAsync(TextureStudioRunTests.Limit);
+
+        Assert.Contains("128 px", tab.Sources.Single(r => r.Detail == small).Value);
+        Assert.Contains("must be one size", tab.ProblemsText);
+        Assert.False(tab.CanBuild);
+    }
+
+    [Fact]
+    public async Task A_set_picked_while_a_folder_is_read_wins_and_a_folder_without_maps_changes_nothing()
+    {
+        var work = new GatedWork();
+        var fixture = Fixture(work: work);
+        var studio = fixture.Studio;
+        var face = Outside("FaceD.png", StudioFixture.Skin(StudioFixture.Size, 0.8f, 0.6f, 0.5f, 18), "Slow folder");
+        TextureStudioJobTests.Arrange(fixture, "cleanup", "face");
+        studio.Looks.Selected = null;
+
+        work.Gated = true;
+        var reading = studio.LookMaps.UseFolderAsync(Path.GetDirectoryName(face)!);
+        work.Gated = false;
+        studio.Looks.Selected = studio.Looks.Items.Single(i => i.Label == "Tan");
+        work.ReleaseNext();
+        await reading.WaitAsync(TextureStudioRunTests.Limit);
+
+        Assert.Equal("Tan", studio.Looks.Selected?.Label);
+        Assert.False(studio.LookMaps.HasLoose);
+        Assert.Contains("wasn't used", studio.LookMaps.Notice);
+
+        // A folder with no skin maps keeps the look as it is.
+        Outside("readme.txt", "notes"u8.ToArray(), "Empty folder");
+        Outside("LimbsD.tga", [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 1, 2, 3], "Empty folder");
+        await studio.LookMaps.UseFolderAsync(_outside.Combine("Empty folder")).WaitAsync(TextureStudioRunTests.Limit);
+
+        Assert.Equal("Tan", studio.Looks.Selected?.Label);
+        Assert.Equal("Tan", studio.Look!.Label);
+        Assert.False(studio.LookMaps.HasLoose);
+        Assert.Contains("nothing changed", studio.LookMaps.Notice);
+        Assert.Contains("LimbsD.tga", studio.LookMaps.Notice);
+    }
+
+    [Fact]
+    public void A_broken_file_in_both_sets_marks_every_row_that_reads_it()
+    {
+        var fixture = Fixture();
+        var studio = fixture.Studio;
+        var tab = TextureStudioJobTests.Arrange(fixture, "body-swap", "tone");
+        var gone = _outside.Combine("nowhere", "torsoD.png");
+
+        studio.LookMaps.SetFile("torso", "diffuse", gone);
+        studio.BodyMaps.SetFile("torso", "diffuse", gone);
+
+        Assert.False(tab.CanBuild);
+        Assert.Equal(2, tab.Sources.Count(r => r.Detail == gone && r.IsMissing));
+        Assert.Single(tab.Problems, p => p.Contains(gone));
     }
 }

@@ -37,6 +37,7 @@ public sealed class LooseMapsViewModel : ObservableObject
     private readonly StudioWork _work;
     private TextureSetEntry? _picked;
     private string? _lastKey;
+    private int _choice;
     private string? _folder;
     private string? _notice;
 
@@ -145,6 +146,7 @@ public sealed class LooseMapsViewModel : ObservableObject
     public void SetFile(string zone, string map, string path)
     {
         _files[(zone, map)] = Path.GetFullPath(path);
+        _choice++;
         Notice = null;
         OnFilesChanged();
     }
@@ -192,6 +194,8 @@ public sealed class LooseMapsViewModel : ObservableObject
         _picked = picked;
         if (picked is not null)
         {
+            if (!string.Equals(_lastKey, picked.Key, StringComparison.OrdinalIgnoreCase))
+                _choice++;
             var other = _lastKey is null ? _folder is not null : !string.Equals(_lastKey, picked.Key, StringComparison.OrdinalIgnoreCase);
             _lastKey = picked.Key;
             if (other && _files.Count > 0)
@@ -225,10 +229,24 @@ public sealed class LooseMapsViewModel : ObservableObject
     public async Task UseFolderAsync(string folder)
     {
         var full = Path.GetFullPath(folder);
+        var choice = _choice;
         var scan = await _work.Run(() => ScanFolder(full));
         if (scan.Error is not null)
         {
             Notice = scan.Error;
+            return;
+        }
+        if (choice != _choice)
+        {
+            // A set was picked (or a file set by hand) while the folder was read: the newer choice wins.
+            Notice = $"{full} wasn't used: another choice was made while it was being read.";
+            return;
+        }
+        if (scan.Maps.Count == 0)
+        {
+            // Nothing to use: the look on screen stays as it is.
+            var none = $"No skin maps found by name in {full}, so nothing changed. Pick the files one by one with … next to each slot.";
+            Notice = scan.Tga.Count > 0 ? none + $" Skipped {string.Join(", ", scan.Tga)}: TGA files can't be read (Windows has no TGA decoder); save them as PNG." : none;
             return;
         }
         FolderChosen?.Invoke(this, EventArgs.Empty);
@@ -238,9 +256,7 @@ public sealed class LooseMapsViewModel : ObservableObject
             _files[(zone, map)] = path;
         Folder = _files.Count > 0 ? full : null;
         var lines = new List<string>();
-        lines.Add(scan.Maps.Count == 0
-            ? $"No skin maps found by name in {full}. Pick the files one by one with … next to each slot."
-            : $"{scan.Maps.Count} map{(scan.Maps.Count == 1 ? "" : "s")} assigned by file name from {full}. Change any slot with … next to it.");
+        lines.Add($"{scan.Maps.Count} map{(scan.Maps.Count == 1 ? "" : "s")} assigned by file name from {full}. Change any slot with … next to it.");
         if (scan.Tga.Count > 0)
             lines.Add($"Skipped {string.Join(", ", scan.Tga)}: TGA files can't be read (Windows has no TGA decoder); save them as PNG.");
         Notice = string.Join(" ", lines);
@@ -273,14 +289,17 @@ public sealed class LooseMapsViewModel : ObservableObject
     /// <summary>
     /// Off the UI thread: checks each loose file before a job is built from it. A file that is gone,
     /// isn't an image the reader takes, or whose header can't be read gives a problem line (and no job);
-    /// a size read from the header is kept for <see cref="Apply"/>. Returns the problems by path, and
-    /// whether a size changed (the tab is then built again with it).
+    /// a size read from the header is kept for <see cref="Apply"/>. <paramref name="files"/> carries the
+    /// size each file had when the job's plan was taken (<see cref="SizeFor"/>); the result says whether
+    /// any file's size now differs from that, so the tab is built again with it. Comparing with what the
+    /// plan used, not only with the cache, means a refresh that started before an earlier check stored a
+    /// size is built again too.
     /// </summary>
-    internal (Dictionary<string, string> Problems, bool SizesChanged) Check(IEnumerable<string> paths)
+    internal (Dictionary<string, string> Problems, bool SizesChanged) Check(IEnumerable<(string Path, (int Width, int Height)? Used)> files)
     {
         var problems = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var changed = false;
-        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var (path, used) in files.DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
         {
             var problem = CheckFile(path, out var size);
             if (problem is not null)
@@ -288,14 +307,18 @@ public sealed class LooseMapsViewModel : ObservableObject
                 problems[path] = problem;
                 continue;
             }
-            if (size is { } s && (!_sizes.TryGetValue(path, out var known) || known != s))
+            if (size is { } s)
             {
                 _sizes[path] = s;
-                changed = true;
+                if (used != s)
+                    changed = true;
             }
         }
         return (problems, changed);
     }
+
+    /// <summary>The size of a loose file as the sets on screen have it now (from the last check), or null.</summary>
+    internal (int Width, int Height)? SizeFor(string path) => _sizes.TryGetValue(path, out var s) ? s : null;
 
     /// <summary>Why a loose file can't be used, or null; its size when the header says.</summary>
     internal static string? CheckFile(string path, out (int Width, int Height)? size)
