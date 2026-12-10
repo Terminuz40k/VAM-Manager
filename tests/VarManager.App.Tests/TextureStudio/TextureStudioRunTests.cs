@@ -67,13 +67,13 @@ public class TextureStudioRunTests : IDisposable
                 case "crash":
                     throw new IndexOutOfRangeException("a bug");
             }
-            context.Output.Write("face_blemish_overlay", ".png", Encoding.UTF8.GetBytes("sheet"));
+            context.Output.Write("face_clean_overlay", ".png", Encoding.UTF8.GetBytes("sheet"));
         }
     }
 
     private static (StudioFixture Fixture, FakeJob Job, CleanupTabViewModel Tab) WithFake(TextureStudioRunTests test, string then, int lookVersion = 1)
     {
-        var fake = new FakeJob(VarManager.Textures.Cleanup.BlemishDetectJob.TypeName) { Then = then };
+        var fake = new FakeJob(CleanupTabViewModel.CleanJobType) { Then = then };
         var fixture = test.Fixture(new JobRegistry().Register(fake), lookVersion);
         var tab = (CleanupTabViewModel)TextureStudioJobTests.Arrange(fixture, "cleanup", "face");
         Assert.True(tab.CanBuild);
@@ -97,12 +97,12 @@ public class TextureStudioRunTests : IDisposable
         Assert.False(tab.RunFailed);
         Assert.Collection(tab.RunOutputs,
             o => Assert.StartsWith("partial_", o.Name),
-            o => Assert.StartsWith("face_blemish_overlay_", o.Name),
+            o => Assert.StartsWith("face_clean_overlay_", o.Name),
             o => Assert.StartsWith("job_", o.Name));
         Assert.All(tab.RunOutputs, o => Assert.StartsWith(fixture.Paths.Roots.Staging, o.Path, StringComparison.OrdinalIgnoreCase));
         Assert.All(tab.RunOutputs, o => Assert.StartsWith(output, o.Path, StringComparison.OrdinalIgnoreCase));
         Assert.True(tab.HasReviewSheet);
-        Assert.Contains("face_blemish_overlay_", tab.ReviewSheetPath);
+        Assert.Contains("face_clean_overlay_", tab.ReviewSheetPath);
         Assert.True(tab.OpenFolderCommand.CanExecute(null));
         string? opened = null;
         fixture.Studio.Runs.OpenFolder = f => opened = f;
@@ -120,7 +120,7 @@ public class TextureStudioRunTests : IDisposable
         Assert.True(SpinWait.SpinUntil(() => tab.RunStatus?.Contains("Working") == true, TimeSpan.FromSeconds(10)));
 
         Assert.True(tab.IsRunning);
-        Assert.StartsWith("Running blemish-detect: ", tab.RunStatus);
+        Assert.StartsWith("Running clean: ", tab.RunStatus);
         Assert.False(tab.RunCommand.CanExecute(null));
         Assert.False(fixture.Studio.Brows.CanRunNow);
         Assert.True(tab.CancelCommand.CanExecute(null));
@@ -363,7 +363,7 @@ public class TextureStudioRunTests : IDisposable
     [Fact]
     public async Task A_run_after_a_corrupt_history_file_is_recorded_in_a_new_one()
     {
-        var fake = new FakeJob(VarManager.Textures.Cleanup.BlemishDetectJob.TypeName);
+        var fake = new FakeJob(CleanupTabViewModel.CleanJobType);
         var data = new StudioFixture(registry: new JobRegistry().Register(fake));
         _fixtures.Add(data);
         File.WriteAllText(data.Paths.HistoryFile, "[1, 2,");

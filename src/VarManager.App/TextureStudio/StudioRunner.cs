@@ -27,6 +27,9 @@ public sealed class StudioRunner
         _registry = registry;
     }
 
+    /// <summary>The job types runs use; null for vmtex's own (<see cref="JobRegistry.CreateDefault"/>).</summary>
+    internal JobRegistry? Registry => _registry;
+
     /// <summary>True while a tab's job runs; the other tabs' Run buttons wait.</summary>
     public bool IsBusy
     {

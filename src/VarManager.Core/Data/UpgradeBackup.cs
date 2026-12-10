@@ -52,6 +52,8 @@ public static class UpgradeBackup
     public static readonly string[] Files =
     [
         "settings.json", "user.json", "pending.json", "actions.jsonl", "owncontent.json",
+        // The Cleanup tab's choices (T9-2): what the user unticked can't be rebuilt.
+        TextureSets.CleanupChoicesStore.FileName,
     ];
 
     /// <summary>

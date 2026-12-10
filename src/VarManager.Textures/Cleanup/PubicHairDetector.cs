@@ -79,6 +79,12 @@ public sealed class PubicHairTileResult
 
     /// <summary>Texels in the final mask.</summary>
     public int MaskTexels { get; init; }
+
+    /// <summary>
+    /// The region (<see cref="PubicHairRegion.Id"/>) each texel of <see cref="Mask"/> belongs to, over
+    /// the tile; 0 outside the mask. Lets a caller switch one region off by its id (T7-4).
+    /// </summary>
+    public int[] RegionIds { get; init; } = [];
 }
 
 /// <summary>A connected hair region: one or more components joined across seams.</summary>
@@ -200,6 +206,7 @@ public static class PubicHairDetector
                 StrongTexels = w.StrongCount,
                 SeamTexels = seamAdded[t],
                 MaskTexels = w.Final.Count(v => v > 0),
+                RegionIds = w.FullIds(),
             };
         }
         return new PubicHairDetection
@@ -264,6 +271,7 @@ public static class PubicHairDetector
         public float[] Final = [];
         public int[] Labels = [];
         public int LabelCount;
+        public int[] RegionIds = [];
 
         public bool Inside(int x, int y) => x >= X0 && y >= Y0 && x < X0 + W && y < Y0 + H;
 
@@ -272,6 +280,17 @@ public static class PubicHairDetector
             var full = new float[N * N];
             for (var row = 0; row < H; row++)
                 Array.Copy(crop, row * W, full, (Y0 + row) * N + X0, W);
+            return full;
+        }
+
+        public int[] FullIds()
+        {
+            var full = new int[N * N];
+            if (RegionIds.Length == W * H)
+            {
+                for (var row = 0; row < H; row++)
+                    Array.Copy(RegionIds, row * W, full, (Y0 + row) * N + X0, W);
+            }
             return full;
         }
 
@@ -860,8 +879,10 @@ public static class PubicHairDetector
 
         var regions = new List<PubicHairRegion>();
         var id = 1;
+        var idOfRoot = new Dictionary<int, int>();
         foreach (var (root, area) in kept.OrderByDescending(k => k.Area).ThenBy(k => k.Root))
         {
+            idOfRoot[root] = id;
             var r = roots[root];
             var boxes = new (int, int, int, int)?[work.Length];
             for (var t = 0; t < work.Length; t++)
@@ -877,6 +898,17 @@ public static class PubicHairDetector
                 SeamLinks = linkCount.GetValueOrDefault(root),
                 AreaPx = area,
             });
+        }
+        for (var t = 0; t < work.Length; t++)
+        {
+            var w = work[t];
+            var ids = new int[w.Labels.Length];
+            for (var i = 0; i < ids.Length; i++)
+            {
+                if (w.Labels[i] != 0 && w.Final[i] > 0 && idOfRoot.TryGetValue(Find(offsets[t] + w.Labels[i] - 1), out var regionId))
+                    ids[i] = regionId;
+            }
+            w.RegionIds = ids;
         }
         return (regions, dropped);
     }

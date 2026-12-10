@@ -390,7 +390,9 @@ As built: job `neck-seam` (SPEC 7.2 "As built"): multi-band detail gain with fix
 Per-group material handling when writing the preset (SPEC 7.3), remembered per favorite set.
 
 Acceptance criteria:
-- Generated preset differs from the original only in texture paths and the chosen material groups (diff test)
+- [x] Generated preset differs from the original only in texture paths and the chosen material groups (diff test: `LookMaterialTests`, with the look's own material and with the body set's)
+
+As built: job `look` parameters `material` (`character` default, `set`) and `setMaterial` (the body set's surface values), `LookMaterial` in `src/VarManager.Textures/Looks/`. The choice is `textureSetMaterials` in user.json, by texture set key; the Body swap tab has the switch (SPEC 7.3, as built).
 
 ### T6-4 Body swap user gate
 
@@ -437,11 +439,13 @@ User decision (2026-12-09): automatic detection is a suggestion and is never app
 - A **detect only** run writes the candidate list and an overlay sheet without changing anything, so the UI can show the spots for review first.
 
 Acceptance criteria:
-- One command cleans diffuse, normal, specular and gloss consistently
-- Relit preview shows no bald-but-bumpy areas
-- Texels under the protect mask are bit-identical on every map, whatever detection, fix masks or region masks say (test)
-- A candidate switched off by id in job.json leaves its texels bit-identical on every map (test)
-- A detect-only run writes the candidate list and overlay sheet and no maps
+- [x] One command cleans diffuse, normal, specular and gloss consistently (job `clean` / `vmtex clean`: one MultiMapFill correspondence per task for all four maps, hair then blemishes, seam fix-up after. Synthetic: every unprotected spot's darkness goes from 0.14–0.16 to at most 0.002 and its mole dome from mean slope 0.13–0.18 to 0.006–0.007, specular and gloss changed at the same spots; nothing changes outside the written edit mask)
+- [x] Relit preview shows no bald-but-bumpy areas (`<tile>_clean_relit` and `out/review/T7-4/torso_hair_1to1.png`, four lights before/after. Real torso at 2048 with painted hair: slope detail on the strands 0.080 → 0.027 against 0.022 on the skin round the patch, L* 38.5 → 68.2 against 69.4; synthetic: relief 0.097 → 0.006)
+- [x] Texels under the protect mask are bit-identical on every map, whatever detection, fix masks or region masks say (test: protect discs under a detected spot and over detected hair, covered by a fix mask and a fixRegions region mask; on the real torso and face 0 of all protected channel values differ)
+- [x] A candidate switched off by id in job.json leaves its texels bit-identical on every map (test: `disable` with a `both` candidate's id; its box is bit-identical on all four maps while the other spots are cleaned; an id the run didn't find is refused)
+- [x] A detect-only run writes the candidate list and overlay sheet and no maps (test: `detectOnly` writes `_clean_candidates`, `_clean_overlay` and `_clean_normal_overlay` only)
+
+As built: SPEC 8.6. One tile per run; the genitals tile and torso|genitals seam wait for O7 (T11-8), and the fill pass then needs the multi-tile job. Hair outside `pubic_search` isn't detected; the user's `hair` mask cleans it. The crotch-notch false positive of T7-3 is filled too unless switched off (it lies under the genital graft in VaM).
 
 ### T7-5 Cleanup user gate
 
@@ -509,13 +513,29 @@ User decision (2026-12-09): automatic detection is only a suggestion. Detection 
 - **Click to toggle:** clicking a detected spot on the tile ticks or unticks it, faster than the list for many spots.
 - **Remembered per look:** unticked spots and the fix and protect masks are saved with the look's job, so re-running after a package update keeps the choices.
 
+Split (2026-12-10) into T9-2a (review before running) and T9-2b (brushes), both under VM-195. The criteria are split between them below.
+
+### T9-2a Review before running: tile view, spots and tick boxes
+
+The Cleanup tab runs the `clean` job (T7-4). Nothing found automatically is changed before the user has seen it: the first run only finds the spots (`detectOnly`), the tile view and a list show them, and the next run cleans what is still ticked.
+
+Acceptance criteria:
+- [x] A detected spot that is unticked is bit-identical in the output on every map (test, through the real clean job)
+- [x] Clicking a spot on the tile toggles it, and the list follows
+- [x] Choices reload with the look's job, and a re-run with the same job gives the same output (the tick boxes)
+
+As built: Run says **Find spots** until this job's spot list (`<tile>_clean_candidates`) is in its output folder, then **Clean**; the job reads every map the look has for the tile (diffuse, normal, specular, gloss of the diffuse's size). The tile view (`TileView`) draws the look's diffuse, decoded at most 2048 px wide, and one outline per spot in `OnRender` (diffuse yellow, normal map blue, both magenta, hair regions violet boxes, unticked grey dashed), with wheel zoom about the pointer (100% to 3200%, nearest-neighbour from 400%), drag to pan and click to toggle (the smallest outline under the click wins). The list has a tick box per spot, Tick all and Untick all. Unticked spots are stored per look and tile in `VarManagerData\cleanupchoices.json` (schema version, temp file and atomic replace, .bak; in the D18-4 backup and the upgrade backup) with their place on the tile, and matched back by place (the nearest spot within the stored radius), because ids are positions in a detection's list and another run can number them differently. The matched spots' ids are the job's `disable`; a choice with no spot at its place is kept and named, and a choices file restored from .bak or set aside says so. Run waits for a refresh still building the job (shared tab code), so it never sends the job from before an untick or a look change. The history keeps each run's job, so a re-run cleans exactly what it cleaned before.
+
+### T9-2b Brushes, mirror and painted masks
+
+Fix, protect and hair brushes, an eraser and brush size; a donor-region brush (the clean job's `region` role); painting over a generated region mask (add, subtract, replace); Mirror (SPEC 4.3, `MaskMirror` through the 3D surface, nothing DAZ-derived in code). Paint into a downscaled preview bitmap and keep the full-resolution mask as a byte array updated per stroke. Masks are PNG files named by a content hash in the studio's own folder in app data, never in an input folder, and go into the job as `fix`, `hair`, `protect` and `region` inputs; the choices file names them per look and tile (additive field).
+
 Acceptance criteria:
 - Brush masks save into the job and reload
 - Mirror copies a painted mask to the other side of the body
-- A detected spot that is unticked, or covered by the protect brush, is bit-identical in the output on every map (test)
+- A detected spot covered by the protect brush is bit-identical in the output on every map (test)
 - The protect mask wins over detection, the fix brush and generated region masks (test)
-- Clicking a spot on the tile toggles it, and the list follows
-- Choices reload with the look's job, and a re-run with the same job gives the same output
+- Painted masks reload with the look's job, and a re-run with the same job gives the same output
 
 ### T9-3 Previews
 

@@ -314,7 +314,7 @@
                 <!-- Run (T9-4): runs the job here, with progress and cancel; a run that doesn't finish keeps nothing. -->
                 <StackPanel Margin="0,16,0,0">
                     <StackPanel Orientation="Horizontal">
-                        <Button Padding="20,5" Content="Run" Style="{DynamicResource AccentButtonStyle}" Command="{Binding RunCommand}"
+                        <Button Padding="20,5" Content="{Binding RunLabel}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding RunCommand}"
                                 AutomationProperties.AutomationId="RunJob"
                                 ToolTip="Runs the job. The results go to the staging folder in VarManagerData; nothing goes into VaM." />
                         <Button Margin="8,0,0,0" Padding="12,5" Content="Cancel" Command="{Binding CancelCommand}"
@@ -436,14 +436,121 @@
                             AutomationProperties.Name="Face share"
                             ToolTip="How much of the colour step at the neck the face takes; the torso takes the rest." />
                 </DockPanel>
+                <!-- T6-3: the generated look's skin material, remembered per body set. -->
+                <TextBlock Margin="0,4,0,6" Text="Skin material" FontWeight="SemiBold" />
+                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Materials}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
+                              AutomationProperties.Name="Skin material" />
+                <TextBlock Margin="0,0,0,8" MaxWidth="560" HorizontalAlignment="Left" TextWrapping="Wrap" Text="{Binding MaterialText}"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
+        </DataTemplate>
+
+        <!-- A legend entry: the outline colour and what found the spot. -->
+        <DataTemplate x:Key="LegendDot" DataType="{x:Type Brush}">
+            <Ellipse Width="10" Height="10" Stroke="{Binding}" StrokeThickness="2.5" VerticalAlignment="Center" />
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type studio:CleanupTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
                 <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+
+                <!-- T9-2: the tile with the spots found, and the list. Nothing is cleaned before the user has seen them. -->
+                <DockPanel Margin="0,8,0,6">
+                    <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="16,4" Content="{Binding RunLabel}" Style="{DynamicResource AccentButtonStyle}"
+                            Command="{Binding RunCommand}" AutomationProperties.AutomationId="CleanupRun"
+                            ToolTip="Find spots: finds them and shows them here, changing nothing. Clean: cleans the ticked spots on every map." />
+                    <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               AutomationProperties.AutomationId="CleanupSummary" />
+                </DockPanel>
+                <TextBlock Margin="0,0,0,6" Text="{Binding ChoicesNotice}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                           Visibility="{Binding HasChoicesNotice, Converter={StaticResource BoolToVisibility}}" />
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="320" />
+                        <ColumnDefinition Width="300" />
+                    </Grid.ColumnDefinitions>
+                    <Border CornerRadius="6" BorderThickness="1" Height="520" ClipToBounds="True"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <Grid>
+                            <studio:TileView Margin="1" Source="{Binding TileImage}" Resolution="{Binding Resolution}" Candidates="{Binding Candidates}"
+                                             Selected="{Binding SelectedCandidate}" Zoom="{Binding Zoom}"
+                                             AutomationProperties.Name="Tile" AutomationProperties.AutomationId="CleanupTile"
+                                             ToolTip="Click a spot to tick or untick it. Scroll to zoom, drag to move." />
+                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" TextAlignment="Center" TextWrapping="Wrap"
+                                       Text="The tile shows here once a look with this tile is picked." Style="{StaticResource SecondaryText}" IsHitTestVisible="False"
+                                       Visibility="{Binding HasTileImage, Converter={StaticResource InverseBoolToVisibility}}" />
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Padding="4" CornerRadius="4"
+                                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" Opacity="0.92">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Padding="8,2" Content="&#x2212;" Command="{Binding ZoomOutCommand}" ToolTip="Zoom out" AutomationProperties.Name="Zoom out" />
+                                    <TextBlock Width="48" TextAlignment="Center" VerticalAlignment="Center" Text="{Binding ZoomText}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <Button Padding="8,2" Content="+" Command="{Binding ZoomInCommand}" ToolTip="Zoom in" AutomationProperties.Name="Zoom in" />
+                                    <Button Margin="4,0,0,0" Padding="8,2" Content="Fit" Command="{Binding ZoomFitCommand}" ToolTip="Show the whole tile" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <DockPanel Grid.Column="1" Margin="12,0,0,0" Height="520">
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                                <ContentPresenter Content="{x:Static studio:CandidateColors.DiffuseBrush}" ContentTemplate="{StaticResource LegendDot}" />
+                                <TextBlock Margin="5,0,0,0" Text="Diffuse" Style="{StaticResource SecondaryText}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                                <ContentPresenter Content="{x:Static studio:CandidateColors.NormalBrush}" ContentTemplate="{StaticResource LegendDot}" />
+                                <TextBlock Margin="5,0,0,0" Text="Normal map" Style="{StaticResource SecondaryText}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                                <ContentPresenter Content="{x:Static studio:CandidateColors.BothBrush}" ContentTemplate="{StaticResource LegendDot}" />
+                                <TextBlock Margin="5,0,0,0" Text="Both" Style="{StaticResource SecondaryText}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                                <ContentPresenter Content="{x:Static studio:CandidateColors.HairBrush}" ContentTemplate="{StaticResource LegendDot}" />
+                                <TextBlock Margin="5,0,0,0" Text="Hair" Style="{StaticResource SecondaryText}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                                <Ellipse Width="10" Height="10" Stroke="{x:Static studio:CandidateColors.OffBrush}" StrokeThickness="2" StrokeDashArray="2 1" VerticalAlignment="Center" />
+                                <TextBlock Margin="5,0,0,0" Text="Stays" Style="{StaticResource SecondaryText}" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6" Visibility="{Binding HasCandidates, Converter={StaticResource BoolToVisibility}}">
+                            <Button Padding="10,3" Content="Tick all" Command="{Binding TickAllCommand}" ToolTip="Clean every spot found." />
+                            <Button Margin="8,0,0,0" Padding="10,3" Content="Untick all" Command="{Binding UntickAllCommand}" ToolTip="Keep every spot as it is." />
+                        </StackPanel>
+                        <ListBox ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" IsEnabled="{Binding CanRunNow}"
+                                 VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 AutomationProperties.Name="Spots found" AutomationProperties.AutomationId="CleanupSpots"
+                                 Visibility="{Binding HasCandidates, Converter={StaticResource BoolToVisibility}}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type studio:CleanupCandidate}">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" MinWidth="0"
+                                                  AutomationProperties.Name="{Binding Id}" ToolTip="Ticked: cleaned. Unticked: stays exactly as it is, on every map." />
+                                        <Ellipse x:Name="Dot" DockPanel.Dock="Left" Width="10" Height="10" Margin="2,0,8,0" Stroke="{Binding KindBrush}" StrokeThickness="2.5" VerticalAlignment="Center" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding What}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding Id, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding Detail, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                            <Setter TargetName="Dot" Property="Stroke" Value="{x:Static studio:CandidateColors.OffBrush}" />
+                                            <Setter TargetName="Dot" Property="StrokeDashArray" Value="2 1" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="The spots found are listed here, each with a tick box." Style="{StaticResource SecondaryText}" TextWrapping="Wrap"
+                                   Visibility="{Binding HasCandidates, Converter={StaticResource InverseBoolToVisibility}}" />
+                    </DockPanel>
+                </Grid>
+
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>

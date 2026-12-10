@@ -67,6 +67,13 @@ public static partial class Program
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
                      --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
                      assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
+          vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,protect --tile <face|torso|limbs>
+                      --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
+                      [--rules <file>] [--cache <folder>] [--save <job.json>]
+                     clean blemishes, pubic hair and the user's fix masks on every map of a tile together;
+                     protect masks are never changed. --detect-only writes the candidate list and overlay
+                     only; --disable switches candidates off by id; --param blemish.deltaL=5 sets a value
+                     in the blemish (or pubic) detection object
           vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
           vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
           vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
@@ -103,6 +110,7 @@ public static partial class Program
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 "look" when options.Positional.Count == 1 => Look(options),
+                "clean" when options.Positional.Count >= 3 => Clean(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -161,6 +169,51 @@ public static partial class Program
         var job = BuildJob(ResaveJob.TypeName, options.Positional, options);
         if (options.Has("--16"))
             job.Parameters["bitDepth"] = 16;
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>
+    /// vmtex clean: builds a "clean" job (SPEC 8, T7-4) from the inputs and options and runs it.
+    /// A parameter written <c>blemish.deltaL=5</c> goes into the nested <c>blemish</c> object.
+    /// </summary>
+    private static int Clean(Options options)
+    {
+        var job = BuildJob(Textures.Cleanup.CleanJob.TypeName, options.Positional, options);
+        foreach (var name in job.Parameters.Select(kv => kv.Key).Where(k => k.Contains('.')).ToList())
+        {
+            var value = job.Parameters[name];
+            job.Parameters.Remove(name);
+            var dot = name.IndexOf('.');
+            var (outer, inner) = (name[..dot], name[(dot + 1)..]);
+            if (outer.Length == 0 || inner.Length == 0 || inner.Contains('.'))
+                throw new JobException($"--param {name}: write a nested value as object.name=value, such as blemish.deltaL=5.");
+            if (job.Parameters[outer] is not JsonObject nested)
+            {
+                if (job.Parameters[outer] is not null)
+                    throw new JobException($"--param {name}: \"{outer}\" is already set to a plain value.");
+                job.Parameters[outer] = nested = new JsonObject();
+            }
+            nested[inner] = value?.DeepClone();
+        }
+        foreach (var (option, parameter) in new[] { ("--tile", "tile"), ("--roles", "roles"), ("--disable", "disable") })
+        {
+            if (options.Value(option) is { } value)
+                job.Parameters[parameter] = value;
+        }
+        foreach (var (option, parameter) in new[] { ("--rules", "rules"), ("--cache", "cache") })
+        {
+            if (options.FullPath(option) is { } value)
+                job.Parameters[parameter] = value;
+        }
+        if (options.Has("--detect-only"))
+            job.Parameters["detectOnly"] = true;
+        if (options.Value("--save") is { } save)
+        {
+            if (File.Exists(save))
+                throw new JobRefusedException($"\"{save}\" exists; won't overwrite a job file.");
+            job.Save(save);
+            Console.WriteLine($"wrote {save}");
+        }
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
     }
 
@@ -505,7 +558,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];
