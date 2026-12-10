@@ -306,24 +306,30 @@
         <DataTemplate DataType="{x:Type studio:BodySwapTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
-                <StackPanel IsEnabled="{Binding CanRunNow}" Visibility="{Binding IsToneStep, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" IsEnabled="{Binding CanRunNow}">
+                    <CheckBox Content="Tone match" IsChecked="{Binding ToneOn}" Margin="0,0,16,0" AutomationProperties.Name="Tone match"
+                              ToolTip="Match the skin tone of one side to the other (tone-match)." />
+                    <CheckBox Content="Neck seam" IsChecked="{Binding SeamOn}" AutomationProperties.Name="Neck seam"
+                              ToolTip="Level the step where the face meets the torso, after the tone match (neck-seam)." />
+                </StackPanel>
+                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Directions}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <StackPanel IsEnabled="{Binding CanRunNow}" Visibility="{Binding ToneOn, Converter={StaticResource BoolToVisibility}}">
                     <ItemsControl ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
                     <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left">
                         <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Strength" />
                         <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding Strength, StringFormat=0.00}" />
                         <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding Strength}"
                                 AutomationProperties.Name="Strength"
-                                ToolTip="0 leaves the new body as it is; 1 matches the look's skin tone fully." />
+                                ToolTip="0 leaves the maps as they are; 1 matches the other side's skin tone fully." />
                     </DockPanel>
                 </StackPanel>
                 <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left" IsEnabled="{Binding CanRunNow}"
-                           Visibility="{Binding IsSeamStep, Converter={StaticResource BoolToVisibility}}">
+                           Visibility="{Binding SeamOn, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Face share" />
                     <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding FaceShare, StringFormat=0.00}" />
                     <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding FaceShare}"
                             AutomationProperties.Name="Face share"
-                            ToolTip="How much of the colour step the face takes; the torso takes the rest." />
+                            ToolTip="How much of the colour step at the neck the face takes; the torso takes the rest." />
                 </DockPanel>
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>

@@ -188,6 +188,7 @@ public class TextureStudioSectionTests : IDisposable
         Studio.Looks.Selected = Studio.Looks.Items.Single(i => i.Label == "Tan");
         Studio.BodySets.Selected = Studio.BodySets.Items.Single(i => i.Label == "Skin");
         Studio.SelectedTab = Studio.BodySwap;
+        Studio.BodySwap.SeamOn = false; // the tone match alone: Tan has no face maps for the neck seam
 
         var job = JobFile.Parse(Studio.BodySwap.JobJson);
         Assert.Equal("torso,limbs", job.Parameters["tiles"]!.GetValue<string>());
