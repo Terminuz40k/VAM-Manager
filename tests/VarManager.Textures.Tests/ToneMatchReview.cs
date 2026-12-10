@@ -195,13 +195,16 @@ public class ToneMatchReview(ITestOutputHelper output) : IClassFixture<ReleaseAf
     /// <summary>
     /// Acceptance at 2048 (the samples shrunk by 2, to keep the run short): the synthetic tan comes
     /// back to within mean ΔE 2 of the original over the skin mask, on all three tiles together, and
-    /// every nail texel is bit-identical to the tanned input.
+    /// every nail texel is bit-identical to the tanned input. Run with each a/b transfer: separate (the
+    /// T5-1 transfer, whose acceptance this was) and chroma (the default since T5-5).
     /// </summary>
-    [SamplesFact]
-    public void Synthetic_tan_of_the_reference_skin_comes_back_within_dE_2_and_nails_stay()
+    [SamplesTheory]
+    [InlineData("separate")]
+    [InlineData("chroma")]
+    public void Synthetic_tan_of_the_reference_skin_comes_back_within_dE_2_and_nails_stay(string abTransfer)
     {
         using var c = Prepare(shrink: 2);
-        var result = Run(c, "out");
+        var result = Run(c, "out", ("abTransfer", abTransfer));
         var outputs = Outputs(result);
         var masks = SkinMasks(c, outputs[0].Width);
         double before = 0, after = 0;
@@ -250,9 +253,10 @@ public class ToneMatchReview(ITestOutputHelper output) : IClassFixture<ReleaseAf
         var folder = ReviewFolder();
         using var c = Prepare(shrink: 1);
         var size = c.Original[0].Width;
-        var full = Run(c, "full");
+        // T5-1's sheets: the separate transfer (the default until T5-5), given explicitly.
+        var full = Run(c, "full", ("abTransfer", "separate"));
         var joint = Run(c, "joint", ("abTransfer", "joint"));
-        var half = Run(c, "half", ("strength", 0.5));
+        var half = Run(c, "half", ("abTransfer", "separate"), ("strength", 0.5));
         var outputs = Outputs(full);
         var jointOut = Outputs(joint);
         var halfOut = Outputs(half);
