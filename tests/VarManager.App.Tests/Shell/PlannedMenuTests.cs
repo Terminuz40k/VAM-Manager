@@ -17,7 +17,7 @@ public class PlannedMenuTests
     [
         LibrarySectionViewModel.SectionKey, LibrarySectionViewModel.LooksSectionKey, AssetsSectionViewModel.SectionKey,
         InboxSectionViewModel.SectionKey, CleanupSectionViewModel.SectionKey, ReportSectionViewModel.SectionKey,
-        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, DuplicateMorphsSectionViewModel.SectionKey, TextureStudioSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
+        MissingSectionViewModel.SectionKey, SecuritySectionViewModel.SectionKey, DuplicateMorphsSectionViewModel.SectionKey, HealthCheckSectionViewModel.SectionKey, TextureStudioSectionViewModel.SectionKey, PendingSectionViewModel.SectionKey, LogSectionViewModel.SectionKey,
         SettingsSectionViewModel.SectionKey,
     ];
 
@@ -91,9 +91,9 @@ public class PlannedMenuTests
         Assert.Equal(["texture-studio", "texture-convert-to-daz"],
             shell.Groups[1].Entries.Select(e => e is SectionViewModel s ? s.Key : ((PlannedMenuEntryViewModel)e).Key));
         Assert.Equal(["Import to VaM", "Export to DAZ"], shell.Groups[2].Planned.Select(p => p.Title));
-        Assert.Equal(["Strip dependencies", "Bulk strip", "De-bloat", "Extract", "Health check"],
+        Assert.Equal(["Strip dependencies", "Bulk strip", "De-bloat", "Extract"],
             shell.Groups[3].Planned.Select(p => p.Title));
-        // U1-4 shipped: the real Security scan screen heads Tools in place of its planned entry; D18-2 added Duplicate morphs.
+        // U1-4 shipped: the real Security scan screen heads Tools in place of its planned entry; D18-2 added Duplicate morphs, D18-5 Health check.
         Assert.Equal(["security-scan", "strip-dependencies", "bulk-strip", "debloat", "duplicate-morphs", "extract", "health-check"],
             shell.Groups[3].Entries.Select(e => e is SectionViewModel s ? s.Key : ((PlannedMenuEntryViewModel)e).Key));
 
@@ -121,7 +121,7 @@ public class PlannedMenuTests
 
         Assert.Equal("Planned · Phase 3", entries.Single(p => p.Title == "Convert to DAZ").ToolTip);
         Assert.Equal("Planned · Phase 3", entries.Single(p => p.Title == "Export to DAZ").ToolTip);
-        Assert.Equal("Planned · Additions", entries.Single(p => p.Title == "Health check").ToolTip);
+        Assert.Equal("Planned · Additions", entries.Single(p => p.Title == "Package Builder").ToolTip);
         Assert.StartsWith("Planned · Additions\n", entries.Single(p => p.Title == "Bulk strip").ToolTip);
     }
 

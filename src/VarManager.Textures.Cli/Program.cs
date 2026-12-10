@@ -61,9 +61,11 @@ public static partial class Program
           vmtex convert <skin folder or images>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
                         [--res|--resolution 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
                         [--uvset <name or .dsf>] [--tiles face,torso,limbs] [--name <stem>] [--16] [--no-pad]
-                        [--bump-strength <mm>] [--normal-convention auto|directx|opengl] [--save <job.json>] [--confirm]
+                        [--bump-strength <mm>] [--normal-convention auto|directx|opengl] [--no-nail-fix]
+                        [--nail-smoothing <px>] [--save <job.json>] [--confirm]
                      convert a legacy DAZ skin into VaM's tiles (diffuse, and normal, bump, specular, gloss,
-                     roughness maps when it has them): prints which image is which map and type (preset,
+                     roughness maps when it has them; on g9 the nails read the fingertip's nail area,
+                     --no-nail-fix leaves them as converted): prints which image is which map and type (preset,
                      then file names; --map chooses a file, an empty file means none), and
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
                      --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
@@ -425,6 +427,10 @@ public static partial class Program
             job.Parameters["bitDepth"] = 16;
         if (options.Has("--no-pad"))
             job.Parameters["padSource"] = false;
+        if (options.Has("--no-nail-fix"))
+            job.Parameters["nailFix"] = false;
+        if (options.Value("--nail-smoothing") is { } smoothing)
+            job.Parameters["nailSmoothing"] = ParamValue(smoothing);
 
         if (options.Value("--save") is { } save)
         {
@@ -588,7 +594,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--stage", "--force", "--detect-only" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

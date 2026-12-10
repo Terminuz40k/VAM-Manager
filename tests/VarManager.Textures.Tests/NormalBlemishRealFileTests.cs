@@ -147,6 +147,12 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output) : IClassFixtur
         {
             if (SetupCache.TryGetValue(tile, out var cached))
                 return cached;
+            // VM-250: one tile at a time (the tests go tile by tile); three 4096 setups took the class over 6 GB.
+            if (SetupCache.Count > 0)
+            {
+                SetupCache.Clear();
+                LargeImages.Collect();
+            }
             var (source, generator) = Mesh.Value;
             var maps = UvTileMapBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default[tile], Resolution);
             var exclude = new float[maps.TexelCount];
@@ -200,55 +206,61 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output) : IClassFixtur
         var rows = new List<(string Set, string Tile, int Normal, int NormalOnly, int Both, int OnFeatures)>();
         var bands = new List<(string Set, string Tile, int Band, int BandTexels, int All, int AllTexels)>();
         var unmaskedRows = new List<(string Set, int All, int Inside)>();
-        foreach (var (label, folder) in RealNormals.Sets())
+        // VM-250: tile by tile (sets inside), so only one tile's 4096 setup is alive at a time.
+        foreach (var tile in Tiles)
         {
-            foreach (var tile in Tiles)
-            {
-                if (RealNormals.Find(folder, tile) is not { } path)
-                {
-                    output.WriteLine($"{label} {tile}: no normal map, skipped");
-                    continue;
-                }
-                var setup = Setup(tile);
-                var loaded = ImageIO.Load(path).Image;
-                var native = loaded.Width;
-                var (slopes, resampled) = BlemishDetectJob.SlopesAt(loaded, Resolution, NormalDefaults.VaM);
-                loaded = null!;
-                var clock = Stopwatch.StartNew();
-                var detection = NormalBlemishDetector.DetectSlopes(slopes, setup.Island, setup.NormalExclude);
-                clock.Stop();
-                var cross = BlemishCrossReference.Build(setup.DiffuseDetection, detection, NormalBlemishOptions.Default.CrossRadiusPx);
-                var features = detection.Candidates.Select(c => (c, f: OnFeature(setup, c))).ToList();
-                var onFeatures = features.Count(x => x.f is not null);
-                var bothNormal = detection.Candidates.Count - cross.NormalOnly.Count;
-                rows.Add((label, tile, detection.Candidates.Count, cross.NormalOnly.Count, cross.BothCount, onFeatures));
-                output.WriteLine("  response q: " + Quantiles(detection.Candidates.Select(c => c.Response)) + "; area q: " + Quantiles(detection.Candidates.Select(c => (float)c.AreaPx)) + "; scales: " + string.Join(" ", detection.Candidates.GroupBy(c => c.ScalePx).OrderBy(g => g.Key).Select(g => $"{g.Key:F1}:{g.Count()}")));
-                output.WriteLine($"{label} {tile} ({native} px, resampled {resampled}): {detection.Candidates.Count} normal candidates " +
-                    $"(raised {detection.Candidates.Count(c => c.Relief == NormalRelief.Raised)}, pit {detection.Candidates.Count(c => c.Relief == NormalRelief.Pit)}); " +
-                    $"normal-only {cross.NormalOnly.Count}, matching a diffuse candidate {bothNormal} (diffuse tagged both {cross.BothCount} of {setup.DiffuseDetection.Candidates.Count}); " +
-                    $"on features {onFeatures}{(onFeatures > 0 ? " (" + string.Join(", ", features.Where(x => x.f is not null).GroupBy(x => x.f!).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}")) + ")" : "")}; " +
-                    $"noise {string.Join(" ", detection.Noise.Select(v => v.ToString("G3")))}; " +
-                    $"rejected {string.Join(", ", detection.Rejected.Select(p => $"{p.Key} {p.Value}"))}; {clock.Elapsed.TotalSeconds:F1} s");
-                if (Review)
-                    WriteSheets($"{label}_{tile}", $"{label} {tile}", setup, slopes, detection, cross, features.Select(x => x.f).ToList(), null);
+            foreach (var (label, folder) in RealNormals.Sets())
+                CensusMap(label, folder, tile);
+        }
 
-                // Non-circular checks of the normal_features mask (the feature truth above uses the same groups):
-                // (1) without it, how many candidates fall inside it; (2) with it, the candidate density in a
-                // band just outside its edge against the density over the whole tile. A mask that is too
-                // tight leaves the feature's folds just past its edge, which shows as a density bump there.
-                var unmasked = NormalBlemishDetector.DetectSlopes(slopes, setup.Island, setup.Exclude);
-                var inside = unmasked.Candidates.Count(c => setup.Features[Texel(c)] >= 0.5f);
-                var band = detection.Candidates.Where(c => InBand(setup, Texel(c))).ToList();
-                var (bandTexels, allTexels) = ValidTexels(setup);
-                var ratio = detection.Candidates.Count == 0 || bandTexels == 0 ? 0
-                    : band.Count / (double)bandTexels / (detection.Candidates.Count / (double)allTexels);
-                bands.Add((label, tile, band.Count, bandTexels, detection.Candidates.Count, allTexels));
-                output.WriteLine($"  without normal_features: {unmasked.Candidates.Count} candidates, {inside} inside the mask ({Share(inside, unmasked.Candidates.Count):P1}); " +
-                    $"with it: {band.Count} of {detection.Candidates.Count} in the {BandNear}-{BandFar} px band past its edge ({Share(bandTexels, allTexels):P1} of the valid texels), density {ratio:F1}x the tile's");
-                unmaskedRows.Add((label, unmasked.Candidates.Count, inside));
-                if (Review && band.Count > 0)
-                    WriteBandSheet($"{label}_{tile}", $"{label} {tile}", setup, slopes, band);
+        // VM-250: one map per call, so its detections die with the call (in a Debug build a loop's locals live to the end of the method).
+        void CensusMap(string label, string folder, string tile)
+        {
+            if (RealNormals.Find(folder, tile) is not { } path)
+            {
+                output.WriteLine($"{label} {tile}: no normal map, skipped");
+                return;
             }
+            var setup = Setup(tile);
+            LargeImages.Collect(); // VM-250: the last map's detections are garbage by now; give them back before the next
+            var loaded = ImageIO.Load(path).Image;
+            var native = loaded.Width;
+            var (slopes, resampled) = BlemishDetectJob.SlopesAt(loaded, Resolution, NormalDefaults.VaM);
+            loaded = null!;
+            var clock = Stopwatch.StartNew();
+            var detection = NormalBlemishDetector.DetectSlopes(slopes, setup.Island, setup.NormalExclude);
+            clock.Stop();
+            var cross = BlemishCrossReference.Build(setup.DiffuseDetection, detection, NormalBlemishOptions.Default.CrossRadiusPx);
+            var features = detection.Candidates.Select(c => (c, f: OnFeature(setup, c))).ToList();
+            var onFeatures = features.Count(x => x.f is not null);
+            var bothNormal = detection.Candidates.Count - cross.NormalOnly.Count;
+            rows.Add((label, tile, detection.Candidates.Count, cross.NormalOnly.Count, cross.BothCount, onFeatures));
+            output.WriteLine("  response q: " + Quantiles(detection.Candidates.Select(c => c.Response)) + "; area q: " + Quantiles(detection.Candidates.Select(c => (float)c.AreaPx)) + "; scales: " + string.Join(" ", detection.Candidates.GroupBy(c => c.ScalePx).OrderBy(g => g.Key).Select(g => $"{g.Key:F1}:{g.Count()}")));
+            output.WriteLine($"{label} {tile} ({native} px, resampled {resampled}): {detection.Candidates.Count} normal candidates " +
+                $"(raised {detection.Candidates.Count(c => c.Relief == NormalRelief.Raised)}, pit {detection.Candidates.Count(c => c.Relief == NormalRelief.Pit)}); " +
+                $"normal-only {cross.NormalOnly.Count}, matching a diffuse candidate {bothNormal} (diffuse tagged both {cross.BothCount} of {setup.DiffuseDetection.Candidates.Count}); " +
+                $"on features {onFeatures}{(onFeatures > 0 ? " (" + string.Join(", ", features.Where(x => x.f is not null).GroupBy(x => x.f!).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}")) + ")" : "")}; " +
+                $"noise {string.Join(" ", detection.Noise.Select(v => v.ToString("G3")))}; " +
+                $"rejected {string.Join(", ", detection.Rejected.Select(p => $"{p.Key} {p.Value}"))}; {clock.Elapsed.TotalSeconds:F1} s");
+            if (Review)
+                WriteSheets($"{label}_{tile}", $"{label} {tile}", setup, slopes, detection, cross, features.Select(x => x.f).ToList(), null);
+
+            // Non-circular checks of the normal_features mask (the feature truth above uses the same groups):
+            // (1) without it, how many candidates fall inside it; (2) with it, the candidate density in a
+            // band just outside its edge against the density over the whole tile. A mask that is too
+            // tight leaves the feature's folds just past its edge, which shows as a density bump there.
+            var unmasked = NormalBlemishDetector.DetectSlopes(slopes, setup.Island, setup.Exclude);
+            var inside = unmasked.Candidates.Count(c => setup.Features[Texel(c)] >= 0.5f);
+            var band = detection.Candidates.Where(c => InBand(setup, Texel(c))).ToList();
+            var (bandTexels, allTexels) = ValidTexels(setup);
+            var ratio = detection.Candidates.Count == 0 || bandTexels == 0 ? 0
+                : band.Count / (double)bandTexels / (detection.Candidates.Count / (double)allTexels);
+            bands.Add((label, tile, band.Count, bandTexels, detection.Candidates.Count, allTexels));
+            output.WriteLine($"  without normal_features: {unmasked.Candidates.Count} candidates, {inside} inside the mask ({Share(inside, unmasked.Candidates.Count):P1}); " +
+                $"with it: {band.Count} of {detection.Candidates.Count} in the {BandNear}-{BandFar} px band past its edge ({Share(bandTexels, allTexels):P1} of the valid texels), density {ratio:F1}x the tile's");
+            unmaskedRows.Add((label, unmasked.Candidates.Count, inside));
+            if (Review && band.Count > 0)
+                WriteBandSheet($"{label}_{tile}", $"{label} {tile}", setup, slopes, band);
         }
         output.WriteLine("");
         foreach (var set in rows.GroupBy(r => r.Set))
@@ -400,121 +412,127 @@ public class NormalBlemishRealFileTests(ITestOutputHelper output) : IClassFixtur
         var perRadius = new SortedDictionary<float, (int Hit, int Total)>();
         var errors = new List<float>();
         var perStrength = new SortedDictionary<float, (int Hit, int Total)>();
-        foreach (var (label, folder) in RealNormals.Sets())
+        // VM-250: tile by tile (sets inside), so only one tile's 4096 setup is alive at a time.
+        foreach (var tile in new[] { "face", "torso" })
         {
-            foreach (var tile in new[] { "face", "torso" })
+            foreach (var (label, folder) in RealNormals.Sets())
+                PaintedMap(label, folder, tile);
+        }
+
+        // VM-250: one map per call, so its images and detections die with the call (in a Debug build a loop's locals live to the end of the method).
+        void PaintedMap(string label, string folder, string tile)
+        {
+            if (RealNormals.Find(folder, tile) is not { } path)
+                return;
+            var setup = Setup(tile);
+            LargeImages.Collect(); // VM-250: the last map's detections are garbage by now; give them back before the next
+            var loaded = ImageIO.Load(path).Image;
+            PlanarImage control;
+            if (loaded.Width == Resolution)
             {
-                if (RealNormals.Find(folder, tile) is not { } path)
-                    continue;
-                var setup = Setup(tile);
-                var loaded = ImageIO.Load(path).Image;
-                PlanarImage control;
-                if (loaded.Width == Resolution)
+                control = loaded;
+            }
+            else
+            {
+                // Not at 4096: resample the slopes (as the job does) and encode them back to 8 bit, for painted and control alike.
+                var encoded = NormalSlopes.Encode(BlemishDetectJob.SlopesAt(loaded, Resolution, NormalDefaults.VaM).Slopes);
+                for (var c = 0; c < 3; c++)
                 {
-                    control = loaded;
+                    var plane = encoded[c];
+                    for (var i = 0; i < plane.Length; i++)
+                        plane[i] = ImageIO.Quantize8(plane[i]) / 255f;
                 }
-                else
-                {
-                    // Not at 4096: resample the slopes (as the job does) and encode them back to 8 bit, for painted and control alike.
-                    var encoded = NormalSlopes.Encode(BlemishDetectJob.SlopesAt(loaded, Resolution, NormalDefaults.VaM).Slopes);
-                    for (var c = 0; c < 3; c++)
-                    {
-                        var plane = encoded[c];
-                        for (var i = 0; i < plane.Length; i++)
-                            plane[i] = ImageIO.Quantize8(plane[i]) / 255f;
-                    }
-                    control = encoded;
-                }
-                loaded = null!;
-                var controlDetection = NormalBlemishDetector.Detect(control, NormalDefaults.VaM, setup.Island, setup.NormalExclude);
-                var bumps = Places(setup, controlDetection, radii, slopes, seed: tile.Length * 17 + label.Length * 5 + label[^1]);
-                var painted = PaintBumps(control, bumps);
-                var detection = NormalBlemishDetector.Detect(painted, NormalDefaults.VaM, setup.Island, setup.NormalExclude);
+                control = encoded;
+            }
+            loaded = null!;
+            var controlDetection = NormalBlemishDetector.Detect(control, NormalDefaults.VaM, setup.Island, setup.NormalExclude);
+            var bumps = Places(setup, controlDetection, radii, slopes, seed: tile.Length * 17 + label.Length * 5 + label[^1]);
+            var painted = PaintBumps(control, bumps);
+            var detection = NormalBlemishDetector.Detect(painted, NormalDefaults.VaM, setup.Island, setup.NormalExclude);
 
-                // The diffuse: a dark spot at every bump marked InDiffuse, nothing else.
-                var diffuseSpots = bumps.Where(b => b.InDiffuse).Select(b => new BlemishDetectionRealFileTests.Painted(b.X, b.Y, MathF.Max(3f, b.Radius * 0.7f), 10f, 2f)).ToList();
-                var diffuseDetection = diffuseSpots.Count == 0 ? setup.DiffuseDetection
-                    : BlemishDetector.Detect(BlemishDetectionRealFileTests.Paint(setup.Diffuse, diffuseSpots), setup.Island, setup.Exclude);
-                var cross = BlemishCrossReference.Build(diffuseDetection, detection, NormalBlemishOptions.Default.CrossRadiusPx);
+            // The diffuse: a dark spot at every bump marked InDiffuse, nothing else.
+            var diffuseSpots = bumps.Where(b => b.InDiffuse).Select(b => new BlemishDetectionRealFileTests.Painted(b.X, b.Y, MathF.Max(3f, b.Radius * 0.7f), 10f, 2f)).ToList();
+            var diffuseDetection = diffuseSpots.Count == 0 ? setup.DiffuseDetection
+                : BlemishDetector.Detect(BlemishDetectionRealFileTests.Paint(setup.Diffuse, diffuseSpots), setup.Island, setup.Exclude);
+            var cross = BlemishCrossReference.Build(diffuseDetection, detection, NormalBlemishOptions.Default.CrossRadiusPx);
 
-                var hits = 0;
-                var misses = new List<string>();
-                foreach (var b in bumps)
+            var hits = 0;
+            var misses = new List<string>();
+            foreach (var b in bumps)
+            {
+                var key = MathF.Abs(b.PeakSlope);
+                var entry = perStrength.GetValueOrDefault(key);
+                var match = detection.Candidates
+                    .Select(c => (c, d: MathF.Sqrt((c.X - b.X) * (c.X - b.X) + (c.Y - b.Y) * (c.Y - b.Y))))
+                    .Where(m => m.d <= MathF.Max(3f, b.Radius * 0.75f))
+                    .OrderBy(m => m.d).FirstOrDefault();
+                if (b.InDiffuse)
                 {
-                    var key = MathF.Abs(b.PeakSlope);
-                    var entry = perStrength.GetValueOrDefault(key);
-                    var match = detection.Candidates
-                        .Select(c => (c, d: MathF.Sqrt((c.X - b.X) * (c.X - b.X) + (c.Y - b.Y) * (c.Y - b.Y))))
-                        .Where(m => m.d <= MathF.Max(3f, b.Radius * 0.75f))
-                        .OrderBy(m => m.d).FirstOrDefault();
-                    if (b.InDiffuse)
-                    {
-                        bothTotal++;
-                        // Tagged both: a diffuse candidate at the place that matched this normal candidate.
-                        var k = diffuseDetection.Candidates.ToList().FindIndex(d => MathF.Abs(d.X - b.X) < 6 && MathF.Abs(d.Y - b.Y) < 6);
-                        if (match.c is not null)
-                            bothSeen++;
-                        if (match.c is not null && k >= 0 && cross.Matches[k].Contains(match.c))
-                            bothFound++;
-                        else
-                            misses.Add($"  not both: {label} {tile} r {b.Radius} slope {b.PeakSlope} at ({b.X:F0}, {b.Y:F0}) normal {(match.c is null ? "missed" : "found")}, diffuse {(k >= 0 ? "found" : "missed")}");
-                        continue;
-                    }
-                    total++;
-                    entry.Total++;
-                    var byRadius = perRadius.GetValueOrDefault(b.Radius);
-                    byRadius.Total++;
+                    bothTotal++;
+                    // Tagged both: a diffuse candidate at the place that matched this normal candidate.
+                    var k = diffuseDetection.Candidates.ToList().FindIndex(d => MathF.Abs(d.X - b.X) < 6 && MathF.Abs(d.Y - b.Y) < 6);
                     if (match.c is not null)
-                        byRadius.Hit++;
-                    perRadius[b.Radius] = byRadius;
-                    if (b.Radius >= MoleRadiusPx)
-                    {
-                        totalLarge++;
-                        if (match.c is not null)
-                            foundLarge++;
-                    }
-                    if (match.c is null)
-                    {
-                        misses.Add($"  missed {label} {tile} r {b.Radius} slope {b.PeakSlope} at ({b.X:F0}, {b.Y:F0})");
-                        perStrength[key] = entry;
-                        continue;
-                    }
-                    hits++;
-                    entry.Hit++;
-                    perStrength[key] = entry;
-                    errors.Add(match.d);
-                    if (cross.NormalOnly.Contains(match.c))
-                        tagged++;
+                        bothSeen++;
+                    if (match.c is not null && k >= 0 && cross.Matches[k].Contains(match.c))
+                        bothFound++;
                     else
-                        misses.Add($"  not tagged normal: {label} {tile} r {b.Radius} at ({b.X:F0}, {b.Y:F0})");
-                    if (match.c.Relief == b.Relief)
-                        reliefRight++;
+                        misses.Add($"  not both: {label} {tile} r {b.Radius} slope {b.PeakSlope} at ({b.X:F0}, {b.Y:F0}) normal {(match.c is null ? "missed" : "found")}, diffuse {(k >= 0 ? "found" : "missed")}");
+                    continue;
                 }
-                // Control: everything in the painted run away from the places was in the unpainted run too.
-                static bool Near(float x, float y, IEnumerable<Bump> list) => list.Any(b => MathF.Abs(x - b.X) < 100 && MathF.Abs(y - b.Y) < 100);
-                // The same candidates, not just as many: each away from the places has a partner in the other
-                // run at the same place (within 1 px; the tile and local noise move a little with the paint)
-                // with the same relief. The places were picked 100 px from every control candidate, so none is near.
-                var awayControl = controlDetection.Candidates.Where(c => !Near(c.X, c.Y, bumps)).ToList();
-                var awayPainted = detection.Candidates.Where(c => !Near(c.X, c.Y, bumps)).ToList();
-                static bool Partner(NormalBlemishCandidate c, List<NormalBlemishCandidate> others) =>
-                    others.Any(o => o.Relief == c.Relief && MathF.Abs(o.X - c.X) <= 1f && MathF.Abs(o.Y - c.Y) <= 1f);
-                var lost = awayControl.Count(c => !Partner(c, awayPainted));
-                var gained = awayPainted.Count(c => !Partner(c, awayControl));
-                output.WriteLine($"{label} {tile}: {hits}/{bumps.Count(b => !b.InDiffuse)} normal-only bumps found; control {controlDetection.Candidates.Count} candidates; " +
-                    $"painted run {detection.Candidates.Count}; away from the places {lost} lost, {gained} gained");
-                foreach (var line in misses)
-                    output.WriteLine(line);
-                found += hits;
-                Assert.Equal(0, lost);
-                Assert.Equal(0, gained);
-                Assert.Equal(awayControl.Count, awayPainted.Count);
-                if (Review)
+                total++;
+                entry.Total++;
+                var byRadius = perRadius.GetValueOrDefault(b.Radius);
+                byRadius.Total++;
+                if (match.c is not null)
+                    byRadius.Hit++;
+                perRadius[b.Radius] = byRadius;
+                if (b.Radius >= MoleRadiusPx)
                 {
-                    var features = detection.Candidates.Select(c => OnFeature(setup, c)).ToList();
-                    WriteSheets($"{label}_{tile}_painted", $"{label} {tile} with painted bumps", setup,
-                        NormalSlopes.Decode(painted), detection, cross, features, bumps);
+                    totalLarge++;
+                    if (match.c is not null)
+                        foundLarge++;
                 }
+                if (match.c is null)
+                {
+                    misses.Add($"  missed {label} {tile} r {b.Radius} slope {b.PeakSlope} at ({b.X:F0}, {b.Y:F0})");
+                    perStrength[key] = entry;
+                    continue;
+                }
+                hits++;
+                entry.Hit++;
+                perStrength[key] = entry;
+                errors.Add(match.d);
+                if (cross.NormalOnly.Contains(match.c))
+                    tagged++;
+                else
+                    misses.Add($"  not tagged normal: {label} {tile} r {b.Radius} at ({b.X:F0}, {b.Y:F0})");
+                if (match.c.Relief == b.Relief)
+                    reliefRight++;
+            }
+            // Control: everything in the painted run away from the places was in the unpainted run too.
+            static bool Near(float x, float y, IEnumerable<Bump> list) => list.Any(b => MathF.Abs(x - b.X) < 100 && MathF.Abs(y - b.Y) < 100);
+            // The same candidates, not just as many: each away from the places has a partner in the other
+            // run at the same place (within 1 px; the tile and local noise move a little with the paint)
+            // with the same relief. The places were picked 100 px from every control candidate, so none is near.
+            var awayControl = controlDetection.Candidates.Where(c => !Near(c.X, c.Y, bumps)).ToList();
+            var awayPainted = detection.Candidates.Where(c => !Near(c.X, c.Y, bumps)).ToList();
+            static bool Partner(NormalBlemishCandidate c, List<NormalBlemishCandidate> others) =>
+                others.Any(o => o.Relief == c.Relief && MathF.Abs(o.X - c.X) <= 1f && MathF.Abs(o.Y - c.Y) <= 1f);
+            var lost = awayControl.Count(c => !Partner(c, awayPainted));
+            var gained = awayPainted.Count(c => !Partner(c, awayControl));
+            output.WriteLine($"{label} {tile}: {hits}/{bumps.Count(b => !b.InDiffuse)} normal-only bumps found; control {controlDetection.Candidates.Count} candidates; " +
+                $"painted run {detection.Candidates.Count}; away from the places {lost} lost, {gained} gained");
+            foreach (var line in misses)
+                output.WriteLine(line);
+            found += hits;
+            Assert.Equal(0, lost);
+            Assert.Equal(0, gained);
+            Assert.Equal(awayControl.Count, awayPainted.Count);
+            if (Review)
+            {
+                var features = detection.Candidates.Select(c => OnFeature(setup, c)).ToList();
+                WriteSheets($"{label}_{tile}_painted", $"{label} {tile} with painted bumps", setup,
+                    NormalSlopes.Decode(painted), detection, cross, features, bumps);
             }
         }
         foreach (var (strength, (hit, count)) in perStrength)

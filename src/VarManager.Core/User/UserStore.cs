@@ -136,6 +136,80 @@ public sealed class StripRecord
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
+/// <summary>The health check's own data in user.json (D18-5).</summary>
+public sealed class HealthCheckData
+{
+    /// <summary>When the last run finished; null before the first.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LastRun { get; set; }
+
+    /// <summary>Problems marked "ignore", by their key ("type|subject"), in the order they were marked.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Ignored { get; set; }
+
+    /// <summary>Fields written by a newer version of the app, kept as they are.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>
+/// Reads <c>healthCheck</c> leniently (D18-5): a value of the wrong type is dropped (the whole object, or
+/// just a bad <c>lastRun</c> or a non-text ignore key) instead of making user.json unreadable.
+/// </summary>
+internal sealed class LenientHealthCheckConverter : JsonConverter<HealthCheckData>
+{
+    public override HealthCheckData? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            return null;
+        var data = new HealthCheckData();
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.NameEquals("lastRun"))
+            {
+                if (property.Value.ValueKind == JsonValueKind.String && property.Value.TryGetDateTimeOffset(out var when))
+                    data.LastRun = when;
+            }
+            else if (property.NameEquals("ignored"))
+            {
+                if (property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var keys = property.Value.EnumerateArray().Where(k => k.ValueKind == JsonValueKind.String).Select(k => k.GetString()!).ToList();
+                    data.Ignored = keys.Count == 0 ? null : keys;
+                }
+            }
+            else
+            {
+                (data.Extra ??= [])[property.Name] = property.Value.Clone();
+            }
+        }
+        return data;
+    }
+
+    public override void Write(Utf8JsonWriter writer, HealthCheckData value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        if (value.LastRun is { } when)
+            writer.WriteString("lastRun", when);
+        if (value.Ignored is { Count: > 0 } ignored)
+        {
+            writer.WritePropertyName("ignored");
+            writer.WriteStartArray();
+            foreach (var key in ignored)
+                writer.WriteStringValue(key);
+            writer.WriteEndArray();
+        }
+        foreach (var (name, element) in value.Extra ?? [])
+        {
+            writer.WritePropertyName(name);
+            element.WriteTo(writer);
+        }
+        writer.WriteEndObject();
+    }
+}
+
 /// <summary>Contents of user.json: the user's own data, keyed by Creator.Package so it survives updates.</summary>
 public sealed class UserFile : IVersionedData
 {
@@ -170,6 +244,14 @@ public sealed class UserFile : IVersionedData
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? TextureSetMaterials { get; set; }
+
+    /// <summary>
+    /// The library health check (D18-5): when it last ran and the problems marked "ignore". Null, and
+    /// left out of the file, until the check first runs; older versions keep it as an unknown field.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(LenientHealthCheckConverter))]
+    public HealthCheckData? HealthCheck { get; set; }
 
     /// <summary>Fields written by a newer version of the app, kept as they are (forward compatibility).</summary>
     [JsonExtensionData]
@@ -254,6 +336,13 @@ public sealed class UserStore
                     materials[key.Trim()] = value.Trim();
             }
             result.Value.TextureSetMaterials = materials.Count == 0 ? null : materials;
+            // Health check ignores: each key once (case-insensitive), blanks dropped.
+            if (result.Value.HealthCheck is { } health)
+            {
+                var ignored = (health.Ignored ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                health.Ignored = ignored.Count == 0 ? null : ignored;
+            }
             _file = result.Value;
             LoadResult = result;
             LoadWarnings = warnings;
@@ -370,6 +459,76 @@ public sealed class UserStore
 
     /// <summary>The default material choice, not stored: the look's own settings.</summary>
     public const string DefaultTextureSetMaterial = "character";
+
+    /// <summary>Raised after the health check's ignore list changed and was saved (D18-5).</summary>
+    public event EventHandler? HealthIgnoredChanged;
+
+    /// <summary>Keys of the health check problems marked "ignore" (D18-5), case-insensitive.</summary>
+    public IReadOnlySet<string> HealthIgnored()
+    {
+        lock (_gate)
+            return new HashSet<string>(_file.HealthCheck?.Ignored ?? [], StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>When the health check last ran (D18-5); null before the first run.</summary>
+    public DateTimeOffset? HealthLastRun()
+    {
+        lock (_gate)
+            return _file.HealthCheck?.LastRun;
+    }
+
+    /// <summary>Marks health check problems as ignored, or shows them again, and saves user.json (D18-5).</summary>
+    public void SetHealthIgnored(IEnumerable<string> keys, bool ignored)
+    {
+        var changed = false;
+        try
+        {
+            lock (_gate)
+            {
+                var health = _file.HealthCheck ?? new HealthCheckData();
+                var list = health.Ignored ?? [];
+                foreach (var raw in keys)
+                {
+                    if (string.IsNullOrWhiteSpace(raw))
+                        continue;
+                    var key = raw.Trim();
+                    var at = list.FindIndex(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+                    if (ignored && at < 0)
+                    {
+                        list.Add(key);
+                        changed = true;
+                    }
+                    else if (!ignored && at >= 0)
+                    {
+                        list.RemoveAt(at);
+                        changed = true;
+                    }
+                }
+                if (!changed)
+                    return;
+                health.Ignored = list.Count == 0 ? null : list;
+                _file.HealthCheck = health;
+                DataFile.Save(FilePath, _file);
+            }
+        }
+        finally
+        {
+            if (changed)
+                HealthIgnoredChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Remembers when the health check ran and saves user.json (D18-5).</summary>
+    public void SetHealthLastRun(DateTimeOffset when)
+    {
+        lock (_gate)
+        {
+            var health = _file.HealthCheck ?? new HealthCheckData();
+            health.LastRun = when;
+            _file.HealthCheck = health;
+            DataFile.Save(FilePath, _file);
+        }
+    }
 
     /// <summary>1 to 5, or 0 when not rated.</summary>
     public int Rating(string? packageId) => Read(packageId, d => d.Rating);

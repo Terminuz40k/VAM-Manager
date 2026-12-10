@@ -466,6 +466,37 @@
                 </DockPanel>
                 <TextBlock Margin="0,0,0,6" Text="{Binding ChoicesNotice}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
                            Visibility="{Binding HasChoicesNotice, Converter={StaticResource BoolToVisibility}}" />
+
+                <!-- T9-2b: brushes on the tile, brush size, undo, mirror, and the generated region under a layer. -->
+                <WrapPanel Margin="0,0,0,4" IsEnabled="{Binding CanRunNow}">
+                    <ItemsControl ItemsSource="{Binding BrushTools}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
+                                  AutomationProperties.Name="Tool" AutomationProperties.AutomationId="CleanupTools" />
+                    <StackPanel Orientation="Horizontal" Margin="8,0,12,4" VerticalAlignment="Center">
+                        <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Slider Width="140" Minimum="1" Maximum="256" Value="{Binding BrushSize}" VerticalAlignment="Center" SmallChange="1" LargeChange="8"
+                                AutomationProperties.Name="Brush size" ToolTip="The brush's width in pixels of the tile. The ring on the tile shows it." />
+                        <TextBlock Width="52" Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding BrushSizeText}" Style="{StaticResource SecondaryText}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4" VerticalAlignment="Center">
+                        <Button Padding="10,3" Content="Undo" Command="{Binding UndoCommand}" ToolTip="Puts back what the last stroke, mirror or clear changed." />
+                        <Button Margin="6,0,0,0" Padding="10,3" Content="Mirror" Command="{Binding MirrorCommand}" AutomationProperties.AutomationId="CleanupMirror"
+                                ToolTip="Copies the mask to the other side of the body, through the body's surface: mask one side, get both." />
+                        <Button Margin="6,0,0,0" Padding="10,3" Content="Clear" Command="{Binding ClearCommand}" ToolTip="Rubs out this mask's painting." />
+                    </StackPanel>
+                </WrapPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6" IsEnabled="{Binding CanRunNow}"
+                            Visibility="{Binding ActiveLayer.CanUseRegion, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                        <Run Text="{Binding ActiveLayer.Label, Mode=OneWay}" /><Run Text=" mask over a generated region:" />
+                    </TextBlock>
+                    <ComboBox MinWidth="170" ItemsSource="{Binding RegionChoices}" SelectedItem="{Binding ActiveLayer.RegionChoice}"
+                              AutomationProperties.Name="Generated region" ToolTip="A region the app makes from the body's shape (the areolae, the pubic area). Your painting changes it." />
+                    <ComboBox Margin="6,0,0,0" MinWidth="110" ItemsSource="{Binding RegionOps}" SelectedItem="{Binding ActiveLayer.Op}"
+                              IsEnabled="{Binding ActiveLayer.HasRegion}" AutomationProperties.Name="How the painting changes the region"
+                              ToolTip="add: the region plus your painting. subtract: the region without what you paint. replace: only your painting." />
+                </StackPanel>
+                <TextBlock Margin="0,0,0,6" Text="{Binding MaskNotice}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                           Visibility="{Binding HasMaskNotice, Converter={StaticResource BoolToVisibility}}" />
                 <Grid Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="320" />
@@ -476,8 +507,9 @@
                         <Grid>
                             <studio:TileView Margin="1" Source="{Binding TileImage}" Resolution="{Binding Resolution}" Candidates="{Binding Candidates}"
                                              Selected="{Binding SelectedCandidate}" Zoom="{Binding Zoom}"
+                                             Layers="{Binding Layers}" IsBrush="{Binding IsBrush}" BrushSize="{Binding BrushSize}"
                                              AutomationProperties.Name="Tile" AutomationProperties.AutomationId="CleanupTile"
-                                             ToolTip="Click a spot to tick or untick it. Scroll to zoom, drag to move." />
+                                             ToolTip="Spots: click a spot to tick or untick it, drag to move. A brush: paint, right-drag to move. Scroll to zoom." />
                             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" TextAlignment="Center" TextWrapping="Wrap"
                                        Text="The tile shows here once a look with this tile is picked." Style="{StaticResource SecondaryText}" IsHitTestVisible="False"
                                        Visibility="{Binding HasTileImage, Converter={StaticResource InverseBoolToVisibility}}" />
@@ -494,6 +526,19 @@
                     </Border>
 
                     <DockPanel Grid.Column="1" Margin="12,0,0,0" Height="520">
+                        <ItemsControl DockPanel.Dock="Top" Margin="0,0,0,4" ItemsSource="{Binding Layers}" Focusable="False" ItemsPanel="{StaticResource WrapItems}"
+                                      AutomationProperties.Name="Painted masks">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type studio:CleanupMaskLayer}">
+                                    <CheckBox Margin="0,0,10,2" MinWidth="0" IsChecked="{Binding IsVisible}" ToolTip="Show or hide this mask on the tile; hidden masks still go into the job.">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{Binding Brush}" VerticalAlignment="Center" />
+                                            <TextBlock Margin="5,0,0,0" Text="{Binding Label}" Style="{StaticResource SecondaryText}" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                             <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                                 <ContentPresenter Content="{x:Static studio:CandidateColors.DiffuseBrush}" ContentTemplate="{StaticResource LegendDot}" />

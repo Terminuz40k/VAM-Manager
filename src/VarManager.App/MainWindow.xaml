@@ -48,6 +48,9 @@
         <DataTemplate DataType="{x:Type sections:DuplicateMorphsSectionViewModel}">
             <sections:DuplicateMorphsView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type sections:HealthCheckSectionViewModel}">
+            <sections:HealthCheckView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type studio:TextureStudioSectionViewModel}">
             <studio:TextureStudioView />
         </DataTemplate>
@@ -179,6 +182,31 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+        <!-- Health check (D18-5): one line, its packages and what its fix does. -->
+        <DataTemplate DataType="{x:Type sections:HealthDetailViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <TextBlock Margin="0,12,0,0" Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <StackPanel Visibility="{Binding HasFixNote, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="Fix" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Button Margin="0,0,0,6" Padding="10,4" HorizontalAlignment="Left" Content="{Binding Row.FixText}" Command="{Binding Row.FixCommand}"
+                                Visibility="{Binding Row.HasFix, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="Stage the fix. Nothing changes until you apply it on the Pending screen." />
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding FixNote}" />
+                    </StackPanel>
+                    <Button Margin="0,12,0,0" Padding="10,4" HorizontalAlignment="Left" Content="{Binding Row.IgnoreText}" Command="{Binding Row.IgnoreCommand}"
+                            ToolTip="Ignore hides this line on later runs too; it is stored with your own data." />
+                    <StackPanel Visibility="{Binding HasPackages, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,18,0,6" Text="{Binding PackagesHeader}" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ItemsControl ItemsSource="{Binding Packages}" ItemTemplate="{StaticResource LinkTemplate}" Focusable="False" />
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
