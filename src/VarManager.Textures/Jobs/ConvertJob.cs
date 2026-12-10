@@ -70,6 +70,9 @@ public sealed class ConvertJob : IJobHandler
     /// <summary>The route whose skins need the fingernail fix by default (SPEC 15.9).</summary>
     public const string NailFixRoute = "g9";
 
+    /// <summary>Whether a route's conversions run the fingernail fix when the job doesn't say: only g9's.</summary>
+    public static bool NailFixByDefault(string routeId) => string.Equals(routeId, NailFixRoute, StringComparison.OrdinalIgnoreCase);
+
     public void Run(JobContext context)
     {
         try
@@ -143,7 +146,7 @@ public sealed class ConvertJob : IJobHandler
         NormalConvention? sourceConvention = sourceText is null or "auto" ? null : Convention(sourceText, "normalConvention");
         var outputConvention = Convention(p.GetString("outputNormalConvention", null), "outputNormalConvention");
         var rotateNormals = p.GetBool("rotateNormals", true);
-        var nailFix = p.GetBool("nailFix", string.Equals(table.RouteId, NailFixRoute, StringComparison.OrdinalIgnoreCase));
+        var nailFix = p.GetBool("nailFix", NailFixByDefault(table.RouteId));
         var nailSmoothing = p.GetDouble("nailSmoothing", NailFixOptions.DefaultSmoothingPx);
         if (!double.IsFinite(nailSmoothing) || nailSmoothing < 0 || nailSmoothing > NailFixOptions.MaxSmoothingPx)
             throw new JobException($"convert: nailSmoothing is in texels at 4096, 0 to {NailFixOptions.MaxSmoothingPx}, not {nailSmoothing.ToString(CultureInfo.InvariantCulture)}.");

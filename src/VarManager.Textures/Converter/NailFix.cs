@@ -328,15 +328,35 @@ public static class NailFix
                 unknown[g] = 1f;
             }
         }
+        var rim = new List<(int G, int X, int Y, float U, float V)>();
         foreach (var i in texels)
         {
             int gx = i % n - x0, gy = i / n - y0, g = gy * w + gx;
             if (!outside[g - 1] && !outside[g + 1] && !outside[g - w] && !outside[g + w])
                 continue;
             var (fu, fv) = NearestSourceUv(c, ring, ringPoints, Position(target, i));
-            gridU[g] = fu;
-            gridV[g] = fv;
+            rim.Add((g, gx, gy, fu, fv));
             unknown[g] = 0f;
+        }
+        // The rim's UVs smoothed along the rim (a Gaussian over the rim texels near each one), so
+        // the tone doesn't kink where the rim turns a corner of the island.
+        var rimSigma = RimSmoothingPx * n / 4096.0;
+        var reach2 = 9 * rimSigma * rimSigma;
+        foreach (var r in rim)
+        {
+            double su = 0, sv = 0, sw = 0;
+            foreach (var q in rim)
+            {
+                double dx = q.X - r.X, dy = q.Y - r.Y, d2 = dx * dx + dy * dy;
+                if (d2 > reach2)
+                    continue;
+                var weight = Math.Exp(-d2 / (2 * rimSigma * rimSigma));
+                su += weight * q.U;
+                sv += weight * q.V;
+                sw += weight;
+            }
+            gridU[r.G] = (float)(su / sw);
+            gridV[r.G] = (float)(sv / sw);
         }
         cancellation.ThrowIfCancellationRequested();
         var fill = HarmonicFill.Create(unknown, w, h, valid, new HarmonicFillOptions { Cancellation = cancellation });
@@ -362,6 +382,9 @@ public static class NailFix
         }
         return new NailReport(0, texels.Count, ring.Count, c.Maps[source], (su0, sv0, su1, sv1), null);
     }
+
+    /// <summary>σ in texels at 4096 of the smoothing of the rim's source UVs along the rim.</summary>
+    public const double RimSmoothingPx = 12;
 
     /// <summary>Fold texels whose source UVs a rim texel takes: the nearest few, weighted by inverse distance.</summary>
     public const int RimNeighbours = 8;
@@ -543,61 +566,100 @@ public static class NailFix
 
     /// <summary>
     /// Re-pads the gutter round <paramref name="changed"/> texels (texture rule 4) the way
-    /// <see cref="SkinConverter.PadOutput"/>'s edge padding does: the gutter texels within the pad
-    /// radius of a changed texel are padded again from every known texel; no other texel is touched.
-    /// Returns how many gutter texels were rewritten.
+    /// <see cref="SkinConverter.PadOutput"/> does, in a crop round them: gutter texels the edge
+    /// padding reaches within twice the pad radius of a changed texel are padded again from every
+    /// known texel, and the gutter beyond the pad, out to twice the pad radius, is blended from the
+    /// crop's push-pull fill into its old values, so there's no step where the new padding ends.
+    /// No texel further away is touched. Returns the texels it wrote.
     /// </summary>
-    public static int RepadAround(PlanarImage image, bool[] known, bool[] changed)
+    public static bool[] RepadAround(PlanarImage image, bool[] known, bool[] changed)
     {
         var n = image.Width;
+        var height = image.Height;
+        var written = new bool[known.Length];
         var radius = EdgePadding.RadiusFor(n);
-        var zone = TriangleRaster.Dilate(changed, n, image.Height, radius);
-        int x0 = n, y0 = image.Height, x1 = -1, y1 = -1, rewritten = 0;
-        for (var i = 0; i < zone.Length; i++)
+        var reach = 2 * radius;
+        int x0 = n, y0 = height, x1 = -1, y1 = -1;
+        for (var i = 0; i < changed.Length; i++)
         {
-            zone[i] &= !known[i];
-            if (!zone[i])
+            if (!changed[i])
                 continue;
-            rewritten++;
-            int x = i % n, y = i / n;
-            x0 = Math.Min(x0, x);
-            x1 = Math.Max(x1, x);
-            y0 = Math.Min(y0, y);
-            y1 = Math.Max(y1, y);
+            x0 = Math.Min(x0, i % n);
+            x1 = Math.Max(x1, i % n);
+            y0 = Math.Min(y0, i / n);
+            y1 = Math.Max(y1, i / n);
         }
-        if (rewritten == 0)
-            return 0;
-        // Every texel a zone texel's value depends on lies within the radius of it.
-        var margin = radius + 1;
+        if (x1 < 0)
+            return written;
+        // Every value written depends only on texels within the pad radius of it.
+        var margin = reach + radius + 2;
         x0 = Math.Max(0, x0 - margin);
         y0 = Math.Max(0, y0 - margin);
         x1 = Math.Min(n - 1, x1 + margin);
-        y1 = Math.Min(image.Height - 1, y1 + margin);
+        y1 = Math.Min(height - 1, y1 + margin);
         int w = x1 - x0 + 1, h = y1 - y0 + 1;
         var labels = new int[w * h];
+        var cropKnown = new bool[w * h];
+        var cropChanged = new bool[w * h];
         var crop = new PlanarImage(w, h, image.Channels);
         for (var y = 0; y < h; y++)
         {
             for (var x = 0; x < w; x++)
             {
                 var i = (y0 + y) * n + x0 + x;
-                labels[y * w + x] = known[i] ? 0 : -1;
+                var g = y * w + x;
+                cropKnown[g] = known[i];
+                cropChanged[g] = changed[i];
+                labels[g] = known[i] ? 0 : -1;
                 for (var ch = 0; ch < image.Channels; ch++)
-                    crop[ch][y * w + x] = image[ch][i];
+                    crop[ch][g] = image[ch][i];
             }
         }
-        EdgePadding.Apply(crop, labels, radius);
+        // Chebyshev distance to the changed texels, up to the reach.
+        var distance = new int[w * h];
+        Array.Fill(distance, int.MaxValue);
+        var current = cropChanged;
+        for (var g = 0; g < distance.Length; g++)
+        {
+            if (current[g])
+                distance[g] = 0;
+        }
+        for (var k = 1; k <= reach; k++)
+        {
+            var next = TriangleRaster.Dilate(current, w, h, 1);
+            for (var g = 0; g < distance.Length; g++)
+            {
+                if (next[g] && !current[g])
+                    distance[g] = k;
+            }
+            current = next;
+        }
+
+        var padded = crop.Clone();
+        EdgePadding.Apply(padded, labels, radius);
+        var padReach = TriangleRaster.Dilate(cropKnown, w, h, radius);
+        var continued = padded.Clone();
+        PushPull.Fill(continued, padReach);
         for (var y = 0; y < h; y++)
         {
             for (var x = 0; x < w; x++)
             {
-                var i = (y0 + y) * n + x0 + x;
-                if (!zone[i])
+                var g = y * w + x;
+                if (cropKnown[g] || distance[g] > reach)
                     continue;
+                var i = (y0 + y) * n + x0 + x;
+                written[i] = true;
+                if (padReach[g])
+                {
+                    for (var ch = 0; ch < image.Channels; ch++)
+                        image[ch][i] = padded[ch][g];
+                    continue;
+                }
+                var weight = (float)(reach + 1 - distance[g]) / (radius + 1);
                 for (var ch = 0; ch < image.Channels; ch++)
-                    image[ch][i] = crop[ch][y * w + x];
+                    image[ch][i] = weight * continued[ch][g] + (1 - weight) * crop[ch][g];
             }
         }
-        return rewritten;
+        return written;
     }
 }

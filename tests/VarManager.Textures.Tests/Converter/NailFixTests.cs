@@ -155,8 +155,9 @@ public class NailFixTests : IDisposable
         var nails = NailTexels(source);
         var (off, _) = Convert(source, null);
         var (on, _) = Convert(source, new NailFixOptions());
-        // Texture rule 4: the gutter within the pad width of a nail is padded again; nothing else moves.
-        var padded = TriangleRaster.Dilate(nails, Resolution, Resolution, EdgePadding.RadiusFor(Resolution));
+        // Texture rule 4: the gutter within the pad width of a nail is padded again and blended into
+        // the old gutter out to twice that; nothing else moves.
+        var padded = TriangleRaster.Dilate(nails, Resolution, Resolution, 2 * EdgePadding.RadiusFor(Resolution));
 
         var images = new List<(string Name, PlanarImage Off, PlanarImage On)> { ("diffuse", off.Image, on.Image) };
         images.AddRange(off.Layers.Select(kv => (kv.Key.ToString(), kv.Value, on.Layers[kv.Key])));
@@ -245,18 +246,80 @@ public class NailFixTests : IDisposable
                 image[0][i] = 0.25f;
         }
         var before = (float[])image[0].Clone();
-        var rewritten = NailFix.RepadAround(image, known, changed);
+        var written = NailFix.RepadAround(image, known, changed);
 
         var radius = EdgePadding.RadiusFor(n);
-        var zone = TriangleRaster.Dilate(changed, n, n, radius);
-        Assert.Equal(zone.Count(b => b) - 100, rewritten);
+        var pad = TriangleRaster.Dilate(changed, n, n, radius);
+        var blend = TriangleRaster.Dilate(changed, n, n, 2 * radius);
         for (var i = 0; i < n * n; i++)
         {
-            if (zone[i])
+            Assert.Equal(blend[i] && !known[i], written[i]);
+            if (known[i])
+                Assert.Equal(before[i], image[0][i]);
+            else if (pad[i])
                 Assert.Equal(1f, image[0][i]); // padded from the changed island
+            else if (blend[i])
+                Assert.InRange(image[0][i], 0.26f, 0.99f); // between the new padding and the old gutter: no step
             else
                 Assert.Equal(before[i], image[0][i]);
         }
+    }
+
+    [Fact]
+    public void Smoothing_keeps_each_nail_to_its_own_texels()
+    {
+        // Two nails 2 texels apart, each of one tone, in a bright gutter: a blur that let the gutter
+        // or the other nail in would move the texels along their rims.
+        const int n = 128;
+        var image = new PlanarImage(n, n, 3);
+        var islands = new int[n * n];
+        Array.Fill(islands, -1);
+        float[][] tones = [[0.8f, 0.2f, 0.2f], [0.2f, 0.2f, 0.8f]];
+        for (var i = 0; i < n * n; i++)
+        {
+            int x = i % n, y = i / n;
+            var island = y is >= 40 and < 80 ? x is >= 20 and < 60 ? 0 : x is >= 62 and < 102 ? 1 : -1 : -1;
+            islands[i] = island;
+            for (var c = 0; c < 3; c++)
+                image[c][i] = island < 0 ? 1f : tones[island][c];
+        }
+        var empty = new sbyte[n * n];
+        Array.Fill(empty, (sbyte)-1);
+        var nan = Enumerable.Repeat(float.NaN, n * n).ToArray();
+        var correspondence = new TileCorrespondence("v4", "limbs", n, ["limbs"], empty, nan, nan, [], empty, 0, GraftProjectionStats.None);
+        var plan = new NailPlan(correspondence, islands,
+            [new NailReport(0, 1600, 100, "limbs", default, null), new NailReport(1, 1600, 100, "limbs", default, null)]);
+        var before = image.Clone();
+
+        NailFix.Smooth(image, plan, 8f);
+
+        for (var i = 0; i < n * n; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                if (islands[i] < 0)
+                    Assert.Equal(before[c][i], image[c][i]); // the gutter isn't written
+                else
+                    Assert.InRange(image[c][i], tones[islands[i]][c] - 1e-4f, tones[islands[i]][c] + 1e-4f);
+            }
+        }
+    }
+
+    [Fact]
+    public void The_fix_is_on_by_default_only_on_the_g9_route()
+    {
+        Assert.True(ConvertJob.NailFixByDefault("g9"));
+        Assert.True(ConvertJob.NailFixByDefault("G9"));
+        Assert.All(RouteRegistry.TileTables.Select(t => t.RouteId).Where(r => r != "g9"), r => Assert.False(ConvertJob.NailFixByDefault(r)));
+
+        // A v4 job that doesn't name nailFix writes the same bytes as one with the fix off, not as one with it on.
+        var library = Library();
+        var unset = JobRunner.Run(Job(library, _temp.File("out-unset"), p => p.Remove("nailFix")), _temp.Path);
+        var off = JobRunner.Run(Job(library, _temp.File("out-off"), p => p["nailFix"] = false), _temp.Path);
+        var on = JobRunner.Run(Job(library, _temp.File("out-on")), _temp.Path);
+        static List<string> Names(JobResult r) => r.Files.Where(f => !f.Path.EndsWith(".json", StringComparison.Ordinal)).Select(f => Path.GetFileName(f.Path)).ToList();
+        Assert.Equal(Names(off), Names(unset));
+        Assert.NotEqual(Names(on), Names(unset));
     }
 
     [Fact]

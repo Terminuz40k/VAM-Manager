@@ -278,22 +278,20 @@ public static class SkinConverter
             SourcePatch.Swap(padded);
         }
 
-        // Every map smoothed alike (texture rule 6); the normal map as slopes, then encoded again.
+        // Every map smoothed alike (texture rule 6); the normal map as slopes.
         var sigma = options.NailFix!.SmoothingAt(converted.Image.Width);
         NailFix.Smooth(nails.Image, plan, sigma);
-        var layers = new Dictionary<MapType, PlanarImage>();
+        PlanarImage? nailSlopes = null;
         foreach (var (type, layer) in nails.Layers)
         {
             if (type == MapType.Normal)
             {
-                var slopes = NormalSlopes.Decode(layer, options.OutputNormalConvention);
-                NailFix.Smooth(slopes, plan, sigma);
-                layers[type] = NormalSlopes.Encode(slopes, options.OutputNormalConvention);
+                nailSlopes = NormalSlopes.Decode(layer, options.OutputNormalConvention);
+                NailFix.Smooth(nailSlopes, plan, sigma);
             }
             else
             {
                 NailFix.Smooth(layer, plan, sigma);
-                layers[type] = layer;
             }
         }
 
@@ -307,10 +305,30 @@ public static class SkinConverter
         }
         Merge(converted.Image, nails.Image, plan.Nails, known);
         foreach (var (type, layer) in converted.Layers)
-            Merge(layer, layers[type], plan.Nails, known);
+        {
+            if (type != MapType.Normal)
+            {
+                Merge(layer, nails.Layers[type], plan.Nails, known);
+                continue;
+            }
+            // The normal map is padded as slopes, as SampleOthers pads it, then encoded again; only
+            // the nails and the gutter padded again round them are written back.
+            var slopes = NormalSlopes.Decode(layer, options.OutputNormalConvention);
+            CopyNails(slopes, nailSlopes!, plan.Nails);
+            var written = NailFix.RepadAround(slopes, known, plan.Nails);
+            var encoded = NormalSlopes.Encode(slopes, options.OutputNormalConvention);
+            for (var ch = 0; ch < layer.Channels; ch++)
+            {
+                for (var i = 0; i < written.Length; i++)
+                {
+                    if (written[i] || plan.Nails[i])
+                        layer[ch][i] = encoded[ch][i];
+                }
+            }
+        }
         return converted with { Map = map };
 
-        static void Merge(PlanarImage into, PlanarImage from, bool[] nails, bool[] known)
+        static void CopyNails(PlanarImage into, PlanarImage from, bool[] nails)
         {
             for (var ch = 0; ch < into.Channels; ch++)
             {
@@ -321,6 +339,11 @@ public static class SkinConverter
                         to[i] = src[i];
                 }
             }
+        }
+
+        static void Merge(PlanarImage into, PlanarImage from, bool[] nails, bool[] known)
+        {
+            CopyNails(into, from, nails);
             NailFix.RepadAround(into, known, nails);
         }
     }

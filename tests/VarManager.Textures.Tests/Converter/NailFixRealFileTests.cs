@@ -74,8 +74,8 @@ public class NailFixRealFileTests(ITestOutputHelper output) : IClassFixture<Rele
         });
         Assert.Equal(nails.Count(b => b), summary.Nails.Sum(r => r.Texels));
 
-        // Bit-identical outside the nails and the gutter padded again round them.
-        var padded = TriangleRaster.Dilate(nails, resolution, resolution, EdgePadding.RadiusFor(resolution));
+        // Bit-identical outside the nails and the gutter padded again (and blended) round them.
+        var padded = TriangleRaster.Dilate(nails, resolution, resolution, 2 * EdgePadding.RadiusFor(resolution));
         for (var c = 0; c < 3; c++)
         {
             for (var i = 0; i < nails.Length; i++)
