@@ -304,6 +304,31 @@ public class InboxDropTests : IDisposable
     }
 
     [Fact]
+    public void A_shift_drop_from_an_archive_at_a_drive_root_is_copied()
+    {
+        var root = Path.GetPathRoot(_downloads)!;
+        var a = Write(_downloads, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+
+        // The archive at the drive root holds every file on the drive, the download included.
+        var plan = InboxDrop.Plan([a], _inbox, queue, move: true, copyOnlyFolders: [root]);
+
+        Assert.False(Assert.Single(plan.Copies).Move);
+        Assert.Equal(["Kestrel.Hana.3.var"], plan.CopiedNotMoved);
+    }
+
+    [Fact]
+    public void A_shift_drop_from_addonpackages_given_with_other_case_and_a_trailing_separator_is_copied()
+    {
+        var installed = Write(_addon, "Kestrel.Hana.3.var", "hana");
+        var queue = Queue();
+
+        var plan = InboxDrop.Plan([installed], _inbox, queue, move: true, copyOnlyFolders: [_addon.ToUpperInvariant() + Path.DirectorySeparatorChar]);
+
+        Assert.False(Assert.Single(plan.Copies).Move);
+    }
+
+    [Fact]
     public void A_plain_drop_still_copies_even_with_copy_only_folders_given()
     {
         var a = Write(_downloads, "Kestrel.Hana.3.var", "hana");

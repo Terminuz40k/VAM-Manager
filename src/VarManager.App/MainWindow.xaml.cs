@@ -57,13 +57,14 @@ public partial class MainWindow : Window
     /// <summary>U2-5: dropped files go to the shell, which stages the .var files as copies into the inbox.</summary>
     protected override void OnPreviewDrop(DragEventArgs e)
     {
+        // U2-6: never report Move to the drag source, so Explorer never deletes the source itself: a move is
+        // staged and done by Apply.
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && DataContext is ShellViewModel shell)
         {
             e.Handled = true;
             var move = e.KeyStates.HasFlag(DragDropKeyStates.ShiftKey);
-            // After the drag ends, so Explorer isn't held while the queue is saved. The drop reports Copy even for a
-            // move, so Explorer never deletes the source itself: the move is staged and done by Apply.
-            e.Effects = DragDropEffects.Copy;
+            // After the drag ends, so Explorer isn't held while the queue is saved.
             Dispatcher.BeginInvoke(() => shell.DropFiles(paths, move));
         }
         base.OnPreviewDrop(e);

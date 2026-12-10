@@ -197,11 +197,7 @@ public static class InboxDrop
             StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True when <paramref name="file"/> is inside <paramref name="folder"/> or one of its subfolders.</summary>
-    private static bool IsInside(string file, string folder)
-    {
-        var root = Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar;
-        return file.StartsWith(root, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsInside(string file, string folder) => VarManager.Core.Files.PathRules.IsSameOrInside(file, folder);
 
     private static string FolderName(string path) =>
         "folder " + Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) + " (no .var files directly inside)";

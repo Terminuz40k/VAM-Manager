@@ -984,12 +984,16 @@ public partial class App : Application
             return (settingsSection.Validation.InboxFolder ?? _settings.Folders.InboxFolder, problem);
         }, () => pendingSection.IsRunning,
             // U2-6: a Shift+drop never moves a file out of AddonPackages or the archive; it copies it.
-            copyOnlyFolders: () => [settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot]);
+            // The raw settings too, in case validation hasn't confirmed a folder yet.
+            copyOnlyFolders: () => [settingsSection.Validation.Vam?.AddonPackages, settingsSection.Validation.ArchiveRoot,
+                _settings.Folders.ArchiveRoot, _settings.Folders.VamRoot is { Length: > 0 } vamRoot ? Path.Combine(vamRoot, "AddonPackages") : null]);
 
         settingsSection.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(SettingsSectionViewModel.CanScan))
                 _scan.OnFoldersChanged();
+            // U2-6: the Open folder tooltip follows the Inbox folder in Settings.
+            inboxSection.FolderChanged();
         };
 
         MainWindow = new MainWindow(shell, _settings.Ui);

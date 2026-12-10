@@ -204,6 +204,13 @@ public sealed class InboxSectionViewModel : SectionViewModel
         ? "Open the Inbox folder in Explorer"
         : "No Inbox folder is set. Choose one in Settings.";
 
+    /// <summary>U2-6: Settings changed; the Inbox folder may have been set or cleared.</summary>
+    public void FolderChanged()
+    {
+        OnPropertyChanged(nameof(HasInboxFolder));
+        OnPropertyChanged(nameof(OpenFolderToolTip));
+    }
+
     /// <summary>U2-6: how to drop files into the inbox.</summary>
     public const string DropHint = "Drop .var files here to copy them into the inbox. Hold Shift to move them instead.";
 
