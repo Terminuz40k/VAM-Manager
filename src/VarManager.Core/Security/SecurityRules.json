@@ -22,6 +22,9 @@
 //               strings are code; the @ of @Name is dropped). Other files are seen as they are.
 //               Patterns run over the whole file, so \s can span lines; ^ and $ are line ends,
 //               and a match is reported on the line where it starts.
+//   ignoreImports: (code rules) don't see lines that only import a namespace ("using A.B;"). Only for
+//               rules whose other patterns catch every real use of that namespace (registry,
+//               native-code); "using Microsoft.Win32;" alone is often added by IDEs (U1-6).
 //   reason:     shown to the user with the file and the line
 //
 // Product choices (conservative: more flags, clearly worded):
@@ -35,7 +38,7 @@
 //     possible malware. These count as code, so a package with only an .exe is not "no plugins".
 {
   "schemaVersion": 1,
-  "version": 3,
+  "version": 4,
   "codeExtensions": [ ".cs", ".cslist", ".dll", ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr" ],
   "rules": [
     { "id": "net-www", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
@@ -83,7 +86,7 @@
     { "id": "system-io", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
       "pattern": "\\b(System\\s*\\.\\s*IO\\b|File\\s*\\.\\s*(Write\\w*|Delete|Copy|Move|Replace|Open\\w*|Read\\w*|Create\\w*|Append\\w*|Encrypt|SetAttributes)\\s*\\(|Directory\\s*\\.\\s*\\w+\\s*\\(|FileStream\\b|StreamWriter\\b|DriveInfo\\b)",
       "reason": "Reads or writes files directly with .NET, which VaM normally blocks for plugins. VaM's own file functions stay inside the VaM folder; these don't." },
-    { "id": "registry", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+    { "id": "registry", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code", "ignoreImports": true,
       "pattern": "\\b(Registry\\s*\\.|RegistryKey\\b|Microsoft\\s*\\.\\s*Win32\\b)",
       "reason": "Reads or changes the Windows registry, where Windows and other programs keep their settings." },
     { "id": "assembly-load", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
@@ -92,7 +95,7 @@
     { "id": "app-domain", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
       "pattern": "\\bAppDomain\\b",
       "reason": "Works with .NET application domains (AppDomain), which VaM blocks for plugins; this can load or run hidden code." },
-    { "id": "native-code", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",
+    { "id": "native-code", "level": "possibleMalware", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code", "ignoreImports": true,
       "pattern": "\\b(DllImport|extern\\s+static|static\\s+extern|Marshal\\s*\\.|InteropServices)\\b",
       "reason": "Calls native Windows code directly, outside VaM's plugin rules." },
     { "id": "reflection", "level": "suspicious", "kind": "pattern", "appliesTo": [ ".cs" ], "scope": "code",

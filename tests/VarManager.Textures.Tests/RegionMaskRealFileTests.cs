@@ -241,6 +241,46 @@ public class RegionMaskRealFileTests(ITestOutputHelper output) : IClassFixture<R
         return (painted, cx, cy);
     }
 
+    /// <summary>
+    /// T7-6 review: the vulva zone is the front of the crotch only. The torso tile puts the back
+    /// midline (and the inner surfaces under the crotch) at its left and right edges; nothing of the
+    /// zone may be there, and all of it lies round the bottom of pubic_search. (The vulva itself is
+    /// drawn 81 to 87% down the tile, so only the sides are checked for the outer 15%.)
+    /// </summary>
+    [SamplesFact]
+    public void Vulva_zone_is_the_front_of_the_crotch_with_at_most_a_short_stub()
+    {
+        var vulva = Mask("torso", "vulva");
+        var search = Mask("torso", "pubic_search");
+        int n = Resolution, count = 0, edge = 0, far = 0;
+        int sx0 = n, sx1 = -1, sy0 = n, sy1 = -1;
+        for (var i = 0; i < n * n; i++)
+        {
+            if (search[i] <= 0.5f)
+                continue;
+            int x = i % n, y = i / n;
+            (sx0, sx1, sy0, sy1) = (Math.Min(sx0, x), Math.Max(sx1, x), Math.Min(sy0, y), Math.Max(sy1, y));
+        }
+        var margin = n / 20;
+        for (var i = 0; i < n * n; i++)
+        {
+            if (vulva[i] <= 0.5f)
+                continue;
+            count++;
+            int x = i % n, y = i / n;
+            if (x < 0.15 * n || x > 0.85 * n)
+                edge++;
+            if (x < sx0 - margin || x > sx1 + margin || y < sy0 - margin || y > sy1 + margin)
+                far++;
+        }
+        output.WriteLine($"vulva {count} texels; at the tile's side edges {edge}; outside pubic_search's box grown by {margin} px {far}; box {sx0}-{sx1}, {sy0}-{sy1}");
+        // Where the inner walls under the crotch meet the outer lips their 3D positions overlap, so a
+        // short stub (a few hundred texels on the review mesh) may stay at the tile edges; the bulk is front.
+        Assert.True(count > 0);
+        Assert.True(edge <= count / 20, $"{edge} of {count} vulva texels at the tile's side edges");
+        Assert.True(far <= count / 20, $"{far} of {count} vulva texels away from pubic_search");
+    }
+
     [SamplesFact]
     public void PaintedNipple_MirroredCoversTheOtherNipple()
     {

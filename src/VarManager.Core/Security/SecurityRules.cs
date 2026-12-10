@@ -28,6 +28,12 @@ public sealed class SecurityRule
     /// <summary>For .cs files: true sees code only (comments and strings removed), false sees strings too.</summary>
     public bool CodeOnly { get; init; }
 
+    /// <summary>
+    /// U1-6: a code rule that doesn't see lines which only import a namespace ("using Microsoft.Win32;"),
+    /// for rules whose other patterns catch every real use of that namespace.
+    /// </summary>
+    public bool IgnoreImports { get; init; }
+
     public Regex? Pattern { get; init; }
 
     public int MinLength { get; init; }
@@ -145,6 +151,7 @@ public sealed class SecurityRules
                 Reason = r.Reason.Trim(),
                 AppliesTo = r.AppliesTo.Select(e => e.ToLowerInvariant()).ToList(),
                 CodeOnly = string.Equals(r.Scope, "code", StringComparison.OrdinalIgnoreCase),
+                IgnoreImports = r.IgnoreImports,
                 Pattern = pattern,
                 MinLength = r.MinLength,
                 MaxBytes = r.MaxBytes,
@@ -178,6 +185,8 @@ public sealed class SecurityRules
         public List<string> AppliesTo { get; set; } = [];
 
         public string? Scope { get; set; }
+
+        public bool IgnoreImports { get; set; }
 
         public string? Pattern { get; set; }
 

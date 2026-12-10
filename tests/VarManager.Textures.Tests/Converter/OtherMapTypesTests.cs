@@ -731,13 +731,20 @@ public class OtherMapTypesTests : IDisposable
     }
 
     [Fact]
-    public void Convert_job_without_a_diffuse_for_a_map_is_refused_even_with_its_normal_map()
+    public void Convert_job_leaves_out_a_map_without_a_diffuse_even_with_its_normal_map()
     {
+        // T11-10: the limbs have normal, bump and specular maps but no diffuse: the limbs tile isn't
+        // converted (before, the whole job was refused); face and torso convert with all their types.
         var library = TurnedLibrary();
         var files = WriteSkinWithOthers(_temp.File("skin"));
-        var e = Assert.Throws<JobException>(() => JobRunner.Run(Job(library, files, _temp.File("out"), p =>
-            p["types"] = "diffuse,diffuse,normal,normal,specular,normal,specular,bump,specular,bump"), _temp.Path));
-        Assert.Contains("diffuse image for each map", e.Message);
+        var result = JobRunner.Run(Job(library, files, _temp.File("out"), p =>
+            p["types"] = "diffuse,diffuse,normal,normal,specular,normal,specular,bump,specular,bump"), _temp.Path);
+
+        var names = result.Files.Select(f => Path.GetFileName(f.Path)).ToList();
+        Assert.DoesNotContain(names, n => n.StartsWith("converted_limbs_", StringComparison.Ordinal));
+        foreach (var part in new[] { "face_D", "face_N", "face_S", "torso_D", "torso_N", "torso_S" })
+            Assert.Contains(names, n => n.StartsWith($"converted_{part}_", StringComparison.Ordinal));
+        Assert.Contains("limbs: not converted", File.ReadAllText(result.Files.Single(f => f.Path.EndsWith(".txt")).Path));
     }
 }
 
