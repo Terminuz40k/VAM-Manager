@@ -27,6 +27,9 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
     /// <summary>The clean job's type (<c>Cleanup/CleanJob</c>, T7-4).</summary>
     public const string CleanJobType = "clean";
 
+    /// <summary>The clean job's role for a hair layer's generated region: strands are found and filled inside it (T7-6).</summary>
+    public const string HairAreaRole = "hairArea";
+
     /// <summary>The widest the tile is decoded for the screen: 2048 px (16 MB), whatever the tile's size.</summary>
     public const int PreviewSize = 2048;
 
@@ -95,7 +98,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             new StudioChoice(Tools.Spots, "Spots", "Click a spot to tick or untick it; drag to move the tile."),
             new StudioChoice(Tools.Fix, "Fix", "Paint areas to clean, such as a scar or a spot detection missed."),
             new StudioChoice(Tools.Protect, "Protect", "Paint areas that must never change, such as a tattoo or a beauty mark. Protected areas beat everything else."),
-            new StudioChoice(Tools.Hair, "Hair", "Paint hair to remove; the normal map keeps the skin's relief there."),
+            new StudioChoice(Tools.Hair, "Hair", "Paint hair to remove; the normal map keeps the skin's relief there. Over a region picked below, only the hair strands inside it are removed, never the skin or the labia."),
             new StudioChoice(Tools.Region, "Donor area", "Paint where the fill may take skin from. Nothing painted: anywhere nearby."),
             new StudioChoice(Tools.Eraser, "Eraser", "Rubs out every painted mask under it."));
         RefreshRegionChoices();
@@ -915,13 +918,16 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             var painted = false;
             foreach (var role in MaskRoles.All)
             {
-                if (Masks?.Layers.GetValueOrDefault(role)?.Effective is not { Length: > 0 } file)
+                if (Masks?.Layers.GetValueOrDefault(role) is not { } done)
                     continue;
-                clean.Inputs.Add(Path.Combine(masks.Folder, file));
-                var label = MaskPlan.LabelOf(role);
-                sources.Add(new StudioSourceRow($"{char.ToUpperInvariant(label[0])}{label[1..]}{(role == MaskRoles.Region ? "" : " mask")} (painted)", file, Path.Combine(masks.Folder, file)));
-                cleanRoles.Add(role);
-                painted |= role is MaskRoles.Fix or MaskRoles.Hair;
+                foreach (var (jobRole, file) in JobMasks(role, done, masks.State(role)))
+                {
+                    clean.Inputs.Add(Path.Combine(masks.Folder, file));
+                    var label = jobRole == HairAreaRole ? "hair area" : MaskPlan.LabelOf(role);
+                    sources.Add(new StudioSourceRow($"{char.ToUpperInvariant(label[0])}{label[1..]}{(role == MaskRoles.Region || jobRole == HairAreaRole ? "" : " mask")} (painted)", file, Path.Combine(masks.Folder, file)));
+                    cleanRoles.Add(jobRole);
+                    painted |= jobRole is MaskRoles.Fix or MaskRoles.Hair or HairAreaRole;
+                }
             }
             clean.Parameters["roles"] = string.Join(",", cleanRoles);
             problems.AddRange(maskProblems);
@@ -930,6 +936,28 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             else if (List.Candidates.Count > 0 && off.Count == List.Candidates.Count && !painted)
                 problems.Add("Every spot is unticked, so there is nothing to clean. Tick the spots to remove, or paint with the fix or hair brush.");
             return problems.Count > 0 ? null : clean;
+        }
+
+        /// <summary>
+        /// The clean job's mask inputs for one painted layer: (job role, file in the masks folder).
+        /// A hair layer over a generated region (T7-6) never makes the region the fill mask: the
+        /// region, with the painting applied by the op, is a <c>hairArea</c>, where the job finds and
+        /// fills only the strands, and with op add the painting itself is a <c>hair</c> mask, filled as
+        /// painted. With op replace the painting stands alone and is the hair mask. Other layers send
+        /// their effective mask as before.
+        /// </summary>
+        internal static IEnumerable<(string Role, string File)> JobMasks(string role, LayerDone done, LayerState? state)
+        {
+            if (role == MaskRoles.Hair && state?.Region is not null && !string.Equals(state.Op, MaskOps.Replace, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(state.Op, MaskOps.Add, StringComparison.OrdinalIgnoreCase) && done.File is { Length: > 0 } paintedFile)
+                    yield return (MaskRoles.Hair, paintedFile);
+                if (done.Effective is { Length: > 0 } area)
+                    yield return (HairAreaRole, area);
+                yield break;
+            }
+            if (done.Effective is { Length: > 0 } file)
+                yield return (role, file);
         }
 
         /// <summary>The newest spot list in the detect job's output folder (named by the job's hash, as the tab names it).</summary>

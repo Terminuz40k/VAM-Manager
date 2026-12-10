@@ -109,6 +109,18 @@ public sealed record ConversionSummary(string RouteId, int Resolution, IReadOnly
 
     /// <summary>What the fingernail fix did, per nail island; empty when it was off or no tile has nails.</summary>
     public IReadOnlyList<NailReport> Nails { get; init; } = [];
+
+    /// <summary>
+    /// The tiles left out because they read a source map the skin has no diffuse image for (T11-10: a
+    /// skin with only some maps, a face only, say, converts the tiles it can), with the maps they lack.
+    /// </summary>
+    public IReadOnlyList<SkippedTile> Skipped { get; init; } = [];
+}
+
+/// <summary>A tile a conversion left out, and the source maps it would read that the skin has no diffuse image for.</summary>
+public sealed record SkippedTile(string Tile, IReadOnlyList<string> MissingMaps)
+{
+    public override string ToString() => $"{Tile}: not converted, no diffuse image for {string.Join(", ", MissingMaps)}";
 }
 
 /// <summary>
@@ -160,18 +172,27 @@ public static class SkinConverter
                 throw new ArgumentException($"Route {source.RouteId} has no {extra} map; its maps are {string.Join(", ", islands.Maps)}.", nameof(skin));
         }
         var diffuse = skin.Of(MapType.Diffuse);
+        // A map without a diffuse image stays null (T11-10): the tiles that read it are left out.
         var images = new PlanarImage[islands.Maps.Count];
         for (var m = 0; m < islands.Maps.Count; m++)
         {
             var name = islands.Maps[m];
-            var image = diffuse.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value
-                ?? throw new ArgumentException($"Route {source.RouteId} needs a diffuse image for its {name} map.", nameof(skin));
+            var image = diffuse.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+            if (image is null)
+                continue;
             if (image.Channels is not (1 or 3 or 4))
                 throw new ArgumentException($"The {name} map has {image.Channels} channels; a diffuse map has 1, 3 or 4.", nameof(skin));
             if (Math.Max(image.Width, image.Height) * SmallSourceFactor < resolution)
                 warnings.Add($"The {name} map is {image.Width}x{image.Height}, much smaller than the {resolution} output: the result is no sharper than the source. A smaller resolution is enough.");
             images[m] = image;
         }
+        if (images.All(i => i is null))
+            throw new ArgumentException($"Route {source.RouteId} needs a diffuse image for at least one of its maps ({string.Join(", ", islands.Maps)}).", nameof(skin));
+        var skipped = new List<SkippedTile>();
+        // What the tile table says each tile reads (its figure groups' maps); the correspondence confirms it below.
+        var (convertible, leftOut) = TilesFor(source.Tiles, islands.Maps.Where((_, k) => images[k] is not null), tiles);
+        tiles = convertible;
+        skipped.AddRange(leftOut);
 
         // The other types, indexed like the islands' maps (null: none of that type for that map).
         var others = new Dictionary<MapType, PlanarImage?[]>();
@@ -185,7 +206,7 @@ public static class SkinConverter
                     throw new ArgumentException($"The {name} {SkinMaps.Name(type)} map has {image.Channels} channels; it needs {(type == MapType.Normal ? "3 or 4" : "1, 3 or 4")}.", nameof(skin));
                 byMap[islands.IndexOf(name)] = image;
             }
-            var missing = islands.Maps.Where((_, k) => byMap[k] is null).ToList();
+            var missing = islands.Maps.Where((_, k) => byMap[k] is null && images[k] is not null).ToList();
             if (missing.Count > 0)
             {
                 if (SkinMaps.IsScalar(type))
@@ -207,14 +228,24 @@ public static class SkinConverter
         if (options.NailFix is { } fix
             && tiles.FirstOrDefault(t => t.MaterialGroups.Contains(fix.NailSurface, StringComparer.OrdinalIgnoreCase)) is { } withNails)
         {
-            nailTile = withNails;
             nailCorrespondence = source.Correspondence(withNails, resolution, cache, uvMaps, log: log);
-            var target = uvMaps?.GetOrBuild(source.Target, withNails, resolution)
-                ?? UvTileMapBuilder.Build(source.Target.Geometry, source.Target.UvSet, withNails, resolution);
-            nailPlan = NailFix.Plan(nailCorrespondence, target, fix, cancel);
-            nailArea = SourcePatch.Save(nailPlan, islands, images, others);
-            foreach (var report in nailPlan.Reports)
-                log?.Invoke($"convert {source.RouteId} nail fix: {report}");
+            if (Lacking(nailCorrespondence, islands, images) is { Count: > 0 } lacking)
+            {
+                // The tile reads a map the skin hasn't got: it is left out, and with it the nail fix.
+                skipped.Add(new SkippedTile(withNails.Name, lacking));
+                tiles = tiles.Where(t => t != withNails).ToList();
+                nailCorrespondence = null;
+            }
+            else
+            {
+                nailTile = withNails;
+                var target = uvMaps?.GetOrBuild(source.Target, withNails, resolution)
+                    ?? UvTileMapBuilder.Build(source.Target.Geometry, source.Target.UvSet, withNails, resolution);
+                nailPlan = NailFix.Plan(nailCorrespondence, target, fix, cancel);
+                nailArea = SourcePatch.Save(nailPlan, islands, images, others);
+                foreach (var report in nailPlan.Reports)
+                    log?.Invoke($"convert {source.RouteId} nail fix: {report}");
+            }
         }
 
         if (options.PadSource)
@@ -222,14 +253,15 @@ public static class SkinConverter
             for (var m = 0; m < images.Length; m++)
             {
                 cancel.ThrowIfCancellationRequested();
-                PadSource(images[m], islands, m);
+                if (images[m] is not null)
+                    PadSource(images[m], islands, m);
             }
             foreach (var byMap in others.Values)
             {
                 for (var m = 0; m < byMap.Length; m++)
                 {
                     cancel.ThrowIfCancellationRequested();
-                    if (byMap[m] is { } image)
+                    if (byMap[m] is { } image && images[m] is not null)
                         PadSource(image, islands, m);
                 }
             }
@@ -241,6 +273,12 @@ public static class SkinConverter
         {
             cancel.ThrowIfCancellationRequested();
             var c = tile == nailTile ? nailCorrespondence! : source.Correspondence(tile, resolution, cache, uvMaps, log: log);
+            if (Lacking(c, islands, images) is { Count: > 0 } lacking)
+            {
+                // The tile table said it could; a graft (or a UDIM tile) reads a map the skin hasn't got.
+                skipped.Add(new SkippedTile(tile.Name, lacking));
+                continue;
+            }
             var converted = SampleTile(c, tile, images, islands);
             if (others.Count > 0)
                 converted = SampleOthers(source, c, converted, others, islands, options, uvMaps);
@@ -254,7 +292,46 @@ public static class SkinConverter
             log?.Invoke($"convert {source.RouteId} {converted.Coverage} ({watch.ElapsedMilliseconds} ms)");
             onTile(converted);
         }
-        return new ConversionSummary(source.RouteId, resolution, coverage, warnings) { Nails = nailPlan?.Reports ?? [] };
+        if (coverage.Count == 0)
+            throw new ArgumentException($"No tile could be converted: {string.Join("; ", skipped)}.", nameof(skin));
+        return new ConversionSummary(source.RouteId, resolution, coverage, warnings) { Nails = nailPlan?.Reports ?? [], Skipped = skipped };
+    }
+
+    /// <summary>The source maps a VaM tile's material groups read on a route, by its tile table.</summary>
+    public static IReadOnlyList<string> MapsOf(TileTable table, VamTile tile) =>
+        tile.MaterialGroups.Select(table.MapForFigureGroup).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>
+    /// The tiles of <paramref name="tiles"/> the tile table lets a skin with diffuse images for
+    /// <paramref name="maps"/> convert (T11-10), and the others with the maps they lack. The converter
+    /// confirms it from the correspondence, which can leave out a tile more (a graft reading another map).
+    /// </summary>
+    public static (IReadOnlyList<VamTile> Converted, IReadOnlyList<SkippedTile> Skipped) TilesFor(TileTable table, IEnumerable<string> maps, IReadOnlyList<VamTile> tiles)
+    {
+        var have = new HashSet<string>(maps, StringComparer.OrdinalIgnoreCase);
+        var skipped = new List<SkippedTile>();
+        var converted = new List<VamTile>();
+        foreach (var tile in tiles)
+        {
+            var lacking = MapsOf(table, tile).Where(m => !have.Contains(m)).ToList();
+            if (lacking.Count > 0)
+                skipped.Add(new SkippedTile(tile.Name, lacking));
+            else
+                converted.Add(tile);
+        }
+        return (converted, skipped);
+    }
+
+    /// <summary>The source maps a correspondence reads that have no diffuse image.</summary>
+    private static List<string> Lacking(TileCorrespondence c, SourceIslands islands, PlanarImage[] images)
+    {
+        var used = new bool[c.Maps.Count];
+        foreach (var m in c.Map)
+        {
+            if (m >= 0)
+                used[m] = true;
+        }
+        return c.Maps.Where((name, k) => used[k] && islands.IndexOf(name) is var i && (i < 0 || images[i] is null)).ToList();
     }
 
     /// <summary>

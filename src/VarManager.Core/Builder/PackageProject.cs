@@ -45,6 +45,22 @@ public sealed class PackageProject : IVersionedData
     /// <summary>Files or folders left out of an included folder.</summary>
     public List<string> Excluded { get; set; } = [];
 
+    /// <summary>
+    /// How references to packages without scripts are written (D17-3): one of <see cref="ReferenceOptions.All"/>,
+    /// meta.json's "standardReferenceVersionOption". Latest, as in VaM, when an older project lacks it.
+    /// </summary>
+    public string StandardReferenceOption { get; set; } = ReferenceOptions.Latest;
+
+    /// <summary>How references to packages with a Custom/Scripts folder are written (D17-3); Exact, as in VaM.</summary>
+    public string ScriptReferenceOption { get; set; } = ReferenceOptions.Exact;
+
+    /// <summary>
+    /// The check list's "Fix" for a reference whose case or slashes differ from the file on disk (D17-3):
+    /// the value as written in the project's files (without SELF:/ or a trigger prefix) to the file's real
+    /// path. The build writes the real path; the source files are never changed.
+    /// </summary>
+    public Dictionary<string, string> ReferenceFixes { get; set; } = [];
+
     /// <summary>The version the last build wrote (D17-4); null until the first build.</summary>
     public int? LastBuildVersion { get; set; }
 

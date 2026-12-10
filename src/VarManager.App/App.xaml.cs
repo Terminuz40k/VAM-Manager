@@ -712,8 +712,11 @@ public partial class App : Application
         // Package Builder (D17-2): saved package projects, their metadata and files. Building is D17-4.
         var packageBuilderSection = new PackageBuilderSectionViewModel(
             new Core.Builder.PackageProjectStore(dataDirectory, new WindowsRecycleBin()),
-            () => settingsSection.Validation.Vam?.Root);
+            () => settingsSection.Validation.Vam?.Root,
+            catalogue: () => Core.Builder.BuildCatalogue.FromIndex(library.Current.Records)); // D17-3: the check list's installed packages
         _packageBuilder = packageBuilderSection;
+        // D17-3: a refresh (also the one after Apply) changes the installed packages, so a shown check may be out of date.
+        library.IndexChanged += (_, _) => Dispatcher.BeginInvoke(packageBuilderSection.LibraryChanged);
 
         // Report (D10-1): the numbers from the index; Restore from archive is D4-3.
         var reportSection = new ReportSectionViewModel(

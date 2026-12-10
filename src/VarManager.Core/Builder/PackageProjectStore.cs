@@ -83,6 +83,10 @@ public sealed class PackageProjectStore
             project.Credits ??= "";
             project.Instructions ??= "";
             project.PromotionalLink ??= "";
+            // D17-3: absent in projects saved before the reference check; an unknown value reads as VaM's default.
+            project.StandardReferenceOption = ReferenceOptions.Normalize(project.StandardReferenceOption, ReferenceOptions.Latest);
+            project.ScriptReferenceOption = ReferenceOptions.Normalize(project.ScriptReferenceOption, ReferenceOptions.Exact);
+            project.ReferenceFixes ??= [];
             projects.Add(project);
         }
 
