@@ -171,6 +171,37 @@ public sealed class DuplicateMorphsSectionTests : IDisposable
     }
 
     [Fact]
+    public async Task Rows_show_the_file_size_and_the_figure()
+    {
+        var vm = new DuplicateMorphsSectionViewModel(Runner(await Library()), _ => { });
+        await vm.LoadAsync();
+
+        Assert.Equal("800 bytes", vm.NameRows[0].SizeText);
+        Assert.Equal("Thin Neck (female, 800 bytes)", vm.NameRows[0].Title);
+        Assert.Equal("female", vm.ContentRows[0].Figure);
+        Assert.EndsWith("(female)", vm.ContentRows[0].Title);
+    }
+
+    [Fact]
+    public async Task A_copy_next_to_the_original_says_where_it_is()
+    {
+        var two = new VarBuilder("Gale", "NeckPack", 1);
+        Morph(two, "Gale", "ThinNeck", "Thin Neck", Shape("neck"));
+        Morph(two, "Zed", "ThinNeck", "Thin Neck", Shape("neck"));
+        two.Build(_addon);
+        Morph(new VarBuilder("Kestrel", "Hana", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        var service = new LibraryService(new IndexStore(_data));
+        await service.RefreshAsync(new ScanLocations(_addon, null, null));
+        var vm = new DuplicateMorphsSectionViewModel(Runner(service.Current), _ => { });
+        await vm.LoadAsync();
+
+        vm.SelectedItem = Assert.Single(vm.NameRows);
+
+        var detail = Assert.IsType<MorphGroupDetailViewModel>(vm.Detail);
+        Assert.Equal(["Identical copy", "Original", "Same as the original (in the same package)"], detail.Copies.Select(c => c.Status).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Older_versions_of_one_package_are_not_listed_and_the_summary_says_so()
     {
         Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);

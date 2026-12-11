@@ -52,19 +52,21 @@ public sealed class MorphCopy
 /// </summary>
 public sealed class SameNameGroup
 {
-    internal SameNameGroup(string key, string figure, string displayName, IReadOnlyList<MorphCopy> copies)
+    internal SameNameGroup(string figure, string displayName, IReadOnlyList<MorphCopy> copies)
     {
-        Key = key;
         Figure = figure;
         DisplayName = displayName;
         Copies = copies;
     }
 
     /// <summary>
-    /// "female/Thin Neck": unique in the report. Health check stores it for ignored problems, so when a name
-    /// has groups of several sizes, the one with most copies keeps the plain key and the others add their size.
+    /// "female/Thin Neck|800": figure, name and shape file size. Unique in the report and the same on every
+    /// check; Health check stores it for ignored problems.
     /// </summary>
-    public string Key { get; }
+    public string Key => NameKey + "|" + ShapeSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>"female/Thin Neck": what Health check stored up to version 0.9.13; it covers every size of the name.</summary>
+    public string NameKey => Figure + "/" + DisplayName;
 
     public string Figure { get; }
 
@@ -81,7 +83,8 @@ public sealed class SameNameGroup
 
     public bool AllIdentical => Variants == 1;
 
-    public int Packages => Copies.Select(c => c.Package.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+    /// <summary>How many packages hold it; versions of one package count once.</summary>
+    public int Packages => DuplicateMorphFinder.CountPackages(Copies);
 }
 
 /// <summary>The same shape (byte-identical .vmb or .dsf) for the same figure under more than one name.</summary>
@@ -100,6 +103,9 @@ public sealed class SameContentGroup
 
     /// <summary>Every copy, the original first.</summary>
     public IReadOnlyList<MorphCopy> Copies { get; }
+
+    /// <summary>How many packages hold it; versions of one package count once.</summary>
+    public int Packages => DuplicateMorphFinder.CountPackages(Copies);
 
     public IReadOnlyList<string> Names => Copies.Select(c => c.DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 }
@@ -293,12 +299,11 @@ public sealed class DuplicateMorphFinder
         var compared = copies.Where(c => !older.Contains(c.Package) || !NewestHasSameMorph(c, copies, older)).ToList();
 
         // 2. Same name: for the same figure, with a shape file of the same size (another size is another morph),
-        // and held by more than one package (D18-7). Two files of one package in two folders count as two.
+        // and held by more than one package (D18-7). Versions of one package count as one, and so do two files of
+        // one version in two folders: Cleanup > Duplicates lists those.
         // Every one of these shares its figure and size with another copy, so that rule says what to hash.
         var byName = compared.GroupBy(c => (c.Morph.Figure, Name: c.DisplayName.ToLowerInvariant(), c.Morph.Delta.Size))
-            .Where(g => g.Select(c => c.Package.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            .OrderByDescending(g => g.Count())
-            .ThenBy(g => g.Key.Size)
+            .Where(g => CountPackages(g) > 1)
             .ToList();
         var toHash = new HashSet<MorphCopy>();
         foreach (var sameSize in compared.GroupBy(c => (c.Morph.Figure, c.Morph.Delta.Size)).Where(g => g.Count() > 1))
@@ -311,7 +316,6 @@ public sealed class DuplicateMorphFinder
 
         // 4. Same name: each content's original first, then its copies.
         var sameName = new List<SameNameGroup>();
-        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in byName)
         {
             var variants = group.GroupBy(c => c.FullHash ?? c.Package.Path + "|" + c.Path, StringComparer.Ordinal)
@@ -333,16 +337,14 @@ public sealed class DuplicateMorphFinder
                 ordered.AddRange(list);
             }
             var first = ordered[0];
-            var key = first.Morph.Figure + "/" + first.DisplayName;
-            if (!keys.Add(key))
-                keys.Add(key += "|" + group.Key.Size);
-            sameName.Add(new SameNameGroup(key, first.Morph.Figure, first.DisplayName, ordered));
+            sameName.Add(new SameNameGroup(first.Morph.Figure, first.DisplayName, ordered));
         }
 
-        // 5. Same shape for the same figure, different names.
+        // 5. Same shape for the same figure, different names. One package may hold both names, but a morph that was
+        // only renamed between two versions of a package isn't listed.
         var sameContent = compared.Where(c => c.ContentHash is not null)
             .GroupBy(c => (c.Morph.Figure, Hash: c.ContentHash!))
-            .Where(g => g.Select(c => c.DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+            .Where(g => CountNames(g) > 1 && (CountPackages(g) > 1 || g.GroupBy(c => c.Package.Path, StringComparer.OrdinalIgnoreCase).Any(p => CountNames(p) > 1)))
             .Select(g => new SameContentGroup(g.Key.Figure, g.Key.Hash, g.OrderBy(c => c, original).ToList()))
             .OrderBy(g => g.Copies[0].DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -361,6 +363,7 @@ public sealed class DuplicateMorphFinder
                 .OrderByDescending(g => g.Copies.Count)
                 .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(g => g.Figure, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(g => g.ShapeSize)
                 .ToList(),
             SameContent = sameContent,
             Packages = morphPackages
@@ -378,7 +381,7 @@ public sealed class DuplicateMorphFinder
     /// <summary>
     /// D18-7: the packages a newer installed version of the same package (Creator.Package) replaces. A package
     /// without a parsed id or version is never left out. Two files of the same version (a duplicate in two folders)
-    /// are both kept: that is a real duplicate VaM reports.
+    /// are both kept; together they count as one package.
     /// </summary>
     internal static HashSet<IndexRecord> OlderVersions(IEnumerable<IndexRecord> packages)
     {
@@ -398,6 +401,13 @@ public sealed class DuplicateMorphFinder
             && (string.Equals(c.Morph.Key, copy.Morph.Key, StringComparison.OrdinalIgnoreCase)
                 || (string.Equals(c.Morph.Figure, copy.Morph.Figure, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(c.DisplayName, copy.DisplayName, StringComparison.OrdinalIgnoreCase))));
+
+    /// <summary>Different packages by Creator.Package, whatever the version or folder; by path for a file without a parsed id.</summary>
+    internal static int CountPackages(IEnumerable<MorphCopy> copies) =>
+        copies.Select(c => c.Package.PackageId ?? c.Package.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    private static int CountNames(IEnumerable<MorphCopy> copies) =>
+        copies.Select(c => c.DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
     private static int Workers => Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
 

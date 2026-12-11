@@ -312,7 +312,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
             {
                 MorphNameRowViewModel row => new MorphGroupDetailViewModel(row.Title, row.Subtitle, row.Group.Copies, Open,
                     _stageDebloat is null ? null : () => _report?.DebloatCandidates([row.Group]) ?? [], records => _ = SendAsync(records), () => !_isStaging),
-                MorphContentRowViewModel row => MorphGroupDetailViewModel.SameShape(row.Names, row.Subtitle, row.Group.Copies, Open),
+                MorphContentRowViewModel row => MorphGroupDetailViewModel.SameShape(row.Title, row.Subtitle, row.Group.Copies, Open),
                 MorphPackageRowViewModel row => new MorphPackageDetailViewModel(row, Open),
                 _ => null,
             };
@@ -484,6 +484,9 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
 
     internal static string Plural(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n:N0} {many}";
 
+    /// <summary>"female genitalia" for the folder "female_genitalia".</summary>
+    internal static string FigureName(string folder) => folder.Replace('_', ' ');
+
     internal static string PackageName(IndexRecord record) => record.FullName ?? System.IO.Path.GetFileName(record.Path);
 }
 
@@ -501,7 +504,13 @@ public sealed class MorphNameRowViewModel
 
     public string Name => Group.DisplayName;
 
-    public string Figure => string.IsNullOrEmpty(Group.Figure) ? "" : Group.Figure.Replace('_', ' ');
+    public string Figure => DuplicateMorphsSectionViewModel.FigureName(Group.Figure);
+
+    /// <summary>Size of the shape file, for sorting.</summary>
+    public long ShapeSize => Group.ShapeSize;
+
+    /// <summary>"12,344 bytes": exact, because two morphs of one name can differ by a few bytes.</summary>
+    public string SizeText => $"{Group.ShapeSize:N0} bytes";
 
     public int Copies => Group.Copies.Count;
 
@@ -516,7 +525,7 @@ public sealed class MorphNameRowViewModel
 
     public int Preloaded => Group.Copies.Count(c => c.Preload);
 
-    public string Title => Figure.Length == 0 ? Name : $"{Name} ({Figure})";
+    public string Title => Figure.Length == 0 ? $"{Name} ({SizeText})" : $"{Name} ({Figure}, {SizeText})";
 
     public string Subtitle => $"{DuplicateMorphsSectionViewModel.Plural(Copies, "copy", "copies")} in {DuplicateMorphsSectionViewModel.Plural(Packages, "package", "packages")} · {Content}";
 
@@ -539,9 +548,13 @@ public sealed class MorphContentRowViewModel
 
     public string Names => string.Join(", ", Group.Names);
 
+    public string Figure => DuplicateMorphsSectionViewModel.FigureName(Group.Figure);
+
+    public string Title => Figure.Length == 0 ? Names : $"{Names} ({Figure})";
+
     public int Copies => Group.Copies.Count;
 
-    public int Packages => Group.Copies.Select(c => c.Package.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+    public int Packages => Group.Packages;
 
     public string Original => DuplicateMorphsSectionViewModel.PackageName(Group.Copies[0].Package);
 
@@ -675,7 +688,7 @@ public sealed class MorphGroupDetailViewModel
         Title = title;
         Subtitle = subtitle;
         var variants = copies.Select(c => c.Variant).Distinct().Count();
-        Copies = copies.Select(c => new MorphCopyViewModel(c, variants, open)).ToList();
+        Copies = copies.Select(c => new MorphCopyViewModel(c, variants, SameAsOriginal(c, copies), open)).ToList();
         Candidates = candidates?.Invoke() ?? [];
         HasDebloat = candidates is not null && send is not null;
         SendCommand = new RelayCommand(() => send?.Invoke(Candidates), () => send is not null && Candidates.Count > 0 && (canStage?.Invoke() ?? true));
@@ -696,6 +709,15 @@ public sealed class MorphGroupDetailViewModel
     /// </summary>
     public static MorphGroupDetailViewModel SameShape(string title, string subtitle, IReadOnlyList<MorphCopy> copies, Action<IndexRecord> open) =>
         new(title, subtitle, copies.Select((c, i) => new MorphCopyViewModel(c, i == 0 ? "Original" : "Identical copy", i == 0, open)).ToList());
+
+    /// <summary>Where a copy that de-bloat leaves alone sits, next to the original of its content: it is in the original's own package.</summary>
+    private static string SameAsOriginal(MorphCopy copy, IReadOnlyList<MorphCopy> copies)
+    {
+        var original = copies.FirstOrDefault(c => c.IsOriginal && c.Variant == copy.Variant)?.Package;
+        return original is null || string.Equals(original.Path, copy.Package.Path, StringComparison.OrdinalIgnoreCase) ? "in the same package"
+            : original.Version == copy.Package.Version ? "the same package in another folder"
+            : "another version of its package";
+    }
 
     public string Title { get; }
 
@@ -724,14 +746,14 @@ public sealed class MorphGroupDetailViewModel
 /// <summary>One copy of a morph in the detail pane.</summary>
 public sealed class MorphCopyViewModel
 {
-    public MorphCopyViewModel(MorphCopy copy, int variants, Action<IndexRecord> open)
+    public MorphCopyViewModel(MorphCopy copy, int variants, string sameAsOriginal, Action<IndexRecord> open)
     {
         Copy = copy;
         Status = copy.IsOriginal
             ? variants > 1 ? $"Original of content {copy.Variant}" : "Original"
             : copy.IsIdenticalCopy ? "Identical copy" + (variants > 1 ? $" of content {copy.Variant}" : "")
             : copy.FullHash is null ? "Not compared (couldn't be read)"
-            : variants > 1 ? $"Same as content {copy.Variant} (another version of the original's package)" : "Same as the original (another version of its package)";
+            : variants > 1 ? $"Same as the original of content {copy.Variant} ({sameAsOriginal})" : $"Same as the original ({sameAsOriginal})";
         IsOriginal = copy.IsOriginal;
         OpenCommand = new RelayCommand(() => open(copy.Package));
     }
@@ -786,7 +808,7 @@ public sealed class MorphPackageDetailViewModel
         null => $"Preload morphs: not set in meta.json · {DuplicateMorphsSectionViewModel.Plural(Row.Morphs, "morph", "morphs")} ({Row.MorphSize})",
     };
 
-    public string DuplicatesText => $"{DuplicateMorphsSectionViewModel.Plural(Row.DuplicateNames, "morph", "morphs")} VaM also lists from another package · {DuplicateMorphsSectionViewModel.Plural(Row.IdenticalCopies, "identical copy", "identical copies")} of an original elsewhere";
+    public string DuplicatesText => $"{DuplicateMorphsSectionViewModel.Plural(Row.DuplicateNames, "morph", "morphs")} also in other packages · {DuplicateMorphsSectionViewModel.Plural(Row.IdenticalCopies, "identical copy", "identical copies")} of an original elsewhere";
 
     public IReadOnlyList<string> Morphs { get; }
 

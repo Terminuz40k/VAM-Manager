@@ -231,9 +231,73 @@ public class DuplicateMorphFinderTests : IDisposable
         var report = Find(await Index());
 
         Assert.Equal([(800L, 3), (700L, 2)], report.SameName.Select(g => (g.ShapeSize, g.Copies.Count)));
-        // The plain key is what earlier versions stored for an ignored problem in Health check.
-        Assert.Equal(["female/Thin Neck", "female/Thin Neck|700"], report.SameName.Select(g => g.Key));
+        Assert.Equal(["female/Thin Neck|800", "female/Thin Neck|700"], report.SameName.Select(g => g.Key));
+        Assert.All(report.SameName, g => Assert.Equal("female/Thin Neck", g.NameKey));
     }
+
+    [Fact]
+    public async Task Versions_of_one_package_never_make_a_group()
+    {
+        // The newest version dropped the morph, so versions 1 and 2 are both still compared; version 2 also renamed a shape.
+        Morph(Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")), "Gale", "Jaw", "Jaw", Shape("jaw", 600)).Build(_addon);
+        Morph(Morph(new VarBuilder("Gale", "NeckPack", 2), "Gale", "ThinNeck", "Thin Neck", Shape("neck")), "Gale", "WideJaw", "Wide Jaw", Shape("jaw", 600)).Build(_addon);
+        Morph(new VarBuilder("Gale", "NeckPack", 3), "Gale", "Chin", "Chin", Shape("chin", 900)).Build(_addon);
+
+        var report = Find(await Index());
+
+        Assert.Empty(report.SameName);
+        Assert.Empty(report.SameContent);
+        Assert.All(report.Packages, p => Assert.Equal(0, p.DuplicateNames));
+
+        // With another package the group is real, and the versions count as one package.
+        Morph(new VarBuilder("Moss", "Necks", 1), "Moss", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        var group = Assert.Single(Find(await Index()).SameName);
+        Assert.Equal(3, group.Copies.Count);
+        Assert.Equal(2, group.Packages);
+    }
+
+    [Fact]
+    public async Task One_version_in_two_folders_is_not_a_morph_duplicate()
+    {
+        foreach (var folder in new[] { _addon, Directory.CreateDirectory(Path.Combine(_addon, "Sorted")).FullName })
+            Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(folder);
+
+        Assert.Empty(Find(await Index()).SameName);
+    }
+
+    [Fact]
+    public async Task Two_names_for_one_shape_inside_one_package_are_still_listed()
+    {
+        Morph(Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")), "Gale", "SlimNeck", "Slim Neck", Shape("neck")).Build(_addon);
+
+        Assert.Equal(1, Assert.Single(Find(await Index()).SameContent).Packages);
+    }
+
+    [Fact]
+    public async Task Two_copies_in_one_package_follow_the_original_in_another()
+    {
+        var two = new VarBuilder("Gale", "NeckPack", 1);
+        Morph(two, "Moss", "ThinNeck", "Thin Neck", Shape("neck"));
+        Morph(two, "Zed", "ThinNeck", "Thin Neck", Shape("neck"));
+        two.Build(_addon);
+        Morph(new VarBuilder("Moss", "Necks", 1), "Moss", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+
+        var report = Find(await Index());
+
+        var group = Assert.Single(report.SameName);
+        Assert.Equal("Moss.Necks.1", group.Copies.Single(c => c.IsOriginal).Package.FullName);
+        Assert.Equal(2, group.Copies.Count(c => c.IsIdenticalCopy));
+        Assert.Equal(["Gale.NeckPack.1"], report.DebloatCandidates().Select(p => p.FullName));
+    }
+
+    [Theory]
+    [InlineData("Custom/Atom/Person/Morphs/female/Neck.vmi", "female")]
+    [InlineData("Custom/Atom/Person/Morphs/Male/Gale/Deep/Neck.vmi", "male")]
+    [InlineData("Custom/Atom/Person/Morphs/female_genitalia/Neck.vmi", "female_genitalia")]
+    [InlineData("custom/atom/person/morphs/male_genitalia/Gale/Neck.vmi", "male_genitalia")]
+    [InlineData("Custom/Atom/Person/Morphs/Neck.vmi", "")]
+    [InlineData("Custom/Hair/Female/Gale/Bob.vam", "")]
+    public void The_folder_decides_the_figure(string path, string figure) => Assert.Equal(figure, AssetGrouper.MorphFigure(path));
 
     [Fact]
     public async Task The_display_name_falls_back_to_the_file_name()

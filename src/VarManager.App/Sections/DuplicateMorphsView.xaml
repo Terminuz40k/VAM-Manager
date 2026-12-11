@@ -92,11 +92,12 @@
                       HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single"
                       CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"
                       EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                      AutomationProperties.Name="Morph names listed more than once"
+                      AutomationProperties.Name="Morphs in several packages"
                       Visibility="{Binding IsSameName, Converter={StaticResource BoolToVisibility}}">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Morph" Binding="{Binding Name}" Width="220" MinWidth="140" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Figure" Binding="{Binding Figure}" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="File size" Binding="{Binding SizeText}" SortMemberPath="ShapeSize" Width="150" MinWidth="110" ElementStyle="{StaticResource GridCellNumber}" />
                     <DataGridTextColumn Header="Copies" Binding="{Binding Copies, StringFormat=N0}" SortMemberPath="Copies" Width="70" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Content" Binding="{Binding Content}" Width="160" MinWidth="110" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Preloaded" Binding="{Binding Preloaded, StringFormat=N0}" SortMemberPath="Preloaded" Width="85" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
@@ -113,6 +114,7 @@
                       Visibility="{Binding IsSameContent, Converter={StaticResource BoolToVisibility}}">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Names" Binding="{Binding Names}" Width="300" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
+                    <DataGridTextColumn Header="Figure" Binding="{Binding Figure}" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Copies" Binding="{Binding Copies, StringFormat=N0}" SortMemberPath="Copies" Width="70" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Packages" Binding="{Binding Packages, StringFormat=N0}" SortMemberPath="Packages" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
                     <DataGridTextColumn Header="Original pack" Binding="{Binding Original}" Width="*" MinWidth="160" ElementStyle="{StaticResource GridCellText}" />
@@ -161,7 +163,7 @@
                         <DataGridTextColumn Header="At startup" Binding="{Binding StartupMorphs, StringFormat=N0}" SortMemberPath="StartupMorphs" Width="90" MinWidth="70" ElementStyle="{StaticResource GridCellText}" />
                         <DataGridTextColumn Header="Morphs" Binding="{Binding Morphs, StringFormat=N0}" SortMemberPath="Morphs" Width="80" MinWidth="60" ElementStyle="{StaticResource GridCellText}" />
                         <DataGridTextColumn Header="Size" Binding="{Binding MorphSize}" SortMemberPath="MorphBytes" Width="100" MinWidth="80" ElementStyle="{StaticResource GridCellNumber}" />
-                        <DataGridTextColumn Header="Listed twice" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="90" ElementStyle="{StaticResource GridCellNumber}" />
+                        <DataGridTextColumn Header="In other packages" Binding="{Binding DuplicateNames, StringFormat=N0}" SortMemberPath="DuplicateNames" Width="*" MinWidth="130" ElementStyle="{StaticResource GridCellNumber}" />
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>
