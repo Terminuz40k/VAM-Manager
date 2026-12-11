@@ -46,6 +46,26 @@ public sealed class MeshDumpFile
     /// <summary>The base vertex of each UV vertex; -1 where the dump doesn't know.</summary>
     public int[] UvBaseVertex { get; private set; } = [];
 
+    // Optional (T11-8e graft dump); empty when the dump has none.
+
+    /// <summary>The mesh's material names, in VaM's order.</summary>
+    public string[] MaterialNames { get; private set; } = [];
+
+    /// <summary>Every polygon's corners as UV vertex indices (3 or 4 each).</summary>
+    public int[][] Polygons { get; private set; } = [];
+
+    /// <summary>Every polygon's material number (an index into <see cref="MaterialNames"/>), -1 when unknown; as long as <see cref="Polygons"/>.</summary>
+    public int[] PolygonMaterial { get; private set; } = [];
+
+    /// <summary>A graft's welds: (graft base vertex, base vertex of the mesh it is grafted to) pairs, interleaved.</summary>
+    public int[] Welds { get; private set; } = [];
+
+    /// <summary>The polygons of the mesh grafted to that the graft hides.</summary>
+    public int[] HiddenPolygons { get; private set; } = [];
+
+    /// <summary>The base vertex count of the mesh the graft is welded to; 0 when unknown.</summary>
+    public int GraftToBaseVertexCount { get; private set; }
+
     private static readonly JsonDocumentOptions Options = new()
     {
         AllowTrailingCommas = true,
@@ -106,8 +126,52 @@ public sealed class MeshDumpFile
                 var value = i < bases.Length ? (int)bases[i] : (i < dump.BaseVertexCount ? i : -1);
                 dump.UvBaseVertex[i] = value >= 0 && value < dump.BaseVertexCount ? value : -1;
             }
+            ReadGraftFields(root, dump, source);
             return dump;
         }
+    }
+
+    /// <summary>The optional polygon, material and weld fields (T11-8e); each checked against the counts it indexes.</summary>
+    private static void ReadGraftFields(JsonElement root, MeshDumpFile dump, string source)
+    {
+        if (Get(root, "materialNames") is { } names)
+        {
+            if (names.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException($"{source}: \"materialNames\" isn't a list.");
+            dump.MaterialNames = names.EnumerateArray().Select(n => n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : n.GetRawText()).ToArray();
+        }
+        if (Get(root, "polygons") is { } polygons)
+        {
+            if (polygons.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException($"{source}: \"polygons\" isn't a list.");
+            var list = new int[polygons.GetArrayLength()][];
+            var i = 0;
+            foreach (var polygon in polygons.EnumerateArray())
+            {
+                var corners = FloatList(polygon, source, "polygons");
+                var indices = new int[corners.Length];
+                for (var c = 0; c < corners.Length; c++)
+                {
+                    indices[c] = (int)corners[c];
+                    if (indices[c] < 0 || indices[c] >= dump.UvVertexCount)
+                        throw new InvalidDataException($"{source}: polygon {i} uses UV vertex {indices[c]}; the dump has {dump.UvVertexCount}.");
+                }
+                list[i++] = indices;
+            }
+            dump.Polygons = list;
+        }
+        dump.PolygonMaterial = Get(root, "polygonMaterial") is { } materials
+            ? FloatList(materials, source, "polygonMaterial").Select(m => (int)m).ToArray()
+            : [];
+        if (dump.PolygonMaterial.Length != 0 && dump.PolygonMaterial.Length != dump.Polygons.Length)
+            throw new InvalidDataException($"{source}: \"polygonMaterial\" holds {dump.PolygonMaterial.Length} values for {dump.Polygons.Length} polygons.");
+        if (dump.PolygonMaterial.Length == 0)
+            dump.PolygonMaterial = Enumerable.Repeat(-1, dump.Polygons.Length).ToArray();
+        dump.Welds = Get(root, "welds") is { } welds ? FloatList(welds, source, "welds").Select(w => (int)w).ToArray() : [];
+        if (dump.Welds.Length % 2 != 0)
+            throw new InvalidDataException($"{source}: \"welds\" must hold pairs ({dump.Welds.Length} numbers).");
+        dump.HiddenPolygons = Get(root, "hiddenPolygons") is { } hidden ? FloatList(hidden, source, "hiddenPolygons").Select(h => (int)h).ToArray() : [];
+        dump.GraftToBaseVertexCount = Get(root, "graftToBaseVertexCount") is { } graftTo ? (int)Number(graftTo, source, "graftToBaseVertexCount") : 0;
     }
 
     private static JsonElement? Get(JsonElement root, string name)

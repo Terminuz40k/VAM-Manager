@@ -43,6 +43,56 @@ namespace VarManager.Core.Shared
 
         /// <summary>The base vertex of every UV vertex; -1 where VaM gave none.</summary>
         public int[] UvBaseVertex;
+
+        // Optional, added for the graft dump (T11-8e); null (or 0) leaves the field out of the file.
+
+        /// <summary>The mesh's material names, in VaM's order (polygon material numbers index it).</summary>
+        public string[] MaterialNames;
+
+        /// <summary>Every polygon's corners as UV vertex indices (3 or 4 each), in VaM's order.</summary>
+        public int[][] Polygons;
+
+        /// <summary>Every polygon's material number (an index into <see cref="MaterialNames"/>).</summary>
+        public int[] PolygonMaterial;
+
+        /// <summary>
+        /// A graft's welds: pairs of (graft base vertex, base vertex of the mesh it is grafted to),
+        /// interleaved. VaM moves these graft vertices with the body's.
+        /// </summary>
+        public int[] Welds;
+
+        /// <summary>The polygons of the mesh grafted to that the graft hides (VaM's meshGraft.hiddenPolys).</summary>
+        public int[] HiddenPolygons;
+
+        /// <summary>The base vertex count of the mesh the graft is welded to; 0 when unknown or not a graft.</summary>
+        public int GraftToBaseVertexCount;
+    }
+
+    /// <summary>One DAZ mesh on a Person, for the mesh survey (T11-8e).</summary>
+    public class MeshSurveyEntry
+    {
+        /// <summary>The mesh's game object path under the Person, for finding it again.</summary>
+        public string Path;
+
+        /// <summary>The component's type name (DAZMesh, DAZMergedMesh, ...).</summary>
+        public string Type;
+
+        /// <summary>How the dump reached it: "dazMesh", "targetMesh", "graftMesh", "graft2Mesh" or "component".</summary>
+        public string Role;
+
+        public int BaseVertexCount;
+
+        public int UvVertexCount;
+
+        public int PolygonCount;
+
+        /// <summary>The number of graft welds (meshGraft.vertexPairs); 0 when it isn't a graft.</summary>
+        public int WeldCount;
+
+        /// <summary>The path of the mesh it is grafted to, or null.</summary>
+        public string GraftTo;
+
+        public string[] MaterialNames;
     }
 
     /// <summary>
@@ -146,13 +196,117 @@ namespace VarManager.Core.Shared
                 text.Append(i == 0 ? "" : (i % 16 == 0 ? ",\n    " : ", "));
                 text.Append(bases[i].ToString(CultureInfo.InvariantCulture));
             }
-            text.Append("]\n}\n");
+            text.Append("]");
+            if (dump.MaterialNames != null)
+            {
+                text.Append(",\n  \"materialNames\": [");
+                for (var i = 0; i < dump.MaterialNames.Length; i++)
+                {
+                    if (i > 0)
+                        text.Append(", ");
+                    Quoted(text, dump.MaterialNames[i]);
+                }
+                text.Append("]");
+            }
+            if (dump.Polygons != null)
+            {
+                text.Append(",\n  \"polygons\": [");
+                for (var i = 0; i < dump.Polygons.Length; i++)
+                {
+                    text.Append(i == 0 ? "" : (i % 8 == 0 ? ",\n    " : ", "));
+                    text.Append('[');
+                    var corners = dump.Polygons[i] ?? new int[0];
+                    for (var c = 0; c < corners.Length; c++)
+                    {
+                        if (c > 0)
+                            text.Append(", ");
+                        text.Append(corners[c].ToString(CultureInfo.InvariantCulture));
+                    }
+                    text.Append(']');
+                }
+                text.Append("]");
+            }
+            Ints(text, "polygonMaterial", dump.PolygonMaterial, 32);
+            Ints(text, "welds", dump.Welds, 16);
+            Ints(text, "hiddenPolygons", dump.HiddenPolygons, 16);
+            if (dump.GraftToBaseVertexCount > 0)
+                text.Append(",\n  \"graftToBaseVertexCount\": ").Append(dump.GraftToBaseVertexCount.ToString(CultureInfo.InvariantCulture));
+            text.Append("\n}\n");
             return text.ToString();
+        }
+
+        /// <summary>The survey's path: meshdump-survey-&lt;name&gt;.json in the bridge folder (T11-8e).</summary>
+        public static string SurveyPathFor(string uvSet)
+        {
+            return PluginQueue.Folder + "/" + FilePrefix + "survey-" + SafeName(uvSet) + ".json";
+        }
+
+        /// <summary>
+        /// The mesh survey (T11-8e) as JSON: every DAZ mesh the plugin found on a Person, one entry
+        /// each, so a graft that isn't where the dump looks can still be found.
+        /// </summary>
+        public static string SurveyToJson(string atom, string character, string uvSet, string dumpedAt, IList<MeshSurveyEntry> meshes)
+        {
+            var text = new StringBuilder(256);
+            text.Append("{\n  \"schemaVersion\": ").Append(SchemaVersion.ToString(CultureInfo.InvariantCulture));
+            text.Append(",\n  \"app\": \"Var Manager plugin\"");
+            Field(text, "dumpedAt", dumpedAt);
+            Field(text, "atom", atom);
+            Field(text, "character", character);
+            Field(text, "uvSet", uvSet);
+            text.Append(",\n  \"meshes\": [");
+            var count = meshes == null ? 0 : meshes.Count;
+            for (var i = 0; i < count; i++)
+            {
+                var m = meshes[i];
+                text.Append(i == 0 ? "\n    {" : ",\n    {");
+                text.Append("\"path\": ");
+                Quoted(text, m.Path);
+                text.Append(", \"type\": ");
+                Quoted(text, m.Type);
+                text.Append(", \"role\": ");
+                Quoted(text, m.Role);
+                text.Append(", \"baseVertexCount\": ").Append(m.BaseVertexCount.ToString(CultureInfo.InvariantCulture));
+                text.Append(", \"uvVertexCount\": ").Append(m.UvVertexCount.ToString(CultureInfo.InvariantCulture));
+                text.Append(", \"polygonCount\": ").Append(m.PolygonCount.ToString(CultureInfo.InvariantCulture));
+                text.Append(", \"weldCount\": ").Append(m.WeldCount.ToString(CultureInfo.InvariantCulture));
+                text.Append(", \"graftTo\": ");
+                Quoted(text, m.GraftTo);
+                text.Append(", \"materialNames\": [");
+                var names = m.MaterialNames ?? new string[0];
+                for (var n = 0; n < names.Length; n++)
+                {
+                    if (n > 0)
+                        text.Append(", ");
+                    Quoted(text, names[n]);
+                }
+                text.Append("]}");
+            }
+            text.Append(count == 0 ? "]\n}\n" : "\n  ]\n}\n");
+            return text.ToString();
+        }
+
+        private static void Ints(StringBuilder text, string name, int[] values, int perLine)
+        {
+            if (values == null)
+                return;
+            text.Append(",\n  \"").Append(name).Append("\": [");
+            for (var i = 0; i < values.Length; i++)
+            {
+                text.Append(i == 0 ? "" : (i % perLine == 0 ? ",\n    " : ", "));
+                text.Append(values[i].ToString(CultureInfo.InvariantCulture));
+            }
+            text.Append("]");
         }
 
         private static void Field(StringBuilder text, string name, string value)
         {
             text.Append(",\n  \"").Append(name).Append("\": ");
+            Quoted(text, value);
+        }
+
+        private static void Quoted(StringBuilder text, string value)
+        {
             if (value == null)
             {
                 text.Append("null");
