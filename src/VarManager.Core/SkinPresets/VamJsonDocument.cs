@@ -78,6 +78,12 @@ public sealed class VamJsonDocument
 {
     private const char Bom = '﻿';
 
+    /// <summary>
+    /// The deepest nesting read. VaM presets nest about five levels; deeper text is a format error
+    /// rather than a stack overflow, which would end the app.
+    /// </summary>
+    public const int MaxDepth = 256;
+
     private VamJsonDocument(string text, bool hasBom, VamJsonNode root)
     {
         Text = text;
@@ -92,6 +98,9 @@ public sealed class VamJsonDocument
     public bool HasBom { get; }
 
     public VamJsonNode Root { get; }
+
+    /// <summary>The line break new text uses: CRLF when the file already uses it, else LF as VaM writes.</summary>
+    private string NewLine => Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
     /// <summary>The text as it would be written, with the BOM if the source had one.</summary>
     public string ToJson() => HasBom ? Bom + Text : Text;
@@ -133,7 +142,7 @@ public sealed class VamJsonDocument
         if (existing is not null)
         {
             var depth = DepthOf(existing.NameStart);
-            return Replace(existing.Value.Start, existing.Value.End, Write(value, depth));
+            return Replace(existing.Value.Start, existing.Value.End, Write(value, depth, NewLine));
         }
         return Insert(target, name, value);
     }
@@ -178,11 +187,12 @@ public sealed class VamJsonDocument
         if (target.Items.Count == 0)
         {
             var depth = DepthOf(target.Start);
-            return Replace(target.Start, target.End, "[ \n" + Indent(depth + 1) + Write(value, depth + 1) + "\n" + Indent(depth) + "]");
+            var nl = NewLine;
+            return Replace(target.Start, target.End, "[ " + nl + Indent(depth + 1) + Write(value, depth + 1, nl) + nl + Indent(depth) + "]");
         }
         var last = target.Items[^1];
         var itemDepth = DepthOf(last.Start);
-        return Replace(last.End, last.End, ", \n" + Indent(itemDepth) + Write(value, itemDepth));
+        return Replace(last.End, last.End, ", " + NewLine + Indent(itemDepth) + Write(value, itemDepth, NewLine));
     }
 
     /// <summary>The text with [<paramref name="start"/>, <paramref name="end"/>) replaced, parsed again.</summary>
@@ -222,13 +232,14 @@ public sealed class VamJsonDocument
         if (target.Members.Count == 0)
         {
             var depth = DepthOf(target.Start);
+            var nl = NewLine;
             return Replace(target.Start, target.End,
-                "{ \n" + Indent(depth + 1) + Write(name, 0) + " : " + Write(value, depth + 1) + "\n" + Indent(depth) + "}");
+                "{ " + nl + Indent(depth + 1) + Write(name, 0) + " : " + Write(value, depth + 1, nl) + nl + Indent(depth) + "}");
         }
         var last = target.Members[^1];
         var memberDepth = DepthOf(last.NameStart);
         return Replace(last.Value.End, last.Value.End,
-            ", \n" + Indent(memberDepth) + Write(name, 0) + " : " + Write(value, memberDepth));
+            ", " + NewLine + Indent(memberDepth) + Write(name, 0) + " : " + Write(value, memberDepth, NewLine));
     }
 
     /// <summary>
@@ -256,11 +267,17 @@ public sealed class VamJsonDocument
     /// a parsed node (strings re-escaped, bare tokens as written), an ordered list of key-value pairs
     /// (an object) or a list (an array).
     /// </summary>
-    public static string Write(object? value, int depth)
+    public static string Write(object? value, int depth) => Write(value, depth, "\n");
+
+    /// <summary>
+    /// <see cref="Write(object?, int)"/> with <paramref name="newLine"/> as the line break (strings escape
+    /// their own line breaks, so only the layout's breaks change).
+    /// </summary>
+    public static string Write(object? value, int depth, string newLine)
     {
         var text = new StringBuilder();
         WriteValue(text, value, depth);
-        return text.ToString();
+        return newLine == "\n" ? text.ToString() : text.Replace("\n", newLine).ToString();
     }
 
     /// <summary>The whole tree written fresh in VaM's format (no BOM). For checking that a parse kept everything.</summary>
@@ -378,6 +395,7 @@ public sealed class VamJsonDocument
     private sealed class Parser(string text)
     {
         private int _at;
+        private int _depth;
 
         public VamJsonNode ReadDocument()
         {
@@ -393,13 +411,15 @@ public sealed class VamJsonDocument
             SkipSpace();
             if (_at >= text.Length)
                 throw Error("The JSON ends too early");
-            return text[_at] switch
+            if (text[_at] is '{' or '[')
             {
-                '{' => ReadObject(),
-                '[' => ReadArray(),
-                '"' or '\'' => ReadString(),
-                _ => ReadToken(),
-            };
+                if (++_depth > MaxDepth)
+                    throw Error($"The JSON nests deeper than {MaxDepth} levels");
+                VamJsonNode container = text[_at] == '{' ? ReadObject() : ReadArray();
+                _depth--;
+                return container;
+            }
+            return text[_at] is '"' or '\'' ? ReadString() : ReadToken();
         }
 
         private VamJsonObject ReadObject()

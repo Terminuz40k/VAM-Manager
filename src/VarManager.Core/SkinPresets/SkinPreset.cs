@@ -119,9 +119,20 @@ public sealed class SkinPreset
         if (PackageEntryReader.TryParse(path, out var entry))
         {
             using var stream = PackageEntryReader.Open(entry!, packagesFolder);
+            CheckSize(stream.Length, path);
             return Parse(stream.ToArray());
         }
+        CheckSize(new FileInfo(path).Length, path);
         return Parse(File.ReadAllBytes(path));
+    }
+
+    /// <summary>The largest preset read: real ones are a few KB, so anything this big isn't a skin preset.</summary>
+    public const long MaxPresetBytes = 16L * 1024 * 1024;
+
+    private static void CheckSize(long length, string path)
+    {
+        if (length > MaxPresetBytes)
+            throw new InvalidDataException($"\"{path}\" is {length} bytes; a skin preset over {MaxPresetBytes} bytes isn't read.");
     }
 
     /// <summary>A new preset: <c>setUnlistedParamsToDefault</c>, the character, and empty skin and textures storables.</summary>
