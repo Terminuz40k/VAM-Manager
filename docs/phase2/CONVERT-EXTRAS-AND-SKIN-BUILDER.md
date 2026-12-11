@@ -160,9 +160,9 @@ A new **Texture Studio** tab. Every tool sends its outputs here; it writes one V
 ### T13-1 Skin preset model, reader and writer
 
 - Reads and writes the format in section 1, including from inside `.var` packages.
-- **Slider names, ranges and defaults** come from the user's sample presets in `samples\skin-presets\` (all sliders at minimum, all at maximum, and optionally one at defaults), stored as app data. Nothing is hardcoded.
+- **Slider names, ranges and defaults** come from the user's sample presets in `samples\Skin presets\` (all sliders at minimum, all at maximum, and optionally one at defaults), shipped as a data file and overridable in app data. Nothing is hardcoded.
 
-**Blocked:** the ranges need those samples; the format work doesn't.
+Done: the samples are in `samples\Skin presets\`; the ranges ship as a data file and two built-in slider profiles (Lexi, Kayla) come with them (`docs/phase2/SPEC.md` 16.2 and 16.3).
 
 Acceptance criteria:
 - round trip of all 12 skin presets in the user's install is lossless
@@ -287,9 +287,6 @@ T11-12 and T11-17 fit in whenever their inputs exist.
 
 ## 5. Waiting on the user (not blocking the start)
 
-- `samples\skin-presets\`:
-  - a skin preset with all sliders at minimum, and one at maximum (T13-1)
-  - optionally one saved at VaM's defaults (T13-1)
-  - one VaM eye preset (T11-17)
+- `samples\skin-presets\` (or `samples\Skin presets\`, where the T13-1 minimum and maximum skin presets now are): one VaM eye preset (T11-17)
 - A few DAZ lip textures in `samples\` (T11-15 tuning)
 - C1: how VaM's eye slots and presets work, which the user is checking

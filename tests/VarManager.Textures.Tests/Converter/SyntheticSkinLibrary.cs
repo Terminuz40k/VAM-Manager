@@ -35,7 +35,13 @@ internal sealed class SyntheticSkinLibrary
     /// Adds an eye (T11-11): an Irises quad and a Sclera quad, in VaM's eye map at <see cref="IrisBase"/>
     /// and <see cref="ScleraBase"/>, in the V4 layout at <see cref="IrisSource"/> and <see cref="ScleraSource"/>.
     /// </param>
-    public SyntheticSkinLibrary(string root, string? omitGroup = null, int torsoSourceTurns = 0, bool mirrorLegsSource = false, bool finger = false, bool eyes = true)
+    /// <param name="lips">
+    /// Adds a Lips quad (T11-15) on the face tile, at <see cref="LipsBase"/> in VaM's layout (beside the
+    /// Face quad) and at <see cref="LipsSource"/> in the V4 face map (inside the rectangle
+    /// <see cref="SetSyntheticExtras.Lips"/> paints).
+    /// </param>
+    public SyntheticSkinLibrary(string root, string? omitGroup = null, int torsoSourceTurns = 0, bool mirrorLegsSource = false, bool finger = false, bool eyes = true,
+        bool lips = false)
     {
         var groups = AllGroups.Where(g => !string.Equals(g, omitGroup, StringComparison.OrdinalIgnoreCase)).ToArray();
         Root = root;
@@ -114,6 +120,17 @@ internal sealed class SyntheticSkinLibrary
                 polys.Add($"[0, {Array.IndexOf(groups, group)}, {first}, {first + 1}, {first + 2}, {first + 3}]");
             }
         }
+        if (lips)
+        {
+            var first = vertices.Count;
+            foreach (var (x, y) in new[] { (0, 0), (1, 0), (1, 1), (0, 1) })
+            {
+                vertices.Add($"[{F(220 + 3 * x)}, {F(y)}, 0]");
+                baseUv.Add($"[{F(LipsBase.U + LipsBase.SpanU * x)}, {F(LipsBase.V + LipsBase.SpanV * y)}]");
+                sourceUv.Add($"[{F(LipsSource.U + LipsSource.SpanU * x)}, {F(LipsSource.V + LipsSource.SpanV * y)}]");
+            }
+            polys.Add($"[0, {Array.IndexOf(groups, "Lips")}, {first}, {first + 1}, {first + 2}, {first + 3}]");
+        }
         File.WriteAllText(Path.Combine(g2f, "Genesis2Female.dsf"), $$"""
             { "geometry_library": [ { "id": "Genesis2Female",
               "vertices": { "values": [ {{string.Join(", ", vertices)}} ] },
@@ -125,6 +142,14 @@ internal sealed class SyntheticSkinLibrary
     }
 
     public string Root { get; }
+
+    // ---- the lips (lips: true) ----
+
+    /// <summary>The Lips quad in VaM's face tile (lower-left corner and sides, UV units): right of the Face quad.</summary>
+    public static readonly (double U, double V, double SpanU, double SpanV) LipsBase = (0.92, 0.3, 0.06, 0.3);
+
+    /// <summary>The Lips quad in the V4 face map: inside the rectangle <see cref="SetSyntheticExtras.Lips"/> paints (u 0.4..0.6, v 0.22..0.32).</summary>
+    public static readonly (double U, double V, double SpanU, double SpanV) LipsSource = (0.45, 0.25, 0.1, 0.04);
 
     // ---- the eye (eyes: true): VaM's eye map, the iris half at the bottom, the sclera half at the top ----
 

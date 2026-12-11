@@ -76,7 +76,7 @@ public static class MakeupDetailSheet
             .Select(l => (best[l] % w, best[l] / w)).ToList();
     }
 
-    private static PlanarImage Checkerboard(int w, int h, int square)
+    internal static PlanarImage Checkerboard(int w, int h, int square)
     {
         var image = new PlanarImage(w, h, 3);
         for (var y = 0; y < h; y++)
