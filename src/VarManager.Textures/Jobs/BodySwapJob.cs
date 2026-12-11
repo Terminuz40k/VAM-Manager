@@ -27,7 +27,7 @@ namespace VarManager.Textures.Jobs;
 /// raised up to 16×.</item>
 /// </list>
 /// <para>Inputs, in order: the figure .dsf and its UV set .dsf (plain files); the look's body diffuse
-/// tiles (in <c>tiles</c> order); the body set's body diffuse tiles (same order); the look's face map
+/// tiles (in <c>tiles</c> order, without the tiles in <c>newOnlyTiles</c>, T5-6); the body set's body diffuse tiles (same order); the look's face map
 /// of each <c>maps</c> type (in <c>maps</c> order); then the body set's torso map of each <c>maps</c>
 /// type other than diffuse (the torso diffuse is the body set's torso tile, given above). The layout
 /// is the same whichever steps run.</para>
@@ -41,7 +41,8 @@ namespace VarManager.Textures.Jobs;
 /// specular, gloss and normal maps keep their own values); the seam step edits every map given.</item>
 /// <item><c>tiles</c>: the body tiles given (default torso, limbs, genitals; the torso is required when
 /// the seam runs); the tone step matches them.</item>
-/// <item>Tone step: <c>strength</c>, <c>mode</c>,
+/// <item>Tone step: <c>newOnlyTiles</c>, <c>featureChroma</c>, <c>featureDarkness</c>, <c>featureKnee</c>,
+/// <c>featureSoftness</c>, <c>saturation</c> (T5-6), <c>strength</c>, <c>mode</c>,
 /// <c>mix</c>, <c>spatialSigma</c>, <c>spatialSeams</c>, <c>abTransfer</c>, <c>minScale</c>,
 /// <c>maxScale</c>, <c>trim</c>, <c>outlierSigma</c>, <c>feather</c>, <c>dither</c>, <c>seamCheck</c>, as
 /// in tone-match.</item>
@@ -74,7 +75,8 @@ public sealed class BodySwapJob : IJobHandler
     public const double FaceDirectionMaxDetailGain = NeckSeamOptions.DefaultMaxDetailBoost;
 
     internal static readonly string[] ToneParameters =
-        ["strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "seamCheck"];
+        ["newOnlyTiles", "strength", "mode", "mix", "spatialSigma", "spatialSeams", "abTransfer", "minScale", "maxScale", "trim", "outlierSigma", "feather", "dither", "seamCheck",
+            .. ToneMatchJob.FeatureParameters];
 
     internal static readonly string[] SeamParameters =
         ["faceShare", "band", "smoothing", "falloff", "detail", "detailShare", "detailSigma", "detailBand", "maxDetailGain", "maxDetailBoost", "normalConvention", "strip"];
@@ -106,24 +108,32 @@ public sealed class BodySwapJob : IJobHandler
         if (seam && !tiles.Contains(NeckSeamOptions.TorsoTile))
             throw new JobException($"{TypeName}: the neck seam needs the torso among the tiles (its diffuse is the body set's torso tile).");
         var maps = Maps(p.GetString("maps", null));
+        // T5-6: tiles the look has no map for (newOnlyTiles) get no look input; the body set's tile is toned all the same.
+        var newOnly = tone && p.Has("newOnlyTiles") ? ToneMatchJob.ParseTiles(p.GetString("newOnlyTiles", "")!) : new List<string>();
+        if (newOnly.FirstOrDefault(n => !tiles.Contains(n)) is { } strayTile)
+            throw new JobException($"{TypeName}: newOnlyTiles names {strayTile}, which isn't in tiles.");
+        if (toFace && newOnly.Count > 0)
+            throw new JobException($"{TypeName}: newOnlyTiles means nothing with direction face (the body tiles aren't edited).");
+        var paired = tiles.Where(n => !newOnly.Contains(n)).ToList();
 
         // The inputs, in the documented layout.
         var inputs = context.Inputs;
         var t = tiles.Count;
-        var expected = 2 + 2 * t + maps.Count + (maps.Count - 1);
+        var o = paired.Count;
+        var expected = 2 + o + t + maps.Count + (maps.Count - 1);
         if (inputs.Count != expected || !IsDsf(inputs[0]) || !IsDsf(inputs[1]) || inputs.Skip(2).Any(IsDsf))
         {
-            throw new JobException($"{TypeName}: give the figure .dsf and the UV set .dsf, the look's {t} body tile(s) ({string.Join(", ", tiles)}), the body set's, " +
+            throw new JobException($"{TypeName}: give the figure .dsf and the UV set .dsf, the look's {o} body tile(s) ({string.Join(", ", paired)}), the body set's {t} ({string.Join(", ", tiles)}), " +
                 $"the look's face {string.Join(", ", maps)} map(s), then the body set's torso {(maps.Count > 1 ? string.Join(", ", maps.Where(m => m != SeamMapKind.Diffuse)) + " map(s)" : "maps (none: maps is diffuse only)")}: " +
                 $"{expected} inputs, not {inputs.Count}.");
         }
         var figure = inputs[0];
         var uvSet = inputs[1];
-        var originals = inputs.Skip(2).Take(t).ToList();
-        var news = inputs.Skip(2 + t).Take(t).ToList();
+        var originals = inputs.Skip(2).Take(o).ToList();
+        var news = inputs.Skip(2 + o).Take(t).ToList();
         var face = new Dictionary<string, JobInput>();
         var torso = new Dictionary<string, JobInput>();
-        var next = 2 + 2 * t;
+        var next = 2 + o + t;
         foreach (var kind in maps)
             face[kind] = inputs[next++];
         foreach (var kind in maps)

@@ -29,6 +29,12 @@ public sealed class ToneApplyOptions
 
     /// <summary>The strength for the spatial part (the global part has it inside its transform).</summary>
     public double SpatialStrength { get; init; } = 1;
+
+    /// <summary>
+    /// T5-6: the local ordinary skin level (L, chroma and edge fade planes, from <see cref="ToneFeatureKeep.LocalLevel"/>)
+    /// for the transform's feature keep, or null (only its global knees apply).
+    /// </summary>
+    public float[][]? FeatureLevel { get; init; }
 }
 
 /// <summary>
@@ -59,6 +65,9 @@ public static class ToneApply
             if (!(options.Mix is >= 0 and <= 1) || !(options.SpatialStrength is >= 0 and <= 1))
                 throw new ArgumentException($"mix and strength are 0 to 1, not {options.Mix} and {options.SpatialStrength}.", nameof(options));
         }
+        var level = options.FeatureLevel;
+        if (level is not null && (level.Length != 3 || level.Any(p => p.Length != srgb.PixelCount)))
+            throw new ArgumentException("The feature level is three planes (L, chroma, edge fade) the size of the image.", nameof(options));
         var result = srgb.Clone();
         if (IsUnchanged(transform, options))
             return result; // strength 0: nothing edited, nothing re-quantized
@@ -76,7 +85,7 @@ public static class ToneApply
                 if (k >= 1f)
                     continue;
                 var x = ColorSpace.SrgbToLab(r[i], g[i], b[i]);
-                var lab = transform.Apply(x);
+                var lab = level is null ? transform.Apply(x) : transform.Apply(x, level[0][i], level[1][i], level[2][i]);
                 if (shift is not null)
                 {
                     // Lab blend of the global result and the spatial one, x + strength·(base(O) − base(N)).

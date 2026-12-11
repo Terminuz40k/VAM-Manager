@@ -16,7 +16,8 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
 
     /// <summary>
     /// The PNG names (content hashes) the T5-1..T5-4 code wrote for these jobs, recorded on main before
-    /// T5-5: separate and joint must keep writing exactly these bytes.
+    /// T5-5: separate and joint must keep writing exactly these bytes. The chroma rows were recorded on
+    /// main before T5-6: without the T5-6 parameters, chroma keeps writing them.
     /// </summary>
     public static TheoryData<string, string, string> Previous => new()
     {
@@ -25,6 +26,9 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
         { "separate", "mix", "beda70131ec89967,0a18d54a14d7c6d6,c427263056953ccb" },
         { "separate", "uv", "931a57fae07277b7" },
         { "joint", "uv", "db8e3de18d89e5e0" },
+        { "chroma", "global", "be00403d153ecf11,6cfb64a83950dd59,14cd6704b5e680ff" },
+        { "chroma", "mix", "a199301fd380013c,2bec5cffaf3a874f,4c01cd7d0f416bb1" },
+        { "chroma", "uv", "9317fa359f3a91e8" },
     };
 
     [Theory]

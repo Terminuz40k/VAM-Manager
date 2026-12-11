@@ -43,6 +43,27 @@ public static class MaskedGaussian
         return result;
     }
 
+    /// <summary>
+    /// The masked blur of several planes sharing one weight: the weight is blurred once, and that blurred
+    /// weight is handed back as <paramref name="denominator"/> (the share of valid texels round each texel).
+    /// Each result is exactly what <see cref="Blur(float[], float[], int, int, float)"/> gives for that plane.
+    /// </summary>
+    public static float[][] Blur(IReadOnlyList<float[]> sources, float[] weight, int width, int height, float sigma, out float[] denominator)
+    {
+        Gaussian.CheckPlane(weight, width, height, nameof(weight));
+        foreach (var source in sources)
+            Gaussian.CheckPlane(source, width, height, nameof(sources));
+        var scratch = new float[weight.Length];
+        denominator = Gaussian.Blur(weight, width, height, sigma);
+        var results = new float[sources.Count][];
+        for (var k = 0; k < sources.Count; k++)
+        {
+            results[k] = new float[weight.Length];
+            BlurWithDenominator(sources[k], weight, denominator, results[k], width, height, sigma, scratch);
+        }
+        return results;
+    }
+
     private static void BlurWithDenominator(float[] source, float[] weight, float[] den, float[] result, int width, int height, float sigma, float[] scratch)
     {
         Parallel.For(0, height, y =>

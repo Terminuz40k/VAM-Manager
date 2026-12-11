@@ -73,6 +73,15 @@ public sealed record ToneStats(double[] Mean, double[] Median, double[] Spread, 
     /// </summary>
     public double HueSpread { get; init; } = double.NaN;
 
+    /// <summary>
+    /// T5-6: the inliers' chroma at each whole percentile, 0 to 100 (101 values), or null when not
+    /// measured from texels. The feature keep's knee is read here.
+    /// </summary>
+    public double[]? ChromaPercentiles { get; init; }
+
+    /// <summary>T5-6: the inliers' L at each whole percentile, 0 to 100 (101 values), or null when not measured.</summary>
+    public double[]? LightnessPercentiles { get; init; }
+
     /// <summary>Skin's mean lightness lies inside this range; a mean outside it is a gutter or background.</summary>
     public const double MinMeanL = 10, MaxMeanL = 97;
 
@@ -240,10 +249,13 @@ public sealed class ToneSampler
         var mean = new double[3];
         var median = new double[3];
         var spread = new double[3];
+        float[] sortedL = [];
         for (var c = 0; c < 3; c++)
         {
             var sorted = (float[])channels[c].Clone();
             Array.Sort(sorted);
+            if (c == 0)
+                sortedL = sorted; // kept for the L percentiles (T5-6)
             mean[c] = TrimmedMean(sorted, options.Trim);
             (median[c], spread[c]) = MedianAndSpreadSorted(sorted);
         }
@@ -270,6 +282,8 @@ public sealed class ToneSampler
         }
         return new ToneStats(mean, median, spread, Correlation(channels[1], channels[2]), n, inL.Count)
         {
+            ChromaPercentiles = Percentiles(sortedC),
+            LightnessPercentiles = Percentiles(sortedL),
             MeanChroma = meanChroma,
             ChromaSpread = spreadC,
             MeanHue = meanHue,
@@ -301,6 +315,15 @@ public sealed class ToneSampler
         for (var i = cut; i < sorted.Length - cut; i++)
             sum += sorted[i];
         return sum / count;
+    }
+
+    /// <summary>A sorted array's values at each whole percentile 0..100 (nearest rank on (n − 1)·p/100).</summary>
+    public static double[] Percentiles(float[] sorted)
+    {
+        var result = new double[101];
+        for (var p = 0; p <= 100; p++)
+            result[p] = sorted[(int)Math.Round((sorted.Length - 1) * p / 100.0)];
+        return result;
     }
 
     /// <summary>1.4826: MAD × this is the standard deviation of normally distributed data.</summary>
