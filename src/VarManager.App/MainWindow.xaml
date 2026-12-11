@@ -440,6 +440,10 @@
             <DataTemplate DataType="{x:Type studio:CleanupDetailsViewModel}">
                 <studio:CleanupDetailsView />
             </DataTemplate>
+            <!-- T9-8: every Texture Studio tab: its guide, then the tab's own detail (Cleanup: the template above). -->
+            <DataTemplate DataType="{x:Type studio:StudioDetailViewModel}">
+                <studio:StudioDetailView />
+            </DataTemplate>
             <DataTemplate DataType="{x:Type sections:SelectionDetailViewModel}">
                 <StackPanel Margin="20">
                     <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"

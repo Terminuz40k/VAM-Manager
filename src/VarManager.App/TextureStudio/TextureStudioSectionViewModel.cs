@@ -247,10 +247,25 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     }
 
     /// <summary>
-    /// T7-7: on Cleanup, the detail pane lists every change the next clean makes (<see cref="CleanupDetailsViewModel"/>);
-    /// the other tabs leave it empty.
+    /// T9-8: the detail pane shows the selected tab's guide; on Cleanup, the list of every change the next
+    /// clean makes (T7-7, <see cref="CleanupDetailsViewModel"/>) sits below it.
     /// </summary>
-    private void UpdateDetail() => Detail = _selectedTab == Cleanup ? Cleanup.Details : null;
+    private void UpdateDetail()
+    {
+        if (!_details.TryGetValue(_selectedTab, out var detail))
+        {
+            detail = new StudioDetailViewModel(_selectedTab, StudioGuide.For(_selectedTab.Key, _selectedTab.Title),
+                _selectedTab == Cleanup ? Cleanup.Details : null, () => DetailPane);
+            _details[_selectedTab] = detail;
+        }
+        Detail = detail;
+    }
+
+    /// <summary>The detail pane content per tab (T9-8), made the first time the tab is shown.</summary>
+    private readonly Dictionary<StudioTabViewModel, StudioDetailViewModel> _details = [];
+
+    /// <summary>What the detail pane shows now: the selected tab's guide and its own detail.</summary>
+    public StudioDetailViewModel StudioDetail => (StudioDetailViewModel)Detail!;
 
     /// <summary>Asks the user a yes/no question (Cleanup's Reset); null answers yes (tests).</summary>
     public Func<string, bool>? Confirm

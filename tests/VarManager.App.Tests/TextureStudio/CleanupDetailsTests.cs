@@ -55,12 +55,13 @@ public class CleanupDetailsTests : IDisposable
         var (fixture, _, tab) = Arrange();
         var studio = fixture.Studio;
         Assert.Same(studio.Cleanup, studio.SelectedTab);
-        Assert.Same(tab.Details, studio.Detail);
+        // T9-8: the pane shows the tab's guide, with the changes below it on Cleanup only.
+        Assert.Same(tab.Details, studio.StudioDetail.Extra);
         Assert.True(studio.HasDetail);
         studio.SelectedTab = studio.Brows;
-        Assert.Null(studio.Detail);
+        Assert.Null(studio.StudioDetail.Extra);
         studio.SelectedTab = studio.Cleanup;
-        Assert.Same(tab.Details, studio.Detail);
+        Assert.Same(tab.Details, studio.StudioDetail.Extra);
     }
 
     [Fact]
