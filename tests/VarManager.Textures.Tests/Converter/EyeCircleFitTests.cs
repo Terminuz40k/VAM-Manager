@@ -104,6 +104,61 @@ public class EyeCircleFitTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void An_iris_painted_inside_a_plain_darker_ring_ends_at_the_rings_outer_edge()
+    {
+        // Fibres, then a smooth grey ring, then the black of the map (as some DAZ eye maps paint the
+        // limbus): the painted iris is the ring's outer edge, not the fibres' edge inside it.
+        var fibres = SyntheticIris.Eye(256, 256, 70, 256, 256, 160);
+        var image = SyntheticIris.Paint(512, 512, Black, [new SyntheticIris.Iris(fibres, Green)],
+            rings: [new SyntheticIris.Ring(256, 256, 215, (0.22f, 0.21f, 0.19f))]);
+
+        var fit = EyeCircleFit.Fit(image);
+
+        AssertFits(SyntheticIris.Eye(256, 256, 70, 256, 256, 215), Assert.Single(fit.Eyes), "iris in a grey ring");
+    }
+
+    [Fact]
+    public void An_iris_on_a_white_sclera_disc_is_not_widened_to_the_discs_edge()
+    {
+        // Iris to sclera gets brighter, sclera to ground darker: the sclera is no painted ring.
+        var eye = SyntheticIris.Eye(256, 256, 60, 256, 256, 160);
+        var image = SyntheticIris.Paint(512, 512, Black, [new SyntheticIris.Iris(eye, Blue)], [new SyntheticIris.ScleraDisc(256, 256, 215, Hole: 0)]);
+
+        var fit = EyeCircleFit.Fit(image);
+
+        AssertFits(eye, Assert.Single(fit.Eyes), "iris on a sclera disc");
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1)]
+    [InlineData(3, 2, 3)]
+    [InlineData(64, 64, 3)]
+    [InlineData(40, 900, 4)]
+    public void A_degenerate_image_gives_no_circles_without_failing(int width, int height, int channels)
+    {
+        var image = new VarManager.Textures.Imaging.PlanarImage(width, height, channels);
+        for (var c = 0; c < channels; c++)
+            Array.Fill(image[c], 0.4f);
+
+        var fit = EyeCircleFit.Fit(image);
+
+        Assert.Empty(fit.Eyes);
+        Assert.NotEmpty(fit.Notes);
+    }
+
+    [Fact]
+    public void The_circle_notes_depend_on_the_circles_alone()
+    {
+        var even = new[] { SyntheticIris.Eye(100, 100, 40, 100, 100, 120), SyntheticIris.Eye(400, 100, 40, 400, 100, 124) };
+        Assert.Empty(EyeCircleFit.Check(even));
+
+        var uneven = new[] { SyntheticIris.Eye(100, 100, 40, 100, 100, 120), SyntheticIris.Eye(400, 100, 15, 400, 100, 150) };
+        var notes = EyeCircleFit.Check(uneven);
+        Assert.Contains(notes, n => n.Contains("differ in size", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Contains("0.10 of its iris", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void An_image_without_an_eye_gives_no_circles_and_says_so()
     {
         var image = SyntheticIris.Paint(256, 256, (0.5f, 0.4f, 0.3f), []);

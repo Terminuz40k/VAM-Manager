@@ -201,7 +201,6 @@ public sealed class EyeRadialJob : IJobHandler
         context.Report($"Reading {Path.GetFileName(context.Inputs[0].Source)}");
         var first = context.Inputs[0].LoadImage().Image;
         EyeCircleSet circles;
-        IReadOnlyList<string> fitNotes = [];
         if (given is not null)
         {
             circles = given;
@@ -213,10 +212,11 @@ public sealed class EyeRadialJob : IJobHandler
             if (fit.Eyes.Count == 0)
                 throw new JobException($"eyes-radial: no iris found in {Path.GetFileName(context.Inputs[0].Source)}: {string.Join(" ", fit.Notes)} Give \"circles\" (vmtex eyes-radial --circles).");
             circles = new EyeCircleSet(first.Width, first.Height, fit.Eyes);
-            fitNotes = fit.Notes;
             context.Job.Parameters["circles"] = circles.ToJson();
         }
 
+        // Notes from the circles alone (not from the fit), so the job copy reports the same.
+        var circleNotes = EyeCircleFit.Check(circles.Eyes);
         for (var k = 0; k < context.Inputs.Count; k++)
         {
             var input = context.Inputs[k];
@@ -227,7 +227,7 @@ public sealed class EyeRadialJob : IJobHandler
             report.AppendLine(Invariant($"circles (texels of this image; the pack's set on {circles.Width}x{circles.Height}):"));
             for (var e = 0; e < eyes.Count; e++)
                 report.AppendLine(Invariant($"  eye {e + 1}: {eyes[e]}"));
-            foreach (var note in fitNotes)
+            foreach (var note in circleNotes)
                 report.AppendLine("note: " + note);
             context.Output.Write($"{names[k]}_eyes_circles", ".png", ImageIO.EncodePng(EyeCircleFit.Overlay(image, eyes, CircleSheetSize)));
             if (fitOnly)

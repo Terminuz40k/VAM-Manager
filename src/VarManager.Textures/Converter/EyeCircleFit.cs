@@ -155,15 +155,27 @@ public static class EyeCircleFit
             eyes.Add(new SourceEye(pupil, iris).Rounded());
             scores.Add(c.Score);
         }
+        notes.AddRange(Check(eyes));
+        return new EyeFitResult(eyes, scores, notes);
+    }
+
+    /// <summary>
+    /// What looks odd about a pack's circles (fitted or given): two irises of different sizes, a pupil
+    /// outside the shares the fit takes. Depends on the circles alone, so a job re-run from its copy
+    /// (circles stored) reports the same notes as the run that fitted them.
+    /// </summary>
+    public static List<string> Check(IReadOnlyList<SourceEye> eyes)
+    {
+        var notes = new List<string>();
         if (eyes.Count == 2 && Math.Abs(eyes[0].Iris.R - eyes[1].Iris.R) > 0.1 * Math.Max(eyes[0].Iris.R, eyes[1].Iris.R))
             notes.Add("The two irises differ in size by more than 10 %: check the circles.");
         foreach (var eye in eyes)
         {
             var share = eye.Pupil.R / eye.Iris.R;
             if (share is < MinPupilShare or > MaxPupilShare)
-                notes.Add(string.Create(CultureInfo.InvariantCulture, $"A pupil is {share:0.00} of its iris after refining: check the circles."));
+                notes.Add(string.Create(CultureInfo.InvariantCulture, $"A pupil is {share:0.00} of its iris: check the circles."));
         }
-        return new EyeFitResult(eyes, scores, notes);
+        return notes;
     }
 
     private sealed record Candidate(double X, double Y, double Pupil, double IrisX, double IrisY, double Iris, int IrisSign, double Score);
@@ -435,8 +447,58 @@ public static class EyeCircleFit
         }
         if (iris < 0 || iris < MinIrisShare * Math.Min(w, h))
             return null;
-        return (Peak(absolute, iris), absolute[iris], signed[iris] < 0 ? -1 : 1);
+        var sign = signed[iris] < 0 ? -1 : 1;
+        if (OuterRing(planes, cx, cy, iris, to, sign, absolute[iris]) is { } outer)
+            return outer;
+        return (Peak(absolute, iris), absolute[iris], sign);
     }
+
+    /// <summary>
+    /// A painted ring round the fibrous iris (a smooth band, darker or brighter the same way as the
+    /// fibres' edge, then a second step the same way, such as fibres, a darker grey ring, then the
+    /// black of the map): the iris as painted ends at the ring's outer edge, as a plain iris disc ends
+    /// at its rim. A step the other way (iris to a white sclera, then the sclera's edge) is not a ring.
+    /// Null when there is none.
+    /// </summary>
+    private static (double R, double Contrast, int Sign)? OuterRing(Planes planes, double cx, double cy, int iris, int to, int sign, double contrast)
+    {
+        int w = planes.Width, h = planes.Height;
+        var from = (int)Math.Ceiling(OuterRingMin * iris);
+        var last = Math.Min(to, (int)Math.Floor(OuterRingMax * iris));
+        if (from >= last)
+            return null;
+        var signed = Profile(planes.Linear, w, h, cx, cy, iris + 1, last, absolute: false, IrisStep);
+        var ring = -1;
+        for (var r = from; r <= last && !double.IsNaN(signed[r]); r++)
+        {
+            var v = sign * signed[r];
+            var peak = v >= sign * signed[r - 1] && (r == last || double.IsNaN(signed[r + 1]) || v >= sign * signed[r + 1]);
+            if (peak && v >= Math.Max(MinContrast, OuterRingContrast * contrast) && (ring < 0 || v > sign * signed[ring]))
+                ring = r;
+        }
+        if (ring < 0)
+            return null;
+        // Nothing the other way in between (a sclera, a highlight band), and the band smooth next to the fibres.
+        for (var r = iris + 1; r < ring; r++)
+        {
+            if (!double.IsNaN(signed[r]) && -sign * signed[r] >= OuterRingContrast * contrast)
+                return null;
+        }
+        var fibres = BandMedian(planes.Texture, w, h, cx, cy, 0.75 * iris, 0.92 * iris);
+        var band = BandMedian(planes.Texture, w, h, cx, cy, iris + 0.15 * (ring - iris), ring - 0.15 * (ring - iris));
+        if (double.IsNaN(fibres) || double.IsNaN(band) || band > OuterRingSmooth * fibres)
+            return null;
+        return (Peak(signed.Select(v => double.IsNaN(v) ? v : sign * v).ToArray(), ring), sign * signed[ring], sign);
+    }
+
+    /// <summary>A painted ring's outer edge lies between these shares of the fibres' edge.</summary>
+    private const double OuterRingMin = 1.08, OuterRingMax = 1.5;
+
+    /// <summary>A painted ring's outer step is at least this share of the fibres' edge (and nothing the other way in between reaches it).</summary>
+    private const double OuterRingContrast = 0.5;
+
+    /// <summary>A painted ring is smooth: its fine texture at most this share of the fibres'.</summary>
+    private const double OuterRingSmooth = 0.5;
 
     /// <summary>The smallest log-luminance step a pupil edge must have.</summary>
     private const double MinLogContrast = 0.3;

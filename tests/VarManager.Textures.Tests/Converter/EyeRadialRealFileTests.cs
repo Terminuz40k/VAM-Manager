@@ -94,10 +94,10 @@ public class EyeRadialRealFileTests(ITestOutputHelper output) : IClassFixture<Re
             var radius = 100 * (eye.Iris.R / disc.Limbus - 1);
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{label}: {eye}; the layout's disc ({disc.U:0.0}, {disc.V:0.0}), visible pupil {disc.Pupil:0.0}, limbus {disc.Limbus:0.0}: iris centre {centre:0.00} % of the limbus radius off, pupil centre {pupilCentre:0.00} %, iris radius {radius:+0.0;-0.0} %, pupil {100 * (eye.Pupil.R / disc.Pupil - 1):+0.0;-0.0} %"));
-            // The centres where the layout puts the discs; the painted sizes are the painter's (the G3
-            // sample paints its fibrous iris inside a darker ring, so the fit sits at about 0.86 of the
-            // layout's limbus and its iris centre about 3 % off).
-            Assert.True(centre <= 4, $"{label}: iris centre {centre:0.00} % off");
+            // The centres where the layout puts the discs; the painted sizes are the painter's (each
+            // paints its iris past the limbus or short of it: 0.89 to 1.18 of the layout's limbus; the
+            // G3 sample's fibres sit inside a plain grey ring, whose outer edge the fit takes).
+            Assert.True(centre <= 3, $"{label}: iris centre {centre:0.00} % off");
             Assert.True(pupilCentre <= 6, $"{label}: pupil centre {pupilCentre:0.00} % off");
             Assert.True(Math.Abs(radius) <= 20, $"{label}: iris radius {radius:0.0} % off");
         }
@@ -139,9 +139,10 @@ public class EyeRadialRealFileTests(ITestOutputHelper output) : IClassFixture<Re
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{label} disc ({disc.U:0.0}, {disc.V:0.0}): radial pupil {pupilOff:0.00} % of the limbus radius off centre (route {routeOff:0.00} %); mean dE76 to the route result over the visible iris {deltaE:0.00}"));
             Assert.True(pupilOff <= 1, $"{label}: the radial pupil is {pupilOff:0.00} % off");
-            // The route maps the painted iris as its own layout has it; the radial map stretches the
-            // fitted ring to VaM's limbus, so colours differ where the two rings differ (G3: about 15).
-            Assert.True(deltaE <= 18, $"{label}: mean dE {deltaE:0.00} to the route result");
+            // The route maps the painted iris as its own layout has it; the radial map puts the fitted
+            // ring at VaM's limbus, so colours differ where the two rings differ (measured 6.5 to 7.0 on
+            // G8 and G9, 10.2 to 10.7 on G3, whose grey ring the route shows only in part).
+            Assert.True(deltaE <= 12, $"{label}: mean dE {deltaE:0.00} to the route result");
         }
     }
 

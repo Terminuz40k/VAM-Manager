@@ -15,11 +15,16 @@ internal static class SyntheticIris
     /// <summary>A sclera disc: white with faint veins and a dark hole of <paramref name="hole"/> × the radius.</summary>
     public sealed record ScleraDisc(double X, double Y, double R, double Hole = 0.2);
 
-    public static PlanarImage Paint(int width, int height, (float R, float G, float B) background, IEnumerable<Iris> irises, IEnumerable<ScleraDisc>? sclera = null)
+    /// <summary>A plain painted ring round an iris (drawn under it): a disc of one colour, as some eye maps paint a grey limbal ring round the fibrous iris.</summary>
+    public sealed record Ring(double X, double Y, double R, (float R, float G, float B) Color);
+
+    public static PlanarImage Paint(int width, int height, (float R, float G, float B) background, IEnumerable<Iris> irises, IEnumerable<ScleraDisc>? sclera = null, IEnumerable<Ring>? rings = null)
     {
         var image = new PlanarImage(width, height, 3);
         for (var i = 0; i < image.PixelCount; i++)
             (image[0][i], image[1][i], image[2][i]) = background;
+        foreach (var ring in rings ?? [])
+            Disc(image, ring.X, ring.Y, ring.R, 1, (_, _, _, _) => ring.Color);
         foreach (var s in sclera ?? [])
         {
             Disc(image, s.X, s.Y, s.R, 1, (x, y, r, a) =>

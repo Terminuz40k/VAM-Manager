@@ -26,6 +26,8 @@ public static partial class Program
         if (options.Value("--circles") is { } text)
         {
             circles = EyeCircleSet.Parse(new EyeCircleSet(first.Width, first.Height, EyeCircleSet.ParseText(text)).ToJson());
+            foreach (var note in EyeCircleFit.Check(circles.Eyes))
+                Console.WriteLine("note: " + note);
             Console.WriteLine($"Circles given for {Path.GetFileName(sources[0])} ({first.Width}x{first.Height}):");
         }
         else
