@@ -76,6 +76,10 @@ public class DuplicateMorphsPreloadReview
         return builder;
     }
 
+    private static VarBuilder Neck(VarBuilder builder, string folder, string name, int size) => builder
+        .AddFile($"Custom/Atom/Person/Morphs/{folder}/{name}.vmi", new JsonObject { ["id"] = name, ["displayName"] = name }.ToJsonString())
+        .AddFile($"Custom/Atom/Person/Morphs/{folder}/{name}.vmb", new byte[size]);
+
     private static void Run()
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
@@ -96,6 +100,11 @@ public class DuplicateMorphsPreloadReview
         Morphs(new VarBuilder("Moss", "Expressions", 1).WithPreloadMorphs(true), "Moss", 12).Build(addon);
         Morphs(new VarBuilder("Kestrel", "Hana", 1).WithPreloadMorphs(false), "Kestrel", 6).Build(addon);
         Morphs(new VarBuilder("Wren", "Necks", 4), "Wren", 3).Build(addon);
+        // One name in two sizes and for two figures, twice in one package, and one shape under two names.
+        Neck(Neck(new VarBuilder("Gale", "Necks", 1), "female/Gale", "Thin Neck", 12_344), "female/Zed", "Thin Neck", 12_344).Build(addon);
+        Neck(Neck(new VarBuilder("Moss", "Necks", 1), "female/Gale", "Thin Neck", 12_344), "male/Moss", "Thin Neck", 12_360).Build(addon);
+        Neck(Neck(new VarBuilder("Wren", "Male", 1), "male/Moss", "Thin Neck", 12_360), "female/Wren", "Thin Neck", 12_328).Build(addon);
+        Neck(Neck(new VarBuilder("Lark", "Male", 1), "male/Lark", "Slim Neck", 12_360), "female/Wren", "Thin Neck", 12_328).Build(addon);
         var service = new LibraryService(new IndexStore(data));
         Wait(service.RefreshAsync(new ScanLocations(addon, null, null)));
         var index = service.Current;
@@ -132,6 +141,15 @@ public class DuplicateMorphsPreloadReview
         host.SetResourceReference(TextElement.FontFamilyProperty, "TextFont");
 
         Snap(host, 1440, 900, Path.Combine(outDir, "packages.png"));
+        // The other two lists (D18-7): file size and figure per row, the detail pane's title and copy labels.
+        section.Show = DuplicateMorphsSectionViewModel.ShowSameName;
+        section.SelectedItem = section.NameRows.First(r => r.Group.Copies.Count == 3);
+        Snap(host, 1440, 900, Path.Combine(outDir, "same-name.png"));
+        section.Show = DuplicateMorphsSectionViewModel.ShowSameContent;
+        section.SelectedItem = section.ContentRows[0];
+        Snap(host, 1440, 900, Path.Combine(outDir, "same-shape.png"));
+        section.SelectedItem = null;
+        section.Show = DuplicateMorphsSectionViewModel.ShowStartup;
         var grid = Find<DataGrid>(host, g => g.Name == "PackagesGrid")!;
         grid.SelectedItems.Add(section.PackageRows[0]);
         grid.SelectedItems.Add(section.PackageRows[3]);
