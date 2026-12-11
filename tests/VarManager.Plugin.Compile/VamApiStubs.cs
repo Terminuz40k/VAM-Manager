@@ -15,11 +15,16 @@ namespace UnityEngine
 {
     public enum TextAnchor { UpperLeft, UpperCenter, UpperRight, MiddleLeft, MiddleCenter, MiddleRight, LowerLeft, LowerCenter, LowerRight }
 
-    public class Object { }
+    public class Object
+    {
+        public string name { get { return null; } }
+    }
 
     public class Component : Object
     {
         public GameObject gameObject { get { return null; } }
+
+        public T[] GetComponentsInChildren<T>(bool includeInactive) { return null; }
     }
 
     public class Behaviour : Component { }
@@ -322,11 +327,50 @@ public class DAZMesh : UnityEngine.MonoBehaviour
     public DAZVertexMap[] baseVerticesToUVVertices { get { return null; } }
 
     public System.Collections.Generic.Dictionary<int, int> uvVertToBaseVert { get { return null; } }
+
+    public int numUVVertices { get { return 0; } }
+
+    public string[] materialNames { get { return null; } }
+
+    public MeshPoly[] UVPolyList { get { return null; } }
+
+    public MeshPoly[] basePolyList { get { return null; } }
+
+    public DAZMeshGraft meshGraft;
+
+    public DAZMesh graftTo;
+}
+
+/// <summary>A mesh polygon: its corners (3 or 4) and material number (T11-8e graft dump).</summary>
+public class MeshPoly
+{
+    public int materialNum;
+
+    public int[] vertices;
+}
+
+/// <summary>How a graft mesh is welded to the mesh it is grafted to (T11-8e).</summary>
+public class DAZMeshGraft
+{
+    public DAZMeshGraftVertexPair[] vertexPairs;
+
+    public int[] hiddenPolys;
+}
+
+public class DAZMeshGraftVertexPair
+{
+    public int vertexNum;
+
+    public int graftToVertexNum;
 }
 
 public class DAZMergedMesh : DAZMesh
 {
     public DAZMesh targetMesh;
+
+    public DAZMesh graftMesh;
+
+    public DAZMesh graft2Mesh;
 }
 
 /// <summary>A Person's "geometry" storable: its character, hair and clothing (P7-3).</summary>

@@ -154,6 +154,56 @@ public class AssetMatcherTests : IDisposable
         Assert.Equal(MatchStatus.Unmatched, matches.Single(m => m.Item.Kind == AssetKind.Texture).Status);
     }
 
+    private static VarBuilder Nose(VarBuilder builder, string figure, string folder) => builder
+        .AddFile($"Custom/Atom/Person/Morphs/{figure}/{folder}/Nose.vmi", Bytes("{ \"id\" : \"Nose\" }"))
+        .AddFile($"Custom/Atom/Person/Morphs/{figure}/{folder}/Nose.vmb", Bytes(new string('m', 800)));
+
+    [Theory]
+    [InlineData("male", "Gale")]
+    [InlineData("male", "Kestrel")]
+    [InlineData("female", "Kestrel")]
+    [InlineData("male_genitalia", "Kestrel")]
+    public async Task A_morph_is_pointed_at_the_copy_for_its_own_figure(string figure, string folder)
+    {
+        var pack = new VarBuilder("Gale", "Morphs", 1);
+        foreach (var f in new[] { "female", "female_genitalia", "male", "male_genitalia" })
+            Nose(pack, f, "Gale");
+        pack.Build(_addon);
+        var look = Nose(new VarBuilder("Kestrel", "Hana", 1).AddScene("Hana"), figure, folder).Build(_addon);
+
+        var match = Assert.Single(await MatchLook(look));
+
+        Assert.Equal(MatchStatus.Matched, match.Status);
+        // What the repack writes into the look's scenes and presets.
+        var spec = ReferenceRewriter.Spec([match]);
+        Assert.Equal($"Gale.Morphs.1:/Custom/Atom/Person/Morphs/{figure}/Gale/Nose.vmi", spec.References[$"Custom/Atom/Person/Morphs/{figure}/{folder}/Nose.vmi"]);
+        Assert.Equal($"Gale.Morphs.1:/Custom/Atom/Person/Morphs/{figure}/Gale/Nose.vmb", spec.References[$"Custom/Atom/Person/Morphs/{figure}/{folder}/Nose.vmb"]);
+    }
+
+    [Fact]
+    public async Task A_male_morph_stays_when_only_the_female_copy_is_installed()
+    {
+        Nose(new VarBuilder("Gale", "Morphs", 1), "female", "Gale").Build(_addon);
+        var lookPath = Nose(new VarBuilder("Kestrel", "Hana", 1).AddScene("Hana"), "male", "Gale").Build(_addon);
+
+        Assert.Equal(MatchStatus.Unmatched, Assert.Single(await MatchLook(lookPath)).Status);
+
+        var index = await Index();
+        var counts = new AssetMatcher(new AssetHashCache(_data)).CountMatches([index.ByPath(lookPath)!], index);
+        Assert.Equal(0, counts[index.ByPath(lookPath)!.Path]);
+    }
+
+    [Fact]
+    public async Task The_copy_at_the_same_path_is_used_when_a_package_holds_several()
+    {
+        Nose(Nose(new VarBuilder("Gale", "Morphs", 1), "female", "Alt"), "female", "Gale").Build(_addon);
+        var look = Nose(new VarBuilder("Kestrel", "Hana", 1), "female", "Gale").Build(_addon);
+
+        var match = Assert.Single(await MatchLook(look));
+
+        Assert.All(match.FileMap, f => Assert.Equal(f.Key, f.Value));
+    }
+
     [Fact]
     public async Task Another_version_of_the_look_itself_is_never_a_target()
     {
