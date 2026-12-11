@@ -862,8 +862,10 @@ As built: a fifth Texture Studio tab, **Skin Builder** (`SkinBuilderViewModel`; 
 ### T13-3 Slot grid and character (VM-281)
 
 Acceptance criteria:
-- A converted set fills the grid (face, torso, limbs, genitals × Diffuse, Specular, Gloss, Normal, Detail, Decal) automatically
-- A UV mismatch is shown, with the matching characters offered
+- [x] A converted set fills the grid (face, torso, limbs, genitals × Diffuse, Specular, Gloss, Normal, Detail, Decal) automatically
+- [x] A UV mismatch is shown, with the matching characters offered
+
+As built: the **Skin preset** card above the tray on the Skin Builder tab (`SkinGridView` over `SkinGridViewModel`), a thin view of the Core model `SkinGrid` (SPEC 16.6). An empty grid fills from any send; a whole converted skin (Convert, set job) also replaces a grid only the app filled; a grid the user changed keeps its maps until **Fill grid** on a tray group is pressed. With several maps for one slot the plain map wins, then the first that isn't missing; make-up and lip maps beyond that are the user's choice in the slot's menu. A slot takes a map by dragging from the tray, from its menu (tray maps for it, **Pick a file…**, **Empty this slot**) or the Delete key to empty it. The character dropdown holds only characters whose UV set (T8-3's `characteruvsets.json`) matches the maps; a converted skin is Base Female and starts on Lexi, VaM's default character. A mismatch, or maps made for different UV sets, shows a warning naming both UV sets and up to six matching characters as buttons; a character the user chose is never changed by the app. VaM's genital auto-blend goes off per part as in T11-8c: the color blend with a genitals diffuse in its slot, the specular, gloss and normal blend with one of those; otherwise its settings show. `SkinGrid.WriteTo` puts it all in a `SkinPreset` for T13-5 and T13-7; nothing writes a preset file or stages anything yet. The work survives a restart (`VarManagerData\skinbuilder.json`, precious, in both backups). Phase 1 change: `MainWindow`'s file drop leaves a dragged tray map to the slots. Tests: `SkinGridTests` (Core), `SkinGridViewModelTests` (App), the compatibility tests. Review: `out/review/T13-3/` (`SkinGridReview`, `VM_REVIEW=1`).
 
 ### T13-4 Sliders and slider profiles (VM-282)
 

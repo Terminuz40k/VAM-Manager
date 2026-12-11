@@ -49,7 +49,7 @@ public abstract partial class StudioTabViewModel
         var folder = _runFolder ?? Path.GetDirectoryName(outputs[0]) ?? "";
         var gathered = SkinTrayGather.FromRun(SkinTrayTool, SourceLabel(HistorySubject()?.Label, folder), folder, outputs,
             SkinTrayHints(), _lastResult?.Job.ToJson());
-        SendNotice = Studio.SkinBuilder.Send(gathered).Message;
+        SendNotice = Studio.SkinBuilder.Send(gathered, character: LookCharacter()).Message;
     }
 
     /// <summary>Sends a history entry's run (<see cref="StudioHistoryItem.SendCommand"/>).</summary>
@@ -58,7 +58,7 @@ public abstract partial class StudioTabViewModel
         var tool = string.Equals(run.JobType, GenitalsTileJob.TypeName, StringComparison.OrdinalIgnoreCase) ? SkinTrayTools.Genitals
             : run.Tab.Length > 0 ? run.Tab : SkinTrayGather.ToolOf(run.JobType);
         var gathered = SkinTrayGather.FromRun(tool, SourceLabel(run.SubjectLabel, run.OutputFolder), run.OutputFolder, run.Outputs, SkinTrayHints(), run.Job);
-        SendNotice = Studio.SkinBuilder.Send(gathered, run.Id).Message;
+        SendNotice = Studio.SkinBuilder.Send(gathered, run.Id, RunCharacter(run)).Message;
     }
 
     /// <summary>Sends the genitals tiles of the newest torso (the genitals card), as one group.</summary>
@@ -69,7 +69,7 @@ public abstract partial class StudioTabViewModel
         var outputs = runs.SelectMany(r => r.Outputs).ToList();
         var folder = runs.Select(r => r.OutputFolder).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1 ? runs[0].OutputFolder : "";
         var gathered = SkinTrayGather.FromRun(SkinTrayTools.Genitals, SourceLabel(runs[0].SubjectLabel, runs[0].OutputFolder), folder, outputs);
-        var message = Studio.SkinBuilder.Send(gathered, runs.Count == 1 ? runs[0].Id : "").Message;
+        var message = Studio.SkinBuilder.Send(gathered, runs.Count == 1 ? runs[0].Id : "", RunCharacter(runs[0])).Message;
         SendNotice = message;
         Genitals?.ShowSendNotice(message);
     }
@@ -84,6 +84,25 @@ public abstract partial class StudioTabViewModel
     /// <summary>A short source label: the look's (or skin's) name, else the output folder's name. Never a long path.</summary>
     private static string SourceLabel(string? label, string folder) =>
         !string.IsNullOrWhiteSpace(label) ? label : Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+
+    /// <summary>
+    /// The VaM character of the look on screen, which tells the Skin Builder the maps' UV set (T13-3). Empty
+    /// when it can't be relied on: none named, a Convert run, loose map files, or a body from another character.
+    /// </summary>
+    private string LookCharacter()
+    {
+        if (this == Studio.Convert || Studio.LookMaps.HasLoose)
+            return "";
+        var look = Studio.Look?.Character ?? "";
+        if (this != Studio.BodySwap)
+            return look;
+        return !Studio.BodyMaps.HasLoose && string.Equals(Studio.BodySet?.Character, look, StringComparison.OrdinalIgnoreCase) ? look : "";
+    }
+
+    /// <summary>As <see cref="LookCharacter"/> for an earlier run: its look's character, when the library still has the look. A body swap doesn't say which body it used.</summary>
+    private string RunCharacter(StudioRun run) =>
+        run.Tab is SkinTrayTools.Convert or SkinTrayTools.BodySwap ? ""
+            : Studio.Sets.FirstOrDefault(s => string.Equals(s.Key, run.Subject, StringComparison.OrdinalIgnoreCase))?.Character ?? "";
 
     private void ClearSendNotice() => SendNotice = null;
 }

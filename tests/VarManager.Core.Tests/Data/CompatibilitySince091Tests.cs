@@ -577,6 +577,18 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         var reloaded = new SkinTrayStore(path);
         Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
         Assert.Single(reloaded.Groups);
+
+        // T13-3 adds skinbuilder.json (the skin preset being built); no released version wrote it either.
+        var gridPath = Path.Combine(folder, SkinGridStore.FileName);
+        Assert.False(File.Exists(gridPath));
+        var grid = new SkinGridStore(gridPath);
+        Assert.Equal(DataFileLoadStatus.Missing, grid.Load().Status);
+        Assert.True(grid.Grid.IsEmpty);
+        Assert.False(File.Exists(gridPath));
+        Assert.NotNull(grid.Grid.FillFromSend(reloaded.Groups[0], _ => false));
+        grid.Save();
+        Assert.Equal(DataFileLoadStatus.Loaded, grid.Load().Status);
+        Assert.Single(grid.Grid.Filled);
         var user = new UserStore(folder);
         Assert.Equal(DataFileLoadStatus.Loaded, user.Load().Status);
         Assert.Equal(["keep"], user.Tags("Kestrel.Hana"));

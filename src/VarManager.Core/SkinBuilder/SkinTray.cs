@@ -38,6 +38,9 @@ public sealed class SkinTrayGroup
     /// <summary>True for a bulk set job: every map of the set in one group.</summary>
     public bool IsSet { get; set; }
 
+    /// <summary>The VaM character the maps' look named (T13-3: it tells their UV set), or empty; a converted skin has none.</summary>
+    public string Character { get; set; } = "";
+
     public DateTimeOffset Added { get; set; }
 
     public List<SkinTrayItem> Items { get; set; } = [];
@@ -92,6 +95,7 @@ public sealed class SkinTrayStore
             group.Source ??= "";
             group.Folder ??= "";
             group.RunId ??= "";
+            group.Character ??= "";
             if (string.IsNullOrEmpty(group.Id))
                 group.Id = NewId();
             foreach (var item in group.Items)
