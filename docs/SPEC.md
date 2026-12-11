@@ -53,7 +53,7 @@ The window layout, the grid and list views and the pending changes queue are des
 
 ### 2. Library browser, tags and collections
 
-- Browse all packages or only looks, with thumbnails and search by creator and name. Filters: location, missing dependencies, no preset, disabled, unused.
+- Browse all packages or only looks, with thumbnails and search by creator and name. Filters: location, missing dependencies, no preset, disabled.
 - Favorites, ratings, tags and custom collections are stored in the app's own data files, keyed by `Creator.Package` so they survive version updates.
 - **Notes** (D16-2): a free-text note per package ("skin normal map missing, otherwise fine"), in `user.json` keyed by `Creator.Package` (`note`), so it survives rescans, new versions, archiving and moves. A note can be kept to one version (`versionNotes`, by version number); that version shows its own note instead. Applied at once, never through Pending. Search matches note text, and a "Has note" filter lists packages with one. The plugin index carries each look's note, and the plugin shows it in the look detail.
 
@@ -87,13 +87,13 @@ The window layout, the grid and list views and the pending changes queue are des
 - Works per package, per creator, per tag or per collection.
 - Warns when the package being disabled is a dependency of an enabled package or of your own scenes.
 
-### 6. Unused packages, old versions and duplicates
+### 6. Old versions and duplicates
 
-- **Unused:** packages that aren't looks and that no enabled package, or scene or preset of your own in `Saves` and `Custom`, depends on.
+- No list of unused packages (removed in D9-6, user decision, 2026-12-12): "not a look and nothing depends on it" is also true of scripts, assets and skin packs the user does want, so it says nothing about whether a package can go.
 - **Old versions:** lower versions of a package where nothing pins that exact version. `.latest` and `.minN` references resolve to the newest version.
 - **Duplicates:** the same `Creator.Package.Version` present more than once in AddonPackages, for example in two subfolders.
   - The copy kept is the one in the deepest folder: packages you sorted into subfolders are the ones you chose to keep, while new downloads land at the top of AddonPackages. When two or more copies share the deepest folder level, you pick the one to keep; nothing is removed from that group until you do. You can also keep any other copy instead.
-- Action for all three: archive, or remove the extras, in bulk after reviewing the list. An extra with an identical archive copy is deleted against it; any other extra moves to the To be deleted folder.
+- Action for both: archive, or remove the extras, in bulk after reviewing the list. An extra with an identical archive copy is deleted against it; any other extra moves to the To be deleted folder.
 
 ### 7. Strip dependencies
 
@@ -121,7 +121,7 @@ VaM has no per-package option to ignore missing dependencies (checked by the use
 
 Look `.var`s often bundle copies of other creators' hair, clothing, morphs and textures, referenced as `SELF:/…`. Deleting those copies breaks the look; repointing them to an identical copy in the original package doesn't. Hair color and sim settings are stored in the scene or preset JSON, not in the hair files, so they survive the repoint.
 
-- Hashes every asset file in the look `.var` (`.vam`, `.vab`, `.vaj`, `.vmi`/`.vmb`, textures) and finds byte-identical files in other installed packages. Matching by hash, not by path, catches renamed or moved copies.
+- Hashes every asset file in the look `.var` (`.vam`, `.vab`, `.vaj`, `.vmi`/`.vmb`, textures) and finds byte-identical files in other installed packages. Matching by hash, not by path, catches renamed or moved copies. A morph matches only a morph for the same figure (female, male, female_genitalia, …), because VaM lists morphs per figure. When a package holds several identical copies, the one at the same path is used.
 - Classifies each asset:
   - **matched:** an identical copy exists, so it can be repointed safely
   - **modified:** a partial match with different bytes, so it stays
@@ -150,9 +150,9 @@ Hair and clothing as items of their own (added after the MVP; docs/BACKLOG.md, D
 Added after the MVP (docs/BACKLOG.md, D18-2). A report under Tools for morphs that several installed packages bundle instead of depending on one package, so VaM lists them more than once, and for packages that load their morphs at every startup.
 
 - **What is read:** only installed, readable packages whose index record counts morphs. For each, meta.json's `customOptions` › `preloadMorphs` (`"true"` on, `"false"` off, absent: not set, treated as off) and each `.vmi`'s `displayName` (else the file name). A morph is a `.vmi` with the `.vmb` of the same name, or a `.dsf` on its own, grouped as de-bloat groups them. Results are kept in memory by path + size + mtime, so a second check reads only what changed. Nothing new is stored: the index and `user.json` are untouched.
-- **Same name:** morphs are grouped by display name, case-insensitively, per figure (the folder after `Custom/Atom/Person/Morphs`: female, male, …), because VaM lists morphs per figure. Each copy is compared by SHA-256 of all its files: byte-identical copies share one content; otherwise the group has several contents.
-- **Same shape, other name:** copies whose shape file (the `.vmb`, or the `.dsf`) is byte-identical but whose display names differ.
-- **Hashing:** a file is hashed only when another copy has the same name or a shape file of the same size. Hashes go to the de-bloat cache (`assethashes.json`), keyed by package path + size + mtime. Reading and hashing run off the UI thread, with progress and Cancel.
+- **Same name:** morphs are grouped by display name, case-insensitively, per figure (the folder after `Custom/Atom/Person/Morphs`: female, male, …), because VaM lists morphs per figure, and by the size of the shape file (the `.vmb`, or the `.dsf`): another size is another morph that shares the name (user decision, 2026-12-12). A group counts only when more than one package holds the morph; several morphs of one name inside a single package are never reported, versions of one package count as one package, and so does one version in two folders (Cleanup › Duplicates lists that). A morph in an older installed version is left out when the newest version has a morph of the same name for the same figure, or at the same path, whatever its size: the newest version replaces it. Each copy is compared by SHA-256 of all its files: byte-identical copies share one content; otherwise the group has several contents.
+- **Same shape, other name:** copies for the same figure whose shape file (the `.vmb`, or the `.dsf`) is byte-identical but whose display names differ. A morph only renamed between two versions of one package isn't listed.
+- **Hashing:** a file is hashed only when another copy for the same figure has a shape file of the same size. Hashes go to the de-bloat cache (`assethashes.json`), keyed by package path + size + mtime. Reading and hashing run off the UI thread, with progress and Cancel.
 - **Original pack** (the copy to keep), per content: the package other installed packages depend on most (direct dependencies, by package id); then the one whose creator matches the creator folder in the morph's path (`Morphs/female/<Creator>/…`); then a package that isn't a look; then the oldest file; then by name. The rule is shown on the screen.
 - **Startup load:** every installed package with morphs, those with preload morphs on first, ranked by how many morphs they load at startup, then by their size.
 - **Send to de-bloat** stages, through the existing de-bloat flow (D12) and the Pending screen, the packages that hold a byte-identical copy of an original in another package. A package that is the original of any morph in the report (by name, or of a same-shape group) is never sent, and neither is a package other installed packages depend on; the summary says how many were left out for that reason. Every de-bloat path (Looks, Library, the plugin and this report) follows one rule, so two de-bloats never undo each other: a package that a de-bloat already in the queue points at (a repointed reference or an added dependency) is held back and the notice says so, and a new de-bloat never points at a package sent at the same time or already queued for de-bloat. De-bloat removes every bundled item of a package that has an identical original installed, not only the morph.

@@ -54,7 +54,7 @@ public static class HealthProblemTypes
         OldVersion => "Older versions with a newer one installed that nothing references exactly. (Cleanup › Old versions)",
         Security => "Installed packages whose plugin code the security scan flagged. (Tools › Security scan)",
         Bloat => "Installed looks that bundle items whose original package is installed. (Looks › Can be de-bloated)",
-        DuplicateMorph => "Morph names VaM lists more than once because several installed packages bundle them. (Tools › Duplicate morphs)",
+        DuplicateMorph => "The same morph (name, figure and file size) in several installed packages, so VaM lists it more than once. (Tools › Duplicate morphs)",
         PreloadMorphs => "Installed packages that load all their morphs at every startup. (Tools › Duplicate morphs)",
         Note => "Packages you wrote a note on, in case the note is a to-do.",
         _ => "",
@@ -124,6 +124,15 @@ public sealed class HealthProblem
     /// <summary>The key stored in user.json when the problem is ignored: "type|subject".</summary>
     public string Key => HealthCheck.KeyOf(Type, SubjectKey);
 
+    /// <summary>
+    /// The key an earlier version stored for this problem, when that differs: it still hides it. It may cover
+    /// several problems (a morph name without its size, D18-7).
+    /// </summary>
+    public string? OlderKey { get; init; }
+
+    /// <summary>Whether the stored ignore list hides this problem, by its own key or the older one.</summary>
+    public bool IsIn(IReadOnlySet<string> ignored) => ignored.Contains(Key) || (OlderKey is not null && ignored.Contains(OlderKey));
+
     public string Title { get; }
 
     public string Detail { get; }
@@ -153,6 +162,7 @@ public sealed class HealthProblem
 
     public HealthProblem WithIgnored(bool ignored) => ignored == IsIgnored ? this : new HealthProblem(Type, SubjectKey, Title, Detail)
     {
+        OlderKey = OlderKey,
         Size = Size,
         Packages = Packages,
         FixKind = FixKind,
@@ -200,7 +210,7 @@ public sealed class HealthGroup
     public long? TotalSize => HasSize ? Shown.Sum(p => p.Size ?? 0) : null;
 
     public HealthGroup WithIgnored(IReadOnlySet<string> ignored) =>
-        new(Type, All.Select(p => p.WithIgnored(ignored.Contains(p.Key))).ToList(), WasChecked);
+        new(Type, All.Select(p => p.WithIgnored(p.IsIn(ignored))).ToList(), WasChecked);
 }
 
 /// <summary>One run of the health check: every group, in screen order, and when it ran.</summary>
@@ -453,9 +463,11 @@ public static class HealthCheck
             var candidates = report.DebloatCandidates([group]);
             var original = group.Copies.FirstOrDefault(c => c.IsOriginal)?.Package;
             var content = group.AllIdentical ? "byte-identical" : $"{group.Variants:N0} different contents";
-            var detail = $"{group.Figure} · {Plural(group.Copies.Count, "copy", "copies")} in {Plural(group.Packages, "package", "packages")} · {content}{(original is null ? "" : $" · original pack {Name(original)}")}";
-            return new HealthProblem(HealthProblemTypes.DuplicateMorph, group.Figure + "/" + group.DisplayName, group.DisplayName, detail)
+            var figure = group.Figure.Length == 0 ? "" : group.Figure.Replace('_', ' ') + " · ";
+            var detail = $"{figure}{group.ShapeSize:N0} bytes · {Plural(group.Copies.Count, "copy", "copies")} in {Plural(group.Packages, "package", "packages")} · {content}{(original is null ? "" : $" · original pack {Name(original)}")}";
+            return new HealthProblem(HealthProblemTypes.DuplicateMorph, group.Key, group.DisplayName, detail)
             {
+                OlderKey = KeyOf(HealthProblemTypes.DuplicateMorph, group.NameKey),
                 Packages = group.Copies.Select(c => c.Package).DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToList(),
                 FixKind = candidates.Count > 0 ? HealthFixKinds.Debloat : null,
                 FixTargets = candidates,
@@ -472,7 +484,7 @@ public static class HealthCheck
             .OrderByDescending(p => p.StartupMorphs)
             .ThenBy(p => Name(p.Package), StringComparer.OrdinalIgnoreCase)
             .Select(p => new HealthProblem(HealthProblemTypes.PreloadMorphs, Name(p.Package), Name(p.Package),
-                $"Loads {Plural(p.StartupMorphs, "morph", "morphs")} at every startup{(p.DuplicateNames > 0 ? $" · {p.DuplicateNames:N0} listed twice" : "")}")
+                $"Loads {Plural(p.StartupMorphs, "morph", "morphs")} at every startup{(p.DuplicateNames > 0 ? $" · {p.DuplicateNames:N0} also in other packages" : "")}")
             {
                 Packages = [p.Package],
                 FixNote = "No fix yet: turning preload morphs off comes with D18-3.",

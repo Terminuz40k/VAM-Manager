@@ -21,10 +21,8 @@
             </DockPanel>
         </Border>
 
-        <!-- The three lists, like tabs. -->
+        <!-- The lists, like tabs. -->
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-            <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,0" Padding="12,5" GroupName="CleanupList"
-                         Content="{Binding UnusedText}" IsChecked="{Binding IsUnused}" AutomationProperties.Name="Unused" />
             <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,0" Padding="12,5" GroupName="CleanupList"
                          Content="{Binding OldVersionsText}" IsChecked="{Binding IsOldVersions}" AutomationProperties.Name="Old versions" />
             <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,0" Padding="12,5" GroupName="CleanupList"
@@ -40,7 +38,7 @@
         </WrapPanel>
 
         <Grid>
-            <!-- Unused and old versions -->
+            <!-- Old versions -->
             <DataGrid x:Name="Packages" ItemsSource="{Binding CurrentRows}" AutoGenerateColumns="False"
                       HeadersVisibility="Column" GridLinesVisibility="None" SelectionMode="Single"
                       CanUserResizeColumns="True" CanUserSortColumns="True" CanUserReorderColumns="False" MinRowHeight="32"

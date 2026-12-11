@@ -640,7 +640,7 @@ public partial class App : Application
         // Marking a package as a look or not moves its items in or out of "bundled in looks".
         user.Changed += (_, _) => Dispatcher.BeginInvoke(() => _ = assetsSection.LoadAsync(library.Current));
 
-        // Cleanup (D9-5): unused and old versions are disabled through D8; duplicate extras removed.
+        // Cleanup (D9-5): old versions are disabled through D8; duplicate extras removed.
         Task<string> StageRemoveDuplicatesAsync(IReadOnlyList<DuplicateGroup> groups)
         {
             var toBeDeleted = settingsSection.Validation.ToBeDeleted;
@@ -650,7 +650,7 @@ public partial class App : Application
             return Task.FromResult(waiting > 0 ? $"{notice} · {waiting:N0} with no archive copy need a To be deleted folder (Settings)" : notice);
         }
         var cleanupSection = new CleanupSectionViewModel(
-            () => (library.Current, ownContent.Current, record => LookDetection.For(record, user)),
+            () => (library.Current, ownContent.Current),
             StageDisableGroupAsync,
             StageRemoveDuplicatesAsync);
         cleanupSection.SortLibraryStager = StageSortLibraryAsync;
@@ -669,7 +669,6 @@ public partial class App : Application
             librarySection.Load(library.Current);
             looksSection.Load(library.Current);
         });
-        user.Changed += (_, _) => cleanupSection.Invalidate();
 
         // Health check (D18-5): what the other screens find, in one list. Each Fix is the owning
         // feature's own staging (the same functions those screens call); nothing is planned here.

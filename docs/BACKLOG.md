@@ -419,6 +419,15 @@ Cleanup section with the three lists; stage bulk disable (unused, old) or remova
 Acceptance criteria:
 - [x] Goes through D8 and IFileOps rules; all actions logged
 
+#### D9-6 Remove the Unused list
+
+User feedback (2026-12-12): the Unused list (D9-2) flagged every package that isn't a look and that nothing uses, so it always hit scripts, assets, skin packs and so on. It is gone, with its code; D9-2 is superseded.
+
+Acceptance criteria:
+- [x] The Cleanup screen shows only Old versions and Duplicates, and opens on Old versions
+- [x] Old versions and Duplicates work as before
+- [x] Cleanup entries already waiting in Pending still apply (the group is only a label; the entries are ordinary Archive entries)
+
 ### D10: Library report
 
 One screen with the numbers.
@@ -1374,13 +1383,20 @@ Built (D18-2): **Tools › Duplicate morphs**, with a Show choice: same name in 
 
 #### D18-7 Duplicate morphs: versions of one package aren't duplicates
 
-User report (2026-12-10): Duplicate morphs listed a duplicate every time several versions of one package were installed. Only the newest installed version of each package (Creator.Package) is compared now; older versions stay in the package list, since VaM still loads them, and the summary says how many were left out and why. Two files of the same version (one package in two folders) are still compared: that's a real duplicate.
+User report (2026-12-10): Duplicate morphs listed a duplicate every time several versions of one package were installed. Only the newest installed version of each package (Creator.Package) is compared now; older versions stay in the package list, since VaM still loads them, and the summary says how many were left out and why. Versions of one package never make a group, and neither does one version in two folders: Cleanup › Duplicates lists that (changed 2026-12-12).
 
 Acceptance criteria:
 - [x] Two versions of one package with the same morph give no duplicate group (test)
 - [x] Two different packages with the same morph are still a duplicate, using the newest version of each (test)
 - [x] Older versions are listed in the summary as not compared
+- [x] Several morphs of one name inside one package are not reported (user feedback, 2026-12-12; test)
+- [x] Female and male morphs are never compared with each other, in either list; the folder in the .var decides (test)
+- [x] The same name with a different file size is a different morph, not a duplicate (test)
+- [x] De-bloat never points a male morph at a female one or the other way round, on any screen (test)
+- [x] A morph ignored in Health check by an earlier version stays ignored, and Stop ignoring brings back only the one chosen (test)
 - [ ] User checks in the app
+
+After the user's check (2026-12-12): "Same name in several packages" also listed groups that came from a single package; it now needs two packages. Groups are per figure, name and shape file size (the `.vmb`, or the `.dsf`; the small `.vmi` can differ without changing the shape). "Same shape under other names" compared female with male; it is per figure now. Two morphs of one name and size but with different bytes are still listed, as different contents. Health check uses the same groups. Its ignore key now always holds the size (`female/Thin Neck|800`); a key stored without one still hides every size of that name, and nothing in `user.json` is rewritten on load. Packages are counted by Creator.Package, so versions never make a group. The rows show the shape file size, and the same-shape list shows the figure. The de-bloat matcher (D12-2, used by Looks, Library, Health check and this screen) compared morphs by content only, so a male morph could be pointed at the identical female file; it now matches within one figure and prefers the copy at the same path.
 
 As built (D18-7): `DuplicateMorphFinder.OlderVersions` picks, per package id, every installed file below the highest installed version (a package without a parsed id or version is always compared); a morph in one of them is left out of the same-name and same-shape groups and of hashing when the newest version has the same morph (same path, or same figure and name); a morph only the older version has is still compared, since VaM still loads it. `DuplicateMorphReport.OlderVersions` lists the older packages, and the screen's summary adds "N older package versions: morphs the newest version also has are not compared". Tests: `DuplicateMorphFinderTests` (versions only, newest of each package, a morph only the older version has), `DuplicateMorphsSectionTests` (summary).
 

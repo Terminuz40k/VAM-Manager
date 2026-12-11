@@ -171,7 +171,7 @@ public sealed class SortActionsTests : IDisposable
     public async Task Cleanup_sorts_the_whole_library()
     {
         var calls = 0;
-        var cleanup = new CleanupSectionViewModel(() => (new PackageIndex(), new OwnContentIndex(), _ => new LookVerdict(false, "", false)))
+        var cleanup = new CleanupSectionViewModel(() => (new PackageIndex(), new OwnContentIndex()))
         {
             SortLibraryStager = () =>
             {
