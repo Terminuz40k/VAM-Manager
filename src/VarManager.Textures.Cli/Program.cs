@@ -90,6 +90,16 @@ public static partial class Program
                      than --makeup-threshold dE, default 5; closed --makeup-close px, default 6; feathered
                      --makeup-feather px, default 12, both at 4096); --no-makeup-detail writes none. Exit codes as
                      vmtex convert
+          vmtex eyes-radial <eye image, folder or .var>... --out <folder> [--daz <folder>...] [--circles <px,py,pr,ix,iy,ir>[;...]]
+                        [--eye-res <px>] [--sclera-fill neutral|transparent] [--sclera-color #rrggbb] [--16] [--cache <folder>]
+                        [--save <job.json>] [--confirm]
+                     eye maps no route knows (a loose iris image, two irises side by side, any layout; T11-12): finds
+                     each iris and pupil as circles in the first image (or takes --circles, texels: pupil x,y,r then
+                     iris x,y,r, eyes split by ';') and prints them; without --confirm writes only the circles drawn on
+                     each image (<file>_eyes_circles_<hash>.png) to check. With --confirm (and --daz, the G2F Starter
+                     Essentials) every image of the pack is mapped radially into VaM's iris discs with those circles:
+                     <file>_eyes_D_<hash>.png (2048 px), a review sheet and a report; the sclera half is a plain neutral
+                     sclera (or transparent)
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
@@ -159,6 +169,7 @@ public static partial class Program
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 "convert-set" when options.Positional.Count >= 1 => ConvertSet(options),
+                "eyes-radial" when options.Positional.Count >= 1 => EyesRadial(options),
                 "look" when options.Positional.Count == 1 => Look(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
