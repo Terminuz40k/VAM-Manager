@@ -693,6 +693,26 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     }
 
     [Fact]
+    public void The_swatch_count_colour_starts_at_the_default_and_saving_it_keeps_the_rest()
+    {
+        // T13-6 adds skinBuilder to settings.json; no released version wrote it.
+        var folder = Copy();
+        var store = new SettingsStore(folder);
+        var settings = store.Load().Value;
+        Assert.Null(settings.SkinBuilder.SwatchTextColor);
+        Assert.Equal(SkinBuilderSettings.DefaultSwatchTextColor, settings.SkinBuilder.EffectiveSwatchTextColor());
+
+        settings.SkinBuilder.SwatchTextColor = "#00FF80";
+        store.Save(settings);
+
+        var reloaded = new SettingsStore(folder).Load();
+        Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Status);
+        Assert.Equal("#00FF80", reloaded.Value.SkinBuilder.EffectiveSwatchTextColor());
+        Assert.Equal(@"C:\VaM", reloaded.Value.Folders.VamRoot);
+        Assert.Equal(@"D:\To be deleted", reloaded.Value.Folders.ToBeDeletedFolder);
+    }
+
+    [Fact]
     public void Archive_Delete_and_Extract_changes_from_0_9_1_load()
     {
         var queue = new PendingQueue(Copy(), null!, new NoVam(), () => new QueueLocations(null, null, null));

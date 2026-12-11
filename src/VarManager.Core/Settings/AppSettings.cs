@@ -32,6 +32,43 @@ public sealed class AppSettings : IVersionedData
     }
 
     private GenitalDonorSettings _genitals = new();
+
+    /// <summary>
+    /// The Skin Builder's settings (T13). Empty by default, which is what settings from before T13-6 load
+    /// as: every value then uses its default.
+    /// </summary>
+    public SkinBuilderSettings SkinBuilder
+    {
+        get => _skinBuilder;
+        set => _skinBuilder = value ?? new(); // "skinBuilder": null in a hand-edited file
+    }
+
+    private SkinBuilderSettings _skinBuilder = new();
+}
+
+/// <summary>The Skin Builder's settings (T13, docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md section 3).</summary>
+public sealed class SkinBuilderSettings
+{
+    /// <summary>The pack counts' default colour on a skin preset's thumbnail (T13-6).</summary>
+    public const string DefaultSwatchTextColor = "#FFD400";
+
+    /// <summary>
+    /// The colour of the pack counts on a skin preset's thumbnail (T13-6), written <c>#RRGGBB</c>. Null (the
+    /// default, and what older settings load as) means <see cref="DefaultSwatchTextColor"/>.
+    /// </summary>
+    public string? SwatchTextColor { get; set; }
+
+    /// <summary>The colour to draw the counts in: <see cref="SwatchTextColor"/> when it reads as #RRGGBB, else the default.</summary>
+    public string EffectiveSwatchTextColor() => IsHexColor(SwatchTextColor) ? SwatchTextColor!.Trim().ToUpperInvariant() : DefaultSwatchTextColor;
+
+    /// <summary>True for a colour written <c>#RRGGBB</c> (any case, surrounding spaces allowed).</summary>
+    public static bool IsHexColor(string? text)
+    {
+        if (text is null)
+            return false;
+        text = text.Trim();
+        return text.Length == 7 && text[0] == '#' && text.Skip(1).All(Uri.IsHexDigit);
+    }
 }
 
 /// <summary>
