@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
 using VarManager.Core.Data;
+using VarManager.Core.Shared;
 using VarManager.Core.SkinBuilder;
 
 namespace VarManager.App.TextureStudio;
@@ -21,8 +22,8 @@ public sealed record SkinTrayKindChoice(string Id, string Label)
 /// maps of a run here (<see cref="Send"/>), and a job output folder can be added (<see cref="AddFolder"/>,
 /// for <c>vmtex</c> runs and the merge and set jobs, which have no tab). The tray lists references to
 /// the files (never copies, never into VaM) with a thumbnail, what each map is and where it came from,
-/// kept in <c>skinbuildertray.json</c> across restarts. The slot grid, character and sliders (T13-3 on)
-/// go below the tray.
+/// kept in <c>skinbuildertray.json</c> across restarts. Above it is the skin preset being built
+/// (<see cref="Grid"/>, T13-3): its slots, filled from the tray, and its character.
 /// </summary>
 public sealed class SkinBuilderViewModel : ObservableObject
 {
@@ -35,9 +36,13 @@ public sealed class SkinBuilderViewModel : ObservableObject
     private bool _noticeIsWarning;
     private string? _lastFolder;
 
-    internal SkinBuilderViewModel(TextureStudioSectionViewModel studio, Func<string?, string?>? pickFolder)
+    /// <param name="pickFile">Opens an image file dialog (title, current file) for a slot; null in tests.</param>
+    /// <param name="readCharacters">Which UV set each VaM character uses, as the plugin reported it (T8-3); may read the disk. Null when not known.</param>
+    internal SkinBuilderViewModel(TextureStudioSectionViewModel studio, Func<string?, string?>? pickFolder,
+        Func<string, string?, string?>? pickFile = null, Func<IReadOnlyList<CharacterUvSet>>? readCharacters = null)
     {
         _studio = studio;
+        Grid = new SkinGridViewModel(studio, pickFile, readCharacters);
         _pickFolder = pickFolder;
         AddFolderCommand = new RelayCommand(AddFolderPicked, () => _pickFolder is not null);
         RemoveMissingCommand = new RelayCommand(RemoveMissing, () => Groups.Any(g => g.Items.Any(i => i.IsMissing)));
@@ -48,7 +53,10 @@ public sealed class SkinBuilderViewModel : ObservableObject
     public string Title => "Skin Builder";
 
     public string Description =>
-        "Gathers the maps the other tools make, to build one VaM skin preset per look. Every tool has a Send to Skin Builder button; the maps land in the tray below.";
+        "Gathers the maps the other tools make, to build one VaM skin preset per look. Every tool has a Send to Skin Builder button; the maps land in the tray below, and a whole skin fills the slots by itself.";
+
+    /// <summary>The skin preset being built (T13-3): slots, character and genital blend.</summary>
+    public SkinGridViewModel Grid { get; }
 
     /// <summary>Every kind the kind picker offers, tile maps first.</summary>
     public static IReadOnlyList<SkinTrayKindChoice> KindChoices { get; } =
@@ -126,13 +134,15 @@ public sealed class SkinBuilderViewModel : ObservableObject
         foreach (var item in Groups.SelectMany(g => g.Items))
             item.CheckMissing();
         Changed();
+        Grid.Refresh();
     }
 
     /// <summary>
     /// Puts a send in the tray as one group and saves: a tool's run, or a job folder. Returns the line
     /// the sending tool shows. Nothing is copied or moved; a run already in the tray isn't added twice.
     /// </summary>
-    public (bool Added, string Message) Send(SkinTrayGathered gathered, string runId = "")
+    /// <param name="character">The VaM character the maps' look named, or empty: it tells their UV set (T13-3).</param>
+    public (bool Added, string Message) Send(SkinTrayGathered gathered, string runId = "", string character = "")
     {
         var store = Store;
         if (gathered.Items.Count == 0)
@@ -151,6 +161,7 @@ public sealed class SkinBuilderViewModel : ObservableObject
             Folder = gathered.Folder,
             RunId = runId,
             IsSet = gathered.IsSet,
+            Character = character,
             Added = DateTimeOffset.Now,
             Items = [.. gathered.Items.Select(i => new SkinTrayItem { Path = i.Path, Kind = i.Kind })],
         };
@@ -167,6 +178,7 @@ public sealed class SkinBuilderViewModel : ObservableObject
             result = $"Sent {Count(group.Items.Count, "map")} to the Skin Builder tray, but the tray couldn't be saved: {e.Message}";
         }
         Rebuild();
+        result += Grid.OnSent(group);
         SetNotice(result, warning: !saved);
         return (true, result);
     }
@@ -286,6 +298,7 @@ public sealed class SkinTrayGroupViewModel
         Items = [.. model.Items.Select(i => new SkinTrayItemViewModel(tray, i))];
         RemoveCommand = new RelayCommand(() => _tray.RemoveGroup(this));
         OpenFolderCommand = new RelayCommand(() => _tray.OpenFolder(Model.Folder), () => HasFolder && Directory.Exists(Model.Folder));
+        FillGridCommand = new RelayCommand(() => _tray.Grid.Fill(this), () => SkinGrid.CanFill(Model));
     }
 
     public SkinTrayGroup Model { get; }
@@ -321,6 +334,9 @@ public sealed class SkinTrayGroupViewModel
     public ICommand RemoveCommand { get; }
 
     public ICommand OpenFolderCommand { get; }
+
+    /// <summary>Fill grid: puts the group's maps in their slots of the skin preset (T13-3).</summary>
+    public ICommand FillGridCommand { get; }
 }
 
 /// <summary>One map in the tray: thumbnail, what it is (the user can change it), file name, and whether the file is still there.</summary>
@@ -432,7 +448,8 @@ public sealed class SkinTrayItemViewModel : ObservableObject
         OnPropertyChanged(nameof(Thumbnail));
     }
 
-    private static ImageSource? Decode(string file)
+    /// <summary>The file at thumbnail size, or null when it can't be read; run off the UI thread.</summary>
+    internal static ImageSource? Decode(string file)
     {
         try
         {

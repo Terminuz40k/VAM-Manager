@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using VarManager.App.Sections;
 using VarManager.App.Shell;
+using VarManager.App.TextureStudio;
 using VarManager.Core.Settings;
 
 namespace VarManager.App;
@@ -46,8 +47,22 @@ public partial class MainWindow : Window
         base.OnPreviewDragEnter(e);
     }
 
+    /// <summary>T13-3: a Skin Builder map dragged outside the grid's slots can't be dropped (the slots answer first).</summary>
+    protected override void OnDragOver(DragEventArgs e)
+    {
+        if (!e.Handled && SkinTrayDrag.IsTrayMap(e.Data))
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        }
+        base.OnDragOver(e);
+    }
+
     private static void SetDropEffect(DragEventArgs e)
     {
+        // T13-3: a map dragged from the Skin Builder's tray to its grid isn't a file drop; the slots take it.
+        if (SkinTrayDrag.IsTrayMap(e.Data))
+            return;
         // U2-6: Shift moves the files into the inbox; a plain drop copies them.
         e.Effects = !e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.None
             : e.KeyStates.HasFlag(DragDropKeyStates.ShiftKey) && e.AllowedEffects.HasFlag(DragDropEffects.Move)
@@ -58,6 +73,11 @@ public partial class MainWindow : Window
     /// <summary>U2-5: dropped files go to the shell, which stages the .var files as copies into the inbox.</summary>
     protected override void OnPreviewDrop(DragEventArgs e)
     {
+        if (SkinTrayDrag.IsTrayMap(e.Data))
+        {
+            base.OnPreviewDrop(e);
+            return;
+        }
         // U2-6: never report Move to the drag source, so Explorer never deletes the source itself: a move is
         // staged and done by Apply.
         e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;

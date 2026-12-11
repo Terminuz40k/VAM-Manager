@@ -577,6 +577,18 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         var reloaded = new SkinTrayStore(path);
         Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
         Assert.Single(reloaded.Groups);
+
+        // T13-3 adds skinbuilder.json (the skin preset being built); no released version wrote it either.
+        var gridPath = Path.Combine(folder, SkinGridStore.FileName);
+        Assert.False(File.Exists(gridPath));
+        var grid = new SkinGridStore(gridPath);
+        Assert.Equal(DataFileLoadStatus.Missing, grid.Load().Status);
+        Assert.True(grid.Grid.IsEmpty);
+        Assert.False(File.Exists(gridPath));
+        Assert.NotNull(grid.Grid.FillFromSend(reloaded.Groups[0], _ => false));
+        grid.Save();
+        Assert.Equal(DataFileLoadStatus.Loaded, grid.Load().Status);
+        Assert.Single(grid.Grid.Filled);
         var user = new UserStore(folder);
         Assert.Equal(DataFileLoadStatus.Loaded, user.Load().Status);
         Assert.Equal(["keep"], user.Tags("Kestrel.Hana"));
@@ -678,6 +690,26 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         Assert.Equal(GenitalDonorKeys.FemaleBase, reloaded.GenitalDonor(look));
         Assert.Equal(["keep"], reloaded.Tags("Kestrel.Hana"));
         Assert.NotNull(reloaded.Disabled("Velvet.Noor.2"));
+    }
+
+    [Fact]
+    public void The_swatch_count_colour_starts_at_the_default_and_saving_it_keeps_the_rest()
+    {
+        // T13-6 adds skinBuilder to settings.json; no released version wrote it.
+        var folder = Copy();
+        var store = new SettingsStore(folder);
+        var settings = store.Load().Value;
+        Assert.Null(settings.SkinBuilder.SwatchTextColor);
+        Assert.Equal(SkinBuilderSettings.DefaultSwatchTextColor, settings.SkinBuilder.EffectiveSwatchTextColor());
+
+        settings.SkinBuilder.SwatchTextColor = "#00FF80";
+        store.Save(settings);
+
+        var reloaded = new SettingsStore(folder).Load();
+        Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Status);
+        Assert.Equal("#00FF80", reloaded.Value.SkinBuilder.EffectiveSwatchTextColor());
+        Assert.Equal(@"C:\VaM", reloaded.Value.Folders.VamRoot);
+        Assert.Equal(@"D:\To be deleted", reloaded.Value.Folders.ToBeDeletedFolder);
     }
 
     [Fact]

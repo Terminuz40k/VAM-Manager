@@ -993,12 +993,13 @@
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>
-        <!-- T13-2: the Skin Builder. For now its tray: every send as one group (a bulk set as one set), each map with
-             its thumbnail, what it is (changeable) and its file; a file that is gone shows as missing. The slot grid,
-             character and sliders come below the tray in later steps. -->
+        <!-- T13-2: the Skin Builder. The skin preset being built (T13-3: slots and character), then the tray: every send
+             as one group (a bulk set as one set), each map with its thumbnail, what it is (changeable) and its file; a
+             file that is gone shows as missing. A tray map can be dragged onto a slot. -->
         <DataTemplate DataType="{x:Type studio:SkinBuilderViewModel}">
             <StackPanel>
                 <TextBlock Margin="0,0,0,12" Text="{Binding Description}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <studio:SkinGridView Margin="0,0,0,16" DataContext="{Binding Grid}" />
                 <DockPanel Margin="0,0,0,6">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Padding="12,5" Content="Add from a job folder&#x2026;" Command="{Binding AddFolderCommand}"
@@ -1029,6 +1030,8 @@
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,6">
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Margin="0,0,8,0" Padding="10,4" Content="Fill grid" Command="{Binding FillGridCommand}"
+                                                    ToolTip="Puts this group's maps in their slots of the skin preset. They replace the maps in those slots; the other slots stay as they are." />
                                             <Button Padding="10,4" Content="Open folder" Command="{Binding OpenFolderCommand}" ToolTip="{Binding Folder}" />
                                             <Button Margin="8,0,0,0" Padding="10,4" Content="Remove" Command="{Binding RemoveCommand}"
                                                     ToolTip="Takes this group out of the tray. The files stay where they are." />
@@ -1047,7 +1050,7 @@
                                             <DataTemplate DataType="{x:Type studio:SkinTrayItemViewModel}">
                                                 <Border x:Name="Cell" Width="292" Margin="0,0,6,6" Padding="6" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="1"
                                                         Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                                        ToolTip="{Binding Path}">
+                                                        studio:SkinTrayDrag.Item="{Binding}" ToolTip="{Binding Path}">
                                                     <DockPanel>
                                                         <Border DockPanel.Dock="Left" Width="72" Height="72" Margin="0,0,8,0" CornerRadius="{StaticResource RadiusSmall}" ClipToBounds="True"
                                                                 Background="{DynamicResource SubtleFillColorSecondaryBrush}">
@@ -1088,17 +1091,6 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-
-                <!-- The slot grid (face, torso, limbs, genitals by diffuse, specular, gloss, normal, detail, decal), the character
-                     and the sliders go here, filled from the tray. -->
-                <Border Margin="0,12,0,0" Padding="16" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" AutomationProperties.AutomationId="SkinBuilderSlots">
-                    <StackPanel>
-                        <TextBlock Text="Skin preset" Style="{StaticResource StudioHeading}" />
-                        <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
-                                   Text="Coming next: the slots of the skin preset (face, torso, limbs and genitals), filled from the tray, the character and the skin sliders." />
-                    </StackPanel>
-                </Border>
             </StackPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
