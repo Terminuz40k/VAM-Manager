@@ -4,7 +4,7 @@
 Turn a DAZ skin made for another figure into a skin VaM can use. It works for skins made for Victoria 4, Genesis 3, Genesis 8, 8.1 and 9, and for a VaM character that uses its own UV set.
 
 ## What you need
-- A folder with the skin's image files, anywhere on disk. The files are only read, never changed.
+- A folder with the skin's image files, anywhere on disk. For a whole set, a folder or a .var package. The files are only read, never changed.
 - Which figure the skin was made for.
 - The DAZ files for that figure. The card at the top of the tab lists them, says which DAZ product each comes with, and where to put it. Press **Open DAZ files folder**, copy the files in, then press **Check again**.
 
@@ -16,6 +16,16 @@ Turn a DAZ skin made for another figure into a skin VaM can use. It works for sk
 5. Check the **Sources** list. When several images could be the same map, choose one there, or choose **Convert all** to make a skin from each.
 6. For the genitals tile: under **Genitals tile**, tick **Build the genitals tile after each run** and pick a donor in the list (refused donors show why and can't be picked). **Make default** makes your pick the default.
 7. Press **Run** and wait. **Cancel** stops the run and keeps nothing.
+
+## A whole set
+A set is everything that came with a skin: the plain maps, make-up faces, lip maps, eye maps, bump and specular maps. **Whole set** converts all of it in one run, in this order:
+
+- Press **Whole set** at the top of the tab.
+- Next to **Folder or package**, press **Browse…** to choose a folder, or **Package…** to choose a .var package.
+- Choose **Made for** (and the **UV set** for "G2F character UVs") and the **Tile size**, as above.
+- Check **Images and classes**. Each image has a small picture, what it was taken for and why (its file name or how it looks), and a picker. Where the class is wrong, choose the right one: for example a make-up face, a lip map, an eye map, or skip for an image that shouldn't be converted. Your change is marked, and **Reset classes** puts every class back.
+- **Sources** lists the skins the run makes (the base skin, one per make-up face or lip map, one per eye map) and what is left out, and why.
+- Press **Run**. The results, the review sheets and **History** work as for a single skin; the set's own review sheet shows every file with its class, and each row of **Images and classes** says what happened to its file: converted (into which skin) or skipped, and why.
 
 ## A good result
 The **Review sheet** shows each new tile with its UV islands, and the normal map lit. The skin should fill the islands, with no stretched, blurred or missing parts and no hard edges along the seams. The **Preview** shows the new tiles up close.
