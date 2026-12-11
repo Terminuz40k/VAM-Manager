@@ -31,6 +31,7 @@ public sealed class SkinPreviewViewModel : ObservableObject
     private Task<PreviewMesh>? _mesh;
     private PreviewMaps _maps = new();
     private int _mapsVersion;
+    private int _slotsRequest;
     private SkinShading _shading = SkinShading.FromProfile(SkinProfiles.VamDefault);
     private PreviewCamera? _camera;
     private int _width = 480;
@@ -191,21 +192,33 @@ public sealed class SkinPreviewViewModel : ObservableObject
     /// </summary>
     public async Task SetSlotsAsync(IReadOnlyDictionary<(SkinRegion, SkinMap), string> slots)
     {
+        // Latest call wins: a slower earlier call that finishes after a later one doesn't replace its maps.
+        var request = Interlocked.Increment(ref _slotsRequest);
         var wanted = slots.Where(s => !string.IsNullOrWhiteSpace(s.Value)).ToDictionary(s => s.Key, s => s.Value);
-        var missing = wanted.Where(s => !_textures.ContainsKey(s.Value)).ToDictionary(s => s.Key, s => s.Value);
+        Dictionary<(SkinRegion, SkinMap), string> missing;
+        lock (_textures)
+            missing = wanted.Where(s => !_textures.ContainsKey(s.Value)).ToDictionary(s => s.Key, s => s.Value);
         var (loaded, errors) = await Task.Run(() => PreviewMaps.Load(missing, _openUrl));
-        foreach (var (slot, url) in missing)
-        {
-            if (loaded[slot.Item1, slot.Item2] is { } texture)
-                _textures[url] = texture;
-        }
+        if (request != Volatile.Read(ref _slotsRequest))
+            return;
         var maps = new PreviewMaps();
-        foreach (var (slot, url) in wanted)
-            maps[slot.Item1, slot.Item2] = _textures.GetValueOrDefault(url);
-        foreach (var url in _textures.Keys.Where(u => !wanted.ContainsValue(u)).ToList())
-            _textures.Remove(url);
-        _maps = maps;
-        _mapsVersion++;
+        lock (_textures)
+        {
+            foreach (var (slot, url) in missing)
+            {
+                if (loaded[slot.Item1, slot.Item2] is { } texture)
+                    _textures[url] = texture;
+            }
+            foreach (var (slot, url) in wanted)
+                maps[slot.Item1, slot.Item2] = _textures.GetValueOrDefault(url);
+            foreach (var url in _textures.Keys.Where(u => !wanted.ContainsValue(u)).ToList())
+                _textures.Remove(url);
+        }
+        lock (_gate)
+        {
+            _maps = maps;
+            _mapsVersion++;
+        }
         Status = errors.Count == 0 ? null
             : "Not shown: " + string.Join("; ", errors.Select(e => $"{e.Key.Item1} {e.Key.Item2} ({e.Value})"));
         Request();
@@ -225,11 +238,15 @@ public sealed class SkinPreviewViewModel : ObservableObject
     {
         while (true)
         {
+            PreviewMaps maps;
+            int mapsVersion;
             lock (_gate)
             {
                 if (!_dirty)
                     return;
                 _dirty = false;
+                maps = _maps;
+                mapsVersion = _mapsVersion;
             }
             try
             {
@@ -239,7 +256,7 @@ public sealed class SkinPreviewViewModel : ObservableObject
                 var camera = _camera;
                 var scale = _interactive ? 2 : 1;
                 int width = Math.Max(16, _width / scale), height = Math.Max(16, _height / scale);
-                var key = (camera, width, height, _mapsVersion, scale);
+                var key = (camera, width, height, mapsVersion, scale);
                 PreviewSurface surface;
                 if (_cached is { } cached && cached.Key.Equals(key))
                 {
@@ -247,7 +264,7 @@ public sealed class SkinPreviewViewModel : ObservableObject
                 }
                 else
                 {
-                    surface = SkinPreviewRenderer.Rasterize(mesh, _maps, camera, width, height);
+                    surface = SkinPreviewRenderer.Rasterize(mesh, maps, camera, width, height);
                     _cached = (key, surface);
                     Post(() => RasterMilliseconds = surface.Milliseconds);
                 }

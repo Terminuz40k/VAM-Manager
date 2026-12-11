@@ -949,7 +949,7 @@ As built (T13-5): `VarManager.Textures/Preview` (renderer), `VarManager.App/Text
   - albedo = (diffuse + Diffuse Texture Offset, clamped) × Skin Color; Detail, then Decal, composited over it by their alpha (not tinted by Skin Color);
   - diffuse light = Lambert on the normal at Diffuse Bumpiness, plus Subsurface Color × (wrap − Lambert) with wrap (N·L + 0.5) / 1.5, so the Subsurface Color tints and lifts the light past the terminator;
   - specular = (specular map + Specular Texture Offset, clamped) × Specular Color × Specular Intensity × 0.35, a normalized Blinn-Phong lobe with exponent 2^(1 + Gloss × (gloss map + Gloss Texture Offset, clamped)), on the normal at Specular Bumpiness, times the Fresnel term 1 + Specular Fresnel × 4 × (1 − N·V)^5, plus a dim environment reflection with the same term;
-  - normal map: tangent-space, OpenGL (green up), its tangent-plane part scaled by Bumpiness × 2.5;
+  - normal map: tangent-space, VaM's convention (green = −V, 5.2 and O5, `NormalDefaults.VaM`), its tangent-plane part scaled by Bumpiness × 2.5;
   - Global Illumination Filter is read and kept but not shaded: what it does in VaM isn't known well enough to imitate.
 - **Studio.** Three lights that turn with the camera (key from upper left, cool fill from the right, rim from behind), a sky and ground ambient, a neutral grey background. Orbit camera with Face, Torso and Body framings; drag turns it (at half size while dragging), the wheel zooms.
 - **Timing** (Release, the user's machine, 720 × 960, no supersampling): a slider change re-shades in 21 ms (full body) and 27 ms (face filling the view); a camera change rasterizes in 35 ms (body) and 170 ms (face). `SkinPreviewReview` logs it; with `VM_PERF=1` it asserts a slider change under 100 ms.

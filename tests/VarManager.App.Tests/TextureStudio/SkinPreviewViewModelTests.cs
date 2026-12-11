@@ -93,6 +93,28 @@ public class SkinPreviewViewModelTests
     }
 
     [Fact]
+    public async Task A_slower_earlier_slot_change_does_not_replace_a_later_one()
+    {
+        using var release = new ManualResetEventSlim();
+        var files = new Dictionary<string, byte[]> { ["slow.png"] = Png(0.1f, 0.1f, 0.1f), ["fast.png"] = Png(0.9f, 0.9f, 0.9f) };
+        var model = new SkinPreviewViewModel(_ => Sphere(), url =>
+        {
+            if (url == "slow.png")
+                release.Wait(TimeSpan.FromSeconds(30));
+            return new MemoryStream(files[url]);
+        });
+        model.SetViewport(64, 64);
+        var slow = model.SetSlotsAsync(new Dictionary<(SkinRegion, SkinMap), string> { [(SkinRegion.Face, SkinMap.Diffuse)] = "slow.png" });
+        await model.SetSlotsAsync(new Dictionary<(SkinRegion, SkinMap), string> { [(SkinRegion.Face, SkinMap.Diffuse)] = "fast.png" });
+        await model.Idle;
+        var fast = Mean(model.LastFrame!);
+        release.Set();
+        await slow;
+        await model.Idle;
+        Assert.Equal(fast, Mean(model.LastFrame!));
+    }
+
+    [Fact]
     public async Task A_map_that_cannot_be_read_is_named_and_the_rest_still_renders()
     {
         var (model, _) = Create(new() { ["d.png"] = Png(0.8f, 0.6f, 0.5f) });

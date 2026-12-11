@@ -68,8 +68,8 @@ public class SkinPreviewReview(ITestOutputHelper output)
             output.WriteLine($"Lexi maps: {maps.Count} loaded in {watch.ElapsedMilliseconds} ms; errors: {string.Join("; ", errors.Values)}");
             sets.Add(("VaM Lexi (REN) preset", maps, SkinShading.FromPreset(preset)));
         }
-        var v4 = Path.Combine(Samples.Root!, "converted", "V4_vykkelpie");
-        if (Directory.Exists(v4))
+        var converted = Path.Combine(Samples.Root!, "converted");
+        if ((Directory.Exists(converted) ? Directory.EnumerateDirectories(converted, "V4*").Order().FirstOrDefault() : null) is { } v4)
         {
             var slots = new Dictionary<(SkinRegion, SkinMap), string>();
             foreach (var region in new[] { SkinRegion.Face, SkinRegion.Torso, SkinRegion.Limbs })

@@ -57,7 +57,7 @@ public class SkinPreviewTests(ITestOutputHelper output)
         return image;
     }
 
-    /// <summary>A bumpy tangent-space normal map: a grid of round bumps, OpenGL convention.</summary>
+    /// <summary>A bumpy tangent-space normal map: a grid of round bumps (symmetric, so either green convention reads it alike).</summary>
     private static PlanarImage Bumps(int size = 256, int cells = 24)
     {
         var image = new PlanarImage(size, size, 3);
@@ -266,6 +266,26 @@ public class SkinPreviewTests(ITestOutputHelper output)
         var c = 32 * 64 + 32;
         Assert.True(blue.Planes[2][c] > plain.Planes[2][c]);
         Assert.True(blue.Planes[0][c] < 0.2f);
+    }
+
+    [Fact]
+    public void Normal_map_green_follows_VaMs_convention()
+    {
+        // VaM's convention is green = -V (SPEC 5.2, O5): green below 0.5 tilts the normal up the
+        // surface (+v), towards the lights, which all come from above; green above 0.5 tilts it down.
+        var mesh = Sphere();
+        var camera = new PreviewCamera(Vector3.Zero, 0, 0, 45);
+        double Mean(float green)
+        {
+            var maps = Maps();
+            maps[SkinRegion.Face, SkinMap.Normal] = PreviewTexture.FromImage(Flat(0.5f, green, 1f));
+            var surface = SkinPreviewRenderer.Rasterize(mesh, maps, camera, 96, 96);
+            var image = SkinPreviewRenderer.Shade(surface, Base with { SpecularIntensity = 0, DiffuseBumpiness = 1 }).ToImage();
+            return surface.Pixel.Average(i => Luma(image, i));
+        }
+        double up = Mean(0.3f), down = Mean(0.7f);
+        Log("mean, green 0.7 vs 0.3", down, up);
+        Assert.True(up > down + 0.01);
     }
 
     [Fact]

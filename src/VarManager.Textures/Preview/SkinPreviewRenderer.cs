@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using VarManager.Core.SkinPresets;
 using VarManager.Textures.Imaging;
+using VarManager.Textures.Normals;
 
 namespace VarManager.Textures.Preview;
 
@@ -360,11 +361,12 @@ public static class SkinPreviewRenderer
             {
                 normalMap.Sample(u, v, lod + normalMap.Log2Size, out var r, out var g, out var b, out _);
                 nx = 2 * r - 1;
-                ny = 2 * g - 1;
+                // VaM's convention (SPEC 5.2, O5): green = -V, unless the repo default ever changes.
+                ny = NormalDefaults.VaM == NormalConvention.DirectX ? 1 - 2 * g : 2 * g - 1;
                 nz = Math.Max(2 * b - 1, 0.05f);
             }
             // Detail, then Decal, composited over the tinted diffuse by their alpha.
-            foreach (var kind in new[] { SkinMap.Detail, SkinMap.Decal })
+            foreach (var kind in Overlays)
             {
                 if (maps[region, kind] is not { } layer)
                     continue;
@@ -421,6 +423,8 @@ public static class SkinPreviewRenderer
         s.Vy[i] = Vector3.Dot(toEye, up);
         s.Vz[i] = Vector3.Dot(toEye, cameraZ);
     }
+
+    private static readonly SkinMap[] Overlays = [SkinMap.Detail, SkinMap.Decal];
 
     private static Vector3 V3(float[] a, int i) => new(a[3 * i], a[3 * i + 1], a[3 * i + 2]);
 
