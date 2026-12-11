@@ -17,7 +17,8 @@ Give a look a new body skin while it keeps its own face. The body comes from ano
 5. Move **Strength** to choose how fully the tone is matched, and **Face share** to choose how much of the neck correction the face takes.
 6. Under **Skin material**, choose **Look's specular and gloss** or **Body set's specular and gloss**.
 7. Check the **Sources** list. If something is missing, a warning under it says what.
-8. Press **Run** and wait. **Cancel** stops the run and keeps nothing.
+8. For the genitals tile: under **Genitals tile**, tick **Build the genitals tile after each run** and pick a donor in the list (refused donors show why and can't be picked). Your pick is kept for this look; **Make default** makes it the default for every look.
+9. Press **Run** and wait. **Cancel** stops the run and keeps nothing.
 
 ## A good result
 The **Review sheet** shows the neck before and after: after, there is no visible line or colour step at the neck. In the **Preview**, choose **Before / after** and drag the split across the skin, or **Seam strip** to see the whole neck band.

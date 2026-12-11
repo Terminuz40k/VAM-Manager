@@ -346,6 +346,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
         OutputFolder = draft.Job?.Output;
         ReviewSheetPath = draft.ReviewSheet;
         LoadHistory(force: true);
+        UpdateGenitals();
         Refreshed();
         RelayCommand.RaiseCanExecuteChanged();
         UpdatePreview();

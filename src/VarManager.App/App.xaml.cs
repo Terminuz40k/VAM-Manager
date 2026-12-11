@@ -976,7 +976,16 @@ public partial class App : Application
             checkDazAgain: () => settingsSection.RescanDazCommand.Execute(null),
             openFolder: OpenFolderInExplorer,
             // T9-6: a loose map file from anywhere on disk; only read, never moved or changed.
-            pickFile: PickImageFile);
+            pickFile: PickImageFile,
+            // T11-8d: the genitals step's donors (settings.json "genitals", T11-8b) and VaM's FemaleBase maps, read in place.
+            genitals: new StudioGenitalsHost
+            {
+                Settings = () => _settings!.Genitals,
+                SaveSettings = () => settingsSection.SaveSettings(),
+                VamRoot = () => settingsSection.Validation.Vam?.Root,
+                FromLibrary = sets => GenitalDonorFinder.FromLibrary(sets, library.Current, ownContent.Current, settingsSection.Validation.Vam?.Root),
+                PickFile = PickImageFile,
+            });
         studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         // T7-7: Cleanup's Reset asks first.
         studioSection.Confirm = Confirm;

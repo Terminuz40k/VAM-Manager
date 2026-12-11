@@ -898,6 +898,41 @@ As built (T13-1): `VarManager.Core/SkinPresets` (desktop only; nothing in `Share
 - **Reading:** `SkinPreset.Load` takes a plain file or a file inside a package (`C:\…\Creator.Package.1.var:/Custom/…`, or `Creator.Package.1:/Custom/…` looked up in a packages folder) through Phase 1's `PackageEntryReader`. `SkinPreset.Create(character)` starts a new preset. `Save` writes a temp file and moves it into place; it writes wherever it is told, so callers keep texture rule 2 (outputs under the output roots, into VaM only through the pending changes queue).
 - **Lossless means byte-identical:** reading and writing an unchanged preset gives the same bytes (BOM, line endings, spacing, member order, unknown storables such as `teeth`, `tongue`, `mouth`). Editing one field changes only that field's value text; setting it back gives the original bytes. Checked on the 12 skin presets in the user's test install: all 12 byte-identical, and each one also comes out identical when its parsed tree is written fresh in VaM's format, so the parse keeps every token (test `SkinPresetInstallTests`, run with `VM_VAM_ROOT` set to a VaM folder; skipped without it; read-only).
 
-### 16.2 Slider ranges (T13-1, blocked on samples)
+### 16.2 Slider ranges (T13-1)
 
-`SkinSliderRanges.FromPresets(min, max, defaults)` makes a range for every numeric field (string or bare token that reads as a number) listed in both a preset saved in VaM with every slider at its minimum and one with every slider at its maximum, keyed by storable and field; the defaults preset, when there is one, gives each default. Colours and choices are pickers and get no range. Nothing is hardcoded. `SkinSliderRanges.Import(folder)` reads the samples folder (`samples\skin-presets\`): `.vap` files whose names contain `min`, `max` and, optionally, `default`, exactly one of each. `SkinSliderRangeStore` keeps the result in `VarManagerData\skinsliderranges.json` (schema version 1, `DataFile` save and load; rebuildable from the sample presets, so backups leave it out). **Blocked:** the sample presets aren't there yet, so the real import is untested (test `SkinSliderRangesSampleTests` skips until they are) and nothing calls the import yet; T13-4 loads the file at start and offers the import.
+`SkinSliderRanges.FromPresets(min, max, defaults, defaultsProfile)` makes a range for every numeric field (string or bare token that reads as a number) listed in both a preset saved in VaM with every slider at its minimum and one with every slider at its maximum **with different values**, keyed by storable and field. A field with the same value in both wasn't moved, so it isn't a slider (`renderQueue`; the teeth, tongue and mouth storables, which the skin menu doesn't show). Colours are pickers with h, s and v each in 0..1, and choices (Face, Nails) are dropdowns; neither gets a range. Each default comes from a defaults preset when there is one, else from the built-in "Lexi (VaM default)" profile (16.3), whose values are what a new Person atom loads with. Nothing is hardcoded in code.
+
+- **Samples:** `SkinSliderRanges.FindSamplesFolder(samplesRoot)` finds the folder named "skin presets" in any case, with a space, dash, underscore or nothing between the words (the user's is `samples\Skin presets\`). `SkinSliderRanges.Import(folder)` reads its `.vap` files whose names contain `min`, `max` and, optionally, `default`, exactly one of each; `Sources` lists the file names and, without a defaults preset, `profile: Lexi (VaM default)`.
+- **Shipped:** the import of the user's samples is embedded as `VarManager.Core/SkinPresets/skin-slider-ranges.json` (`SkinSliderRanges.BuiltIn`, the same format as the app-data file). VaM's slider spans and defaults aren't DAZ content, so the file is in git. Test `SkinSliderRangesSampleTests.The_shipped_ranges_are_what_the_samples_give` checks that it equals what the import computes (skips without the samples).
+- **App data:** `SkinSliderRangeStore` keeps an import in `VarManagerData\skinsliderranges.json` (schema version 1, `DataFile` save and load: temp file, atomic replace, `.bak`; lenient read; a corrupt file is set aside and never crashes). `LoadOrBuiltIn()` returns the app-data file when it has ranges (it overrides the shipped file as a whole), else the shipped one. Rebuildable, so backups leave it out. T13-4 offers the import.
+- **Soft ranges:** a range is the slider's normal span, not a limit. VaM accepts and keeps values outside it (the built-in Kayla skin has Specular Bumpiness 1.464 on a 0..1 slider), so a value is read, kept and written unchanged, never clamped; `SkinSliderRange.SpanFor(value)` gives the span a slider shows, extended to include an outside value, and `Contains(value)` says whether it is inside.
+
+The ranges read from the samples (VaM 1.20, skin storable):
+
+| Slider | Min | Max | Default (Lexi) |
+| --- | --- | --- | --- |
+| Specular Texture Offset | -1 | 1 | 0 |
+| Specular Intensity | 0 | 10 | 1 |
+| Gloss | 2 | 8 | 6 |
+| Specular Fresnel | 0 | 1 | 0.8 |
+| Gloss Texture Offset | -1 | 1 | 0.5 |
+| Diffuse Texture Offset | -1 | 1 | 0 |
+| Diffuse Bumpiness | 0 | 1 | 0.2 |
+| Specular Bumpiness | 0 | 1 | 0.2 |
+| Global Illumination Filter | 0 | 1 | 0 |
+
+### 16.3 Slider profiles (T13-1 data, used by T13-4)
+
+A slider profile is a named set of skin slider values and colours. The built-in ones are data in the embedded `VarManager.Core/SkinPresets/skin-profiles.json` (`SkinProfiles.BuiltIn`, `SkinProfiles.VamDefault`); T13-4 adds the user's own in the same format (a `VarManagerData` file, its name chosen there). Format (`SkinProfileFile`, schema version 1; unknown fields are kept):
+
+```json
+{ "schemaVersion": 1,
+  "profiles": [
+    { "id": "lexi", "name": "Lexi (VaM default)", "note": "where the values come from",
+      "sliders": { "Gloss": 6, "Specular Bumpiness": 0.2, ... },
+      "colors": { "Skin Color": { "h": 0, "s": 0.1102941, "v": 1 }, ... } } ] }
+```
+
+- `sliders` and `colors` are keyed by VaM's field names in the skin storable; numbers are plain JSON numbers (a string that reads as a number is accepted). Colours are h/s/v in 0..1, the way presets store them. A profile lists only what it sets; `SkinProfile.ApplyTo(preset)` writes those fields unchanged (never clamped), and `SkinProfile.FromPreset` makes a profile from a preset's skin sliders and colours.
+- **Built-in:** "Lexi (VaM default)" (`lexi`: the skin a new Person atom loads with) and "Kayla" (`kayla`), with the values VaM's skin menu shows for those built-in skins (user's screenshots, VaM 1.20). The menu shows colours as 8-bit RGB; converting RGB back loses precision (255,227,227 gives s = 0.1098 where VaM stores 0.1102941), so the profiles store VaM's own h/s/v, taken from presets saved on those skins (Lexi: the samples; Kayla: VaM's `Preset_REN_Kayla.vap`). Test `SkinProfilesTests` checks each converts to the RGB the menu shows.
+- **The REN presets aren't the menu defaults:** VaM's `Preset_REN_*.vap` presets all carry one material block (only their texture URLs differ): Gloss Texture Offset 0.5, Diffuse Bumpiness 0.1, Specular Bumpiness 0.2, Gloss 6, Specular Texture Offset 0, and Kayla's colours (white skin colour). Loading one sets those values, not the skin menu's defaults above.

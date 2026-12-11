@@ -333,6 +333,37 @@ public sealed class GenitalsTileJob : IJobHandler
         context.Output.Write($"{name}_report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
     }
 
+    /// <summary>
+    /// The genitals slots a run filled (T11-8d), from its <c>&lt;name&gt;_report</c>: slot key
+    /// (<c>genitalsDiffuseUrl</c>, …) to the file's full path, in VaM's order, ready for
+    /// <see cref="Looks.LookJob.Create"/> with <c>genitalsTile</c> on. Empty when the run wrote no report
+    /// or it can't be read.
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> Slots(JobResult result)
+    {
+        var report = result.Files.Select(f => f.Path)
+            .FirstOrDefault(p => Path.GetFileName(p).Contains("_report_", StringComparison.Ordinal) && p.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+        if (report is null)
+            return [];
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(report))?["slots"] is not JsonObject slots)
+                return [];
+            var list = new List<KeyValuePair<string, string>>();
+            foreach (var (map, _) in MapTypes)
+            {
+                var key = TextureSlots.Key(TextureSlots.Genitals, map);
+                if (slots[key]?.GetValue<string>() is { Length: > 0 } file)
+                    list.Add(new(key, Path.Combine(Path.GetDirectoryName(report)!, file)));
+            }
+            return list;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>The outputs' stem: the parameter, else the torso diffuse's name with "torso" made "genitals" and its map suffix dropped.</summary>
     internal static string OutputName(string? given, string torsoName)
     {
