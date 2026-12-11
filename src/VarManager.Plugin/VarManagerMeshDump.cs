@@ -243,20 +243,28 @@ namespace VarManager.Plugin
             if (mesh == null || seen.Contains(mesh))
                 return;
             seen.Add(mesh);
-            var polys = mesh.UVPolyList;
-            var graft = mesh.meshGraft;
-            survey.Add(new MeshSurveyEntry
+            // One odd mesh (unloaded, destroyed) must not stop the survey or the graft dump after it.
+            try
             {
-                Path = mesh.gameObject == null ? mesh.name : mesh.gameObject.name,
-                Type = mesh is DAZMergedMesh ? "DAZMergedMesh" : "DAZMesh",
-                Role = role,
-                BaseVertexCount = mesh.numBaseVertices,
-                UvVertexCount = mesh.numUVVertices,
-                PolygonCount = polys == null ? 0 : polys.Length,
-                WeldCount = graft == null || graft.vertexPairs == null ? 0 : graft.vertexPairs.Length,
-                GraftTo = mesh.graftTo == null ? null : (mesh.graftTo.gameObject == null ? mesh.graftTo.name : mesh.graftTo.gameObject.name),
-                MaterialNames = mesh.materialNames,
-            });
+                var polys = mesh.UVPolyList;
+                var graft = mesh.meshGraft;
+                survey.Add(new MeshSurveyEntry
+                {
+                    Path = mesh.gameObject == null ? mesh.name : mesh.gameObject.name,
+                    Type = mesh is DAZMergedMesh ? "DAZMergedMesh" : "DAZMesh",
+                    Role = role,
+                    BaseVertexCount = mesh.numBaseVertices,
+                    UvVertexCount = mesh.numUVVertices,
+                    PolygonCount = polys == null ? 0 : polys.Length,
+                    WeldCount = graft == null || graft.vertexPairs == null ? 0 : graft.vertexPairs.Length,
+                    GraftTo = mesh.graftTo == null ? null : (mesh.graftTo.gameObject == null ? mesh.graftTo.name : mesh.graftTo.gameObject.name),
+                    MaterialNames = mesh.materialNames,
+                });
+            }
+            catch (Exception e)
+            {
+                SuperController.LogMessage("Var Manager: skipped a " + role + " mesh in the survey: " + e.Message);
+            }
         }
     }
 }

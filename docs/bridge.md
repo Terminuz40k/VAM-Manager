@@ -8,7 +8,7 @@ How the desktop app and the VaM plugin talk. They share one folder, `<VaM>/Saves
 | `queue.json` | plugin | desktop app | D13-2 |
 | `queue-done.json` | desktop app | plugin | D13-2 |
 | `meshdump-<uvset>.json` (optional) | plugin | `vmtex mesh compare` | T2-5 |
-| `meshdump-graft-<uvset>.json`, `meshdump-survey-<uvset>.json` (optional) | plugin | `vmtex mesh graft-compare` | T11-8e |
+| `meshdump-graft-<uvset>.json` (and `graft2-`), `meshdump-survey-<uvset>.json` (optional) | plugin | `vmtex mesh graft-compare` | T11-8e |
 | `characters.json` | plugin | desktop app, `vmtex look` | T8-3 |
 
 All files are UTF-8 JSON with a `schemaVersion` field. A reader that finds a newer `schemaVersion` than it knows should treat the file as unreadable and say so, not guess. The desktop app writes atomically (temp file, then replace) and keeps the previous version as `index.json.bak`.
