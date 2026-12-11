@@ -203,6 +203,9 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
 
     protected override bool UsesBodySet => true;
 
+    /// <summary>T11-8d: the swapped (and tone-matched) torso gets its genitals tile.</summary>
+    protected override bool HasGenitalsStep => true;
+
     /// <summary>The neck-seam step writes the seam strip sheet (SPEC 7.4); the preview shows the last run's.</summary>
     protected override string? SeamStripPattern => "*neck-seam_strip*.png";
 
