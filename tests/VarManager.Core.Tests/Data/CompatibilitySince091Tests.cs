@@ -44,6 +44,113 @@ public sealed class Compatibility099Tests() : CompatibilitySince099Tests("0.9.9"
 /// <summary>R1-24: data files exactly as version 0.9.10 wrote them, kept in tests/Fixtures/Data/0.9.10.</summary>
 public sealed class Compatibility0910Tests() : CompatibilitySince0910Tests("0.9.10");
 
+/// <summary>R1-27: data files exactly as version 0.9.13 wrote them, kept in tests/Fixtures/Data/0.9.13.</summary>
+public sealed class Compatibility0913Tests() : CompatibilitySince0913Tests("0.9.13");
+
+/// <summary>
+/// The saved data of a version from 0.9.13 on: the 0.9.12 checks plus a package project's build records
+/// (D17-4), the Cleanup tab's sensitivity, a switched-off mask and a removed spot (T7-7), and a strip
+/// record of a preload-morphs change (D18-3).
+/// </summary>
+public abstract class CompatibilitySince0913Tests(string version) : CompatibilitySince0912Tests(version)
+{
+    private const string Look = "Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana";
+    private const string PreloadPackage = "Kestrel.MorphPack.4";
+    private static readonly DateTimeOffset Saved = new(2026, 12, 11, 1, 30, 0, TimeSpan.FromHours(1));
+    private static readonly string HashA = new('a', 64);
+    private static readonly string HashB = new('b', 64);
+    private static readonly string HashC = new('c', 64);
+
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        user.RecordStrip(new StripRecord
+        {
+            FullName = PreloadPackage,
+            StrippedAt = Saved,
+            PreloadMorphs = "false",
+            OriginalSha256 = HashA,
+            StrippedSha256 = HashB,
+            ArchiveCopy = @"D:\VamArchive\Kestrel\Kestrel.MorphPack.4.var",
+        });
+    }
+
+    protected override void ExtendFiles(string folder)
+    {
+        base.ExtendFiles(folder);
+        var choices = new CleanupChoicesStore(Path.Combine(folder, CleanupChoicesStore.FileName));
+        choices.Load();
+        choices.SetSpots(Look, "torso", [new CleanupSpot { Id = "b12", X = 1024.5, Y = 2048, Radius = 6.5, Resolution = 4096, Removed = true }]);
+        choices.SetMasks(Look, "torso",
+        [
+            new CleanupMask { Role = "protect", File = "protect_0123456789abcdef.png", Resolution = 4096 },
+            new CleanupMask { Role = "fix", File = "fix_fedcba9876543210.png", Resolution = 4096, Region = "areola_l", Op = "add", Off = true },
+        ]);
+        choices.SetSensitivity(Look, "torso", 0.55);
+
+        var projects = new PackageProjectStore(folder);
+        var project = Assert.Single(projects.LoadAll().Projects);
+        project.Builds =
+        [
+            new PackageBuildRecord { Version = 2, Built = Saved.AddDays(-1), FileName = "Kestrel.Beach_Scene.2.var", Sha256 = HashC, Size = 2048, Trimmed = true },
+            new PackageBuildRecord
+            {
+                Version = 3,
+                Built = Saved,
+                FileName = "Kestrel.Beach_Scene.3.var",
+                Sha256 = HashA,
+                Size = 4096,
+                MetaJson = "{\"creatorName\":\"Kestrel\",\"packageName\":\"Beach_Scene\"}",
+                Files = [new BuiltFile { Path = "Custom/Atom/Person/Textures/Kestrel/Sand_D.png", Size = 1000, ModifiedUtc = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc), Sha256 = HashB, PackagedSha256 = HashB }],
+                ReferenceIssues = ["Gale.NeckPack.1: missing"],
+                Warnings = ["Licence: CC BY"],
+            },
+        ];
+        projects.Save(project, Saved);
+    }
+
+    [Fact]
+    public void The_build_records_from_0_9_13_load()
+    {
+        var project = Assert.Single(new PackageProjectStore(CopySaved()).LoadAll().Projects);
+        Assert.Equal([2, 3], project.Builds.Select(b => b.Version));
+        var old = project.Builds[0];
+        Assert.True(old.Trimmed);
+        Assert.Equal(("Kestrel.Beach_Scene.2.var", HashC, 2048L), (old.FileName, old.Sha256, old.Size));
+        var last = Assert.IsType<PackageBuildRecord>(project.LastBuild);
+        Assert.False(last.Trimmed);
+        Assert.Equal(Saved, last.Built);
+        Assert.Contains("Beach_Scene", last.MetaJson);
+        var file = Assert.Single(last.Files);
+        Assert.Equal(("Custom/Atom/Person/Textures/Kestrel/Sand_D.png", 1000L, HashB, HashB), (file.Path, file.Size, file.Sha256, file.PackagedSha256));
+        Assert.Equal(["Gale.NeckPack.1: missing"], last.ReferenceIssues);
+        Assert.Equal(["Licence: CC BY"], last.Warnings);
+    }
+
+    [Fact]
+    public void The_cleanup_sensitivity_mask_off_and_removed_spot_from_0_9_13_load()
+    {
+        var choices = new CleanupChoicesStore(Path.Combine(CopySaved(), CleanupChoicesStore.FileName));
+        Assert.Equal(DataFileLoadStatus.Loaded, choices.Load().Status);
+        Assert.Equal(0.55, choices.Sensitivity(Look, "torso"));
+        var spot = Assert.Single(choices.Spots(Look, "torso"));
+        Assert.True(spot.Removed);
+        var masks = choices.Masks(Look, "torso");
+        Assert.True(masks.Single(m => m.Role == "fix").Off);
+        Assert.Null(masks.Single(m => m.Role == "protect").Off);
+    }
+
+    [Fact]
+    public void The_preload_morphs_strip_record_from_0_9_13_loads()
+    {
+        var user = new UserStore(CopySaved());
+        user.Load();
+        var strip = Assert.IsType<StripRecord>(user.ActiveStrip(PreloadPackage));
+        Assert.Equal(("false", HashA, HashB), (strip.PreloadMorphs, strip.OriginalSha256, strip.StrippedSha256));
+        Assert.Empty(strip.Dependencies);
+    }
+}
+
 /// <summary>R1-26: data files exactly as version 0.9.12 wrote them, kept in tests/Fixtures/Data/0.9.12.</summary>
 public sealed class Compatibility0912Tests() : CompatibilitySince0912Tests("0.9.12");
 

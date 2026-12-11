@@ -1132,6 +1132,15 @@ Acceptance criteria:
 - [x] The data files as 0.9.12 writes them are saved in `tests/Fixtures/Data/0.9.12` and loaded by `Compatibility0912Tests` (the 0.9.11 checks plus a package project's reference options and fixes); the 0.9 to 0.9.11 tests still pass
 - [x] The single-file exe and the plugin folder are built
 
+#### R1-27 Version 0.9.13
+
+A build for the user to test what was merged since 0.9.12: turning preload morphs off and on per package (D18-3), the Package Builder's Build button, change detection and loose-file cleanup (D17-4), the colour options for washed-out skins (T5-6), the calmer Cleanup tab with Reset, the details pane list and the sensitivity slider (T7-7), and the fixes for the Inbox's Open folder and drag and drop (U2-6), duplicate morphs across versions of one package (D18-7) and security false alarms on using directives (U1-6).
+
+Acceptance criteria:
+- [x] Version 0.9.13 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.13 writes them are saved in `tests/Fixtures/Data/0.9.13` and loaded by `Compatibility0913Tests` (the 0.9.12 checks plus a package project's build records with a trimmed one, the Cleanup tab's sensitivity, a switched-off mask and a removed spot, and a preload-morphs strip record); the 0.9 to 0.9.12 tests still pass
+- [x] The single-file exe and the plugin folder are built
+
 ## Additions (user requests, 2026-12-08)
 
 Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:
