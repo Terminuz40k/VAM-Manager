@@ -82,19 +82,9 @@ public static partial class Program
             ?? throw new JobException("vmtex genitals donors: give VaM's folder with --vam, or a VarManagerData folder with --data whose settings name it.");
         var cache = options.FullPath("--cache") ?? (data is null ? null : Path.Combine(data, "TextureCache"))
             ?? throw new JobException("vmtex genitals donors: give a cache folder in app data with --cache, or a VarManagerData folder with --data.");
-        var femaleBase = GenitalDonorFinder.FemaleBase(vam);
         var (torso, genitals) = FemaleBaseMaps.Find(FemaleBaseMaps.Folder(vam));
-
-        var sources = new List<GenitalDonorSource> { femaleBase };
-        if (data is not null)
-        {
-            var index = new IndexStore(data).Load().Index;
-            var own = new OwnContentService(data).Current;
-            sources.AddRange(GenitalDonorFinder.FromLibrary(TextureSetCatalog.Build(index, own, vam), index, own, vam));
-            sources.AddRange(GenitalDonorFinder.FromAdded(settings!.Genitals.AddedDonors ?? [], vam));
-        }
         var added = options.Values("--add").Select(Path.GetFullPath).ToList();
-        sources.AddRange(GenitalDonorFinder.FromAdded(added, vam));
+        var sources = DonorSources(data, settings, vam, added);
         var defaultDonor = options.Value("--default") ?? settings?.Genitals.DefaultDonor;
 
         var output = options.FullPath("--out");
@@ -145,6 +135,98 @@ public static partial class Program
             Console.WriteLine($"wrote {sheet}");
         }
         return 0;
+    }
+
+    /// <summary>
+    /// The donors the list knows: VaM's FemaleBase, then with a VarManagerData folder its texture-set
+    /// index and added donors, then <paramref name="added"/>.
+    /// </summary>
+    private static List<GenitalDonorSource> DonorSources(string? data, AppSettings? settings, string vam, IEnumerable<string> added)
+    {
+        var sources = new List<GenitalDonorSource> { GenitalDonorFinder.FemaleBase(vam) };
+        if (data is not null)
+        {
+            var index = new IndexStore(data).Load().Index;
+            var own = new OwnContentService(data).Current;
+            sources.AddRange(GenitalDonorFinder.FromLibrary(TextureSetCatalog.Build(index, own, vam), index, own, vam));
+            sources.AddRange(GenitalDonorFinder.FromAdded(settings?.Genitals.AddedDonors ?? [], vam));
+        }
+        sources.AddRange(GenitalDonorFinder.FromAdded(added, vam));
+        return sources;
+    }
+
+    /// <summary>
+    /// vmtex genitals tile (T11-8c): builds a genitals-tile job from a torso set (--torso, optionally
+    /// --torso-s, --torso-g, --torso-n) and a donor, and runs it. The donor is --donor (a key from vmtex
+    /// genitals donors), else the default in --data's settings, else VaM's FemaleBase; a chosen donor that
+    /// is gone or refused falls back to FemaleBase with a note. With --save the job file keeps plain-file
+    /// paths relative to its own folder.
+    /// </summary>
+    private static int GenitalsTile(Options options)
+    {
+        const string command = "vmtex genitals tile";
+        var template = options.FullPath("--template") ?? throw new JobException($"{command}: give the genitals UV template with --template (G2F GENS (defaultmat).png).");
+        var torso = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [TextureSlots.Diffuse] = options.FullPath("--torso") ?? throw new JobException($"{command}: give the torso diffuse map with --torso."),
+        };
+        foreach (var (option, map) in new[] { ("--torso-s", TextureSlots.Specular), ("--torso-g", TextureSlots.Gloss), ("--torso-n", TextureSlots.Normal) })
+        {
+            if (options.FullPath(option) is { } path)
+                torso[map] = path;
+        }
+        var data = options.FullPath("--data");
+        var settings = data is null ? null : new SettingsStore(data).Load().Value;
+        var vam = options.FullPath("--vam") ?? settings?.Folders.VamRoot
+            ?? throw new JobException($"{command}: give VaM's folder with --vam, or a VarManagerData folder with --data whose settings name it.");
+        var cache = options.FullPath("--cache") ?? (data is null ? null : Path.Combine(data, "TextureCache"))
+            ?? throw new JobException($"{command}: give a cache folder in app data with --cache, or a VarManagerData folder with --data.");
+        var output = options.FullPath("--out") ?? throw new JobException($"{command}: give an output folder with --out.");
+        var femaleBase = FemaleBaseMaps.Folder(vam);
+        var (torsoBase, genitalsBase) = FemaleBaseMaps.Find(femaleBase);
+
+        // Only the chosen donor and the fallback are checked: the whole list can be long.
+        var key = GenitalDonorKeys.Resolve(options.Value("--donor"), null, settings?.Genitals.DefaultDonor);
+        var added = options.Values("--add").Select(Path.GetFullPath).ToList();
+        if (options.Value("--donor") is { } given && Path.IsPathFullyQualified(given) && (File.Exists(given) || Directory.Exists(given)) && !added.Contains(Path.GetFullPath(given), StringComparer.OrdinalIgnoreCase))
+            added.Add(Path.GetFullPath(given)); // a donor named by its file or folder is added for this run
+        var candidates = DonorSources(data, settings, vam, added).Where(s => s.IsFallback || GenitalDonorKeys.Same(s.Key, key)).ToList();
+        var catalog = new GenitalDonorCatalog(GenitalMaskSources.FromFiles(template, torsoBase, genitalsBase), cache);
+        var donors = catalog.List(candidates);
+        var donor = GenitalDonorCatalog.Pick(donors, key, null, null, out var note)
+            ?? throw new JobException($"{command}: no donor can be used; VaM's own genitals maps in {femaleBase} can't be read either.");
+        if (note is not null)
+            Console.Error.WriteLine("note: " + note);
+        foreach (var warning in donor.Warnings)
+            Console.Error.WriteLine("warning: " + warning);
+        Console.WriteLine($"donor: {donor.Name} ({donor.Key})");
+
+        var job = GenitalsTileJob.Create(template, torso, donor, femaleBase, cache, options.Value("--name"));
+        job.Output = output;
+        foreach (var param in options.Values("--param"))
+        {
+            var equals = param.IndexOf('=');
+            if (equals <= 0)
+                throw new JobException($"--param {param}: write it as name=value.");
+            job.Parameters[param[..equals]] = ParamValue(param[(equals + 1)..]);
+        }
+
+        if (options.Value("--save") is { } save)
+        {
+            var path = Path.GetFullPath(save);
+            if (File.Exists(path))
+                throw new JobRefusedException($"\"{save}\" exists; won't overwrite a job file.");
+            var folder = Path.GetDirectoryName(path)!;
+            var kept = job.Clone();
+            kept.Inputs = kept.Inputs.Select(i => i.Contains(".var:/", StringComparison.OrdinalIgnoreCase) ? i : Relative(folder, i)).ToList();
+            kept.Output = Relative(folder, output);
+            kept.Parameters["femaleBase"] = Relative(folder, femaleBase);
+            kept.Parameters["cache"] = Relative(folder, cache);
+            kept.Save(path);
+            Console.WriteLine($"wrote {path}");
+            return Report(JobRunner.RunFile(path));
+        }
+        return Report(JobRunner.Run(job, Environment.CurrentDirectory));
     }
 
     /// <summary>A path relative to <paramref name="folder"/> when both are on the same drive; else as is.</summary>

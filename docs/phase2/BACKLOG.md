@@ -248,11 +248,13 @@ As built: `GenitalDonorFinder` (Core) finds donors: VaM's FemaleBase (fallback, 
 Sections 3.3 and 3.4: torso copy (D, S, G, N), the donor's opening zone (feathered) and inner islands (not feathered), diffuse tone match with the T5 transfer (skin-like full strength, mucosa at the T5-6 reduced rule), S/G/N from the donor unchanged, re-pad. Outputs `GenitalsD/S/G/N` with hash names, written into the generated preset.
 
 Acceptance criteria:
-- Ring pixels outside the dilated opening zone bit-identical to the torso tile in all four maps
-- S/G/N islands bit-identical to the donor
-- Mean ΔE between toned donor skin and torso ring skin under 3
-- Output in the preset
-- Review sheet with before/after crops
+- [x] Ring pixels outside the dilated opening zone bit-identical to the torso tile in all four maps
+- [x] S/G/N islands bit-identical to the donor
+- [x] Mean ΔE between toned donor skin and torso ring skin under 3
+- [x] Output in the preset
+- [x] Review sheet with before/after crops
+
+As built: `GenitalTileBuilder` (`src/VarManager.Textures/Genitals/GenitalTile.cs`), job `genitals-tile`, `vmtex genitals tile --template <png> --torso <D> [--torso-s/-g/-n <map>] (--vam <VaM> | --data <VarManagerData>) --cache <folder> --out <folder> [--donor <key or path>] [--add <path>]... [--name <name>] [--param k=v]... [--save <job.json>]`. Writes `<name>_D/_S/_G/_N`, a review sheet and `<name>_report.json`; S/G/N come from the donor, else FemaleBase's, else the torso's (noted). The donor is picked with `GenitalDonorCatalog` and refused donors stop the job; a donor of another size is resampled. Four additions to the spec's steps: the L scale of the T5 transfer is clamped to 0.9 to 1.1 (T5's 0.7 to 1.3 hit 1.3 on every converted torso and left the zone lighter), and a smooth local match (torso minus toned donor along the feather, filled across the zone) takes the slow shading difference out of the graft edge; where the torso isn't skin on the graft inside the feather (gutter, or genitals painted on the torso), the donor's weight is raised towards 1 there instead of blending it in; and where the zone runs past the graft's outer border (round the anus patch, where its feather lies in the gutter), the local match also reads the torso along that border, so the paste meets the body there. The donor is pasted on the graft only, never on the gutter. The look job's new `genitalsTile` parameter sets `autoBlendGenitalTextures` and `autoBlendGenitalSpecGlossNormalTextures` to false in the preset. Measured (ring skin ΔE before → after, graft edge band ΔE before → after), FemaleBase and a darker synthetic donor on the converted G3, G8, G9 and V4 torsos and two Cleanup sample torsos: ring 0.02 to 0.12 on all 12 pairs (before 1.05 to 37.0); edge 0.12 to 0.52 except G9 (2.0: that torso has genitals painted on, and its dark shading outside the zone stays, since the ring there is the torso's copy); outer seam (graft border in the zone, where the torso is skin) 0.06 to 0.48 (before 1.1 to 37.5; 3.1 on the converted G3 with FemaleBase without the seam band). Details: docs/phase2/T11-8-genitals-tile.md 3.3 and 3.4 "As built".
 
 ### T11-8d UI: donor picker and genitals step in Convert, Body swap and generated looks (VM-269)
 

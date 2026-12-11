@@ -116,6 +116,14 @@ public static partial class Program
                         [--add <file or folder>]... [--default <donor key>] [--cache <folder>] [--out <folder>]
                      list and check the genitals donors (T11-8b): VaM's FemaleBase, the texture-set index and added
                      donors of --data, and --add; --out writes the list as a sheet (genital-donors.png) and report
+          vmtex genitals tile --template <G2F GENS (defaultmat).png> --torso <torso diffuse> [--torso-s <file>]
+                        [--torso-g <file>] [--torso-n <file>] [--vam <VaM folder>] [--data <VarManagerData>]
+                        [--donor <donor key>] [--add <file or folder>]... [--cache <folder>] [--name <stem>]
+                        [--param <name>=<value>]... --out <folder> [--save <job.json>]
+                     build the genitals tile (T11-8c) from a torso set and a donor: the torso copied, the donor's
+                     opening zone and inner islands pasted, the diffuse tone-matched; writes <name>_D/S/G/N, a
+                     report and the review sheet. The donor is --donor, else the default in --data's settings,
+                     else VaM's FemaleBase (see vmtex genitals donors for the keys)
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -150,6 +158,7 @@ public static partial class Program
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
+                "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
