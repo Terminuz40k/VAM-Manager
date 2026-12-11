@@ -547,19 +547,23 @@ public sealed class ConvertJob : IJobHandler
     private const int SetSheetColumns = 4, SetSheetCell = 384;
 
     /// <summary>
-    /// Sets every texel of the tile's image that doesn't read <paramref name="map"/> (another map, or the
-    /// gutter) to black: a lip map converted with the face route's other maps shows only the lip map.
+    /// Sets every texel of the tile's image that reads another map than <paramref name="map"/> to black,
+    /// then pads the gutter again (texture rule 4): a lip map converted with the face route's other maps
+    /// shows only the lip map, and the islands' edges (the lips' inner edge too) keep their own colour.
     /// </summary>
     private static void BlackOutside(ConvertedTile tile, string map)
     {
         var index = MapIndex(tile, map);
+        var known = new bool[tile.Map.Length];
         for (var i = 0; i < tile.Map.Length; i++)
         {
-            if (tile.Map[i] == index)
+            known[i] = tile.Map[i] >= 0;
+            if (!known[i] || tile.Map[i] == index)
                 continue;
             for (var c = 0; c < tile.Image.Channels; c++)
                 tile.Image[c][i] = 0f;
         }
+        SkinConverter.PadOutput(tile.Image, known);
     }
 
     private static int MapIndex(ConvertedTile tile, string map)
