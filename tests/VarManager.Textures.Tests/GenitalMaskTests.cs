@@ -218,6 +218,31 @@ public class GenitalMaskTests : IDisposable
         Assert.False(cache.Contains(sources, N, GenitalMaskOptions.Default with { OpeningDilate = 30 }));
     }
 
+    [Fact]
+    public void A_damaged_cache_file_is_rebuilt_and_a_changed_map_is_a_miss()
+    {
+        var (template, torso, genitals) = WriteInputs(_temp.File("in"));
+        var sources = GenitalMaskSources.FromFiles(template, torso, genitals);
+        var cache = new GenitalMaskCache(_temp.File("cache"));
+        var fresh = Build();
+        cache.GetOrBuild(sources, N);
+
+        // Damage the cached file: it is a miss, and the next call rebuilds the same masks.
+        var file = Assert.Single(Directory.GetFiles(cache.Folder, "genital-masks-*.bin"));
+        var bytes = File.ReadAllBytes(file);
+        bytes[^10] ^= 0xFF;
+        File.WriteAllBytes(file, bytes);
+        Assert.False(cache.Contains(sources, N));
+        Assert.Equal(fresh.Opening, cache.GetOrBuild(sources, N).Opening);
+        Assert.True(cache.Contains(sources, N));
+
+        // Another torsoD (same name, other bytes) is another key.
+        var other = Torso();
+        other[2][0] = 0.1f;
+        ImageIO.SavePng(other, torso);
+        Assert.False(cache.Contains(GenitalMaskSources.FromFiles(template, torso, genitals), N));
+    }
+
     private GenitalMaskSources Sources()
     {
         var (template, torso, genitals) = WriteInputs(_temp.File("in"));
