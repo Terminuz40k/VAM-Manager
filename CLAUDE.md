@@ -145,7 +145,7 @@ Never commit real third-party `.var` files, real user paths or screenshots of co
 5. **Every algorithm is reachable from `vmtex` and fully described by `job.json`.** Same job file, same seed → byte-identical output.
 6. **Edit all maps of a tile together.** When a fill touches diffuse, it also runs on normal, specular and gloss maps if present, with one shared correspondence.
 7. **No textures and no DAZ content in git.** `samples/` and `out/` are git-ignored. DAZ `.dsf` files, UV kits and skins are the user's licensed content. Read them from the user's DAZ library or `samples/`, never copy them into the repo, and never embed values derived from them (UV tables, vertex lists) in source code. Derived caches go to app data. Tests use procedural fixtures, and tests that need DAZ files skip cleanly when the files are absent.
-8. **No GPU and no ML dependencies** before T10. Use `Span<T>`, `Parallel.For` and plain arrays.
+8. **No GPU and no ML dependencies** before T10, except the Skin Builder's desktop preview (T13-5, user decision 2026-12-11), which may render on the GPU; map processing never does. Use `Span<T>`, `Parallel.For` and plain arrays. The exception allows no runtime NuGet packages and no native DLLs beyond what ships with Windows and .NET.
 9. **Plugin code** (the optional mesh dump) follows the existing Shared/plugin constraints.
 10. **Tile tables are data.** The converter's surface-to-map tables (`docs/phase2/SPEC.md` 15.5) live in a data file. Never infer them from image content.
 
