@@ -5,7 +5,7 @@ Spec references point to `docs/phase2/SPEC.md`.
 
 Order: T0, T1, T2, then T11 (the legacy converter, already proven by a prototype, so it delivers value first), then T3 fill engine, T4 eyebrows (the riskiest feature), T5 tone match, T6 neck seam, T7 cleanup, T8 output, T9 UI, T10 extras. T11-6 to T11-9 depend on later epics; park them and return when their dependencies are done.
 
-Added 2026-12-11 (user handover): T11-8 is split into T11-8a to T11-8e plus the T11-8 user gate (`docs/phase2/T11-8-genitals-tile.md`), T11-11 to T11-17 convert extras, and epic T13 Skin Builder (`docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md`). Work order from there: T11-8a, T11-8b, T11-8c, T11-8d, the T11-8 gate (T11-8e any time), then T11-13, T11-11, T11-14, T11-15, T11-16, T13-1, T13-2, T13-3, T13-4, T13-6, T13-7, T13-5, T13-8, T13-9. T11-12 and T11-17 fit in whenever their inputs exist. **Blocked on samples:** T11-17 (a VaM eye preset in `samples\skin-presets\`) and the slider-range part of T13-1 (min, max and default skin presets in `samples\skin-presets\`).
+Added 2026-12-11 (user handover): T11-8 is split into T11-8a to T11-8e plus the T11-8 user gate (`docs/phase2/T11-8-genitals-tile.md`), T11-11 to T11-17 convert extras, and epic T13 Skin Builder (`docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md`). Work order from there: T11-8a, T11-8b, T11-8c, T11-8d, the T11-8 gate (T11-8e any time), then T11-13 (T11-13a, then T11-13b), T11-11, T11-14, T11-15, T11-16, T13-1, T13-2, T13-3, T13-4, T13-6, T13-7, T13-5, T13-8, T13-9. T11-12 and T11-17 fit in whenever their inputs exist. **Blocked on samples:** T11-17 (a VaM eye preset in `samples\skin-presets\`) and the slider-range part of T13-1 (min, max and default skin presets in `samples\skin-presets\`).
 
 ## T0 Phase 2 onboarding
 
@@ -309,13 +309,27 @@ Acceptance criteria:
 - A loose iris image converts with no route selected
 - Circle overlay shown for confirmation
 
-### T11-13 Bulk set job (VM-273)
+### T11-13 Bulk set job (VM-273) (split 2026-12-11)
 
 One job converts a whole texture set (folders or a package), route chosen once, every image classified by name and layout, the classification reviewed and fixed in a list before running, all on the shared cached correspondence; output names keep the source names. Bump becomes normal, specular converts too (T11-6). Extends T11-9 and T11-10. The backbone for the items below.
 
+Split, as it is more than a day of work: T11-13a the job, the classifier and `vmtex convert-set` (review and fixes in job.json and on the command line); T11-13b the review list on the Convert tab.
+
+### T11-13a Bulk set job: classifier, job and vmtex (VM-273)
+
 Acceptance criteria:
-- A V4 set with several makeups, lips and eyes converts in one run
-- The log lists every file with its class and result
+- [x] A V4 set with several makeups, lips and eyes converts in one run
+- [x] The log lists every file with its class and result
+- [x] The classes are reviewable and fixable before running: printed by `vmtex convert-set`, corrected with `--class <file>=<class>`, held per file in job.json (`classes`, additive; an empty entry is classed at run time). Same job file, byte-identical output; old convert jobs still load and convert as before (test)
+
+Note, as built: the V4 sample holds a face, torso and limbs map, an eye bump map and a teeth map only; the end-to-end test adds three make-up faces painted on the real face, two lip maps cut from it and two procedural eye maps (12 files: 8 converted, the 3 eye maps and the teeth skipped with their reasons). The G8 sample's real lip map classes by name and by layout; its eye map by name (its half-black sclera discs pair too weakly for the layout check, which finds the G3, G9 and V4 eye maps). Classes, layout statistics and the plan are in SPEC 15.6 (As built T11-13a). Make-up faces and lip maps convert diffuse only, on the tiles that read their map, named after their own files; lip outputs are black outside the lip map's own texels; eye maps are listed and skipped until T11-11.
+
+### T11-13b Convert tab: review list of a set's classes
+
+Acceptance criteria:
+- The Convert tab can convert a whole set (a folder or a package): one row per image with its thumbnail and a class picker (the classes of the route), preselected with the classifier's class and its reason; a changed class goes into the job's `classes`
+- Theme values only from Theme.xaml; the Convert tab guide and docs/UI.md describe the steps
+- View model test: a class changed in the list ends up in the job
 
 ### T11-14 Makeup outputs (VM-274)
 

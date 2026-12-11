@@ -71,6 +71,15 @@ public static partial class Program
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
                      --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
                      assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
+          vmtex convert-set <folder, .var or image>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
+                        [--class <file>=<class>]... [the convert options: --res, --cache, --uvset, --tiles, --name, --16,
+                        --no-pad, --bump-strength, --normal-convention, --no-nail-fix, --nail-smoothing] [--save <job.json>] [--confirm]
+                     convert a whole texture set in one job (T11-13): every image is classed by its name, then its
+                     layout (diffuse:<map>, makeup:<map>, lips:<map>, normal:, bump:, specular:, gloss:, roughness:<map>,
+                     eyes, skip); --class corrects one. The plain maps convert as one set; each make-up face and lip
+                     map converts on its own, named after its file; eye maps wait for T11-11. Prints the classes and
+                     output sets, converts with --confirm, and writes <name>_set_<hash>.txt listing every file with its
+                     class and result. Exit codes as vmtex convert
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
@@ -127,6 +136,7 @@ public static partial class Program
                 "uv-wire" when options.Positional.Count >= 2 => UvWire(options),
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
+                "convert-set" when options.Positional.Count >= 1 => ConvertSet(options),
                 "look" when options.Positional.Count == 1 => Look(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
