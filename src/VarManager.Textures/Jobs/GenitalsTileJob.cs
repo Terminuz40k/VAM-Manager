@@ -29,8 +29,8 @@ namespace VarManager.Textures.Jobs;
 /// "torso" made "genitals", else <c>genitals</c>), <c>sheet</c> (the review sheet, default true),
 /// <c>checkDonor</c> (run the T11-8b donor check first, default true: a refused donor stops the job, hair
 /// gives a warning, never a clean), and the tuning of <see cref="GenitalTileOptions"/>:
-/// <c>mucosaRedness</c>, <c>mucosaSoftness</c>, <c>featureChroma</c>, <c>featureDarkness</c>,
-/// <c>minScale</c>, <c>maxScale</c>, <c>localMatch</c>, <c>localSigma</c>, <c>innerBorder</c>, <c>seamBand</c>, <c>fillTorsoGaps</c>, <c>gapFrom</c>, <c>gapTo</c>, <c>dither</c>, <c>padRadius</c>.</para>
+/// <c>mucosaRedness</c>, <c>mucosaSoftness</c>, <c>featureChroma</c>, <c>featureDarkness</c>, <c>mucosaHueShift</c>,
+/// <c>minScale</c>, <c>maxScale</c>, <c>localMatch</c>, <c>localSigma</c>, <c>innerBorder</c>, <c>seamBand</c>, <c>fillTorsoGaps</c>, <c>gapFrom</c>, <c>gapTo</c>, <c>replacePlaceholders</c>, <c>placeholderShare</c>, <c>flatSpread</c>, <c>dither</c>, <c>padRadius</c>.</para>
 /// <para>Outputs: <c>&lt;name&gt;_D</c>, <c>_S</c>, <c>_G</c>, <c>_N</c> (lossless PNG, at the torso map's
 /// bit depth), <c>&lt;name&gt;_report</c> (.json: the donor, the file per genitals slot, the tone
 /// measurements, notes and warnings) and <c>&lt;name&gt;_review</c> (the sheet).</para>
@@ -50,8 +50,8 @@ public sealed class GenitalsTileJob : IJobHandler
     public IReadOnlyCollection<string>? ParameterNames { get; } =
     [
         "femaleBase", "cache", "donor", "maps", "donorMaps", "name", "sheet", "checkDonor",
-        "mucosaRedness", "mucosaSoftness", "featureChroma", "featureDarkness", "minScale", "maxScale", "localMatch", "localSigma", "innerBorder", "seamBand", "fillTorsoGaps", "gapFrom", "gapTo",
-        "dither", "padRadius",
+        "mucosaRedness", "mucosaSoftness", "featureChroma", "featureDarkness", "mucosaHueShift", "minScale", "maxScale", "localMatch", "localSigma", "innerBorder", "seamBand", "fillTorsoGaps", "gapFrom", "gapTo",
+        "replacePlaceholders", "placeholderShare", "flatSpread", "dither", "padRadius",
     ];
 
     /// <summary>
@@ -113,6 +113,7 @@ public sealed class GenitalsTileJob : IJobHandler
                 MucosaSoftness = p.GetDouble("mucosaSoftness", d.MucosaSoftness),
                 FeatureChroma = p.GetDouble("featureChroma", d.FeatureChroma),
                 FeatureDarkness = p.GetDouble("featureDarkness", d.FeatureDarkness),
+                MucosaHueShift = p.GetDouble("mucosaHueShift", d.MucosaHueShift),
                 MinScale = p.GetDouble("minScale", d.MinScale),
                 MaxScale = p.GetDouble("maxScale", d.MaxScale),
                 LocalMatch = p.GetBool("localMatch", d.LocalMatch),
@@ -122,6 +123,9 @@ public sealed class GenitalsTileJob : IJobHandler
                 FillTorsoGaps = p.GetBool("fillTorsoGaps", d.FillTorsoGaps),
                 GapFrom = p.GetDouble("gapFrom", d.GapFrom),
                 GapTo = p.GetDouble("gapTo", d.GapTo),
+                ReplacePlaceholders = p.GetBool("replacePlaceholders", d.ReplacePlaceholders),
+                PlaceholderShare = p.GetDouble("placeholderShare", d.PlaceholderShare),
+                FlatSpread = p.GetDouble("flatSpread", d.FlatSpread),
                 Dither = p.GetBool("dither", d.Dither),
                 PadRadius = p.Has("padRadius") ? p.GetInt("padRadius", 0) : null,
             };
@@ -244,7 +248,7 @@ public sealed class GenitalsTileJob : IJobHandler
         {
             context.Report("Rendering the review sheet", 0.5);
             var title = string.Create(CultureInfo.InvariantCulture,
-                $"T11-8c genitals tile {name}: ring skin dE {diffuse.Report.DeltaEBefore:0.0} -> {diffuse.Report.DeltaE:0.0}, graft edge dE {diffuse.Report.EdgeDeltaEBefore:0.0} -> {diffuse.Report.EdgeDeltaE:0.0}");
+                $"T11-8c genitals tile {name}: ring skin dE {diffuse.Report.DeltaEBefore:0.0} -> {diffuse.Report.DeltaE:0.0}, graft edge dE {diffuse.Report.EdgeSummary}, outer seam dE {diffuse.Report.SeamSummary}");
             var sheet = GenitalTileSheet.Render(title, torsoD.Image, donorD, diffuse.Image, masks, diffuse.Mucosa);
             context.Output.WritePng($"{name}_review", sheet);
         }
@@ -253,6 +257,10 @@ public sealed class GenitalsTileJob : IJobHandler
         // A few odd texels (a mole, stray paint) are normal; a gutter patch on the mesh is thousands at 4096.
         if (toneReport.GapTexelsOutside > 2000.0 * n / GenitalMaskBuilder.ReferenceResolution * n / GenitalMaskBuilder.ReferenceResolution)
             warnings.Add($"The torso map isn't skin on {toneReport.GapTexelsOutside} genitals-mesh texels outside the opening zone (gutter or paint where the torso tile has no mesh); they stay the torso's, so check the area round the anus and vulva in VaM.");
+        if (toneReport.ReplacedIslands > 0)
+            notes.Add($"The torso map has placeholder paint where the genitals mesh sits ({toneReport.PlaceholderTexels} texels: a flat block or smeared padding, not skin); {toneReport.ReplacedIslands} of the genitals mesh's outer pieces were taken whole from the toned donor, matched to the torso where they meet the body.");
+        if (toneReport.EdgeTexels == 0)
+            notes.Add($"The graft edge isn't measured (edgeDeltaE is null): {toneReport.NoEdgeReason}.");
         diffuse = null!;
         torsoD = null!;
         donorD = null!;
@@ -311,11 +319,11 @@ public sealed class GenitalsTileJob : IJobHandler
                 ["tonedRingSkin"] = Lab(toneReport.TonedSkin),
                 ["ringSkinDeltaEBefore"] = Round(toneReport.DeltaEBefore),
                 ["ringSkinDeltaE"] = Round(toneReport.DeltaE),
-                ["edgeDeltaEBefore"] = Round(toneReport.EdgeDeltaEBefore),
-                ["edgeDeltaE"] = Round(toneReport.EdgeDeltaE),
+                ["edgeDeltaEBefore"] = Measured(toneReport.EdgeDeltaEBefore),
+                ["edgeDeltaE"] = Measured(toneReport.EdgeDeltaE),
                 ["edgeTexels"] = toneReport.EdgeTexels,
-                ["seamDeltaEBefore"] = Round(toneReport.SeamDeltaEBefore),
-                ["seamDeltaE"] = Round(toneReport.SeamDeltaE),
+                ["seamDeltaEBefore"] = Measured(toneReport.SeamDeltaEBefore),
+                ["seamDeltaE"] = Measured(toneReport.SeamDeltaE),
                 ["seamTexels"] = toneReport.SeamTexels,
                 ["lScale"] = Round(toneReport.LScale, 4),
                 ["chromaRatio"] = Round(toneReport.ChromaRatio, 4),
@@ -325,6 +333,8 @@ public sealed class GenitalsTileJob : IJobHandler
                 ["skinLikeTexels"] = toneReport.SkinTexels,
                 ["torsoGapTexels"] = toneReport.GapTexels,
                 ["torsoGapTexelsOutside"] = toneReport.GapTexelsOutside,
+                ["placeholderTexels"] = toneReport.PlaceholderTexels,
+                ["replacedIslands"] = toneReport.ReplacedIslands,
             },
             ["options"] = options.Signature,
             ["notes"] = new JsonArray(notes.Select(x => (JsonNode)x).ToArray()),
@@ -399,4 +409,7 @@ public sealed class GenitalsTileJob : IJobHandler
     private static JsonArray Lab(double[] v) => [Round(v[0]), Round(v[1]), Round(v[2])];
 
     private static double Round(double v, int digits = 2) => double.IsNaN(v) ? -1 : Math.Round(v, digits);
+
+    /// <summary>A measure that may not have been taken (no texels to take it on): null then, never NaN or a stand-in number.</summary>
+    private static JsonNode? Measured(double v) => double.IsNaN(v) ? null : JsonValue.Create(Math.Round(v, 2));
 }
