@@ -5,6 +5,8 @@ Spec references point to `docs/phase2/SPEC.md`.
 
 Order: T0, T1, T2, then T11 (the legacy converter, already proven by a prototype, so it delivers value first), then T3 fill engine, T4 eyebrows (the riskiest feature), T5 tone match, T6 neck seam, T7 cleanup, T8 output, T9 UI, T10 extras. T11-6 to T11-9 depend on later epics; park them and return when their dependencies are done.
 
+Added 2026-12-11 (user handover): T11-8 is split into T11-8a to T11-8e plus the T11-8 user gate (`docs/phase2/T11-8-genitals-tile.md`), T11-11 to T11-17 convert extras, and epic T13 Skin Builder (`docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md`). Work order from there: T11-8a, T11-8b, T11-8c, T11-8d, the T11-8 gate (T11-8e any time), then T11-13, T11-11, T11-14, T11-15, T11-16, T13-1, T13-2, T13-3, T13-4, T13-6, T13-7, T13-5, T13-8, T13-9. T11-12 and T11-17 fit in whenever their inputs exist. **Blocked on samples:** T11-17 (a VaM eye preset in `samples\skin-presets\`) and the slider-range part of T13-1 (min, max and default skin presets in `samples\skin-presets\`).
+
 ## T0 Phase 2 onboarding
 
 ### T0-1 Map Phase 1 integration points
@@ -214,13 +216,57 @@ Acceptance criteria:
 
 Note, as built: the fix reads each target nail from the source's fingertip nail area itself (found from the UV data: the hand skin round each nail, through the route's correspondence), mapped by the fill engine's membrane (harmonic fill), then smoothed; the PatchMatch detail fill isn't used, because the G9 sample's nail area holds no texture at nail scale and the only donors (hand skin) are about five times coarser than G2F's nails, so it would paint pores onto the nails (SPEC 15.9 as built). Job parameters `nailFix` (default on for g9) and `nailSmoothing`; vmtex convert `--no-nail-fix`, `--nail-smoothing`.
 
-### T11-8 Genitals tile
+### T11-8 Genitals tile (split 2026-12-11)
 
-USER GATE at the end. Answer O7, then build the genitals tile from the converted torso layout plus genital islands via the kits' genitalia UV sets, or the skin's own genitals map (SPEC 15.9).
+Replaced by T11-8a to T11-8e and the T11-8 user gate below. Spec: `docs/phase2/T11-8-genitals-tile.md` (what VaM's genitals tile is, the user's decisions A1 to A8, and the design). Female only. Order: T11-8a, T11-8b, T11-8c, T11-8d, gate; T11-8e can run any time and blocks nothing.
+
+### T11-8a Genital masks from the template and VaM's maps (VM-266)
+
+Section 3.1: graft islands from `G2F GENS (defaultmat).png` (not the HIGH RES template), inner islands vs ring by comparing VaM's `FemaleBase/genitalsD` with `FemaleBase/torsoD` (read in place from the VaM install), and the opening zone. Masks at 4096 px, resampled per resolution, cached in app data, never in git.
 
 Acceptance criteria:
-- O7 answered in SPEC section 13
-- Genitals tile has no seam against the torso in VaM (user check)
+- Masks built from the template and the user's `FemaleBase` maps
+- 2 inner islands found
+- Review sheet shows the opening zone covering the whole vulva and anus area and the ring's inner border
+
+### T11-8b Donor list (VM-267)
+
+Section 3.2: donors from the texture-set index and files the user adds; layout validation; default donor in settings with a per-look and per-job override; thumbnails; a hair warning when the T7-3 detector fires inside a donor's islands. VaM's `FemaleBase` is only the fallback.
+
+Acceptance criteria:
+- Donors found from the index and added files
+- Invalid layouts rejected with a message
+- Default donor setting plus per-look override
+- Thumbnails
+
+### T11-8c Build the genitals tile (VM-268)
+
+Sections 3.3 and 3.4: torso copy (D, S, G, N), the donor's opening zone (feathered) and inner islands (not feathered), diffuse tone match with the T5 transfer (skin-like full strength, mucosa at the T5-6 reduced rule), S/G/N from the donor unchanged, re-pad. Outputs `GenitalsD/S/G/N` with hash names, written into the generated preset.
+
+Acceptance criteria:
+- Ring pixels outside the dilated opening zone bit-identical to the torso tile in all four maps
+- S/G/N islands bit-identical to the donor
+- Mean ΔE between toned donor skin and torso ring skin under 3
+- Output in the preset
+- Review sheet with before/after crops
+
+### T11-8d UI: donor picker and genitals step in Convert, Body swap and generated looks (VM-269)
+
+Acceptance criteria:
+- Picker with thumbnails
+- The genitals tile is regenerated when the torso changes (cleanup, tone)
+
+### T11-8e Optional: genital mesh investigation, timeboxed one day (VM-270)
+
+Section 3.5. Nothing depends on it.
+
+Acceptance criteria:
+- Mesh dumped and compared, or closed as not possible with what was tried
+
+### T11-8 USER GATE: genitals tile in VaM (VM-160)
+
+Acceptance criteria:
+- Three looks (one converted G8, one G9, one body swap), two different donors: no visible edge where the graft meets the body, labia colour plausible against the skin, no pubic hair (user check)
 
 ### T11-9 Batch conversion and converter user gate
 
@@ -244,6 +290,61 @@ Acceptance criteria:
 - User checks in the app with the folder that failed
 
 Note, as built: staging converted outputs as looks doesn't exist yet (no Texture Studio tab stages); each set's files carry their own name stem (`<name>_<suffix>_face_D_<hash>.png`), so when staging lands each set is its own look. The preview and review-sheet area show the newest set's files.
+
+### T11-11 Eye surfaces in every route (VM-271)
+
+Spec: `docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md` section 2. Irises, Pupils, Sclera, Cornea and Lacrimals in every route's tile tables (Hop B with G8 UDIM 1006 and 1007); one image in the G2F base eye layout, 2048 px by default (4096 optional); a per-job and per-look "convert sclera" switch.
+
+Acceptance criteria:
+- The G8, G3 and G9 samples convert with irises centred in the target discs and pupils aligned within 1% of the disc radius
+- Review sheet: converted map with the G2F eye wireframe overlay
+
+### T11-12 Radial fallback for unknown eye maps (VM-272)
+
+Circle fit for iris and pupil, radial remap into G2F's iris discs, circles confirmed once per pack. Fits in whenever its inputs exist.
+
+Acceptance criteria:
+- A loose iris image converts with no route selected
+- Circle overlay shown for confirmation
+
+### T11-13 Bulk set job (VM-273)
+
+One job converts a whole texture set (folders or a package), route chosen once, every image classified by name and layout, the classification reviewed and fixed in a list before running, all on the shared cached correspondence; output names keep the source names. Bump becomes normal, specular converts too (T11-6). Extends T11-9 and T11-10. The backbone for the items below.
+
+Acceptance criteria:
+- A V4 set with several makeups, lips and eyes converts in one run
+- The log lists every file with its class and result
+
+### T11-14 Makeup outputs (VM-274)
+
+Per makeup face: the full converted makeup face, and a makeup detail map (4096 RGBA PNG on the face layout, alpha where it differs from the set's plain face). Skipped with a message without a plain face.
+
+Acceptance criteria:
+- On a sample set, the detail map over the plain face reproduces the makeup face within mean ΔE 3 inside the alpha area
+- No visible halo at the alpha edge in the review sheet
+
+### T11-15 Lip detail maps (VM-275)
+
+Lip map through the face route, written as a 4096 RGBA PNG for the face Detail slot (Decal selectable); default alpha from the G2F `Lips` surface, option for the whole source rectangle. Tuning waits for the user's DAZ lip samples; the code can be built first.
+
+Acceptance criteria:
+- The lip map over two different converted faces shows no rectangle edge (review sheet)
+- Output is PNG with alpha
+
+### T11-16 Merge layers (VM-276)
+
+A lip detail map and a makeup layer alpha-composited, in a chosen order, into one face detail PNG.
+
+Acceptance criteria:
+- The merged PNG equals compositing the inputs in order (pixel test)
+- The result is listed in the Skin Builder tray
+
+### T11-17 Eye presets (VM-277) — **blocked on samples**
+
+Blocked until a sample VaM eye preset is in `samples\skin-presets\`. One eye preset per converted eye map, pointing at it; sclera included when converted.
+
+Acceptance criteria:
+- The preset loads in VaM and shows the converted eye (user check)
 
 ## T3 Fill engine
 
@@ -703,6 +804,68 @@ Acceptance criteria:
 - [ ] User checks in the app
 
 As built: one guide per tab (Body swap, Cleanup, Brows, Convert: the four tabs on the screen), as embedded Markdown files `src/VarManager.App/TextureStudio/Guides/<tab key>.md`, read by `StudioGuide` (a small subset: `#` title, `##` headings, `1.` steps, `-` bullets, paragraphs, `**bold**` for control labels; anything else shows as plain text; a tab with no file gets a one-line "no guide yet"). The section's detail is now a `StudioDetailViewModel` per tab (made once, kept): the guide in an expander headed "How to use <tab>", and the tab's own detail below it (`Extra`: Cleanup's `CleanupDetailsViewModel`, null elsewhere), drawn by `StudioDetailView`. Alone, the guide fills the pane and scrolls; with Cleanup's list below, it takes at most 360 px and scrolls on its own, and the list keeps the rest. Whether the guide is open is remembered in settings (`UiState.StudioGuideCollapsed`, a new field, default false: the guide opens, also for settings from before), through `DetailPaneState.IsStudioGuideExpanded`, shared by every tab. Each guide's "Where the result goes" says what happens today: results are saved in the staging folder (`TextureStaging\studio\<tab>`), **Open folder** shows them, nothing goes into VaM from the tab, and files reach VaM only through **Pending** and **Apply** (no tab stages a generated look yet, T9-4). Tests: `StudioGuideTests` (the guide follows the tab and Cleanup keeps its list; one detail per tab; the folded state in the UI state and its default for old settings; every tab has its own guide; each guide has the five headings in order with text under each, numbered steps 1 to n, staging, Pending and Open folder in "Where the result goes", no backlog ids; every bold label is a string the Texture Studio's XAML or view models show, or Pending and Apply; the parser), `CleanupDetailsTests` updated for the new detail. Review: `out/review/T9-8/` (`StudioGuideReview`, `VM_REVIEW=1`: the pane rendered offscreen on each tab, on Cleanup before and after Find spots, and folded).
+
+## T13 Skin Builder (epic VM-278)
+
+A new Texture Studio tab: every tool sends its outputs here; it writes one VaM skin preset per look and hands the look to the Package Builder. Spec: `docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md` section 3. T12 stays reserved for figure morph conversion (Phase 3). Assumed defaults: the preview approximates VaM's skin shader; lip and makeup layers go in the face Detail slot by default.
+
+### T13-1 Skin preset model, reader and writer (VM-279) — slider ranges **blocked on samples**
+
+Reads and writes VaM's skin preset format, also inside `.var` packages. Slider names, ranges and defaults come from the user's sample presets in `samples\skin-presets\` (all minimum, all maximum, optionally defaults), stored as app data; nothing hardcoded. The range part waits for those samples; the format work doesn't.
+
+Acceptance criteria:
+- Round trip of all 12 skin presets in the user's install is lossless
+- Ranges loaded from the samples (blocked on samples)
+
+### T13-2 Tray and Send buttons (VM-280)
+
+Acceptance criteria:
+- Every listed tool (Convert, Body swap, Cleanup, Brows, Genitals, Merge layers, the bulk set job) can send to the tray
+- Tray contents survive a restart
+
+### T13-3 Slot grid and character (VM-281)
+
+Acceptance criteria:
+- A converted set fills the grid (face, torso, limbs, genitals × Diffuse, Specular, Gloss, Normal, Detail, Decal) automatically
+- A UV mismatch is shown, with the matching characters offered
+
+### T13-4 Sliders and slider profiles (VM-282)
+
+Acceptance criteria:
+- Every slider writes the right preset field
+- A profile attached to a set loads with it
+
+### T13-5 Desktop preview, approximate (VM-283)
+
+GPU rendering allowed for this preview only, never for map processing: needs a CLAUDE.md exception to texture rule 8 before this item starts.
+
+Acceptance criteria:
+- A known VaM skin preset, viewed next to a VaM screenshot the user supplies, looks plausibly similar (user check)
+- Moving each slider visibly changes the preview the same direction VaM does
+
+### T13-6 Swatch thumbnail with pack counts (VM-284)
+
+Acceptance criteria:
+- Counts match the package contents
+- Text readable at VaM's thumbnail size
+
+### T13-7 Package per look (VM-285)
+
+Acceptance criteria:
+- One package per look holds the preset, every map it uses and all extras
+- Built package loads in VaM with textures resolved (user check)
+
+### T13-8 Open existing skin presets (VM-286)
+
+Acceptance criteria:
+- The 12 presets in the user's install open with all slots and sliders populated
+
+### T13-9 USER GATE: Skin Builder in VaM (VM-287)
+
+Two converted V4 sets and one G8 set, through bulk convert, Skin Builder and Build VAR.
+
+Acceptance criteria:
+- The preset applies correctly, the slider values look as set, the extras can be swapped in and the thumbnail counts are right (user check)
 
 ## T10 Optional extras
 
