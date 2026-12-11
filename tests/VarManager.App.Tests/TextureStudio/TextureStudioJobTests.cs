@@ -118,6 +118,34 @@ public class TextureStudioJobTests : IDisposable
         Assert.False(job.Parameters.ContainsKey("mode"));
     }
 
+    [Theory]
+    [InlineData("both", 12)]
+    [InlineData("tone", 7)]
+    [InlineData("tone-spatial", 7)]
+    public void A_look_without_a_genitals_map_still_tones_the_body_sets_genitals(string variant, int inputs)
+    {
+        // T5-6: the look has torso, limbs and face but no genitals diffuse; the body set has all three.
+        using var fixture = new StudioFixture(lookGenitals: false);
+        var view = (BodySwapTabViewModel)Arrange(fixture, "body-swap", variant);
+
+        Assert.True(view.CanBuild, view.ProblemsText);
+        var job = JobFile.Parse(view.JobJson);
+        var handler = JobRunner.Check(job, fixture.Data);
+        Assert.All(job.Parameters.Select(p => p.Key), key => Assert.Contains(key, handler.ParameterNames!, StringComparer.OrdinalIgnoreCase));
+        Assert.Equal("torso,limbs,genitals", job.Parameters["tiles"]!.GetValue<string>());
+        Assert.Equal("genitals", job.Parameters["newOnlyTiles"]!.GetValue<string>());
+        Assert.Equal(inputs, job.Inputs.Count);
+        // The look's torso and limbs, then the body set's three tiles.
+        var body = job.Inputs.Where(i => !i.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.All(body.Take(2), i => Assert.Contains("Kestrel.Hana.1.var:/", i));
+        Assert.All(body.Skip(2).Take(3), i => Assert.Contains("Moss.Tan.1.var:/", i));
+        Assert.EndsWith("genitalsD.png", body[4]);
+        Assert.Contains(view.Sources, s => s.Role.StartsWith("Genitals (look has none)", StringComparison.Ordinal));
+        Assert.Equal(job.Inputs.Count, view.Sources.Count(s => s.Detail is not null && !s.Role.StartsWith("Note", StringComparison.Ordinal)));
+        // Spatial mode: the genitals get the global transform only, and the tab says so.
+        Assert.Equal(variant == "tone-spatial", view.Sources.Any(s => s.Role == "Note" && s.Value.Contains("global tone match only", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void The_neck_seam_takes_specular_and_gloss_along_only_when_both_sets_have_them()
     {

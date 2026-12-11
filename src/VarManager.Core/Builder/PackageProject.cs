@@ -67,6 +67,27 @@ public sealed class PackageProject : IVersionedData
     /// <summary>When the last build was made (D17-4); null until the first build.</summary>
     public DateTimeOffset? LastBuilt { get; set; }
 
+    /// <summary>
+    /// Every build of the project, oldest first (D17-4): its version, file, SHA-256, the meta.json written and
+    /// each file it holds with the source's size, date and SHA-256. Empty in projects saved before D17-4.
+    /// </summary>
+    public List<PackageBuildRecord> Builds { get; set; } = [];
+
+    /// <summary>How many of the newest builds keep their full file list; older ones keep version, date and SHA-256 only.</summary>
+    public const int FullBuilds = 3;
+
+    /// <summary>Trims every build but the newest <see cref="FullBuilds"/> (<see cref="PackageBuildRecord.Trim"/>).</summary>
+    public void TrimBuilds()
+    {
+        for (var i = 0; i < Builds.Count - FullBuilds; i++)
+            if (!Builds[i].Trimmed)
+                Builds[i].Trim();
+    }
+
+    /// <summary>The newest build, or null before the first one.</summary>
+    [JsonIgnore]
+    public PackageBuildRecord? LastBuild => Builds.Count == 0 ? null : Builds[^1];
+
     public DateTimeOffset Created { get; set; }
 
     public DateTimeOffset Modified { get; set; }

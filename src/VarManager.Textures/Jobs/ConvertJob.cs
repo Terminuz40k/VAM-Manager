@@ -20,7 +20,8 @@ namespace VarManager.Textures.Jobs;
 /// </summary>
 /// <remarks>
 /// Inputs: the skin's images; <c>maps</c> and <c>types</c> say which route map and map type each
-/// is, in order. Every route map needs a diffuse image. The job holds the confirmed assignment
+/// is, in order. A route map without a diffuse image leaves out the tiles that read it (T11-10); at
+/// least one map needs one. The job holds the confirmed assignment
 /// (vmtex convert builds it from the heuristics, a preset and the user's flags), so the same job
 /// always reads the same files. All maps of a tile go through one correspondence (texture rule 6).
 /// <para>Parameters:</para>
@@ -52,6 +53,11 @@ namespace VarManager.Textures.Jobs;
 /// the nails as the route converts them.</item>
 /// <item><c>nailSmoothing</c>: σ in texels at 4096 of the blur over each fixed nail (default 16; 0 to
 /// 256; 0 reads the source's nail area as it is).</item>
+/// <item><c>variants</c> (T11-10, "convert all"): one entry per input, comma-separated like <c>maps</c>:
+/// empty for an input every output set reads, else the suffixes of the sets that read it joined
+/// with '+' (for example <c>A,B,,</c> for two face images and a shared torso and limbs). Each set is
+/// converted on its own and named <c>&lt;name&gt;_&lt;suffix&gt;</c>, with its own review sheets and
+/// report; the sets share the correspondence (and its cache). Without it: one set of every input.</item>
 /// </list>
 /// </remarks>
 public sealed class ConvertJob : IJobHandler
@@ -65,7 +71,7 @@ public sealed class ConvertJob : IJobHandler
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
         ["route", "maps", "types", "daz", "uvSet", "tiles", "resolution", "cache", "name", "bitDepth", "padSource", "review",
-            "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing"];
+            "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing", "variants"];
 
     /// <summary>The route whose skins need the fingernail fix by default (SPEC 15.9).</summary>
     public const string NailFixRoute = "g9";
@@ -115,35 +121,24 @@ public sealed class ConvertJob : IJobHandler
             ?? throw new JobException($"convert: unknown route \"{routeId}\". Routes: {string.Join(", ", RouteRegistry.TileTables.Select(t => t.RouteId))} (G8 skins use g3).");
         var routeMaps = table.MapNames;
 
-        var maps = Names(p.GetString("maps", null) ?? throw new JobException($"convert: set \"maps\", the route map of each input ({string.Join(",", routeMaps)})."));
-        if (maps.Count != context.Inputs.Count)
-            throw new JobException($"convert: {context.Inputs.Count} input(s) but \"maps\" names {maps.Count}.");
-        foreach (var map in maps)
+        var allMaps = Names(p.GetString("maps", null) ?? throw new JobException($"convert: set \"maps\", the route map of each input ({string.Join(",", routeMaps)})."));
+        if (allMaps.Count != context.Inputs.Count)
+            throw new JobException($"convert: {context.Inputs.Count} input(s) but \"maps\" names {allMaps.Count}.");
+        foreach (var map in allMaps)
         {
             if (!routeMaps.Contains(map, StringComparer.OrdinalIgnoreCase))
                 throw new JobException($"convert: route {routeId} has no {map} map; its maps are {string.Join(", ", routeMaps)}.");
         }
-        var types = Types(p.GetString("types", null), maps.Count);
-        var twice = maps.Zip(types).GroupBy(mt => (mt.First.ToLowerInvariant(), mt.Second)).FirstOrDefault(g => g.Count() > 1);
-        if (twice is not null)
-            throw new JobException(twice.Key.Second == MapType.Diffuse
-                ? $"convert: \"maps\" names {twice.Key.Item1} twice."
-                : $"convert: \"maps\" and \"types\" name the {twice.Key.Item1} {SkinMaps.Name(twice.Key.Second)} map twice.");
-        var missing = routeMaps.Where(m => !maps.Where((_, i) => types[i] == MapType.Diffuse).Contains(m, StringComparer.OrdinalIgnoreCase)).ToList();
-        if (missing.Count > 0)
-            throw new JobException($"convert: route {routeId} needs a diffuse image for each map; missing: {string.Join(", ", missing)}.");
-        foreach (var scalar in types.Distinct().Where(SkinMaps.IsScalar))
-        {
-            var given = maps.Where((_, i) => types[i] == scalar).ToList();
-            var lacking = routeMaps.Where(m => !given.Contains(m, StringComparer.OrdinalIgnoreCase)).ToList();
-            if (lacking.Count > 0)
-                throw new JobException($"convert: a {SkinMaps.Name(scalar)} map is given for {string.Join(", ", given)} but not for {string.Join(", ", lacking)}; give one for every map, or none.");
-        }
+        var allTypes = Types(p.GetString("types", null), allMaps.Count);
+        // T11-10: one output set per variant; a job without "variants" is one set of every input.
+        var variants = Variants(p.GetString("variants", null), allMaps.Count);
+        foreach (var variant in variants)
+            CheckSet(routeId, routeMaps, variant.Inputs.Select(i => allMaps[i]).ToList(), variant.Inputs.Select(i => allTypes[i]).ToList(), variant.Suffix);
         var bumpStrength = p.GetDouble("bumpStrength", MapSampler.DefaultBumpStrengthMm);
         if (!double.IsFinite(bumpStrength) || bumpStrength <= 0 || bumpStrength > MapSampler.MaxBumpStrengthMm)
             throw new JobException($"convert: bumpStrength is in mm, above 0 and at most {MapSampler.MaxBumpStrengthMm}, not {bumpStrength.ToString(CultureInfo.InvariantCulture)}.");
         var sourceText = p.GetString("normalConvention", null)?.Trim().ToLowerInvariant();
-        NormalConvention? sourceConvention = sourceText is null or "auto" ? null : Convention(sourceText, "normalConvention");
+        NormalConvention? givenConvention = sourceText is null or "auto" ? null : Convention(sourceText, "normalConvention");
         var outputConvention = Convention(p.GetString("outputNormalConvention", null), "outputNormalConvention");
         var rotateNormals = p.GetBool("rotateNormals", true);
         var nailFix = p.GetBool("nailFix", NailFixByDefault(table.RouteId));
@@ -158,9 +153,9 @@ public sealed class ConvertJob : IJobHandler
         var bitDepth = p.GetInt("bitDepth", 8);
         if (bitDepth is not (8 or 16))
             throw new JobException($"convert: bitDepth is 8 or 16, not {bitDepth}.");
-        var name = p.GetString("name", "converted")!;
-        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name is "." or "..")
-            throw new JobException($"convert: \"{name}\" can't be an output name.");
+        var baseName = p.GetString("name", "converted")!;
+        if (string.IsNullOrWhiteSpace(baseName) || baseName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || baseName is "." or "..")
+            throw new JobException($"convert: \"{baseName}\" can't be an output name.");
         var padSource = p.GetBool("padSource", true);
         var review = p.GetBool("review", true);
 
@@ -217,125 +212,144 @@ public sealed class ConvertJob : IJobHandler
             }
         }
 
-        var skin = new SkinMaps();
-        var report = new StringBuilder();
         var route = scan.Route(table.RouteId)!;
-        report.AppendLine(Invariant($"vmtex convert: route {route.Route.Id} ({route.Route.Name}), {resolution} px, {bitDepth}-bit"));
-        foreach (var type in types.Distinct().Order())
-        {
-            report.AppendLine($"source maps ({SkinMaps.Name(type)}):");
-            for (var i = 0; i < maps.Count; i++)
-            {
-                if (types[i] != type)
-                    continue;
-                context.Report($"Reading {Path.GetFileName(context.Inputs[i].Source)}");
-                var image = context.Inputs[i].LoadImage().Image;
-                skin.Add(type, maps[i], image);
-                report.AppendLine(Invariant($"  {maps[i],-6} {Path.GetFileName(context.Inputs[i].Source)}  ({image.Width}x{image.Height})"));
-            }
-        }
-        var hasNormal = types.Contains(MapType.Normal) || types.Contains(MapType.Bump);
-        if (types.Contains(MapType.Normal) && sourceConvention is null)
-        {
-            var detection = NormalConventionDetector.DetectEach(skin.Of(MapType.Normal)
-                .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, (PlanarImage?)kv.Value)));
-            foreach (var (mapName, each) in detection.Maps)
-                report.AppendLine($"  normal map {mapName,-6} convention check: {each}");
-            var vote = detection.Pooled;
-            sourceConvention = vote.Convention ?? NormalDefaults.VaM;
-            report.AppendLine(vote.Convention is { } found
-                ? $"normal maps: convention detected as {Name(found)}, all maps pooled ({vote})."
-                : $"normal maps: convention UNCERTAIN, {vote.Doubt} (all maps pooled: {vote}); read as VaM's {Name(NormalDefaults.VaM)}, a fallback, not a finding. Set normalConvention if that is wrong.");
-        }
-        if (types.Contains(MapType.Normal))
-            report.AppendLine(Invariant($"normal maps: read as {Name(sourceConvention!.Value)}, turned into the target's tangent frames: {(rotateNormals ? "yes" : "NO (control)")}"));
-        if (types.Contains(MapType.Bump))
-            report.AppendLine(Invariant($"bump maps: converted to normals in the target layout, a full step = {bumpStrength:0.###} mm"));
-        if (types.Contains(MapType.Normal) && types.Contains(MapType.Bump))
-            report.AppendLine("normal and bump maps are combined into one normal map (slopes added).");
-        if (hasNormal)
-            report.AppendLine($"normal map written as {Name(outputConvention)}.");
-
+        // One cache for every variant: the correspondence is built (or read) once, the other sets only sample.
         var correspondences = cacheFolder is null ? null : new CorrespondenceCache(cacheFolder);
         var uvMaps = cacheFolder is null ? null : new UvMapCache(cacheFolder);
-        var sheet = review ? new ConversionSheet($"convert {route.Route.Id} ({route.Route.Name}), {resolution} px: {name}") : null;
-        var normalSheet = review && hasNormal
-            ? new ConversionSheet($"convert {route.Route.Id} ({route.Route.Name}), {resolution} px: {name}, normal map relit on grey, {Relight.Describe(Relight.CompareAzimuth)}")
-            : null;
-        var options = new ConversionOptions
+        for (var v = 0; v < variants.Count; v++)
         {
-            Resolution = resolution,
-            Tiles = tiles,
-            PadSource = padSource,
-            RotateNormals = rotateNormals,
-            SourceNormalConvention = sourceConvention ?? NormalDefaults.VaM,
-            OutputNormalConvention = outputConvention,
-            BumpStrengthMm = (float)bumpStrength,
-            NailFix = nailFix ? new NailFixOptions { SmoothingPx = (float)nailSmoothing } : null,
-            Cancellation = context.Cancellation,
-        };
-        // Tiles are encoded as they finish but written only once every tile has succeeded, so a
-        // failing tile (a kit check, a damaged file) never leaves a partial set on disk.
-        var encoded = new List<(string Name, byte[] Png)>();
-        var frameLines = new List<string>();
-        context.Report("Converting the tiles");
-        var summary = SkinConverter.Convert(source, skin, options, tile =>
-        {
-            context.Report($"Converted {tile.Tile.Name}");
-            encoded.Add(($"{name}_{tile.Tile.Name}_D", ImageIO.EncodePng(tile.Image, bitDepth)));
-            foreach (var (type, layer) in tile.Layers.OrderBy(kv => kv.Key))
-                encoded.Add(($"{name}_{tile.Tile.Name}_{SkinMaps.Suffix(type)}", ImageIO.EncodePng(layer, bitDepth)));
-            if (tile.Frames is { } frames)
-                frameLines.Add($"  {tile.Tile.Name}: {frames}");
-            if (sheet is not null)
+            var variant = variants[v];
+            var inputs = variant.Inputs.Select(i => context.Inputs[i]).ToList();
+            var maps = variant.Inputs.Select(i => allMaps[i]).ToList();
+            var types = variant.Inputs.Select(i => allTypes[i]).ToList();
+            var name = variant.Suffix is null ? baseName : $"{baseName}_{variant.Suffix}";
+            var sourceConvention = givenConvention;
+            // Images are read again for each set: the converter pads them in place.
+            var skin = new SkinMaps();
+            var report = new StringBuilder();
+            report.AppendLine(Invariant($"vmtex convert: route {route.Route.Id} ({route.Route.Name}), {resolution} px, {bitDepth}-bit"));
+            if (variant.Suffix is not null)
+                report.AppendLine($"variant {variant.Suffix} ({v + 1} of {variants.Count}): the inputs below; every variant of the job shares the inputs it doesn't replace.");
+            foreach (var type in types.Distinct().Order())
             {
-                var tileMaps = uvMaps?.GetOrBuild(source.Target, tile.Tile, resolution)
-                    ?? UvTileMapBuilder.Build(source.Target.Geometry, source.Target.UvSet, tile.Tile, resolution);
-                sheet.Add(tile, tileMaps);
-                if (normalSheet is not null && tile.Layers.TryGetValue(MapType.Normal, out var normal))
+                report.AppendLine($"source maps ({SkinMaps.Name(type)}):");
+                for (var i = 0; i < maps.Count; i++)
                 {
-                    var relit = Relight.Render(NormalSlopes.Decode(normal, outputConvention), Relight.CompareAzimuth);
-                    normalSheet.Add(tile, tileMaps, relit);
+                    if (types[i] != type)
+                        continue;
+                    context.Report($"Reading {Path.GetFileName(inputs[i].Source)}");
+                    var image = inputs[i].LoadImage().Image;
+                    skin.Add(type, maps[i], image);
+                    report.AppendLine(Invariant($"  {maps[i],-6} {Path.GetFileName(inputs[i].Source)}  ({image.Width}x{image.Height})"));
                 }
             }
-        }, correspondences, uvMaps);
+            var hasNormal = types.Contains(MapType.Normal) || types.Contains(MapType.Bump);
+            if (types.Contains(MapType.Normal) && sourceConvention is null)
+            {
+                var detection = NormalConventionDetector.DetectEach(skin.Of(MapType.Normal)
+                    .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, (PlanarImage?)kv.Value)));
+                foreach (var (mapName, each) in detection.Maps)
+                    report.AppendLine($"  normal map {mapName,-6} convention check: {each}");
+                var vote = detection.Pooled;
+                sourceConvention = vote.Convention ?? NormalDefaults.VaM;
+                report.AppendLine(vote.Convention is { } found
+                    ? $"normal maps: convention detected as {Name(found)}, all maps pooled ({vote})."
+                    : $"normal maps: convention UNCERTAIN, {vote.Doubt} (all maps pooled: {vote}); read as VaM's {Name(NormalDefaults.VaM)}, a fallback, not a finding. Set normalConvention if that is wrong.");
+            }
+            if (types.Contains(MapType.Normal))
+                report.AppendLine(Invariant($"normal maps: read as {Name(sourceConvention!.Value)}, turned into the target's tangent frames: {(rotateNormals ? "yes" : "NO (control)")}"));
+            if (types.Contains(MapType.Bump))
+                report.AppendLine(Invariant($"bump maps: converted to normals in the target layout, a full step = {bumpStrength:0.###} mm"));
+            if (types.Contains(MapType.Normal) && types.Contains(MapType.Bump))
+                report.AppendLine("normal and bump maps are combined into one normal map (slopes added).");
+            if (hasNormal)
+                report.AppendLine($"normal map written as {Name(outputConvention)}.");
 
-        if (frameLines.Count > 0)
-        {
-            report.AppendLine("normal map frames (how far the source frames turn into the target's):");
-            frameLines.ForEach(line => report.AppendLine(line));
-        }
-        if (nailFix)
-        {
-            report.AppendLine(Invariant($"fingernail fix: on, nails read the source's fingertip nail area, smoothed with sigma {nailSmoothing:0.##} px at 4096:"));
-            if (summary.Nails.Count == 0)
-                report.AppendLine("  no tile with nails was converted.");
-            foreach (var nail in summary.Nails)
-                report.AppendLine("  " + nail);
-        }
-        else if (string.Equals(table.RouteId, NailFixRoute, StringComparison.OrdinalIgnoreCase))
-        {
-            report.AppendLine("fingernail fix: OFF (nailFix false), the nails are as the route converts them: soft, read from an empty area of the source.");
-        }
-        report.AppendLine("coverage (texels that found no source are filled by padding):");
-        foreach (var c in summary.Coverage)
-            report.AppendLine("  " + c);
-        if (summary.Flagged)
-            report.AppendLine(Invariant($"{FlaggedLine} more than {TileCoverage.FlagPercent} % of a tile's texels found no source. Check the review sheet."));
-        if (!padSource)
-            report.AppendLine("note: source padding is off; gutter colour can bleed in at source seams.");
-        foreach (var warning in summary.Warnings)
-            report.AppendLine("warning: " + warning);
+            var sheet = review ? new ConversionSheet($"convert {route.Route.Id} ({route.Route.Name}), {resolution} px: {name}") : null;
+            var normalSheet = review && hasNormal
+                ? new ConversionSheet($"convert {route.Route.Id} ({route.Route.Name}), {resolution} px: {name}, normal map relit on grey, {Relight.Describe(Relight.CompareAzimuth)}")
+                : null;
+            var options = new ConversionOptions
+            {
+                Resolution = resolution,
+                Tiles = tiles,
+                PadSource = padSource,
+                RotateNormals = rotateNormals,
+                SourceNormalConvention = sourceConvention ?? NormalDefaults.VaM,
+                OutputNormalConvention = outputConvention,
+                BumpStrengthMm = (float)bumpStrength,
+                NailFix = nailFix ? new NailFixOptions { SmoothingPx = (float)nailSmoothing } : null,
+                Cancellation = context.Cancellation,
+            };
+            // Tiles are encoded as they finish but written only once every tile has succeeded, so a
+            // failing tile (a kit check, a damaged file) never leaves a partial set on disk.
+            var encoded = new List<(string Name, byte[] Png)>();
+            var frameLines = new List<string>();
+            context.Report(variant.Suffix is null ? "Converting the tiles" : $"Converting the tiles ({variant.Suffix})");
+            var summary = SkinConverter.Convert(source, skin, options, tile =>
+            {
+                context.Report($"Converted {tile.Tile.Name}");
+                encoded.Add(($"{name}_{tile.Tile.Name}_D", ImageIO.EncodePng(tile.Image, bitDepth)));
+                foreach (var (type, layer) in tile.Layers.OrderBy(kv => kv.Key))
+                    encoded.Add(($"{name}_{tile.Tile.Name}_{SkinMaps.Suffix(type)}", ImageIO.EncodePng(layer, bitDepth)));
+                if (tile.Frames is { } frames)
+                    frameLines.Add($"  {tile.Tile.Name}: {frames}");
+                if (sheet is not null)
+                {
+                    var tileMaps = uvMaps?.GetOrBuild(source.Target, tile.Tile, resolution)
+                        ?? UvTileMapBuilder.Build(source.Target.Geometry, source.Target.UvSet, tile.Tile, resolution);
+                    sheet.Add(tile, tileMaps);
+                    if (normalSheet is not null && tile.Layers.TryGetValue(MapType.Normal, out var normal))
+                    {
+                        var relit = Relight.Render(NormalSlopes.Decode(normal, outputConvention), Relight.CompareAzimuth);
+                        normalSheet.Add(tile, tileMaps, relit);
+                    }
+                }
+            }, correspondences, uvMaps);
 
-        var sheetPng = sheet is null ? null : ImageIO.EncodePng(sheet.Render());
-        var normalSheetPng = normalSheet is null ? null : ImageIO.EncodePng(normalSheet.Render());
-        foreach (var (pngName, png) in encoded)
-            context.Output.Write(pngName, ".png", png);
-        if (sheetPng is not null)
-            context.Output.Write($"{name}_review", ".png", sheetPng);
-        if (normalSheetPng is not null)
-            context.Output.Write($"{name}_review_N", ".png", normalSheetPng);
-        context.Output.Write($"{name}_report", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
+            if (frameLines.Count > 0)
+            {
+                report.AppendLine("normal map frames (how far the source frames turn into the target's):");
+                frameLines.ForEach(line => report.AppendLine(line));
+            }
+            if (nailFix)
+            {
+                report.AppendLine(Invariant($"fingernail fix: on, nails read the source's fingertip nail area, smoothed with sigma {nailSmoothing:0.##} px at 4096:"));
+                if (summary.Nails.Count == 0)
+                    report.AppendLine("  no tile with nails was converted.");
+                foreach (var nail in summary.Nails)
+                    report.AppendLine("  " + nail);
+            }
+            else if (string.Equals(table.RouteId, NailFixRoute, StringComparison.OrdinalIgnoreCase))
+            {
+                report.AppendLine("fingernail fix: OFF (nailFix false), the nails are as the route converts them: soft, read from an empty area of the source.");
+            }
+            if (summary.Skipped.Count > 0)
+            {
+                report.AppendLine("tiles not converted (the skin has no diffuse image for a map they read):");
+                foreach (var skip in summary.Skipped)
+                    report.AppendLine("  " + skip);
+            }
+            report.AppendLine("coverage (texels that found no source are filled by padding):");
+            foreach (var c in summary.Coverage)
+                report.AppendLine("  " + c);
+            if (summary.Flagged)
+                report.AppendLine(Invariant($"{FlaggedLine} more than {TileCoverage.FlagPercent} % of a tile's texels found no source. Check the review sheet."));
+            if (!padSource)
+                report.AppendLine("note: source padding is off; gutter colour can bleed in at source seams.");
+            foreach (var warning in summary.Warnings)
+                report.AppendLine("warning: " + warning);
+
+            var sheetPng = sheet is null ? null : ImageIO.EncodePng(sheet.Render());
+            var normalSheetPng = normalSheet is null ? null : ImageIO.EncodePng(normalSheet.Render());
+            foreach (var (pngName, png) in encoded)
+                context.Output.Write(pngName, ".png", png);
+            if (sheetPng is not null)
+                context.Output.Write($"{name}_review", ".png", sheetPng);
+            if (normalSheetPng is not null)
+                context.Output.Write($"{name}_review_N", ".png", normalSheetPng);
+            context.Output.Write($"{name}_report", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
+        }
     }
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
@@ -350,6 +364,58 @@ public sealed class ConvertJob : IJobHandler
             ? $"convert: {parameter} is auto, opengl or directx, not \"{text}\"."
             : $"convert: {parameter} is opengl or directx, not \"{text}\"."),
     };
+
+    /// <summary>
+    /// The output sets: from <c>variants</c> (T11-10), each set's suffix and the inputs it reads (the
+    /// shared ones and its own), in the order the suffixes first appear; without it one set, no suffix,
+    /// of every input.
+    /// </summary>
+    private static List<(string? Suffix, List<int> Inputs)> Variants(string? text, int count)
+    {
+        var all = Enumerable.Range(0, count).ToList();
+        if (string.IsNullOrWhiteSpace(text))
+            return [(null, all)];
+        var entries = text.Split(',', StringSplitOptions.TrimEntries);
+        if (entries.Length != count)
+            throw new JobException($"convert: {count} input(s) but \"variants\" has {entries.Length} entries.");
+        var labels = entries.Select(e => e.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).ToList();
+        var suffixes = new List<string>();
+        foreach (var suffix in labels.SelectMany(l => l))
+        {
+            if (!ConvertVariants.IsValidSuffix(suffix))
+                throw new JobException($"convert: \"{suffix}\" in \"variants\" can't name an output set; use letters, digits, '-' and '_'.");
+            if (!suffixes.Contains(suffix, StringComparer.OrdinalIgnoreCase))
+                suffixes.Add(suffix);
+        }
+        if (suffixes.Count == 0)
+            return [(null, all)];
+        if (suffixes.Count == 1)
+            throw new JobException($"convert: \"variants\" names one set ({suffixes[0]}); give two or more, or none.");
+        return suffixes.Select(s => ((string?)s, all.Where(i => labels[i].Length == 0 || labels[i].Contains(s, StringComparer.OrdinalIgnoreCase)).ToList())).ToList();
+    }
+
+    /// <summary>One output set's inputs: no map and type twice, a diffuse image for every route map, scalar types complete.</summary>
+    private static void CheckSet(string routeId, IReadOnlyList<string> routeMaps, List<string> maps, List<MapType> types, string? suffix)
+    {
+        var of = suffix is null ? "" : $" (set {suffix})";
+        var twice = maps.Zip(types).GroupBy(mt => (mt.First.ToLowerInvariant(), mt.Second)).FirstOrDefault(g => g.Count() > 1);
+        if (twice is not null)
+            throw new JobException(twice.Key.Second == MapType.Diffuse
+                ? $"convert: \"maps\" names {twice.Key.Item1} twice{of}."
+                : $"convert: \"maps\" and \"types\" name the {twice.Key.Item1} {SkinMaps.Name(twice.Key.Second)} map twice{of}.");
+        // T11-10: a skin with diffuse images for only some maps (a face only) converts the tiles those
+        // maps cover; one diffuse image at least.
+        var withDiffuse = routeMaps.Where(m => maps.Where((_, i) => types[i] == MapType.Diffuse).Contains(m, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (withDiffuse.Count == 0)
+            throw new JobException($"convert: route {routeId} needs a diffuse image for at least one of its maps ({string.Join(", ", routeMaps)}){of}.");
+        foreach (var scalar in types.Distinct().Where(SkinMaps.IsScalar))
+        {
+            var given = maps.Where((_, i) => types[i] == scalar).ToList();
+            var lacking = withDiffuse.Where(m => !given.Contains(m, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (lacking.Count > 0)
+                throw new JobException($"convert: a {SkinMaps.Name(scalar)} map is given for {string.Join(", ", given)} but not for {string.Join(", ", lacking)}{of}; give one for every map, or none.");
+        }
+    }
 
     /// <summary>The map type of each input: diffuse for all when not given.</summary>
     private static List<MapType> Types(string? text, int count)

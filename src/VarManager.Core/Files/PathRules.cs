@@ -6,10 +6,17 @@ public static class PathRules
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or somewhere below it.</summary>
     public static bool IsSameOrInside(string path, string folder)
     {
-        var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) + Path.DirectorySeparatorChar;
-        var f = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        var p = WithSeparator(Path.GetFullPath(path));
+        var f = WithSeparator(Path.GetFullPath(folder));
         return p.StartsWith(f, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The path with one separator at its end. A drive root (E:\) already has one: trimming never removes it,
+    /// so adding another would give a doubled separator and nothing would ever be found inside a root folder (U2-6 review).
+    /// </summary>
+    private static string WithSeparator(string full) =>
+        Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
 
     public static bool SameVolume(string a, string b) =>
         string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
@@ -28,6 +35,23 @@ public static class PathRules
         && string.Equals(Path.GetExtension(source), ".var", StringComparison.OrdinalIgnoreCase)
         && string.Equals(Path.GetFileName(source), Path.GetFileName(destination), StringComparison.Ordinal)
         && !InReuploads(source, archiveRoot) && !InReuploads(destination, archiveRoot);
+
+    /// <summary>
+    /// Whether a file action needs VaM closed (hard rule 5): any of <paramref name="touched"/> in AddonPackages,
+    /// or <paramref name="removed"/> (a file taken away or changed) in the VaM folder's Custom or Saves, which
+    /// VaM reads loose (D17-4's cleanup of loose originals). Writing a new file there doesn't need it.
+    /// </summary>
+    public static bool NeedsVamClosed(IEnumerable<string> touched, string? removed, string? addonPackages, string? vamRoot)
+    {
+        if (!string.IsNullOrEmpty(addonPackages) && touched.Any(p => IsSameOrInside(p, addonPackages)))
+            return true;
+        return removed is not null && IsLoose(removed, vamRoot);
+    }
+
+    /// <summary>True for a path in the VaM folder's Custom or Saves folder.</summary>
+    public static bool IsLoose(string path, string? vamRoot) =>
+        !string.IsNullOrEmpty(vamRoot)
+        && (IsSameOrInside(path, Path.Combine(vamRoot, "Custom")) || IsSameOrInside(path, Path.Combine(vamRoot, "Saves")));
 
     private static bool InReuploads(string path, string archiveRoot)
     {

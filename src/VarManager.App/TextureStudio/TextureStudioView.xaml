@@ -322,11 +322,42 @@
                                         <ColumnDefinition Width="170" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Role}" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Role}" />
+                                    <TextBlock Text="{Binding Role}" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Role}" VerticalAlignment="Center" />
                                     <TextBlock x:Name="Value" Grid.Column="1" Text="{Binding Value}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <!-- Several files fit (T11-10): pick one, or Convert all. -->
+                                    <ComboBox x:Name="Picker" Grid.Column="1" Visibility="Collapsed" MinWidth="260" HorizontalAlignment="Left"
+                                              ItemsSource="{Binding Picker.Items}" SelectedItem="{Binding Picker.Selected}"
+                                              IsEnabled="{Binding DataContext.CanRunNow, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                              ToolTip="{Binding Value}" AutomationProperties.Name="{Binding Role, StringFormat=Choose the {0} image}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type studio:StudioPickerItem}">
+                                                <StackPanel Orientation="Horizontal" ToolTip="{Binding ToolTip}">
+                                                    <Border Width="32" Height="32" Margin="0,0,8,0" CornerRadius="{StaticResource RadiusSmall}" ClipToBounds="True"
+                                                            Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                                            Visibility="{Binding HasFile, Converter={StaticResource BoolToVisibility}}">
+                                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock x:Name="PickerHint" Grid.Column="1" Margin="12,0,0,0" Visibility="Collapsed" IsHitTestVisible="False"
+                                               VerticalAlignment="Center" Text="{Binding Picker.Placeholder}" Style="{StaticResource SecondaryText}" />
                                 </Grid>
                                 <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding HasPicker}" Value="True">
+                                        <Setter TargetName="Value" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="Picker" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding HasPicker}" Value="True" />
+                                            <Condition Binding="{Binding Picker.Selected}" Value="{x:Null}" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter TargetName="PickerHint" Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
                                     <DataTrigger Binding="{Binding IsLoose}" Value="True">
                                         <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                                     </DataTrigger>

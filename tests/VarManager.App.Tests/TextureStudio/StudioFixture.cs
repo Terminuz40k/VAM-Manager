@@ -31,9 +31,11 @@ internal sealed class StudioFixture : IDisposable
     /// <param name="pickFile">Stands in for the image file dialog (T9-6).</param>
     /// <param name="pickFolder">Stands in for the folder dialog.</param>
     /// <param name="work">Where the studio's disk work runs; inline when null.</param>
+    /// <param name="lookGenitals">False builds the look without a genitals diffuse (T5-6).</param>
     public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null, JobRegistry? registry = null, int lookVersion = 1,
-        Func<string, string?, string?>? pickFile = null, Func<string?, string?>? pickFolder = null, StudioWork? work = null)
+        Func<string, string?, string?>? pickFile = null, Func<string?, string?>? pickFolder = null, StudioWork? work = null, bool lookGenitals = true)
     {
+        _lookGenitals = lookGenitals;
         Data = Directory.CreateDirectory(_temp.Combine("VarManagerData")).FullName;
         var addon = Directory.CreateDirectory(_temp.Combine("VaM", "AddonPackages")).FullName;
         _addon = addon;
@@ -101,6 +103,7 @@ internal sealed class StudioFixture : IDisposable
     private readonly string _addon;
     private readonly int _size;
     private readonly Func<int, byte[]>? _faceDiffuse;
+    private readonly bool _lookGenitals;
 
     /// <summary>
     /// A package update (T9-4): adds version <paramref name="version"/> of the look's package next to
@@ -118,7 +121,7 @@ internal sealed class StudioFixture : IDisposable
     {
         var look = new VarBuilder("Kestrel", "Hana", version);
         var lookSlots = new Dictionary<string, string>();
-        foreach (var (zone, seed) in new[] { ("face", 1), ("torso", 2), ("limbs", 3), ("genitals", 4) })
+        foreach (var (zone, seed) in new[] { ("face", 1), ("torso", 2), ("limbs", 3), ("genitals", 4) }.Where(z => _lookGenitals || z.Item1 != "genitals"))
             lookSlots[zone + "DiffuseUrl"] = Add(look, $"{zone}D.png", zone == "face" && _faceDiffuse is not null ? _faceDiffuse(_size) : Skin(_size, 0.86f, 0.68f, 0.58f, seed + version - 1));
         lookSlots["faceNormalUrl"] = Add(look, "faceN.png", FlatNormal(_size));
         lookSlots["faceSpecularUrl"] = Add(look, "faceS.png", Grey(_size, 0.4f));

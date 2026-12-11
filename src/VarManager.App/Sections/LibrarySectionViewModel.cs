@@ -1537,7 +1537,7 @@ public sealed class LibrarySectionViewModel : SectionViewModel, ISelectionSource
     [
         new ArchiveFilterOption("Any", null),
         .. new[] { ArchiveState.NotArchived, ArchiveState.Differs, ArchiveState.Unverified, ArchiveState.Archived, ArchiveState.Stripped, ArchiveState.ArchiveOnly }
-            .Select(s => new ArchiveFilterOption(PackageRowViewModel.ArchiveName(s), s)),
+            .Select(s => new ArchiveFilterOption(s == ArchiveState.Stripped ? "Stripped or changed" : PackageRowViewModel.ArchiveName(s), s)),
     ];
 
     /// <summary>Only packages with this archive status; "Any" (or null) for all.</summary>

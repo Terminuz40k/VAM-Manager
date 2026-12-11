@@ -236,7 +236,7 @@ internal sealed class SampleRebuild
     /// SPEC 12's stub catalogue: each dependency key as an installed package; an exact key under the
     /// Latest option means the package has scripts; a missing dependency is left out.
     /// </summary>
-    private static BuildCatalogue Catalogue(JsonElement meta, string standard)
+    internal static BuildCatalogue Catalogue(JsonElement meta, string standard)
     {
         var catalogue = new BuildCatalogue();
         if (!meta.TryGetProperty("dependencies", out var deps) || deps.ValueKind != JsonValueKind.Object)

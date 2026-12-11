@@ -230,6 +230,21 @@ Acceptance criteria:
 - Batch run converts every skin it can and lists the ones it skipped and why
 - User approves in VaM or follow-ups logged
 
+### T11-10 Convert tab: pick between several images for one map, or convert them all
+
+User feedback on 0.9.11: a skin folder with two face textures (two make-up variants, say) couldn't be converted on the Convert tab; the assignment stopped as ambiguous with no way to choose.
+
+Acceptance criteria:
+- [x] For each map and type where several images fit (any route map, any map type), the source list shows a picker with the candidate files (with thumbnails) and a "Convert all" choice. Picking a file passes it as an override and the run goes ahead
+- [x] "Convert all" runs the conversion once per candidate, as variants: each output set gets its own name suffix (from where the file names differ, else 1, 2, ...), shares the other maps, and reuses the cached correspondence. Each set is a separate result (its own name stem, review sheets and report). Several "Convert all" slots pair by suffix when their suffixes come from the names and match, otherwise every combination, at most 8 sets; a specular, gloss or roughness slot that other converted maps lack is left out with a note
+- [x] Choices are in job.json as additive fields (a pick is the input itself; "Convert all" is the `variants` parameter) and reachable from `vmtex convert` (`--map <map>[:<type>]=*`). Same job file, byte-identical output. Old convert jobs still load (test)
+- [x] Rescanning the folder shows the pickers again, preselected with the last choice for the same files (kept while the app runs; other candidate files ask again)
+- [x] Tests: two face diffuse images are blocked without a choice and convert after picking one; Convert all writes two complete output sets with different names and the shared maps byte-identical; a picker appears for an ambiguous non-face slot (view model test)
+- [x] A folder with only some maps (for example only the face) converts those maps: a map without a diffuse image is a note ("No torso image: the torso map won't be converted"), the tiles that read it are left out (listed on the tab and in the report), and only a folder with no diffuse image at all is blocked. Same in `vmtex convert`; a look staged from such a run carries only the converted zones
+- User checks in the app with the folder that failed
+
+Note, as built: staging converted outputs as looks doesn't exist yet (no Texture Studio tab stages); each set's files carry their own name stem (`<name>_<suffix>_face_D_<hash>.png`), so when staging lands each set is its own look. The preview and review-sheet area show the newest set's files.
+
 ## T3 Fill engine
 
 ### T3-1 Harmonic fill
@@ -378,6 +393,19 @@ Acceptance criteria:
 - [x] Review sheets in out/review/T5-5 checked
 
 As built: job `tone-match` (and `body-swap`, and so the Body swap tab) parameter `abTransfer` `chroma` (default), `separate` or `joint`; `ToneTransformOptions.ChromaAb`, `ToneChromaFit`, and `MeanChroma`, `ChromaSpread`, `MeanHue`, `HueSpread` on `ToneStats`. The hand criterion was first worded as "90% of the body's mean chroma". The look's own hands are less saturated than its body (88% on the first pair), so that would ask for hands more saturated than the look's. It is measured against the look's own hand chroma instead (hands/body in the result: 87.1% and 93.6%; the look's own: 88.1% and 97.0%). Tests: `ToneChromaTests` (procedural), `ToneChromaRealSamples` (both pairs, skipped when absent; sheets with `VM_REVIEW=1`). Known trade-offs (SPEC 6.1): nipples, areolas and genital mucosa come out lighter and less saturated on a pale look (follow-up T5-6), and the darker set's knee shadow shows slightly mauve.
+
+### T5-6 Keep nipple, areola and genital colour through the tone match
+
+In the T6-4 check in VaM the tone was right, but after a big lightening (a darker body set onto a pale look) the nipples and areolas and the pink parts of the genitals came out too light and grey: the global transform compresses L by its spread scale (about 0.7) and scales every texel's chroma by k (about 0.5). Leaving those areas untouched was rejected (it would look jarring); the user chose a colour-only approach first, with no region masks: give the features part of their contrast back after the match. Also, a look without a genitals map (the PaleLook sample) left the body set's genitals tile at its own, darker tone.
+
+Acceptance criteria:
+- [x] On both PaleLook samples, areolas and genital mucosa keep more of their contrast to the surrounding skin (ΔL and chroma excess closer to the new set's), measured over masks the test derives itself (by chroma excess over the set's skin P90 and over the local ordinary skin, and local darkness). At 2048, chroma excess over the local skin (body set / T5-5 / V1 re-saturation): areolas +6.1 / +3.2 / +5.0 and +7.2 / +3.4 / +5.4, genitals tile +14.6 / +9.7 / +12.5 and +33.4 / +16.4 / +23.1; areola ΔL with the darkness keep (first pair, L scale 0.7) −13.3 / −9.3 / −11.2 (the second pair's L scale is 1.19, so there is no L compression to give back and V2 equals V1)
+- [x] For variants 1 and 2, ordinary skin is unchanged compared with T5-5 (mean ΔE < 0.5 outside the feature masks: at most 0.10 for V1, 0.37 for V2 on the first pair's genitals tile, 0.07 elsewhere), and the neck seam step is not worse (0.872 → 0.871 and 0.815 → 0.815; V3 0.906 and 0.834)
+- [x] Seam checks still pass (no fallback on either pair in any variant), and the T5-1 two-skin test (ToneMatchTwoSkins) still passes
+- [x] A look without a genitals diffuse still gets the body set's genitals tile toned with the same transform (`newOnlyTiles`; the Body swap tab adds it; first pair: ordinary genitals skin moves by ΔL +14.5 with the torso's +15.1)
+- [ ] The user picks a variant in VaM
+
+As built: job `tone-match` (and `body-swap`) parameters `featureChroma`, `featureDarkness`, `featureKnee`, `featureSoftness`, `featureSigma`, `saturation` (all off by default: a job without them writes the T5-5 bytes) and `newOnlyTiles`; `ToneFeatureKeep` in `src/VarManager.Textures/Tone/`; `ChromaPercentiles` and `LightnessPercentiles` on `ToneStats` (SPEC 6.1, as built T5-6). The variants for VaM: V1 `featureChroma: 1`, V2 `featureChroma: 1, featureDarkness: 1`, V3 `saturation: 0.15` (comparison only). Tests: `ToneFeatureTests` (procedural), `ToneFeatureRealSamples` (both pairs, skipped when absent; sheets with `VM_REVIEW=1` in out/review/T5-6), App `A_look_without_a_genitals_map_still_tones_the_body_sets_genitals`. Review sheets in out/review/T5-6 checked.
 
 ## T6 Neck seam
 

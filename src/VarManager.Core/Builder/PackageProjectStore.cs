@@ -87,6 +87,11 @@ public sealed class PackageProjectStore
             project.StandardReferenceOption = ReferenceOptions.Normalize(project.StandardReferenceOption, ReferenceOptions.Latest);
             project.ScriptReferenceOption = ReferenceOptions.Normalize(project.ScriptReferenceOption, ReferenceOptions.Exact);
             project.ReferenceFixes ??= [];
+            // D17-4: absent in projects saved before builds; a hand-edited file may hold nulls.
+            project.Builds ??= [];
+            project.Builds.RemoveAll(b => b is null);
+            foreach (var build in project.Builds)
+                build.Normalize();
             projects.Add(project);
         }
 

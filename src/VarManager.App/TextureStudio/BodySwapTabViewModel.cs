@@ -266,23 +266,9 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         if (tone && spatial && toFace)
             problems.Add("Spatial mode works only when matching the body to the face's tone; use Global.");
 
-        var tiles = new List<(string Tile, TextureSetMap Original, TextureSetMap New)>();
-        foreach (var tile in ToneMatchJob.BodyTiles)
-        {
-            var original = MapOf(look, tile, TextureSlots.Diffuse);
-            var incoming = MapOf(body, tile, TextureSlots.Diffuse);
-            if (original is null || incoming is null)
-            {
-                if (look is not null && body is not null && (original is not null || incoming is not null))
-                    sources.Add(new StudioSourceRow($"{TileTitle(tile)} (skipped)", original is null ? "The look has no diffuse for it" : "The body set has no diffuse for it"));
-                continue;
-            }
-            tiles.Add((tile, original, incoming));
-        }
-        foreach (var (tile, original, _) in tiles)
-            sources.Add(StudioSourceRow.For($"Original {tile} diffuse", original, look?.Label));
-        foreach (var (tile, _, incoming) in tiles)
-            sources.Add(StudioSourceRow.For($"New {tile} diffuse", incoming, body?.Label));
+        var (tiles, newOnly) = ToneTiles(look, body, tone && !toFace, sources);
+        if (tone && spatial && !toFace)
+            AddSpatialNewOnlyNote(newOnly, sources);
         if (look is not null && body is not null && tiles.Count == 0)
             problems.Add("The look and the body set have no body tile (torso, limbs, genitals) with a diffuse map in common.");
         if (look is not null && body is not null && seam && tiles.Count > 0 && !tiles.Any(t => t.Tile == TextureSlots.Torso))
@@ -325,7 +311,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         {
             foreach (var (tile, original, incoming) in tiles)
             {
-                if (original.Width is { } a && incoming.Width is { } b && a != b)
+                if (original?.Width is { } a && incoming.Width is { } b && a != b)
                     problems.Add($"Spatial mode needs both {tile} tiles at one size ({a} and {b} px); use Global.");
             }
         }
@@ -339,6 +325,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             ["maps"] = string.Join(",", maps.Select(m => m.Map)),
             ["cache"] = cache,
         };
+        if (newOnly.Count > 0)
+            parameters["newOnlyTiles"] = string.Join(",", newOnly);
         if (!tone)
             parameters["tone"] = false;
         if (!seam)
@@ -360,10 +348,72 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         return new JobFile
         {
             Type = BodySwapJob.TypeName,
-            Inputs = [figure, uvSet, .. tiles.Select(t => t.Original.Input!), .. tiles.Select(t => t.New.Input!),
+            Inputs = [figure, uvSet, .. tiles.Where(t => t.Original is not null).Select(t => t.Original!.Input!), .. tiles.Select(t => t.New.Input!),
                 .. maps.Select(m => m.Face.Input!), .. maps.Where(m => m.Torso is not null).Select(m => m.Torso!.Input!)],
             Parameters = parameters,
         };
+    }
+
+    /// <summary>
+    /// The body tiles of a tone step: those both sets have a diffuse for, and (T5-6, when
+    /// <paramref name="allowNewOnly"/>) those only the body set has, which go in as <c>newOnlyTiles</c> and
+    /// get the same transform (a look without a genitals map would otherwise leave the body set's genitals
+    /// at its own tone). A tile only the look has is skipped. Adds the source rows.
+    /// </summary>
+    private static (List<(string Tile, TextureSetMap? Original, TextureSetMap New)> Tiles, List<string> NewOnly) ToneTiles(TextureSetEntry? look, TextureSetEntry? body,
+        bool allowNewOnly, List<StudioSourceRow> sources)
+    {
+        var tiles = new List<(string Tile, TextureSetMap? Original, TextureSetMap New)>();
+        var newOnly = new List<string>();
+        foreach (var tile in ToneMatchJob.BodyTiles)
+        {
+            var original = MapOf(look, tile, TextureSlots.Diffuse);
+            var incoming = MapOf(body, tile, TextureSlots.Diffuse);
+            if (look is null || body is null || incoming is null)
+            {
+                if (look is not null && body is not null && original is not null)
+                    sources.Add(new StudioSourceRow($"{TileTitle(tile)} (skipped)", "The body set has no diffuse for it"));
+                continue;
+            }
+            if (original is null)
+            {
+                if (!allowNewOnly)
+                {
+                    sources.Add(new StudioSourceRow($"{TileTitle(tile)} (skipped)", "The look has no diffuse for it"));
+                    continue;
+                }
+                newOnly.Add(tile);
+            }
+            tiles.Add((tile, original, incoming));
+        }
+        // Only new-only tiles: nothing to measure the look's tone on.
+        if (tiles.All(t => t.Original is null))
+        {
+            foreach (var tile in newOnly)
+                sources.Add(new StudioSourceRow($"{TileTitle(tile)} (skipped)", "The look has no diffuse for it"));
+            tiles.Clear();
+            newOnly.Clear();
+        }
+        foreach (var tile in newOnly)
+            sources.Add(new StudioSourceRow($"{TileTitle(tile)} (look has none)", "Toned with the same transform as the other body tiles"));
+        foreach (var (tile, original, _) in tiles)
+        {
+            if (original is not null)
+                sources.Add(StudioSourceRow.For($"Original {tile} diffuse", original, look?.Label));
+        }
+        foreach (var (tile, _, incoming) in tiles)
+            sources.Add(StudioSourceRow.For($"New {tile} diffuse", incoming, body?.Label));
+        return (tiles, newOnly);
+    }
+
+    /// <summary>
+    /// T5-6: in the spatial mode a tile only the body set has can't carry the look's tone map (there is none);
+    /// it gets the global transform, and its seam to the torso isn't checked. Said in the sources, not refused.
+    /// </summary>
+    private static void AddSpatialNewOnlyNote(List<string> newOnly, List<StudioSourceRow> sources)
+    {
+        foreach (var tile in newOnly)
+            sources.Add(new StudioSourceRow("Note", $"Spatial mode: the look has no {tile} map, so the {tile} gets the global tone match only, and its seam to the torso isn't checked."));
     }
 
     private static JobFile? BuildTone(TextureSetEntry? look, TextureSetEntry? body, G2fFiles g2f, bool spatial, double strength, string cache,
@@ -374,27 +424,11 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         if (body is null)
             problems.Add("Pick a body set: its torso, limbs and genitals are used.");
 
-        // Every body tile both sets have a diffuse for; the others are left as they are.
-        var tiles = new List<(string Tile, TextureSetMap Original, TextureSetMap New)>();
-        foreach (var tile in ToneMatchJob.BodyTiles)
-        {
-            var original = MapOf(look, tile, TextureSlots.Diffuse);
-            var incoming = MapOf(body, tile, TextureSlots.Diffuse);
-            if (look is not null && body is not null && (original is null || incoming is null))
-            {
-                // A tile only one set has can't be matched; say so without blocking the rest.
-                if (original is not null || incoming is not null)
-                    sources.Add(new StudioSourceRow($"{TileTitle(tile)} (skipped)", original is null ? "The look has no diffuse for it" : "The body set has no diffuse for it"));
-                continue;
-            }
-            if (original is null || incoming is null)
-                continue;
-            tiles.Add((tile, original, incoming));
-        }
-        foreach (var (tile, original, _) in tiles)
-            sources.Add(StudioSourceRow.For($"Original {tile} diffuse", original, look?.Label));
-        foreach (var (tile, _, incoming) in tiles)
-            sources.Add(StudioSourceRow.For($"New {tile} diffuse", incoming, body?.Label));
+        // Every body tile both sets have a diffuse for, plus (T5-6) one only the body set has: toned with
+        // the same transform. A tile only the look has is left as it is.
+        var (tiles, newOnly) = ToneTiles(look, body, true, sources);
+        if (spatial)
+            AddSpatialNewOnlyNote(newOnly, sources);
         if (look is not null && body is not null && tiles.Count == 0)
             problems.Add("The look and the body set have no body tile (torso, limbs, genitals) with a diffuse map in common.");
         var (figure, uvSet) = AddG2fSources(sources, g2f);
@@ -403,7 +437,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         {
             foreach (var (tile, original, incoming) in tiles)
             {
-                if (original.Width is { } a && incoming.Width is { } b && a != b)
+                if (original?.Width is { } a && incoming.Width is { } b && a != b)
                     problems.Add($"Spatial mode needs both {tile} tiles at one size ({a} and {b} px); use Global.");
             }
         }
@@ -417,12 +451,14 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             ["abTransfer"] = ToneMatchJob.DefaultAbTransfer, // written out (T5-5), as in the body-swap job
             ["cache"] = cache,
         };
+        if (newOnly.Count > 0)
+            parameters["newOnlyTiles"] = string.Join(",", newOnly);
         if (spatial)
             parameters["mode"] = "spatial";
         return new JobFile
         {
             Type = ToneMatchJob.TypeName,
-            Inputs = [.. tiles.Select(t => t.Original.Input!), .. tiles.Select(t => t.New.Input!), figure, uvSet],
+            Inputs = [.. tiles.Where(t => t.Original is not null).Select(t => t.Original!.Input!), .. tiles.Select(t => t.New.Input!), figure, uvSet],
             Parameters = parameters,
         };
     }

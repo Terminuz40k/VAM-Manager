@@ -596,8 +596,8 @@ public sealed class BuildRewriterTests
             Record("Bob.Hair.4", PackageLocation.AddonPackages, unreadable: true),
         ]);
 
-        Assert.Equal([new CatalogueVersion(13, true, "CC BY")], catalogue.Versions("bob.tools"));
-        Assert.Equal([new CatalogueVersion(3, false, "CC BY")], catalogue.Versions("Bob.Hair"));
+        Assert.Equal([(13, true, "CC BY")], catalogue.Versions("bob.tools").Select(v => (v.Version, v.HasScripts, v.License)));
+        Assert.Equal([(3, false, "CC BY")], catalogue.Versions("Bob.Hair").Select(v => (v.Version, v.HasScripts, v.License)));
         Assert.Empty(catalogue.Versions("Bob.Looks"));
     }
 

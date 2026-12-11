@@ -205,6 +205,7 @@ public sealed class PackageDetailViewModel
         ArchiveState.Archived when Row.Archive.MatchedReupload => "Archive: identical to an archived re-upload",
         ArchiveState.Archived => "Archive: identical copy in the archive",
         ArchiveState.Differs => "Archive: the archive copy is a different file",
+        ArchiveState.Stripped when Row.Archive.ChangedOnly => "Archive: changed by Var Manager (preload morphs); the archive keeps the original",
         ArchiveState.Stripped => "Archive: stripped by Var Manager; the archive keeps the original",
         ArchiveState.Unverified => "Archive: a copy is there, not checked yet",
         ArchiveState.ArchiveOnly when Record.IsReupload => "Archive: only an archived re-upload, not installed",

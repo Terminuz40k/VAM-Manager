@@ -55,9 +55,12 @@ public sealed class StripHistoryViewModel : ObservableObject
 
     public bool IsStripped => Active is not null;
 
+    /// <summary>The pane header: "Changed" for a preload morphs change only (D18-3), else "Stripped".</summary>
+    public string HeaderText => Active is not null && Core.Morphs.PreloadPlanner.IsPreloadOnly(Active) ? "Changed" : "Stripped";
+
     /// <summary>
     /// "Stripped 04-11-2026 22:10 · 2 dependencies removed from meta.json", or with flagged code
-    /// (U1-5) "… · 3 plugin files removed".
+    /// (U1-5) "… · 3 plugin files removed", or with a preload change (D18-3) "… · preload morphs turned off in meta.json".
     /// </summary>
     public string? StrippedText
     {
@@ -65,11 +68,13 @@ public sealed class StripHistoryViewModel : ObservableObject
         {
             if (Active is null)
                 return null;
-            var parts = new List<string> { $"Stripped {Active.StrippedAt.LocalDateTime:g}" };
-            if (Active.Dependencies.Count > 0 || RemovedCode.Count == 0)
+            var parts = new List<string> { $"{HeaderText} {Active.StrippedAt.LocalDateTime:g}" };
+            if (Active.Dependencies.Count > 0 || (RemovedCode.Count == 0 && Active.PreloadMorphs is null))
                 parts.Add($"{(Active.Dependencies.Count == 1 ? "1 dependency" : $"{Active.Dependencies.Count:N0} dependencies")} removed from meta.json");
             if (RemovedCode.Count > 0)
                 parts.Add($"{(RemovedCode.Count == 1 ? "1 plugin file" : $"{RemovedCode.Count:N0} plugin files")} removed (flagged code)");
+            if (Active.PreloadMorphs is { } preload)
+                parts.Add($"preload morphs turned {(string.Equals(preload, "true", StringComparison.OrdinalIgnoreCase) ? "on" : "off")} in meta.json");
             return string.Join(" · ", parts);
         }
     }
