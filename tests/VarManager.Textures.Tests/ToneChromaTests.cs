@@ -31,7 +31,7 @@ public class ToneChromaTests(ITestOutputHelper output) : IDisposable
         { "chroma", "uv", "9317fa359f3a91e8" },
     };
 
-    [Theory]
+    [RecordedBytesTheory]
     [MemberData(nameof(Previous))]
     public void Separate_and_joint_write_the_previous_bytes(string ab, string kind, string expected)
     {
