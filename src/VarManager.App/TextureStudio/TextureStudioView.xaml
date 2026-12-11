@@ -307,6 +307,94 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- T11-8d: the genitals step of the tabs that make a torso (Body swap, Cleanup on the torso, Convert): the
+             switch, the donor picker with thumbnails (refused donors show why and can't be picked), and whether the
+             newest torso has its genitals tile. -->
+        <DataTemplate DataType="{x:Type studio:StudioGenitalsStepViewModel}">
+            <Border Padding="12,10" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,4" Content="Check again" Command="{Binding List.ReloadCommand}"
+                                ToolTip="Finds and checks the donors again (your library, the files you added and VaM's own maps)." />
+                        <Button DockPanel.Dock="Right" Padding="12,4" Content="Add donor file…" Command="{Binding List.AddDonorCommand}"
+                                ToolTip="Adds a genitals diffuse map from anywhere on disk to the donor list. It is only read, never moved or changed." />
+                        <TextBlock Text="Genitals tile" Style="{StaticResource StudioHeading}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <CheckBox Margin="0,8,0,4" Content="Build the genitals tile after each run" IsChecked="{Binding IsOn}"
+                              AutomationProperties.Name="Build the genitals tile after each run"
+                              ToolTip="After the run, builds the genitals tile from the torso the run made, with the donor's labia and opening matched to the skin. Each new torso gets a new tile." />
+                    <TextBlock Margin="0,2,0,4" Text="{Binding Problem}" TextWrapping="Wrap" Style="{StaticResource WarningText}"
+                               Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Margin="0,2,0,6" Text="{Binding DonorText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" MaxHeight="300"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Genitals donors"
+                             AutomationProperties.AutomationId="GenitalDonors" Background="Transparent" BorderThickness="0">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="IsEnabled" Value="{Binding IsValid}" />
+                                <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+                                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                                <Setter Property="Padding" Value="6" />
+                                <Setter Property="Margin" Value="0,0,6,6" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type studio:GenitalDonorItem}">
+                                <StackPanel Width="168">
+                                    <Border Width="160" Height="80" CornerRadius="{StaticResource RadiusSmall}" ClipToBounds="True"
+                                            Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                        <Image x:Name="Thumb" Source="{Binding Thumbnail}" Stretch="Uniform" />
+                                    </Border>
+                                    <TextBlock Margin="0,4,0,0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="{Binding Origin}" TextTrimming="CharacterEllipsis" FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Margin="0,2,8,0" Text="Default" FontSize="{StaticResource TextSizeSmall}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                   Visibility="{Binding IsDefault, Converter={StaticResource BoolToVisibility}}" />
+                                        <TextBlock Margin="0,2,8,0" Text="This look" FontSize="{StaticResource TextSizeSmall}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                                   Visibility="{Binding IsLookChoice, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="Problem" Text="{Binding Problem}" TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                               Visibility="{Binding IsValid, Converter={StaticResource InverseBoolToVisibility}}" />
+                                    <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                               Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsValid}" Value="False">
+                                        <Setter TargetName="Thumb" Property="Opacity" Value="0.4" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Margin="0,4,0,0" Text="Checking the donors…" Style="{StaticResource SecondaryText}"
+                               Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
+                    <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                        <Button Padding="12,4" Content="Make default" Command="{Binding MakeDefaultCommand}"
+                                ToolTip="Makes the donor picked above the default, for every look that has no donor of its own." />
+                        <Button Margin="8,0,0,0" Padding="12,4" Content="Use the default" Command="{Binding UseDefaultCommand}"
+                                ToolTip="Forgets this look's own donor, so it uses the default donor again." />
+                        <Button Margin="8,0,0,0" Padding="12,4" Content="Build genitals tile now" Command="{Binding BuildNowCommand}"
+                                AutomationProperties.AutomationId="BuildGenitals"
+                                ToolTip="Builds the genitals tile from the newest torso with the donor picked above, without running the tool again." />
+                    </StackPanel>
+                    <TextBlock Margin="0,8,0,0" Text="{Binding StatusText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                               AutomationProperties.AutomationId="GenitalsStatus" />
+                    <Image Margin="0,8,0,0" Source="{Binding Sheet}" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="280" HorizontalAlignment="Left"
+                           ToolTip="{Binding SheetPath}" Visibility="{Binding HasSheet, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
         <!-- What every tab shows below its options: the source assignment, the job and the review sheet. -->
         <DataTemplate x:Key="TabBodyTemplate" DataType="{x:Type studio:StudioTabViewModel}">
             <StackPanel>
@@ -387,6 +475,9 @@
                                Visibility="{Binding CanBuild, Converter={StaticResource InverseBoolToVisibility}}" />
                     <TextBlock Margin="0,6,0,0" Text="{Binding Notice}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
                 </StackPanel>
+
+                <!-- T11-8d: the genitals step (none on Brows). -->
+                <ContentControl Margin="0,16,0,0" Content="{Binding Genitals}" Focusable="False" IsEnabled="{Binding CanRunNow}" />
 
                 <!-- Run (T9-4): runs the job here, with progress and cancel; a run that doesn't finish keeps nothing.
                      Run, review sheet and preview are hidden on a tab that lays them out itself (Brows, T9-7). -->

@@ -121,9 +121,18 @@ public abstract partial class StudioTabViewModel
             return;
         var job = _job.Clone();
         var subject = HistorySubject();
-        if (await RunJobAsync(job, subject) && FollowUpJob(job) is { } next)
+        if (!await RunJobAsync(job, subject))
+            return;
+        var result = _lastResult;
+        if (FollowUpJob(job) is { } next)
             await RunJobAsync(next, subject, followUp: true);
+        // T11-8d: a run that made a torso makes its genitals tile again, from that torso.
+        if (result is not null)
+            await RunGenitalsAsync(result.Job, result.OutputFolder, result.Files.Select(f => f.Path).ToList(), subject);
     }
+
+    /// <summary>The result of the last run of the tab's own job that finished for the look on screen (not a follow-up).</summary>
+    private JobResult? _lastResult;
 
     /// <summary>
     /// A second job that Run starts when the tab's job has finished for the look on screen, or null (every
@@ -140,7 +149,7 @@ public abstract partial class StudioTabViewModel
     protected virtual (string Done, string Name) FollowUpText => ("Done", "follow-up");
 
     /// <summary>Runs a history entry's job again: the same job.json, or with its packages moved to the newest versions.</summary>
-    public Task RerunAsync(StudioHistoryItem item, bool newer = false)
+    public async Task RerunAsync(StudioHistoryItem item, bool newer = false)
     {
         if (item.MissingText is { } missing)
         {
@@ -149,13 +158,13 @@ public abstract partial class StudioTabViewModel
             RunFailed = true;
             OnPropertyChanged(nameof(RunFailed));
             RunStatus = missing;
-            return Task.CompletedTask;
+            return;
         }
         JobFile job;
         if (newer)
         {
             if (item.NewerJob is null)
-                return Task.CompletedTask;
+                return;
             job = item.NewerJob.Clone();
             // A new job (other inputs): its own output folder, named by its hash like the tab's jobs.
             job.Output = "";
@@ -172,10 +181,13 @@ public abstract partial class StudioTabViewModel
                 RunFailed = true;
                 OnPropertyChanged(nameof(RunFailed));
                 RunStatus = $"The job in the history can't be read: {e.Message}";
-                return Task.CompletedTask;
+                return;
             }
         }
-        return RunJobAsync(job, (item.Run.Subject, item.Run.SubjectLabel));
+        var subject = (item.Run.Subject, item.Run.SubjectLabel);
+        // T11-8d: a torso made again makes its genitals tile again (a genitals-tile entry makes no torso).
+        if (await RunJobAsync(job, subject) && _lastResult is { } result)
+            await RunGenitalsAsync(result.Job, result.OutputFolder, result.Files.Select(f => f.Path).ToList(), subject);
     }
 
     internal void OpenOutputs(StudioHistoryItem item)
@@ -199,19 +211,27 @@ public abstract partial class StudioTabViewModel
     /// A follow-up job (<see cref="FollowUpJob"/>): the first job's results and folder stay, its files are
     /// added, and its status reads as a part of the first run's (<see cref="FollowUpText"/>).
     /// </param>
-    private async Task<bool> RunJobAsync(JobFile job, (string Key, string Label)? subject, bool followUp = false)
+    /// <param name="text">How the status names a follow-up, in place of <see cref="FollowUpText"/>: what came before (empty: nothing) and its name.</param>
+    /// <param name="sideJob">
+    /// A job beside the tab's own (the genitals tile, T11-8d): the tab's review sheet, preview and
+    /// <see cref="RunFinished"/> are left as they are; its sheet shows on its own card.
+    /// </param>
+    private async Task<bool> RunJobAsync(JobFile job, (string Key, string Label)? subject, bool followUp = false,
+        (string Done, string Name)? text = null, bool sideJob = false)
     {
         if (Studio.Runs.IsBusy)
             return false;
-        var text = job.ToJson();
+        var jobText = job.ToJson();
         using var cancel = new CancellationTokenSource();
         _cancel = cancel;
         _isCancelling = false;
         Studio.Runs.IsBusy = true;
         IsRunning = true;
-        var (doneText, followName) = FollowUpText;
+        var (doneText, followName) = text ?? FollowUpText;
+        var lead = doneText.Length == 0 ? char.ToUpperInvariant(followName[0]) + followName[1..] : $"{doneText}; {followName}";
         if (!followUp)
         {
+            _lastResult = null;
             RunFailed = false;
             OnPropertyChanged(nameof(RunFailed));
             RunOutputs.Clear();
@@ -219,14 +239,14 @@ public abstract partial class StudioTabViewModel
             _runFolder = job.Output;
         }
         RunFraction = null;
-        RunStatus = followUp ? $"{doneText}; {followName}: running…" : $"Running {job.Type}…";
+        RunStatus = followUp ? $"{lead}: running…" : $"Running {job.Type}…";
         RelayCommand.RaiseCanExecuteChanged();
 
         var progress = new UiProgress<JobProgress>(p =>
         {
             if (!_isRunning || _isCancelling)
                 return;
-            RunStatus = followUp ? $"{doneText}; {followName}: {p.Step}" : $"Running {job.Type}: {p.Step}";
+            RunStatus = followUp ? $"{lead}: {p.Step}" : $"Running {job.Type}: {p.Step}";
             RunFraction = p.Fraction;
         });
         var run = new StudioRun
@@ -235,7 +255,7 @@ public abstract partial class StudioTabViewModel
             Tab = Key,
             Subject = subject?.Key ?? "",
             SubjectLabel = subject?.Label ?? "",
-            Job = text,
+            Job = jobText,
             JobType = job.Type,
             OutputFolder = job.Output,
             Started = DateTimeOffset.Now,
@@ -249,13 +269,13 @@ public abstract partial class StudioTabViewModel
             run.Result = StudioRunResults.Done;
             run.Outputs = result.Files.Select(f => f.Path).ToList();
             RunStatus = followUp
-                ? $"{doneText}; {followName}: done."
+                ? $"{lead}: done."
                 : $"Done in {Seconds(clock.Elapsed)}, {Files(result.Files.Count)} in {result.OutputFolder}";
         }
         catch (OperationCanceledException)
         {
             run.Result = StudioRunResults.Cancelled;
-            RunStatus = followUp ? $"{doneText}; {followName}: cancelled." : "Cancelled. Nothing the run wrote was kept.";
+            RunStatus = followUp ? $"{lead}: cancelled." : "Cancelled. Nothing the run wrote was kept.";
         }
         catch (Exception e)
         {
@@ -265,7 +285,7 @@ public abstract partial class StudioTabViewModel
             if (followUp)
             {
                 // The first job's results stand; only the follow-up's part failed.
-                RunStatus = $"{doneText}; {followName} failed: {run.Message}";
+                RunStatus = $"{lead} failed: {run.Message}";
             }
             else
             {
@@ -297,8 +317,10 @@ public abstract partial class StudioTabViewModel
             foreach (var file in result.Files)
                 RunOutputs.Add(new StudioOutputRow(Path.GetFileName(file.Path), file.Path));
             OnPropertyChanged(nameof(HasRunOutputs));
-            if (RunSheet(result) is { } sheet)
+            if (!sideJob && RunSheet(result) is { } sheet)
                 ReviewSheetPath = sheet;
+            if (!followUp)
+                _lastResult = result;
         }
         try
         {
@@ -309,7 +331,8 @@ public abstract partial class StudioTabViewModel
             RunStatus += $" (The history couldn't be saved: {e.Message})";
         }
         LoadHistory(force: true);
-        if (sameSubject && result is not null)
+        UpdateGenitals();
+        if (sameSubject && result is not null && !sideJob)
         {
             RunFinished(result);
             UpdatePreview();

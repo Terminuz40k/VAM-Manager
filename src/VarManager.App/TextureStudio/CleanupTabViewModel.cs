@@ -806,6 +806,12 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     protected override (bool Available, string Text) Route() => G2fRoute();
 
+    /// <summary>T11-8d: a cleaned torso gets its genitals tile again, from the cleaned torso.</summary>
+    protected override bool HasGenitalsStep => true;
+
+    protected internal override string? GenitalsNotApplicable =>
+        Tile == TextureSlots.Torso ? null : "The genitals tile is built from the torso: pick the torso tile to clean it with the genitals.";
+
     protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
         var look = Studio.Look;
