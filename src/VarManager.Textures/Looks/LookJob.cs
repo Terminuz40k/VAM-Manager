@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using VarManager.Core.Data;
 using VarManager.Core.Packages;
 using VarManager.Core.Shared;
+using VarManager.Core.SkinPresets;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
@@ -56,7 +57,7 @@ public sealed class LookJob : IJobHandler
 
     public string Type => TypeName;
 
-    public IReadOnlyCollection<string>? ParameterNames { get; } = ["creator", "look", "slots", "atom", "material", "setMaterial", "uvSet", "character"];
+    public IReadOnlyCollection<string>? ParameterNames { get; } = ["creator", "look", "slots", "atom", "material", "setMaterial", "uvSet", "character", "genitalsTile"];
 
     /// <summary>A look job, ready for <see cref="GeneratedLookService.Generate"/> (which fills in the output and packages folders).</summary>
     /// <param name="appearance">The look's preset or scene: a VaM reference, a .var path with entry, or a file.</param>
@@ -67,8 +68,12 @@ public sealed class LookJob : IJobHandler
     /// </param>
     /// <param name="uvSet">The VaM UV set the maps are made for ("Base Female"); null records none.</param>
     /// <param name="character">The character to set when the look's preset names none; null sets none.</param>
+    /// <param name="genitalsTile">
+    /// True when the genitals maps are a Var Manager genitals tile (T11-8c): VaM's genital auto-blend is
+    /// set off, so VaM shows the tile as it is (see <see cref="ApplyGenitalsTile"/>).
+    /// </param>
     public static JobFile Create(string appearance, string creator, string look, IEnumerable<KeyValuePair<string, string>> maps, string? atom = null, int seed = 0,
-        IReadOnlyDictionary<string, string>? setMaterial = null, string? uvSet = null, string? character = null)
+        IReadOnlyDictionary<string, string>? setMaterial = null, string? uvSet = null, string? character = null, bool genitalsTile = false)
     {
         var list = maps.ToList();
         var parameters = new JsonObject
@@ -95,6 +100,8 @@ public sealed class LookJob : IJobHandler
             parameters["uvSet"] = uvSet.Trim();
         if (!string.IsNullOrWhiteSpace(character))
             parameters["character"] = character.Trim();
+        if (genitalsTile)
+            parameters["genitalsTile"] = true;
         return new JobFile
         {
             Type = TypeName,
@@ -173,6 +180,8 @@ public sealed class LookJob : IJobHandler
 
         SetTextures(preset, assigned);
         var notes = new List<string>();
+        if (context.Parameters.GetBool("genitalsTile", false))
+            notes.Add(ApplyGenitalsTile(preset, slots));
         if (material == LookMaterial.FromSet)
             notes.AddRange(LookMaterial.Apply(preset, setMaterial));
         if (context.Parameters.GetString("character", null) is { } character && !string.IsNullOrWhiteSpace(character))
@@ -369,6 +378,43 @@ public sealed class LookJob : IJobHandler
             return $"character: kept {name}, which the look's preset names (not {character}{forSet}).";
         geometry["character"] = character;
         return $"character: set to {character}{forSet}; the look's preset named none.";
+    }
+
+    /// <summary>
+    /// A look whose genitals maps are a Var Manager genitals tile (T11-8c, docs/phase2/T11-8-genitals-tile.md
+    /// 3.4): VaM's own genital auto-blend (the torso diffuse blended with its built-in template) is set
+    /// off, so the tile shows as it is. <c>autoBlendGenitalTextures</c> goes off when the look sets the
+    /// genitals diffuse; <c>autoBlendGenitalSpecGlossNormalTextures</c> when it sets a genitals specular,
+    /// gloss or normal map (without one, VaM's blend of the torso's maps is still what the ring needs).
+    /// Returns a line for the look's log.
+    /// </summary>
+    internal static string ApplyGenitalsTile(Dictionary<string, object> preset, IReadOnlyList<string> slots)
+    {
+        bool Has(string map) => slots.Contains(TextureSlots.Key(TextureSlots.Genitals, map), StringComparer.Ordinal);
+        var diffuse = Has(TextureSlots.Diffuse);
+        var other = Has(TextureSlots.Specular) || Has(TextureSlots.Gloss) || Has(TextureSlots.Normal);
+        if (!diffuse && !other)
+            return "genitals tile: the look sets no genitals map, so VaM's genital auto-blend is left as it is.";
+        var textures = TexturesStorable(preset, create: true)!;
+        var off = new List<string>();
+        if (diffuse)
+        {
+            SetFlag(textures, SkinPreset.AutoBlendGenitalTexturesKey);
+            off.Add(SkinPreset.AutoBlendGenitalTexturesKey);
+        }
+        if (other)
+        {
+            SetFlag(textures, SkinPreset.AutoBlendGenitalSpecGlossNormalTexturesKey);
+            off.Add(SkinPreset.AutoBlendGenitalSpecGlossNormalTexturesKey);
+        }
+        return $"genitals tile: {string.Join(" and ", off)} set off, so VaM shows the genitals tile as it is.";
+    }
+
+    /// <summary>Sets a flag to "false" (VaM's spelling: booleans as strings), keeping an existing key's spelling and place.</summary>
+    private static void SetFlag(Dictionary<string, object> storable, string key)
+    {
+        var existing = storable.Keys.FirstOrDefault(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key;
+        storable[existing] = "false";
     }
 
     private static void SetTextures(Dictionary<string, object> preset, List<(string Slot, string Path)> assigned)
