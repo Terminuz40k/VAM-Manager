@@ -71,6 +71,8 @@ As built T11-8a: the genitals tile's graft, inner-island, ring and opening-zone 
 
 As built T11-8b: genitals donors (the maps the genitals tile takes its labia and opening from) are listed and checked against those masks by `GenitalDonorCatalog` (job `genital-donor-check`, `vmtex genitals donors`); the default donor is in settings (`genitals.defaultDonor`), a look's choice in user.json (`genitalDonors`), and VaM's `FemaleBase` is the fallback (docs/phase2/T11-8-genitals-tile.md 3.2 "As built").
 
+As built T11-8c: the genitals tile is built by the `genitals-tile` job (`vmtex genitals tile`): the torso maps copied, the donor's opening zone (feathered) and inner islands pasted, the diffuse tone-matched to the torso (T5 transfer, mucosa at the T5-6 reduced rule, plus a smooth local match along the feather, and torso texels that aren't skin in the feather replaced by the donor), S/G/N from the donor (else FemaleBase's), re-padded; the look job's `genitalsTile` parameter turns VaM's genital auto-blend off in the preset (docs/phase2/T11-8-genitals-tile.md 3.3 and 3.4 "As built").
+
 **Plugin mesh dump (optional, T2-5).** A plugin action that dumps the live Person's vertex positions and UVs to the shared folder, used only to verify that a VaM UV set matches its `.dsf` (and for UV sets that exist only in VaM, if any turn up).
 
 ### 4.2 Derived UV data (desktop)

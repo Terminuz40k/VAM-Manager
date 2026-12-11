@@ -1,0 +1,391 @@
+using System.Text.Json.Nodes;
+using VarManager.Core.TextureSets;
+using VarManager.Textures.Color;
+using VarManager.Textures.Genitals;
+using VarManager.Textures.Imaging;
+using VarManager.Textures.Jobs;
+using VarManager.Textures.Looks;
+
+namespace VarManager.Textures.Tests;
+
+/// <summary>
+/// T11-8c on the procedural layout of <see cref="GenitalMaskTests"/>: a darker, less saturated torso set
+/// (D, S, G, N) and a donor (VaM's genitalsD of the fixture, with its own S, G, N). The ring outside the
+/// opening zone stays the torso's in every map, the donor's S, G and N islands are pasted unchanged,
+/// the diffuse paste is toned to the torso, mucosa keeps more of its colour, the job is reproducible,
+/// and the tile goes into a generated look's preset with VaM's auto-blend off.
+/// </summary>
+public class GenitalTileTests : IDisposable
+{
+    private const int N = GenitalMaskTests.N;
+
+    private readonly TempDir _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    /// <summary>A darker, less saturated skin than the fixture's, with a little texture, so the statistics have spread.</summary>
+    internal static PlanarImage TargetTorso()
+    {
+        var image = new PlanarImage(N, N, 3);
+        for (var y = 0; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                var i = y * N + x;
+                var noise = 0.02f * (float)Math.Sin(x * 0.37 + y * 0.61) * (float)Math.Cos(x * 0.13 - y * 0.29);
+                image[0][i] = 0.58f + 0.04f * x / N + noise;
+                image[1][i] = 0.47f + 0.03f * y / N + noise;
+                image[2][i] = 0.42f + noise;
+            }
+        }
+        return image;
+    }
+
+    /// <summary>A grey (1 plane) or colour map with a pattern from <paramref name="seed"/>.</summary>
+    private static PlanarImage Pattern(int channels, float baseValue, int seed)
+    {
+        var image = new PlanarImage(N, N, channels);
+        for (var c = 0; c < channels; c++)
+        {
+            for (var i = 0; i < N * N; i++)
+                image[c][i] = Math.Clamp(baseValue + 0.15f * (float)Math.Sin((i % N) * 0.05 * (seed + c + 1) + (i / N) * 0.07 * seed), 0f, 1f);
+        }
+        return image;
+    }
+
+    /// <summary>A normal map: (0.5, 0.5, 1) tilted by a pattern, normalized.</summary>
+    private static PlanarImage NormalMap(int seed)
+    {
+        var image = new PlanarImage(N, N, 3);
+        for (var i = 0; i < N * N; i++)
+        {
+            double nx = 0.2 * Math.Sin((i % N) * 0.04 * seed), ny = 0.2 * Math.Cos((i / N) * 0.05 * seed), nz = 1;
+            var length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            image[0][i] = (float)((nx / length + 1) / 2);
+            image[1][i] = (float)((ny / length + 1) / 2);
+            image[2][i] = (float)((nz / length + 1) / 2);
+        }
+        return image;
+    }
+
+    private sealed record Setup(string Template, string FemaleBase, Dictionary<string, string> Torso, Dictionary<string, string> Donor);
+
+    /// <summary>The template, a FemaleBase folder (torsoD, genitalsD and genitalsS), the torso set and the donor set as files.</summary>
+    private Setup Files(bool donorSgn = true, bool torsoSgn = true)
+    {
+        var (template, _, _) = GenitalMaskTests.WriteInputs(_temp.File("in"));
+        var femaleBase = _temp.File(Path.Combine("in", "FemaleBase"));
+        ImageIO.SavePng(Pattern(1, 0.3f, 9), Path.Combine(femaleBase, "genitalsS.png"));
+
+        var torsoFolder = Directory.CreateDirectory(_temp.File("torso")).FullName;
+        var torso = new Dictionary<string, string> { [TextureSlots.Diffuse] = Path.Combine(torsoFolder, "Look_torso_D.png") };
+        ImageIO.SavePng(TargetTorso(), torso[TextureSlots.Diffuse]);
+        if (torsoSgn)
+        {
+            torso[TextureSlots.Specular] = Path.Combine(torsoFolder, "Look_torso_S.png");
+            torso[TextureSlots.Gloss] = Path.Combine(torsoFolder, "Look_torso_G.png");
+            torso[TextureSlots.Normal] = Path.Combine(torsoFolder, "Look_torso_N.png");
+            ImageIO.SavePng(Pattern(1, 0.5f, 1), torso[TextureSlots.Specular]);
+            ImageIO.SavePng(Pattern(1, 0.6f, 2), torso[TextureSlots.Gloss]);
+            ImageIO.SavePng(NormalMap(3), torso[TextureSlots.Normal]);
+        }
+
+        var donorFolder = Directory.CreateDirectory(_temp.File("donor")).FullName;
+        var donor = new Dictionary<string, string> { [TextureSlots.Diffuse] = Path.Combine(donorFolder, "genitalsD.png") };
+        ImageIO.SavePng(GenitalMaskTests.Genitals(), donor[TextureSlots.Diffuse]);
+        if (donorSgn)
+        {
+            donor[TextureSlots.Specular] = Path.Combine(donorFolder, "genitalsS.png");
+            donor[TextureSlots.Gloss] = Path.Combine(donorFolder, "genitalsG.png");
+            donor[TextureSlots.Normal] = Path.Combine(donorFolder, "genitalsN.png");
+            ImageIO.SavePng(Pattern(1, 0.7f, 4), donor[TextureSlots.Specular]);
+            ImageIO.SavePng(Pattern(1, 0.2f, 5), donor[TextureSlots.Gloss]);
+            ImageIO.SavePng(NormalMap(7), donor[TextureSlots.Normal]);
+        }
+        return new Setup(template, femaleBase, torso, donor);
+    }
+
+    private JobResult Run(Setup setup, string output, Action<JobFile>? edit = null)
+    {
+        var job = GenitalsTileJob.Create(setup.Template, setup.Torso, setup.Donor, "test-donor", setup.FemaleBase, _temp.File("cache"));
+        job.Output = _temp.File(output);
+        edit?.Invoke(job);
+        return JobRunner.Run(job, _temp.Path);
+    }
+
+    private static string Output(JobResult result, string suffix) =>
+        result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("Look_genitals_" + suffix + "_", StringComparison.Ordinal)).Path;
+
+    private static GenitalMaskSet Masks() => GenitalMaskBuilder.Build(GenitalMaskTests.Template(), GenitalMaskTests.Torso(), GenitalMaskTests.Genitals());
+
+    [Fact]
+    public void Ring_outside_the_opening_zone_is_the_torso_and_the_SGN_islands_are_the_donor()
+    {
+        var setup = Files();
+        var result = Run(setup, "out");
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+
+        foreach (var (map, suffix) in GenitalsTileJob.MapTypes)
+        {
+            var torso = ImageIO.Load(setup.Torso[map]).Image;
+            var tile = ImageIO.Load(Output(result, suffix)).Image;
+            Assert.Equal(torso.Channels, tile.Channels);
+            long ring = 0;
+            for (var i = 0; i < N * N; i++)
+            {
+                // The ring outside the dilated opening zone, and everything the paste and its pad don't reach.
+                var outside = masks.Ring[i] > 0.5f && masks.Opening[i] <= 0f;
+                if (!outside && (layout.Alpha[i] > 0f || layout.PadKeep[i]))
+                    continue;
+                ring += outside ? 1 : 0;
+                for (var c = 0; c < torso.Channels; c++)
+                    Assert.True(torso[c][i] == tile[c][i], $"{map} texel ({i % N},{i / N}) channel {c} differs from the torso");
+            }
+            Assert.True(ring > 1000, $"{map}: only {ring} ring texels outside the zone");
+        }
+
+        foreach (var (map, suffix) in GenitalsTileJob.MapTypes.Skip(1))
+        {
+            var donor = ImageIO.Load(setup.Donor[map]).Image;
+            var tile = ImageIO.Load(Output(result, suffix)).Image;
+            long islands = 0;
+            for (var i = 0; i < N * N; i++)
+            {
+                // Graft texels at full strength (the vulva opening is gutter: padded from the ring).
+                if (layout.Alpha[i] < 1f || masks.Graft[i] <= 0.5f)
+                    continue;
+                islands++;
+                for (var c = 0; c < donor.Channels; c++)
+                    Assert.True(donor[c][i] == tile[c][i], $"{map} texel ({i % N},{i / N}) differs from the donor");
+            }
+            Assert.True(islands > 5000, $"{map}: only {islands} island texels");
+        }
+
+        // The pad round the inner islands takes the islands' colour, not the torso's.
+        var diffuse = ImageIO.Load(Output(result, "D")).Image;
+        var torsoD = ImageIO.Load(setup.Torso[TextureSlots.Diffuse]).Image;
+        var (x0, y0, x1, y1) = GenitalMaskTests.InnerA;
+        var pad = Enumerable.Range(0, N * N).Where(i => layout.PadKeep[i] && GenitalMaskTests.Inside((x0 - 4, y0 - 4, x1 + 4, y1 + 4), i % N, i / N)).ToList();
+        Assert.True(pad.Count > 100, $"{pad.Count} padded texels round inner island A");
+        Assert.True(pad.Count(i => torsoD[1][i] != diffuse[1][i]) > pad.Count / 2);
+    }
+
+    [Fact]
+    public void Diffuse_paste_is_toned_to_the_torso_skin()
+    {
+        var result = Run(Files(), "out");
+        var report = JsonNode.Parse(File.ReadAllText(result.Files.Single(f => f.Path.EndsWith(".json", StringComparison.Ordinal) && Path.GetFileName(f.Path).StartsWith("Look_genitals_report", StringComparison.Ordinal)).Path))!;
+        var tone = report["tone"]!;
+
+        Assert.True((double)tone["ringSkinDeltaEBefore"]! > 10, $"before {tone["ringSkinDeltaEBefore"]}");
+        Assert.True((double)tone["ringSkinDeltaE"]! < 3, $"after {tone["ringSkinDeltaE"]}");
+        Assert.True((double)tone["edgeDeltaE"]! < (double)tone["edgeDeltaEBefore"]!);
+        Assert.True((long)tone["mucosaTexels"]! > 0);
+        Assert.Equal("test-donor", (string)report["donor"]!);
+        Assert.StartsWith("Look_genitals_D_", (string)report["slots"]!["genitalsDiffuseUrl"]!);
+        Assert.StartsWith("Look_genitals_N_", (string)report["slots"]!["genitalsNormalUrl"]!);
+        Assert.Contains(result.Files, f => Path.GetFileName(f.Path).StartsWith("Look_genitals_review_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Mucosa_keeps_more_of_its_colour_than_with_the_plain_transfer()
+    {
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var torso = TargetTorso();
+        var donor = GenitalMaskTests.Genitals();
+        var kept = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, GenitalTileOptions.Default with { Dither = false });
+        var plain = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, GenitalTileOptions.Default with { Dither = false, FeatureChroma = 0, FeatureDarkness = 0 });
+
+        Assert.True(plain.Report.ChromaRatio < 1, $"the fixture should lower the chroma (k {plain.Report.ChromaRatio})");
+        double keptChroma = 0, plainChroma = 0;
+        var count = 0;
+        var keptLab = ColorSpace.SrgbToLab(kept.Image);
+        var plainLab = ColorSpace.SrgbToLab(plain.Image);
+        for (var i = 0; i < N * N; i++)
+        {
+            if (masks.Inner[i] < 1f || kept.Mucosa[i] < 1f)
+                continue;
+            keptChroma += Math.Sqrt(keptLab[1][i] * keptLab[1][i] + keptLab[2][i] * keptLab[2][i]);
+            plainChroma += Math.Sqrt(plainLab[1][i] * plainLab[1][i] + plainLab[2][i] * plainLab[2][i]);
+            count++;
+        }
+        Assert.True(count > 5000);
+        Assert.True(keptChroma / count > plainChroma / count + 1, $"mucosa chroma {keptChroma / count:0.0} with the keep, {plainChroma / count:0.0} without");
+
+        // Skin-like texels (no mucosa weight) are the same either way.
+        for (var i = 0; i < N * N; i++)
+        {
+            if (layout.Alpha[i] > 0f && kept.Mucosa[i] == 0f)
+            {
+                for (var c = 0; c < 3; c++)
+                    Assert.Equal(plain.Image[c][i], kept.Image[c][i]);
+            }
+        }
+    }
+
+    [Fact]
+    public void Torso_gutter_in_the_feather_is_not_blended_in_and_the_ring_outside_stays()
+    {
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var donor = GenitalMaskTests.Genitals();
+        var clean = TargetTorso();
+        // A torso made for VaM's own layout: gutter grey on part of the graft, across the feather and a little beyond
+        // (a little, so the ring skin's statistics stay the skin's).
+        var torso = clean.Clone();
+        var feather = new List<int>();
+        var outside = new List<int>();
+        for (var i = 0; i < N * N; i++)
+        {
+            if (masks.Graft[i] <= 0.5f || masks.Inner[i] > 0.5f || i / N < N / 2)
+                continue;
+            var a = layout.Alpha[i];
+            if (a > 0f && a < 0.9f)
+                feather.Add(i);
+            else if (a <= 0f && outside.Count < 200)
+                outside.Add(i);
+            else
+                continue;
+            torso[0][i] = 0.37f;
+            torso[1][i] = 0.35f;
+            torso[2][i] = 0.30f;
+        }
+        Assert.True(feather.Count > 50, $"feather gutter texels {feather.Count}");
+        var options = GenitalTileOptions.Default with { Dither = false };
+        var filled = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options);
+        var blended = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { FillTorsoGaps = false });
+        var reference = GenitalTileBuilder.BuildDiffuse(clean, donor, masks, layout, options);
+
+        Assert.True(filled.Report.GapTexels >= feather.Count, $"gaps {filled.Report.GapTexels}");
+        Assert.True(filled.Report.GapTexelsOutside > 0);
+        double filledError = 0, blendedError = 0;
+        foreach (var i in feather)
+        {
+            Assert.Equal(1f, filled.Alpha[i]);
+            var r = ColorSpace.SrgbToLab(reference.Image[0][i], reference.Image[1][i], reference.Image[2][i]);
+            filledError += ColorSpace.DeltaE76(ColorSpace.SrgbToLab(filled.Image[0][i], filled.Image[1][i], filled.Image[2][i]), r);
+            blendedError += ColorSpace.DeltaE76(ColorSpace.SrgbToLab(blended.Image[0][i], blended.Image[1][i], blended.Image[2][i]), r);
+        }
+        Assert.True(filledError / feather.Count + 5 < blendedError / feather.Count,
+            $"dE to the clean torso's tile: {filledError / feather.Count:0.0} filled, {blendedError / feather.Count:0.0} blended");
+        // Outside the zone the tile is still the torso's copy, gutter and all.
+        foreach (var i in outside)
+        {
+            for (var c = 0; c < 3; c++)
+                Assert.Equal(torso[c][i], filled.Image[c][i]);
+        }
+    }
+
+    [Fact]
+    public void Same_job_gives_the_same_bytes()
+    {
+        var setup = Files();
+        var first = Run(setup, "a");
+        var second = Run(setup, "b");
+
+        // The job copy next to the outputs names its own output folder; everything else is the same.
+        var a = first.Files.Select(f => Path.GetFileName(f.Path)).Where(f => !f.StartsWith("job_", StringComparison.Ordinal)).Order().ToList();
+        var b = second.Files.Select(f => Path.GetFileName(f.Path)).Where(f => !f.StartsWith("job_", StringComparison.Ordinal)).Order().ToList();
+        Assert.Equal(a, b); // hash names: same bytes
+        Assert.Equal(5, first.Files.Count(f => f.Path.EndsWith(".png", StringComparison.Ordinal))); // D, S, G, N and the review sheet
+    }
+
+    [Fact]
+    public void A_donor_without_specular_takes_the_islands_from_FemaleBase_and_a_torso_without_one_writes_none()
+    {
+        var setup = Files(donorSgn: false);
+        var result = Run(setup, "out");
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var femaleBaseS = ImageIO.Load(Path.Combine(setup.FemaleBase, "genitalsS.png")).Image;
+        var torsoG = ImageIO.Load(setup.Torso[TextureSlots.Gloss]).Image;
+        var specular = ImageIO.Load(Output(result, "S")).Image;
+        var gloss = ImageIO.Load(Output(result, "G")).Image;
+        for (var i = 0; i < N * N; i++)
+        {
+            if (layout.Alpha[i] >= 1f && masks.Graft[i] > 0.5f)
+                Assert.Equal(femaleBaseS[0][i], specular[0][i]);
+            Assert.Equal(torsoG[0][i], gloss[0][i]); // no gloss anywhere for the islands: the torso's, unchanged
+        }
+        var report = JsonNode.Parse(File.ReadAllText(result.Files.Single(f => f.Path.EndsWith(".json", StringComparison.Ordinal) && Path.GetFileName(f.Path).StartsWith("Look_genitals_report", StringComparison.Ordinal)).Path))!;
+        var notes = report["notes"]!.AsArray().Select(n => (string)n!).ToList();
+        Assert.Contains(notes, n => n.Contains("FemaleBase genitalsS.png"));
+        Assert.Contains(notes, n => n.Contains("genitals gloss map is the torso's unchanged"));
+
+        var bareSetup = Files(donorSgn: true, torsoSgn: false);
+        var bare = Run(bareSetup, "bare");
+        var maps = bare.Files.Select(f => Path.GetFileName(f.Path)).Where(f => f.StartsWith("Look_genitals_", StringComparison.Ordinal) && !f.Contains("review") && f.EndsWith(".png", StringComparison.Ordinal)).ToList();
+        Assert.Single(maps);
+        Assert.StartsWith("Look_genitals_D_", maps[0]);
+    }
+
+    [Fact]
+    public void A_torso_map_as_donor_is_refused_and_outputs_stay_out_of_the_inputs()
+    {
+        var setup = Files(donorSgn: false);
+        var torsoAsDonor = setup with { Donor = new() { [TextureSlots.Diffuse] = setup.Torso[TextureSlots.Diffuse] } };
+        var error = Assert.Throws<JobException>(() => Run(torsoAsDonor, "out"));
+        Assert.Contains("can't be used", error.Message);
+
+        var job = GenitalsTileJob.Create(setup.Template, setup.Torso, setup.Donor, "x", setup.FemaleBase);
+        job.Output = Path.Combine(setup.FemaleBase, "out");
+        Assert.Throws<JobRefusedException>(() => JobRunner.Run(job, _temp.Path));
+        job.Output = Path.Combine(Path.GetDirectoryName(setup.Torso[TextureSlots.Diffuse])!, "out");
+        Assert.Throws<JobRefusedException>(() => JobRunner.Run(job, _temp.Path));
+    }
+
+    [Theory]
+    [InlineData("G8_Look_torso_D", "G8_Look_genitals")]
+    [InlineData("torsoD", "genitals")]
+    [InlineData("skin", "genitals")]
+    public void Output_names_follow_the_torso(string torso, string expected) =>
+        Assert.Equal(expected, GenitalsTileJob.OutputName(null, torso));
+
+    [Fact]
+    public void The_tile_goes_into_the_look_preset_with_VaMs_auto_blend_off()
+    {
+        var setup = Files();
+        var tile = Run(setup, "tile");
+        var preset = Path.Combine(Directory.CreateDirectory(_temp.File("preset")).FullName, "Look.vap");
+        File.WriteAllText(preset, """
+            { "setUnlistedParamsToDefault" : "true", "storables" : [
+              { "id" : "geometry", "character" : "Female 1" },
+              { "id" : "textures", "torsoDiffuseUrl" : "", "autoBlendGenitalTextures" : "true", "autoBlendGenitalSpecGlossNormalTextures" : "true" } ] }
+            """);
+        var maps = new List<KeyValuePair<string, string>>
+        {
+            new("torsoDiffuse", setup.Torso[TextureSlots.Diffuse]),
+            new("genitalsDiffuse", Output(tile, "D")),
+            new("genitalsNormal", Output(tile, "N")),
+        };
+
+        var withTile = Textures(RunLook(LookJob.Create(preset, "Tester", "Tile", maps, genitalsTile: true), "look"));
+        var folder = "Custom/Atom/Person/Textures/VarManager/Tester/Tile/";
+        Assert.StartsWith(folder + "genitalsDiffuse_", (string)withTile["genitalsDiffuseUrl"]!);
+        Assert.StartsWith(folder + "genitalsNormal_", (string)withTile["genitalsNormalUrl"]!);
+        Assert.Equal("false", (string)withTile["autoBlendGenitalTextures"]!);
+        Assert.Equal("false", (string)withTile["autoBlendGenitalSpecGlossNormalTextures"]!);
+
+        // A tile with only the diffuse leaves VaM's specular, gloss and normal blend on (the ring follows the torso's).
+        var diffuseOnly = Textures(RunLook(LookJob.Create(preset, "Tester", "Tile", maps.Take(2), genitalsTile: true), "look-d"));
+        Assert.Equal("false", (string)diffuseOnly["autoBlendGenitalTextures"]!);
+        Assert.Equal("true", (string)diffuseOnly["autoBlendGenitalSpecGlossNormalTextures"]!);
+
+        // Without the switch the preset's blend settings stay as they were.
+        var without = Textures(RunLook(LookJob.Create(preset, "Tester", "Tile", maps), "look-plain"));
+        Assert.Equal("true", (string)without["autoBlendGenitalTextures"]!);
+        Assert.StartsWith(folder + "genitalsDiffuse_", (string)without["genitalsDiffuseUrl"]!);
+    }
+
+    private string RunLook(JobFile job, string output)
+    {
+        job.Output = _temp.File(output);
+        var result = JobRunner.Run(job, _temp.Path);
+        return File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("Preset_", StringComparison.Ordinal)).Path);
+    }
+
+    private static JsonObject Textures(string preset) =>
+        JsonNode.Parse(preset)!["storables"]!.AsArray().Select(s => s!.AsObject()).Single(s => (string)s["id"]! == "textures");
+}
