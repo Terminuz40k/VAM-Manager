@@ -158,6 +158,15 @@ public static partial class Program
         if (options.Value("--nail-smoothing") is { } smoothing)
             job.Parameters["nailSmoothing"] = ParamValue(smoothing);
         EyeParameters(job, options, sources);
+        // T11-14: the make-up faces' detail maps.
+        if (options.Has("--no-makeup-detail"))
+            job.Parameters["makeupDetail"] = false;
+        if (options.Value("--makeup-threshold") is { } makeupThreshold)
+            job.Parameters["makeupThreshold"] = ParamValue(makeupThreshold);
+        if (options.Value("--makeup-close") is { } makeupClose)
+            job.Parameters["makeupClose"] = ParamValue(makeupClose);
+        if (options.Value("--makeup-feather") is { } makeupFeather)
+            job.Parameters["makeupFeather"] = ParamValue(makeupFeather);
 
         if (options.Value("--save") is { } save)
         {
