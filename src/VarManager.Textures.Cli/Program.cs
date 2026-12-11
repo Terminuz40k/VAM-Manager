@@ -135,6 +135,13 @@ public static partial class Program
                      opening zone and inner islands pasted, the diffuse tone-matched; writes <name>_D/S/G/N, a
                      report and the review sheet. The donor is --donor, else the default in --data's settings,
                      else VaM's FemaleBase (see vmtex genitals donors for the keys)
+          vmtex merge-layers <bottom layer> <layer>... <top layer> --out <folder> [--name <stem>] [--res <px>] [--16]
+                        [--no-sheet] [--packages <folder>] [--save <job.json>]
+                     merge RGBA layers on the face layout (lip detail map, make-up detail map, decal) into one face
+                     detail map, <stem>_face_detail_<hash>.png (default stem merged), straight-alpha "over" in the
+                     order given, the last on top; a layer without alpha is opaque. Layers of another size are
+                     resampled to the largest (or --res); writes <stem>_merge_<hash>.json (kind, layers in order)
+                     and a review sheet
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -179,6 +186,7 @@ public static partial class Program
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
+                "merge-layers" when options.Positional.Count >= 1 => MergeLayers(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
