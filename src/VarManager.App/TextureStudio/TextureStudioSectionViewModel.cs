@@ -379,7 +379,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         BodySets.Reload();
         // T11-8d: the library's donors may have changed; checked donors come from the cache.
         if (GenitalDonors is { IsLoaded: true } donors)
-            _ = donors.LoadAsync();
+            donors.Reload();
         RefreshTabs();
     }
 

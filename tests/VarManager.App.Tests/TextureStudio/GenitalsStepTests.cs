@@ -124,6 +124,7 @@ public class GenitalsStepTests : IDisposable
         var (tab, step) = BodySwap(fixture);
         path = DonorFile(fixture);
 
+        Assert.True(step.List.AddDonorCommand.CanExecute(null));
         step.List.AddDonorCommand.Execute(null);
         await step.List.Pending.WaitAsync(Limit);
         Assert.Equal([path], fixture.GenitalSettings.AddedDonors!);
@@ -251,6 +252,58 @@ public class GenitalsStepTests : IDisposable
         Assert.True(GenitalDonorKeys.Same(JobFile.Parse(runs[0].Job).Parameters["donor"]!.GetValue<string>(), step.Selected!.Key));
         Assert.False(step.NeedsBuild);
         Assert.Equal("Genitals tile: done.", tab.RunStatus);
+    }
+
+    [Fact]
+    public async Task A_torso_made_again_with_the_same_diffuse_but_another_normal_needs_a_new_tile()
+    {
+        var fixture = Fixture(defaultDonor: GenitalDonorKeys.FemaleBase);
+        var (tab, step) = BodySwap(fixture);
+        var look = fixture.Studio.Look!;
+        var folder = Directory.CreateDirectory(fixture.Combine("runs", "swap")).FullName;
+        var diffuse = Path.Combine(folder, "torsoD_tone_00000001.png");
+        var normal = Path.Combine(folder, "torsoN_neckseam_00000002.png");
+        File.WriteAllBytes(diffuse, [1]);
+        File.WriteAllBytes(normal, [2]);
+        var report = Path.Combine(folder, "body-swap_report_00000003.json");
+        File.WriteAllText(report, """
+            { "maps": { "torso": { "diffuse": { "output": "torsoD_tone_00000001.png" }, "normal": { "output": "torsoN_neckseam_00000002.png" } } } }
+            """);
+        var started = DateTimeOffset.Now.AddHours(-1);
+        StudioRun Record(string type, string job, IReadOnlyList<string> outputs, int minute)
+        {
+            var run = new StudioRun
+            {
+                Id = Guid.NewGuid().ToString("N"), Tab = tab.Key, Subject = look.Key, SubjectLabel = look.Label,
+                Job = job, JobType = type, OutputFolder = folder, Outputs = outputs.ToList(), Result = StudioRunResults.Done,
+                Started = started.AddMinutes(minute), Finished = started.AddMinutes(minute).AddSeconds(30),
+            };
+            fixture.Studio.Runs.History.Record(run);
+            return run;
+        }
+        var swap = new JobFile { Type = BodySwapJob.TypeName, Output = folder };
+        var femaleBase = FemaleBaseMaps.Folder(fixture.Vam);
+        var template = step.List.TemplatePath!;
+        var donor = new Dictionary<string, string> { [TextureSlots.Diffuse] = Path.Combine(femaleBase, FemaleBaseMaps.GenitalsDiffuse) };
+
+        // A tile built from an earlier torso that had the same diffuse but no normal: not the newest torso's tile.
+        Record(GenitalsTileJob.TypeName, GenitalsTileJob.Create(template, new Dictionary<string, string> { [TextureSlots.Diffuse] = diffuse }, donor,
+            GenitalDonorKeys.FemaleBase, femaleBase).ToJson(), [], 0);
+        Record(BodySwapJob.TypeName, swap.ToJson(), [diffuse, normal, report], 1);
+        tab.Strength = 0.5; // a refresh reads the history again
+        await tab.Pending.WaitAsync(Limit);
+        step.Update();
+        Assert.True(step.NeedsBuild, step.StatusText);
+        Assert.False(step.HasSheet);
+
+        // A tile from exactly that torso (diffuse and normal) is current.
+        var torso = new Dictionary<string, string> { [TextureSlots.Diffuse] = diffuse, [TextureSlots.Normal] = normal };
+        Record(GenitalsTileJob.TypeName, GenitalsTileJob.Create(template, torso, donor, GenitalDonorKeys.FemaleBase, femaleBase).ToJson(), [], 2);
+        tab.Strength = 0.6;
+        await tab.Pending.WaitAsync(Limit);
+        step.Update();
+        Assert.False(step.NeedsBuild, step.StatusText);
+        Assert.StartsWith("Built from the newest torso", step.StatusText);
     }
 
     [Fact]

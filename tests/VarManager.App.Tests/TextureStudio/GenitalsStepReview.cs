@@ -80,7 +80,9 @@ public class GenitalsStepReview
         Directory.CreateDirectory(outDir);
 
         var registry = new JobRegistry().Register(new GenitalsStepTests.FakeBodySwap()).Register(new GenitalsTileJob());
-        using var fixture = new StudioFixture(registry: registry, genitals: true, defaultDonor: GenitalDonorKeys.FemaleBase);
+        using var fixture = new StudioFixture(registry: registry, genitals: true, defaultDonor: GenitalDonorKeys.FemaleBase,
+            // As in the app, a file dialog is there (here it picks nothing), so Add donor file… shows enabled.
+            pickFile: (_, _) => null);
         var tab = (BodySwapTabViewModel)TextureStudioJobTests.Arrange(fixture, "body-swap", "both");
         var step = tab.Genitals!;
         Wait(step.List.Pending);

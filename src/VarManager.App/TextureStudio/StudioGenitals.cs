@@ -121,7 +121,7 @@ public sealed class GenitalDonorListViewModel : ObservableObject
         _host = host;
         // SPEC T11-8 3.4: the step is made automatically when a default donor exists; anyone can switch it on.
         _isOn = !string.IsNullOrWhiteSpace(host.Settings().DefaultDonor);
-        ReloadCommand = new RelayCommand(() => Pending = LoadAsync(), () => !_isLoading && _studio.IsIdle);
+        ReloadCommand = new RelayCommand(Reload, () => !_isLoading && _studio.IsIdle);
         AddDonorCommand = new RelayCommand(AddDonor, () => _host.PickFile is not null && !_isLoading && _studio.IsIdle);
     }
 
@@ -194,6 +194,9 @@ public sealed class GenitalDonorListViewModel : ObservableObject
         if (!_loaded && !_isLoading)
             Pending = LoadAsync();
     }
+
+    /// <summary>Loads the list again (Check again, a library reload); a run's genitals step waits for it through <see cref="Pending"/>.</summary>
+    public void Reload() => Pending = LoadAsync();
 
     /// <summary>The donor chosen for a look or skin folder (user.json), or null when it uses the default.</summary>
     public string? LookChoice(string? subject) => _studio.User.GenitalDonor(subject);

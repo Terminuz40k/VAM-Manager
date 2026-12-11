@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Enumeration;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using VarManager.App.Mvvm;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Genitals;
@@ -97,7 +98,7 @@ public abstract partial class StudioTabViewModel
             var built = History.Select(h => h.Run)
                 .Where(r => r.Result == StudioRunResults.Done && string.Equals(r.JobType, GenitalsTileJob.TypeName, StringComparison.OrdinalIgnoreCase))
                 .Select(r => (Run: r, Job: TryParse(r.Job)))
-                .Where(r => r.Job is { Inputs.Count: > 1 } j && SamePath(j.Inputs[1], torso[TextureSlots.Diffuse]))
+                .Where(r => r.Job is { } j && SameTorso(TorsoOfTile(j), torso))
                 .ToList();
             var match = built.FirstOrDefault(r => GenitalDonorKeys.Same(r.Job!.Parameters["donor"]?.GetValue<string>(), donor.Key));
             if (match.Run is null)
@@ -127,6 +128,28 @@ public abstract partial class StudioTabViewModel
             return null;
         }
     }
+
+    /// <summary>
+    /// The torso maps a genitals-tile job was built from (its <c>maps</c>, inputs 1..n after the template),
+    /// or null when the job can't say. Every map counts: a torso made again with the same diffuse but
+    /// another normal (a clean of more maps, another neck seam) needs a new tile too.
+    /// </summary>
+    private static Dictionary<string, string>? TorsoOfTile(JobFile job)
+    {
+        var maps = (job.Parameters["maps"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : TextureSlots.Diffuse)
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (maps.Length == 0 || job.Inputs.Count < 1 + maps.Length)
+            return null;
+        var torso = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var k = 0; k < maps.Length; k++)
+            torso[maps[k]] = job.Inputs[1 + k];
+        return torso;
+    }
+
+    /// <summary>True when the tile's torso maps are exactly the run's torso maps (same types, same files).</summary>
+    private static bool SameTorso(Dictionary<string, string>? tile, IReadOnlyDictionary<string, string> torso) =>
+        tile is not null && tile.Count == torso.Count
+        && torso.All(m => tile.TryGetValue(m.Key, out var path) && SamePath(path, m.Value));
 
     private static bool SamePath(string a, string b) =>
         string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
