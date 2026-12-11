@@ -151,7 +151,8 @@ public sealed partial class ConvertTabViewModel : StudioTabViewModel
     public override string ReviewSheetText =>
         "A run writes the review sheet (<name>_review): each converted tile with its UV islands, and a relit sheet of the normal map.";
 
-    protected override IReadOnlyList<string> ReviewSheetPatterns => ["*_review_*.png"];
+    /// <summary>A whole set shows its set review sheet (every file with its class and result) first (T11-13b).</summary>
+    protected override IReadOnlyList<string> ReviewSheetPatterns => IsWholeSet ? ["*_set_review_*.png", "*_review_*.png"] : ["*_review_*.png"];
 
     /// <summary>Convert reads a folder of DAZ skin files, not the look's maps.</summary>
     protected override bool UsesLook => false;

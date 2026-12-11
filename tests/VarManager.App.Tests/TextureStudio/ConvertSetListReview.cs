@@ -85,6 +85,15 @@ public class ConvertSetListReview
         Snap(root, Path.Combine(outDir, "set_list_found.png"));
         view.SetList.Rows.Single(r => r.FileName == "skin_FACE_MU.png").Selected = new SetClass(SetKind.Lips, "face");
         Snap(root, Path.Combine(outDir, "set_list_changed.png"));
+
+        // After a run: each row shows its file's result from the set report.
+        view.Resolution = 2048;
+        var run = view.RunAsync();
+        var frame = new DispatcherFrame();
+        run.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(frame);
+        run.GetAwaiter().GetResult();
+        Snap(root, Path.Combine(outDir, "set_list_results.png"));
     }
 
     private static void Snap(FrameworkElement root, string path)

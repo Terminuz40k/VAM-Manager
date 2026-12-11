@@ -39,6 +39,12 @@
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <TextBlock x:Name="Reason" Margin="0,2,0,0" Text="{Binding Reason}" TextWrapping="Wrap"
                                            FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                                <!-- After a run: the file's result from the set report. -->
+                                <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="{StaticResource TextSizeSmall}"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                           Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
+                                    <Run Text="Last run: " /><Run Text="{Binding Result, Mode=OneWay}" />
+                                </TextBlock>
                             </StackPanel>
                             <ComboBox Grid.Column="2" VerticalAlignment="Center" ItemsSource="{Binding Classes}" SelectedItem="{Binding Selected}"
                                       DisplayMemberPath="Label" IsEnabled="{Binding IsReadable}"

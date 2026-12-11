@@ -177,4 +177,114 @@ public class ConvertSetListTests : IDisposable
         Assert.False(view.CanBuild);
         Assert.Contains("No images", view.ProblemsText, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void An_unreadable_image_is_listed_left_out_of_the_job_and_the_classes_stay_aligned()
+    {
+        var folder = SetFolder();
+        // Sorts first, so every readable image's index in the job is one less than its row's.
+        File.WriteAllBytes(Path.Combine(folder, "aaa_broken.png"), [1, 2, 3, 4]);
+        var view = WholeSet(folder);
+
+        Assert.Equal(6, view.SetList.Rows.Count);
+        var broken = Row(view, "aaa_broken.png");
+        Assert.False(broken.IsReadable);
+        Assert.Null(broken.Thumbnail);
+        Assert.StartsWith("Can't be read", broken.Reason, StringComparison.Ordinal);
+
+        Row(view, "skin_FACE_MU.png").Selected = new SetClass(SetKind.Lips, "face");
+
+        Assert.True(view.CanBuild, view.ProblemsText);
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal(5, job.Inputs.Count);
+        Assert.DoesNotContain(job.Inputs, i => i.EndsWith("aaa_broken.png", StringComparison.Ordinal));
+        var classes = job.Parameters["classes"]!.GetValue<string>().Split(',');
+        Assert.Equal(job.Inputs.Count, classes.Length);
+        for (var i = 0; i < job.Inputs.Count; i++)
+            Assert.Equal(job.Inputs[i].EndsWith("skin_FACE_MU.png", StringComparison.Ordinal) ? "lips:face" : "", classes[i]);
+        Assert.Contains(view.Sources, s => s.Role == "Left out" && s.Value.StartsWith("aaa_broken.png: can't be read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task After_a_run_each_row_shows_its_files_result_until_a_class_changes()
+    {
+        var view = WholeSet(SetFolder());
+        var makeup = Row(view, "skin_FACE_MU.png");
+        makeup.Selected = SetClass.Skip;
+
+        await view.RunAsync();
+
+        Assert.False(view.RunFailed, view.RunStatus);
+        Assert.All(view.SetList.Rows, r => Assert.True(r.HasResult, r.FileName));
+        Assert.StartsWith("converted", Row(view, "skin_FACE.png").Result, StringComparison.Ordinal);
+        Assert.StartsWith("skipped", makeup.Result, StringComparison.Ordinal);
+        Assert.StartsWith("skipped", Row(view, "skin_Teeth.png").Result, StringComparison.Ordinal);
+        // The tab shows the set's own review sheet (every file with its class and result).
+        Assert.Contains("_set_review_", Path.GetFileName(view.ReviewSheetPath), StringComparison.Ordinal);
+
+        makeup.Selected = new SetClass(SetKind.Makeup, "face");
+        Assert.All(view.SetList.Rows, r => Assert.False(r.HasResult, r.FileName));
+    }
+
+    /// <summary>Holds each read until the test lets it run, so two sources can overlap.</summary>
+    private sealed class HeldWork : StudioWork
+    {
+        public readonly List<Action> Held = [];
+
+        public override Task<T> Run<T>(Func<T> work)
+        {
+            var done = new TaskCompletionSource<T>();
+            Held.Add(() =>
+            {
+                try
+                {
+                    done.SetResult(work());
+                }
+                catch (Exception e)
+                {
+                    done.SetException(e);
+                }
+            });
+            return done.Task;
+        }
+    }
+
+    [Fact]
+    public async Task A_source_chosen_while_another_is_read_stops_the_old_read()
+    {
+        var first = SetFolder("First");
+        var second = SyntheticDaz.WriteSkin(_fixture.Combine("skins", "Second"));
+        var work = new HeldWork();
+        var list = new ConvertSetListViewModel(work, () => { });
+        var route = RouteRegistry.TilesFor("v4");
+
+        list.Load(first, route);
+        var firstRead = list.Pending;
+        list.Load(second, route);
+        var secondRead = list.Pending;
+        Assert.True(list.IsLoading);
+
+        work.Held[1]();
+        await secondRead;
+        work.Held[0]();
+        await firstRead;
+
+        Assert.False(list.IsLoading);
+        Assert.Equal(3, list.Rows.Count);
+        Assert.All(list.Rows, r => Assert.StartsWith(second, r.Source, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void A_folder_with_far_more_images_than_a_set_is_a_problem_not_read()
+    {
+        var folder = Directory.CreateDirectory(_fixture.Combine("skins", "drive")).FullName;
+        for (var i = 0; i <= ConvertSetListViewModel.MaxImages; i++)
+            File.WriteAllBytes(Path.Combine(folder, $"img{i:D4}.png"), [0]);
+
+        var view = WholeSet(folder);
+
+        Assert.Empty(view.SetList.Rows);
+        Assert.False(view.CanBuild);
+        Assert.Contains("more than a skin's set", view.ProblemsText, StringComparison.Ordinal);
+    }
 }

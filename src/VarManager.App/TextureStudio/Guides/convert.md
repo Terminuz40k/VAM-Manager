@@ -25,7 +25,7 @@ A set is everything that came with a skin: the plain maps, make-up faces, lip ma
 - Choose **Made for** (and the **UV set** for "G2F character UVs") and the **Tile size**, as above.
 - Check **Images and classes**. Each image has a small picture, what it was taken for and why (its file name or how it looks), and a picker. Where the class is wrong, choose the right one: for example a make-up face, a lip map, an eye map, or skip for an image that shouldn't be converted. Your change is marked, and **Reset classes** puts every class back.
 - **Sources** lists the skins the run makes (the base skin, one per make-up face or lip map, one per eye map) and what is left out, and why.
-- Press **Run**. The results, the review sheets and **History** work as for a single skin; the set's own review sheet shows every file with its class.
+- Press **Run**. The results, the review sheets and **History** work as for a single skin; the set's own review sheet shows every file with its class, and each row of **Images and classes** says what happened to its file: converted (into which skin) or skipped, and why.
 
 ## A good result
 The **Review sheet** shows each new tile with its UV islands, and the normal map lit. The skin should fill the islands, with no stretched, blurred or missing parts and no hard edges along the seams. The **Preview** shows the new tiles up close.

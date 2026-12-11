@@ -22,6 +22,7 @@ public sealed class ConvertSetRow : ObservableObject
     private SetClass _found = SetClass.Skip;
     private string _foundReason = "";
     private SetClass _selected = SetClass.Skip;
+    private string? _result;
 
     internal ConvertSetRow(string source, string name, SetImageStats? stats, ImageSource? thumbnail, string? unreadable, Action changed)
     {
@@ -91,6 +92,19 @@ public sealed class ConvertSetRow : ObservableObject
         ? $"Can't be read, so it isn't converted: {why}"
         : IsChanged ? $"Changed by you. Found: {_found.Label} ({_foundReason})" : _foundReason;
 
+    /// <summary>The file's result in the last run of this list (from the set report: converted, skipped and why), or null.</summary>
+    public string? Result
+    {
+        get => _result;
+        internal set
+        {
+            if (SetProperty(ref _result, value))
+                OnPropertyChanged(nameof(HasResult));
+        }
+    }
+
+    public bool HasResult => _result is not null;
+
     /// <summary>
     /// The classifier's class and reason for the route: the selection follows it unless the user changed it
     /// to a class the route still has.
@@ -150,6 +164,12 @@ public sealed class ConvertSetListViewModel : ObservableObject
     /// <summary>The longest side of a row's thumbnail, decoded.</summary>
     public const int ThumbnailSize = 96;
 
+    /// <summary>
+    /// The most images a set is read with: more is not a skin's set (a whole drive or library chosen by
+    /// mistake), and reading them all would take long.
+    /// </summary>
+    public const int MaxImages = 400;
+
     private readonly StudioWork _work;
     private readonly Action _changed;
     private string _source = "";
@@ -158,6 +178,7 @@ public sealed class ConvertSetListViewModel : ObservableObject
     private string? _problem;
     private int _generation;
     private bool _quiet;
+    private CancellationTokenSource? _reading;
 
     /// <param name="work">Where the images are read (off the UI thread in the app).</param>
     /// <param name="changed">Runs when the list or a class changes: the tab builds its job again.</param>
@@ -245,6 +266,10 @@ public sealed class ConvertSetListViewModel : ObservableObject
     private async Task LoadAsync(string source)
     {
         var generation = ++_generation;
+        // A source chosen while another is still being read: the old read stops at its next image.
+        _reading?.Cancel();
+        _reading?.Dispose();
+        _reading = null;
         Rows.Clear();
         Problem = null;
         OnPropertyChanged(nameof(Source));
@@ -257,10 +282,16 @@ public sealed class ConvertSetListViewModel : ObservableObject
         }
         IsLoading = true;
         Changed();
+        var reading = _reading = new CancellationTokenSource();
+        var token = reading.Token;
         (List<ReadImage> Images, string? Problem) read;
         try
         {
-            read = await _work.Run(() => Read(source));
+            read = await _work.Run(() => Read(source, token));
+        }
+        catch (OperationCanceledException)
+        {
+            return;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         {
@@ -268,6 +299,8 @@ public sealed class ConvertSetListViewModel : ObservableObject
         }
         if (generation != _generation)
             return;
+        _reading = null;
+        reading.Dispose();
         foreach (var image in read.Images)
             Rows.Add(new ConvertSetRow(image.Source, image.Name, image.Stats, image.Thumbnail, image.Unreadable, OnRowChanged));
         Problem = read.Problem;
@@ -280,8 +313,9 @@ public sealed class ConvertSetListViewModel : ObservableObject
     private sealed record ReadImage(string Source, string Name, SetImageStats? Stats, ImageSource? Thumbnail, string? Unreadable);
 
     /// <summary>Off the UI thread: every image of the folder or package, measured, with a small frozen thumbnail.</summary>
-    private static (List<ReadImage> Images, string? Problem) Read(string source)
+    private static (List<ReadImage> Images, string? Problem) Read(string source, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (!Directory.Exists(source) && !File.Exists(source))
             return ([], $"\"{source}\" doesn't exist.");
         if (File.Exists(source) && !string.Equals(Path.GetExtension(source), ".var", StringComparison.OrdinalIgnoreCase))
@@ -289,9 +323,12 @@ public sealed class ConvertSetListViewModel : ObservableObject
         var inputs = SetSources.Collect([source]);
         if (inputs.Count == 0)
             return ([], $"No images in \"{source}\".");
+        if (inputs.Count > MaxImages)
+            return ([], $"\"{source}\" holds {inputs.Count} images, more than a skin's set ({MaxImages} at most). Choose the skin's own folder or package.");
         var images = new List<ReadImage>();
         foreach (var input in inputs)
         {
+            token.ThrowIfCancellationRequested();
             try
             {
                 var resolved = JobInput.Resolve(input, Path.GetDirectoryName(Path.GetFullPath(source))!, null);
@@ -368,10 +405,31 @@ public sealed class ConvertSetListViewModel : ObservableObject
 
     private void Changed()
     {
+        // A result belongs to the classes it was run with.
+        foreach (var row in Rows)
+            row.Result = null;
         OnPropertyChanged(nameof(Status));
         RelayCommand.RaiseCanExecuteChanged();
         _changed();
     }
+
+    /// <summary>
+    /// After a run (T11-13b): each readable row's result from the set report, whose per-file lines are in the
+    /// job's input order (the readable rows' order). A report that doesn't match the list is left unshown.
+    /// </summary>
+    internal void ShowResults(IReadOnlyList<string> results)
+    {
+        var readable = Rows.Where(r => r.IsReadable).ToList();
+        if (results.Count != readable.Count)
+            return;
+        for (var i = 0; i < readable.Count; i++)
+            readable[i].Result = results[i];
+    }
+
+    /// <summary>The per-file results of a set report (<c>&lt;name&gt;_set_&lt;hash&gt;.txt</c>), in file order.</summary>
+    internal static IReadOnlyList<string> ReportResults(string report) =>
+        report.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("     result: ", StringComparison.Ordinal))
+            .Select(l => l["     result: ".Length..]).ToList();
 
     /// <summary>
     /// The set as the job needs it, or null with why (reading, no images, no route). Taken on the UI thread;

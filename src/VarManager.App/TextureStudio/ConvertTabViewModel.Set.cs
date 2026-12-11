@@ -82,6 +82,30 @@ public sealed partial class ConvertTabViewModel
         Refresh();
     }
 
+    /// <summary>
+    /// A whole set's run finished: each row of the list shows its file's result from the set report
+    /// (<c>&lt;name&gt;_set_&lt;hash&gt;.txt</c>: converted into which set, or skipped and why).
+    /// </summary>
+    protected override void RunFinished(JobResult result)
+    {
+        if (!IsWholeSet)
+            return;
+        var prefix = OutputName + "_set_";
+        var report = result.Files.Select(f => f.Path).FirstOrDefault(p => Path.GetFileName(p).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && !Path.GetFileName(p).StartsWith(prefix + "review_", StringComparison.OrdinalIgnoreCase)
+            && p.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+        if (report is null)
+            return;
+        try
+        {
+            SetList.ShowResults(ConvertSetListViewModel.ReportResults(File.ReadAllText(report)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The report is in the run's files either way; the list just shows no results.
+        }
+    }
+
     private Func<List<StudioSourceRow>, List<string>, JobFile?> PlanSet()
     {
         var route = _selectedRoute;
