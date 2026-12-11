@@ -20,9 +20,10 @@ public sealed record ConvertRouteItem(string Id, string Name, bool Available, st
 /// <see cref="SourceMapAssigner"/>), shown for the user to check before anything runs. Where several
 /// images fit one map and type (two make-up variants of the face), the source row is a picker (T11-10):
 /// one of the files, or "Convert all", which converts once per file into output sets of their own.
-/// Reading a DAZ material preset comes later (T11-5 has it in vmtex).
+/// Reading a DAZ material preset comes later (T11-5 has it in vmtex). "Whole set" (T11-13b,
+/// ConvertTabViewModel.Set.cs) converts every image of a folder or package as a set job instead.
 /// </summary>
-public sealed class ConvertTabViewModel : StudioTabViewModel
+public sealed partial class ConvertTabViewModel : StudioTabViewModel
 {
     public static readonly IReadOnlyList<int> Resolutions = [2048, 4096, 8192];
 
@@ -46,6 +47,11 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
     {
         _pickFolder = pickFolder;
         BrowseCommand = new RelayCommand(Browse, () => _pickFolder is not null);
+        BrowsePackageCommand = new RelayCommand(BrowsePackage, () => PickPackage is not null);
+        SetList = new ConvertSetListViewModel(studio.Work, OnSetListChanged);
+        Modes = StudioChoice.Group(OnModeChanged,
+            new StudioChoice(MapByMapMode, "Map by map", "One skin: the images are assigned to the route's maps by their names."),
+            new StudioChoice(WholeSetMode, "Whole set", "Every image of a folder or package, each with its class (plain map, make-up, lips, eyes, bump, ...) to check before converting."));
         LoadRoutes();
     }
 
@@ -61,6 +67,7 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
             if (SetProperty(ref _sourceFolder, value?.Trim().Trim('"') ?? ""))
             {
                 OnPropertyChanged(nameof(OutputName));
+                LoadSet();
                 Refresh();
             }
         }
@@ -83,6 +90,7 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
             if (SetProperty(ref _selectedRoute, value))
             {
                 OnPropertyChanged(nameof(NeedsUvSet));
+                LoadSet();
                 Refresh();
             }
         }
@@ -122,11 +130,17 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
         }
     }
 
-    /// <summary>The output name stem: the folder's name when it makes a file name, else "converted".</summary>
+    /// <summary>
+    /// The output name stem: the folder's name when it makes a file name, else "converted". A whole set
+    /// (T11-13b) is named like <c>vmtex convert-set</c>: the words its plain maps' names share, else the
+    /// folder's or package's name.
+    /// </summary>
     public string OutputName
     {
         get
         {
+            if (IsWholeSet && SetList.Snapshot(out _) is { } set)
+                return set.OutputName;
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(_sourceFolder));
             return name.Length is > 0 and <= 40 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name is not ("." or "..")
                 ? name
@@ -161,7 +175,11 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
     }
 
     /// <summary>The DAZ scan changed: routes and UV sets again, keeping what was chosen.</summary>
-    internal void OnDazScanChanged() => LoadRoutes();
+    internal void OnDazScanChanged()
+    {
+        LoadRoutes();
+        LoadSet();
+    }
 
     private void LoadRoutes()
     {
@@ -199,6 +217,8 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
 
     protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
+        if (IsWholeSet)
+            return PlanSet();
         var route = _selectedRoute;
         var folder = _sourceFolder;
         var needsUvSet = NeedsUvSet;

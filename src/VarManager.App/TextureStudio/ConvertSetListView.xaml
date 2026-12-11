@@ -1,0 +1,62 @@
+<UserControl x:Class="VarManager.App.TextureStudio.ConvertSetListView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+             AutomationProperties.Name="Classes of the set's images">
+    <!-- T11-13b: Convert's whole-set review list. One row per image: thumbnail, file name, why it has its
+         class, and the class picker (the route's classes); a class changed here goes into the job. -->
+    <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+        <DockPanel Margin="0,4,0,6">
+            <Button DockPanel.Dock="Right" Padding="12,5" Content="Reset classes" Command="{Binding ResetCommand}"
+                    ToolTip="Puts every class back to the one found from the file's name and layout." />
+            <TextBlock Text="Images and classes" VerticalAlignment="Center" FontWeight="SemiBold"
+                       FontSize="{StaticResource TextSizeSubtitle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        </DockPanel>
+        <TextBlock Margin="0,0,0,8" Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                   AutomationProperties.AutomationId="SetStatus" />
+        <ProgressBar Margin="0,0,0,8" Height="4" Width="460" HorizontalAlignment="Left" IsIndeterminate="True"
+                     AutomationProperties.Name="Reading the set's images"
+                     Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
+        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" AutomationProperties.Name="Set images"
+                      Visibility="{Binding HasRows, Converter={StaticResource BoolToVisibility}}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type studio:ConvertSetRow}">
+                    <Border x:Name="Row" Margin="0,0,0,4" Padding="4" CornerRadius="{StaticResource RadiusSmall}"
+                            Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="250" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="64" Height="64" Margin="0,0,12,0" CornerRadius="{StaticResource RadiusSmall}" ClipToBounds="True"
+                                    Background="{DynamicResource ImageBackdropBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                    VerticalAlignment="Top">
+                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="{Binding FileName}" ToolTip="{Binding Source}" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock x:Name="Reason" Margin="0,2,0,0" Text="{Binding Reason}" TextWrapping="Wrap"
+                                           FontSize="{StaticResource TextSizeSmall}" Style="{StaticResource SecondaryText}" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="2" VerticalAlignment="Center" ItemsSource="{Binding Classes}" SelectedItem="{Binding Selected}"
+                                      DisplayMemberPath="Label" IsEnabled="{Binding IsReadable}"
+                                      ToolTip="What the image converts as"
+                                      AutomationProperties.Name="{Binding FileName, StringFormat=Class of {0}}" />
+                        </Grid>
+                    </Border>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsChanged}" Value="True">
+                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Reason" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsReadable}" Value="False">
+                            <Setter TargetName="Reason" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>
