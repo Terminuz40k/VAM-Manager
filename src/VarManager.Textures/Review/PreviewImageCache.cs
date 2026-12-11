@@ -27,6 +27,10 @@ public sealed class PreviewImageCache
     private readonly LinkedList<Entry> _recent = new();
     private HashSet<Entry> _lastUsed = [];
     private long _bytes;
+
+    /// <summary>How many times the cache was cleared: a lease from before the last clear keeps nothing here.</summary>
+    private int _clears;
+
     private int _loads;
 
     public PreviewImageCache(long budgetBytes = DefaultBudgetBytes)
@@ -60,7 +64,11 @@ public sealed class PreviewImageCache
     public int Loads => _loads;
 
     /// <summary>Starts a render's use of the cache: what it takes is kept until it is disposed, and then as the last render's maps.</summary>
-    public Lease Use() => new(this);
+    public Lease Use()
+    {
+        lock (_lock)
+            return new Lease(this, _clears);
+    }
 
     /// <summary>The image under <paramref name="key"/>, loaded with <paramref name="load"/> the first time (outside a render).</summary>
     public PlanarImage Image(string key, Func<PlanarImage> load)
@@ -83,7 +91,7 @@ public sealed class PreviewImageCache
             return _entries.ContainsKey("image|" + key);
     }
 
-    /// <summary>Drops every map (the look changed, or the screen was left). Renders still running keep what they hold.</summary>
+    /// <summary>Drops every map (the look changed, or the screen was left). Renders still running keep what they hold, and put nothing back.</summary>
     public void Clear()
     {
         lock (_lock)
@@ -92,6 +100,7 @@ public sealed class PreviewImageCache
             _recent.Clear();
             _lastUsed = [];
             _bytes = 0;
+            _clears++;
         }
     }
 
@@ -102,7 +111,14 @@ public sealed class PreviewImageCache
         private readonly HashSet<Entry> _held = [];
         private bool _disposed;
 
-        internal Lease(PreviewImageCache cache) => _cache = cache;
+        internal Lease(PreviewImageCache cache, int clears)
+        {
+            _cache = cache;
+            Clears = clears;
+        }
+
+        /// <summary><see cref="_clears"/> when the render started.</summary>
+        internal int Clears { get; }
 
         /// <summary>The image under <paramref name="key"/> without alpha, loaded with <paramref name="load"/> the first time.</summary>
         public PlanarImage Image(string key, Func<PlanarImage> load) => _cache.Get(this, "image|" + key, () => WithoutAlpha(load()));
@@ -130,7 +146,8 @@ public sealed class PreviewImageCache
                 _disposed = true;
                 foreach (var entry in _held)
                     entry.Pins--;
-                _cache._lastUsed = _held;
+                if (Clears == _cache._clears)
+                    _cache._lastUsed = _held;
                 _cache.Trim(null);
             }
         }
@@ -151,8 +168,11 @@ public sealed class PreviewImageCache
                     Interlocked.Increment(ref _loads);
                     return load();
                 }, LazyThreadSafetyMode.ExecutionAndPublication));
-                node = _recent.AddFirst(entry);
-                _entries[key] = node;
+                // A render from before the last clear reads its map for itself only: nobody asks for it again.
+                if (lease.Clears != _clears)
+                    node = new LinkedListNode<Entry>(entry);
+                else
+                    _entries[key] = node = _recent.AddFirst(entry);
             }
             else
             {
