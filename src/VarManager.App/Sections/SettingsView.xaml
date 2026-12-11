@@ -165,7 +165,7 @@
                         <TextBox Margin="8,0,0,0" Width="110" VerticalAlignment="Center" Text="{Binding SwatchTextColor, UpdateSourceTrigger=LostFocus}"
                                  AutomationProperties.Name="Colour of the counts on thumbnails" />
                         <Button Margin="8,0,0,0" Padding="12,5" Content="Default" Command="{Binding ResetSwatchTextColorCommand}"
-                                ToolTip="Back to #FFD400 (yellow)." />
+                                ToolTip="Back to the default yellow." />
                     </StackPanel>
                     <TextBlock Margin="0,6,0,0" Text="{Binding SwatchTextColorError}" TextWrapping="Wrap"
                                Foreground="{DynamicResource SystemFillColorCriticalBrush}" Style="{StaticResource CollapsedWhenEmpty}" />
