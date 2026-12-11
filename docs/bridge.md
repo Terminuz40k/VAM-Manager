@@ -8,6 +8,7 @@ How the desktop app and the VaM plugin talk. They share one folder, `<VaM>/Saves
 | `queue.json` | plugin | desktop app | D13-2 |
 | `queue-done.json` | desktop app | plugin | D13-2 |
 | `meshdump-<uvset>.json` (optional) | plugin | `vmtex mesh compare` | T2-5 |
+| `meshdump-graft-<uvset>.json`, `meshdump-survey-<uvset>.json` (optional) | plugin | `vmtex mesh graft-compare` | T11-8e |
 | `characters.json` | plugin | desktop app, `vmtex look` | T8-3 |
 
 All files are UTF-8 JSON with a `schemaVersion` field. A reader that finds a newer `schemaVersion` than it knows should treat the file as unreadable and say so, not guess. The desktop app writes atomically (temp file, then replace) and keeps the previous version as `index.json.bak`.
@@ -157,6 +158,24 @@ Written only when you press **Dump Person mesh (UV check, optional)** in the plu
 The desktop reader is lenient (BOM, comments, trailing commas, numbers as strings) and refuses a newer `schemaVersion` with a message.
 
 What `vmtex mesh compare` checks: vertex positions by index, and the UVs at each vertex in both directions (every VaM UV is one the `.dsf` gives that vertex, and every UV a `.dsf` corner uses at that vertex is in VaM's). It does not check which face uses which UV. A different unit (m or cm), mirrored axes or a flipped v still count as a MATCH, and the report names the conversion it used. UV vertices without a base vertex, or a dump without UVs, give DIFFERENT.
+
+## meshdump-graft-&lt;uvset&gt;.json and meshdump-survey-&lt;uvset&gt;.json (plugin → desktop, optional)
+
+Written only when you press **Dump genitals graft mesh (optional)** in the plugin (Phase 2 T11-8e). VaM's female genitals are a separate mesh grafted onto the figure: the character's skin mesh is a `DAZMergedMesh` whose `targetMesh` is the figure (what the T2-5 dump writes) and whose `graftMesh` (and `graft2Mesh`, when there is one) is the graft. The button writes:
+
+- `meshdump-survey-<uvset>.json`: every DAZ mesh found on the selected Person (the merged mesh, its target and grafts, then every `DAZMesh` component under the Person), each with `path` (game object name), `type`, `role` (`dazMesh`, `targetMesh`, `graftMesh`, `graft2Mesh` or `component`), `baseVertexCount`, `uvVertexCount`, `polygonCount`, `weldCount`, `graftTo` and `materialNames`. It is written even when no graft is found, so the graft can be looked for elsewhere.
+- `meshdump-graft-<uvset>.json` (and `meshdump-graft2-<uvset>.json`): the graft in the T2-5 format above (`mesh` is `graftMesh` or `graft2Mesh`), plus these optional fields:
+
+| Field | Meaning |
+| --- | --- |
+| `materialNames` | The mesh's material names (the genitals texture is `defaultmat`). |
+| `polygons` | Every polygon's corners (3 or 4) as UV vertex indices, VaM's `UVPolyList` (`basePolyList` when that is missing). |
+| `polygonMaterial` | Every polygon's material number, an index into `materialNames`. |
+| `welds` | `[graft vertex, body vertex, ...]` pairs: VaM's `meshGraft.vertexPairs`, the graft vertices that follow the body. |
+| `hiddenPolygons` | The body polygons the graft hides (`meshGraft.hiddenPolys`). |
+| `graftToBaseVertexCount` | The vertex count of the mesh the graft is welded to. |
+
+The fields are additive: schemaVersion stays 1 and a T2-5 reader ignores them. `vmtex mesh graft-compare <dump> --template "G2F GENS (defaultmat).png"` rasterizes the `defaultmat` polygons at the template's size and compares them with the graft islands the genitals masks use (T11-8a); it writes a report (islands of both, texels that disagree beyond the tolerance, where the welded vertices fall, RESULT: MATCH or DIFFERENT, exit code 3) and a review sheet.
 
 ## characters.json (plugin → desktop)
 
