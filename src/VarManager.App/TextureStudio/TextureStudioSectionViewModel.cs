@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows.Media;
 using VarManager.App.Shell;
 using VarManager.App.TextureSets;
+using VarManager.Core.Shared;
 using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Textures.Daz;
@@ -64,6 +65,9 @@ public sealed class TextureStudioPaths
 
     /// <summary>The Skin Builder tray (T13-2): <c>skinbuildertray.json</c> next to the history file.</summary>
     public string SkinTrayFile => Path.Combine(Path.GetDirectoryName(HistoryFile)!, VarManager.Core.SkinBuilder.SkinTrayStore.FileName);
+
+    /// <summary>The skin preset being built (T13-3): <c>skinbuilder.json</c> next to the tray.</summary>
+    public string SkinGridFile => Path.Combine(Path.GetDirectoryName(HistoryFile)!, VarManager.Core.SkinBuilder.SkinGridStore.FileName);
 }
 
 /// <summary>
@@ -123,6 +127,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <param name="openFolder">Opens a folder in Explorer; null in tests.</param>
     /// <param name="registry">The job types runs use (T9-4); vmtex's own (<see cref="JobRegistry.CreateDefault"/>) when null.</param>
     /// <param name="pickFile">Opens an image file dialog (title, current file) for a loose map (T9-6); null in tests.</param>
+    /// <param name="characters">Which UV set each VaM character uses (T8-3's store, as the plugin reported it), for the Skin Builder (T13-3); read off the UI thread. Null in tests.</param>
     /// <param name="genitals">The donor settings, VaM folder and library donors for the genitals step (T11-8d); null leaves the step out.</param>
     public TextureStudioSectionViewModel(
         Func<IReadOnlyList<TextureSetEntry>> buildCatalog,
@@ -135,7 +140,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Action<string>? openFolder = null,
         JobRegistry? registry = null,
         Func<string, string?, string?>? pickFile = null,
-        StudioGenitalsHost? genitals = null)
+        StudioGenitalsHost? genitals = null,
+        Func<IReadOnlyList<CharacterUvSet>>? characters = null)
         : base(SectionKey, "Texture Studio", "")
     {
         Description = "Skin texture tools: body swap that keeps the face, cleanup, eyebrows, DAZ skin conversion and the Skin Builder.";
@@ -178,7 +184,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Convert = new ConvertTabViewModel(this, pickFolder);
         Tabs = [BodySwap, Cleanup, Brows, Convert];
         // T13-2: the Skin Builder, where every tool sends its maps; a tab of its own, not a job tab.
-        SkinBuilder = new SkinBuilderViewModel(this, pickFolder);
+        SkinBuilder = new SkinBuilderViewModel(this, pickFolder, pickFile, characters);
         Pages = [.. Tabs, SkinBuilder];
         _selectedTab = BodySwap;
         RefreshTabs();

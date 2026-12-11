@@ -39,9 +39,11 @@ internal sealed class StudioFixture : IDisposable
     /// the T11-8 tests, the genitals UV template in the DAZ files folder, and settings of its own.
     /// </param>
     /// <param name="defaultDonor">The default donor in those settings (T11-8b), or null.</param>
+    /// <param name="characters">The characters and UV sets the plugin reported (T13-3); none when null.</param>
     public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null, JobRegistry? registry = null, int lookVersion = 1,
         Func<string, string?, string?>? pickFile = null, Func<string?, string?>? pickFolder = null, StudioWork? work = null, bool lookGenitals = true,
-        bool genitals = false, string? defaultDonor = null)
+        bool genitals = false, string? defaultDonor = null,
+        Func<IReadOnlyList<VarManager.Core.Shared.CharacterUvSet>>? characters = null)
     {
         _lookGenitals = lookGenitals;
         Data = Directory.CreateDirectory(_temp.Combine("VarManagerData")).FullName;
@@ -96,7 +98,7 @@ internal sealed class StudioFixture : IDisposable
             };
         }
         Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, pickFolder, work: work ?? StudioWork.Inline, registry: registry, pickFile: pickFile,
-            genitals: host);
+            genitals: host, characters: characters);
         Studio.SetDazScan(Daz);
         // Inline work: the reload and every tab refresh finish before the call returns.
         Studio.ReloadAsync().GetAwaiter().GetResult();
