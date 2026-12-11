@@ -503,7 +503,7 @@ public class ToneMatchTests : IDisposable
     /// T5-5: direction face with abTransfer separate and joint writes the bytes it wrote before T5-5
     /// (hashes recorded on main before the change).
     /// </summary>
-    [Theory]
+    [RecordedBytesTheory]
     [InlineData("separate", "eb3f8a2d5237fd2b")]
     [InlineData("joint", "c979047d71c4e179")]
     public void Face_direction_with_separate_or_joint_writes_the_previous_bytes(string ab, string expected)

@@ -495,7 +495,7 @@ public class ToneSeamCheckTests : IDisposable
     /// T5-5: the capped fallback path with abTransfer separate writes the bytes it wrote before T5-5
     /// (hash recorded on main before the change).
     /// </summary>
-    [Fact]
+    [RecordedBytesFact]
     public void The_capped_fallback_with_separate_writes_the_previous_bytes()
     {
         var body = Build();
