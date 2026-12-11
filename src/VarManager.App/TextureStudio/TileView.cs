@@ -43,6 +43,10 @@ public sealed class TileView : FrameworkElement
     public static readonly DependencyProperty BrushSizeProperty = DependencyProperty.Register(
         nameof(BrushSize), typeof(double), typeof(TileView), new FrameworkPropertyMetadata(24.0, OnBrushChanged));
 
+    /// <summary>T7-7: a place to centre the view on (a click in the details pane); a new value each time.</summary>
+    public static readonly DependencyProperty FocusTargetProperty = DependencyProperty.Register(
+        nameof(FocusTarget), typeof(TileFocus), typeof(TileView), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnFocusTargetChanged));
+
     private static readonly string[] Kinds = [CandidateKinds.Diffuse, CandidateKinds.Normal, CandidateKinds.Both, CandidateKinds.Hair];
 
     private static readonly Dictionary<string, Pen> Pens = Kinds.ToDictionary(k => k, k => Frozen(new Pen(CandidateColors.BrushFor(k), 1.5)));
@@ -93,6 +97,27 @@ public sealed class TileView : FrameworkElement
     protected override int VisualChildrenCount => 1;
 
     protected override Visual GetVisualChild(int index) => index == 0 ? _ring : throw new ArgumentOutOfRangeException(nameof(index));
+
+    public TileFocus? FocusTarget
+    {
+        get => (TileFocus?)GetValue(FocusTargetProperty);
+        set => SetValue(FocusTargetProperty, value);
+    }
+
+    /// <summary>Centres the view on a place in texels (continuous), at the zoom already set.</summary>
+    public void CentreOn(double x, double y)
+    {
+        var scale = Scale;
+        _pan = new Vector(scale * (Texels / 2 - x), scale * (Texels / 2 - y));
+        ClampPan();
+        InvalidateVisual();
+    }
+
+    private static void OnFocusTargetChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is TileFocus focus)
+            ((TileView)d).CentreOn(focus.X, focus.Y);
+    }
 
     public IEnumerable? Layers
     {
@@ -191,6 +216,8 @@ public sealed class TileView : FrameworkElement
         var selected = Selected;
         foreach (var c in Candidates.OfType<CleanupCandidate>())
         {
+            if (!c.IsShown)
+                continue;
             var isSelected = ReferenceEquals(c, selected);
             var pen = c.IsEnabled
                 ? (isSelected ? SelectedPens : Pens).GetValueOrDefault(c.Kind, Pens[CandidateKinds.Diffuse])
@@ -266,7 +293,8 @@ public sealed class TileView : FrameworkElement
             {
                 for (var x = dirty.X0; x < dirty.X1; x++)
                 {
-                    var a = layer.CoverageAt(y * p + x) * 140 / 255;
+                    // A layer switched off (T7-7) is drawn faint: it is kept, but not in the job.
+                    var a = layer.CoverageAt(y * p + x) * (layer.IsOn ? 140 : 50) / 255;
                     pixels[(y - dirty.Y0) * dirty.Width + x - dirty.X0] = (a << 24) | (c.R * a / 255 << 16) | (c.G * a / 255 << 8) | (c.B * a / 255);
                 }
             }

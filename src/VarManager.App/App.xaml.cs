@@ -978,6 +978,8 @@ public partial class App : Application
             // T9-6: a loose map file from anywhere on disk; only read, never moved or changed.
             pickFile: PickImageFile);
         studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
+        // T7-7: Cleanup's Reset asks first.
+        studioSection.Confirm = Confirm;
         _studioRuns = studioSection.Runs;
         studioSection.SetDazScan(settingsSection.DazScan);
         settingsSection.PropertyChanged += (_, args) =>

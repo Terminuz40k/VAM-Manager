@@ -436,6 +436,10 @@
                                Text="Only actions every selected file allows are listed; Keep both only when all are re-uploads." />
                 </StackPanel>
             </DataTemplate>
+            <!-- T7-7: Texture Studio's Cleanup tab: every change the next clean makes. -->
+            <DataTemplate DataType="{x:Type studio:CleanupDetailsViewModel}">
+                <studio:CleanupDetailsView />
+            </DataTemplate>
             <DataTemplate DataType="{x:Type sections:SelectionDetailViewModel}">
                 <StackPanel Margin="20">
                     <TextBlock Text="{Binding Title}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"

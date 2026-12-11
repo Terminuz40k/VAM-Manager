@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
 using VarManager.Core.TextureSets;
+using VarManager.Textures.Cleanup;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
 using VarManager.Textures.Uv;
@@ -71,6 +72,14 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
     private IReadOnlyList<string> _regionChoices = [CleanupMaskLayer.NoRegion];
     private bool _loadingLayers;
 
+    // T7-7: sensitivity, reset and the details pane.
+    private double _sensitivity = DefaultSensitivity;
+    private string? _dismissedList;
+    private ResetSnapshot? _resetSnapshot;
+    private RelayCommand? _resetCommand;
+    private RelayCommand? _undoResetCommand;
+    private TileFocus? _focus;
+
     /// <summary>Generated-region results the plans share: the effective mask file per painting, region and op; region previews.</summary>
     private readonly ConcurrentDictionary<string, string> _effectiveFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte[]> _regionPreviews = new(StringComparer.OrdinalIgnoreCase);
@@ -102,6 +111,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             new StudioChoice(Tools.Region, "Donor area", "Paint where the fill may take skin from. Nothing painted: anywhere nearby."),
             new StudioChoice(Tools.Eraser, "Eraser", "Rubs out every painted mask under it."));
         RefreshRegionChoices();
+        Details = new CleanupDetailsViewModel(this);
     }
 
     /// <summary>The tools on the tile (T9-2b): ids of <see cref="BrushTools"/>.</summary>
@@ -203,8 +213,16 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     /// <summary>A line about the stored choices (they couldn't be read or saved, or some no longer match), or null.</summary>
     public string? ChoicesNotice => _storeError ?? (_stale.Count == 0 ? null
-        : $"{Count(_stale.Count)} you unticked earlier {(_stale.Count == 1 ? "wasn't" : "weren't")} found at {(_stale.Count == 1 ? "its place" : "their places")} this time "
-          + $"({string.Join(", ", _stale.Select(Where))}). The choice is kept in case {(_stale.Count == 1 ? "it is" : "they are")} found there again.");
+        : $"{Count(_stale.Count)} you unticked earlier {(_stale.Count == 1 ? "isn't" : "aren't")} in this list (another sensitivity, or another version of the look): "
+          + $"{Places(_stale)}. The choice is kept in case {(_stale.Count == 1 ? "it is" : "they are")} found there again; Reset forgets it.");
+
+    /// <summary>The first few places, then how many more (T7-7: a list of hundreds was one long line).</summary>
+    private static string Places(IReadOnlyList<CleanupSpot> spots)
+    {
+        const int shown = 3;
+        var text = string.Join(", ", spots.Take(shown).Select(Where));
+        return spots.Count > shown ? $"{text} and {spots.Count - shown} more" : text;
+    }
 
     private static string Where(CleanupSpot spot) =>
         spot.Resolution > 0 ? $"{spot.Id} at {spot.X:0}, {spot.Y:0}" : spot.Id;
@@ -231,12 +249,265 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
     {
         if (!CanRunNow)
             return null;
-        var hit = CleanupCandidateList.HitTest(Candidates, x, y, slack, minRadius);
+        var hit = CleanupCandidateList.HitTest(Candidates.Where(c => c.IsShown), x, y, slack, minRadius);
         if (hit is null)
             return null;
         hit.IsEnabled = !hit.IsEnabled;
         SelectedCandidate = hit;
         return hit;
+    }
+
+    // ---- T7-7: sensitivity, reset, the details pane ----------------------------------------------
+
+    /// <summary>The calm default (<see cref="SpotStrength.DefaultSensitivity"/>), as the slider's value.</summary>
+    public static readonly double DefaultSensitivity = Math.Round(SpotStrength.DefaultSensitivity, 2);
+
+    /// <summary>The slider's step: a value is rounded to it, so a drag makes few distinct jobs.</summary>
+    public const double SensitivityStep = 0.1;
+
+    /// <summary>
+    /// How many spots detection lists (T7-7): 0 only the clearest blemishes, 1 every spot detection
+    /// finds (skin grain and pores too). The clean job's <c>sensitivity</c>; kept per look and tile.
+    /// Another value finds the spots again (another job), so the list on screen always matches the job.
+    /// </summary>
+    public double Sensitivity
+    {
+        get => _sensitivity;
+        set
+        {
+            var v = Math.Round(Math.Clamp(value, 0, 1) / SensitivityStep) * SensitivityStep;
+            v = Math.Round(v, 2);
+            if (!SetProperty(ref _sensitivity, v))
+                return;
+            OnPropertyChanged(nameof(SensitivityText));
+            if (Studio.Look is { } look)
+            {
+                try
+                {
+                    Choices.SetSensitivity(look.Key, Tile, Math.Abs(v - DefaultSensitivity) < 1e-9 ? null : v);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    SetStoreError($"Your choices couldn't be saved ({e.Message}); they hold until the app closes.");
+                }
+            }
+            Refresh();
+        }
+    }
+
+    /// <summary>The slider's words: "Calm: clear blemishes only", "Everything detection finds".</summary>
+    public string SensitivityText => _sensitivity switch
+    {
+        <= 0.15 => "Calmest: only the clearest blemishes",
+        <= 0.35 => "Calm: clear blemishes only",
+        <= 0.65 => "More: fainter spots too",
+        < 0.95 => "Most: faint spots and some skin grain",
+        _ => "Everything detection finds, skin grain and pores too",
+    };
+
+    /// <summary>The details pane's list of every change the next clean makes (T7-7).</summary>
+    public CleanupDetailsViewModel Details { get; }
+
+    /// <summary>Asks the user a yes/no question (Reset's confirmation); yes when null (tests).</summary>
+    public Func<string, bool>? Confirm { get; set; }
+
+    /// <summary>A place the tile view centres on (a click in the details pane); a new value each time.</summary>
+    public TileFocus? Focus
+    {
+        get => _focus;
+        private set => SetProperty(ref _focus, value);
+    }
+
+    /// <summary>Selects a spot and centres the tile on it, zoomed in to see it.</summary>
+    public void FocusOn(CleanupCandidate candidate)
+    {
+        SelectedCandidate = candidate;
+        var r = candidate.Kind == CandidateKinds.Hair
+            ? Math.Max(candidate.Box.Width, candidate.Box.Height) / 2.0
+            : CleanupCandidateList.OutlineRadius(candidate);
+        var (x, y) = candidate.Kind == CandidateKinds.Hair
+            ? (candidate.Box.X + candidate.Box.Width / 2.0, candidate.Box.Y + candidate.Box.Height / 2.0)
+            : (candidate.X + 0.5, candidate.Y + 0.5);
+        FocusAt(x, y, r);
+    }
+
+    /// <summary>Centres the tile on what a painted layer covers (its painting and generated region); false when it covers nothing.</summary>
+    public bool FocusOn(CleanupMaskLayer layer)
+    {
+        if (layer.Mask is not { } mask || Resolution <= 0)
+            return false;
+        int p = mask.PreviewSize, x0 = p, y0 = p, x1 = -1, y1 = -1;
+        for (var y = 0; y < p; y++)
+        {
+            for (var x = 0; x < p; x++)
+            {
+                if (layer.CoverageAt(y * p + x) < 128)
+                    continue;
+                x0 = Math.Min(x0, x);
+                x1 = Math.Max(x1, x);
+                y0 = Math.Min(y0, y);
+                y1 = Math.Max(y1, y);
+            }
+        }
+        if (x1 < 0)
+            return false;
+        var k = (double)Resolution / p;
+        FocusAt((x0 + x1 + 1) / 2.0 * k, (y0 + y1 + 1) / 2.0 * k, Math.Max(x1 - x0 + 1, y1 - y0 + 1) * k / 2);
+        return true;
+    }
+
+    private void FocusAt(double x, double y, double radius)
+    {
+        var res = Resolution;
+        if (res <= 0)
+            return;
+        // Zoom so about 16 radii (at least 128 texels) fill the view, within the zoom limits.
+        Zoom = Math.Clamp(res / Math.Max(16 * radius, 128), MinZoom, MaxZoom);
+        Focus = new TileFocus(x, y, radius);
+    }
+
+    /// <summary>
+    /// Clears this look's tile: the spots found, the switched-off spots and every painted mask and
+    /// generated region (T7-7), after a yes. The mask files stay in the masks folder (never deleted or
+    /// rewritten: a job in the history still reads them); only the choices stop naming them. Undo reset
+    /// puts it all back until the next run or another look or tile.
+    /// </summary>
+    public ICommand ResetCommand => _resetCommand ??= new RelayCommand(Reset, () => CanReset);
+
+    /// <summary>Puts back what Reset cleared; until the next run or another look or tile.</summary>
+    public ICommand UndoResetCommand => _undoResetCommand ??= new RelayCommand(UndoReset, () => CanUndoReset);
+
+    /// <summary>True when there is something on the tile to reset.</summary>
+    public bool CanReset => CanRunNow && Studio.Look is not null && _strokeLayers is null && _mirrorRole is null
+        && (_list is not null || _spots.Count > 0 || _masksToLoad is { Count: > 0 } || _layers.Any(l => l.HasPaint || l.HasRegion || !l.IsOn || l.KeptStored is not null));
+
+    public bool CanUndoReset => _resetSnapshot is not null && _resetSnapshot.Key == _choiceKey && CanRunNow && _strokeLayers is null;
+
+    /// <summary>The line after a reset, with what Undo reset puts back; null otherwise.</summary>
+    public string? ResetNotice => _resetSnapshot is { } snap && snap.Key == _choiceKey
+        ? "Everything on this tile was reset: the spots found, the spots you unticked and the painted masks. Undo reset puts them back until the next run."
+        : null;
+
+    public bool HasResetNotice => ResetNotice is not null;
+
+    private sealed record LayerSnapshot(CleanupMaskLayer Layer, byte[]? Values, string? Region, string Op, bool On, CleanupMask? Kept);
+
+    /// <summary>
+    /// What Reset cleared. <paramref name="Stored"/> is the look's stored mask list; <paramref name="Unloaded"/> is set
+    /// when Reset came before the first refresh had put the stored paintings on the layers (they are read again on undo).
+    /// </summary>
+    private sealed record ResetSnapshot(string? Key, List<CleanupSpot> Spots, List<LayerSnapshot> Layers, List<List<MaskEdit>> Undo, string? List,
+        IReadOnlyList<CleanupMask> Stored, IReadOnlyList<CleanupMask>? Unloaded);
+
+    private void Reset()
+    {
+        if (!CanReset)
+            return;
+        if (Confirm is { } confirm && !confirm("Reset this tile? The spots found, the spots you unticked and every painted mask on it are cleared. Undo reset puts them back until the next run."))
+            return;
+        _resetSnapshot = new ResetSnapshot(_choiceKey, _spots.ToList(),
+            _layers.Select(l => new LayerSnapshot(l, l.Mask is { } m && m.HasPaint ? (byte[])m.Values.Clone() : null, l.Region, l.Op, l.IsOn, l.KeptStored)).ToList(),
+            _undo.ToList(), _list?.Path, Studio.Look is { } look ? Choices.Masks(look.Key, Tile) : [], _masksToLoad);
+        _spots.Clear();
+        SaveChoices();
+        // Paintings not on the layers yet (Reset during the first refresh): the next refresh loads none, and the
+        // stored list is emptied here, as SaveMasks waits for loaded layers.
+        if (_masksToLoad is not null)
+            _masksToLoad = [];
+        StoreMasks([]);
+        _loadingLayers = true;
+        try
+        {
+            foreach (var layer in _layers)
+            {
+                layer.Mask?.ReplaceAll(new byte[layer.Mask.Values.Length]);
+                layer.KeptStored = null;
+                layer.Load(null, null);
+                layer.RegionPreview = null;
+                layer.Touched();
+            }
+        }
+        finally
+        {
+            _loadingLayers = false;
+        }
+        _undo.Clear();
+        OnPropertyChanged(nameof(CanUndo));
+        // The spots found leave the screen until the next run finds them again (the list file stays in the job's folder).
+        _dismissedList = _list?.Path;
+        if (_list is not null)
+            ShowList(null);
+        SaveNow(_layers);
+        ResetChanged();
+        Refresh();
+    }
+
+    private void UndoReset()
+    {
+        if (_resetSnapshot is not { } snap || snap.Key != _choiceKey)
+            return;
+        _resetSnapshot = null;
+        _spots = snap.Spots.ToList();
+        SaveChoices();
+        _loadingLayers = true;
+        try
+        {
+            foreach (var s in snap.Layers)
+            {
+                if (s.Layer.Mask is { } mask)
+                    mask.ReplaceAll(s.Values ?? new byte[mask.Values.Length]);
+                s.Layer.Load(s.Region, s.Op, s.On);
+                s.Layer.KeptStored = s.Kept;
+                s.Layer.Touched();
+            }
+        }
+        finally
+        {
+            _loadingLayers = false;
+        }
+        _undo.Clear();
+        _undo.AddRange(snap.Undo);
+        OnPropertyChanged(nameof(CanUndo));
+        _dismissedList = null;
+        if (snap.Unloaded is not null)
+        {
+            // Reset came before the paintings were loaded: store the list again and read it on the next refresh.
+            foreach (var layer in _layers)
+            {
+                layer.Mask = null;
+                layer.KeptStored = null;
+            }
+            _masksToLoad = snap.Stored;
+            StoreMasks(snap.Stored);
+            OnPropertyChanged(nameof(MaskResolution));
+            OnPropertyChanged(nameof(CanPaint));
+        }
+        else
+        {
+            SaveNow(_layers);
+            SaveMasks();
+        }
+        ResetChanged();
+        Refresh();
+    }
+
+    private void ResetChanged()
+    {
+        OnPropertyChanged(nameof(ResetNotice));
+        OnPropertyChanged(nameof(HasResetNotice));
+        OnPropertyChanged(nameof(CanReset));
+        OnPropertyChanged(nameof(SummaryText));
+        Details.Rebuild();
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>The reset can't be undone any more (a run, another look or tile).</summary>
+    private void DropResetSnapshot()
+    {
+        if (_resetSnapshot is null)
+            return;
+        _resetSnapshot = null;
+        ResetChanged();
     }
 
     // ---- T9-2b: brushes, mirror and painted masks -------------------------------------------
@@ -423,6 +694,26 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         Refresh();
     }
 
+    /// <summary>
+    /// Removes a painted layer from the changes (the details pane, T7-7): its painting is rubbed out
+    /// (Undo puts it back) and its generated region dropped. The mask files stay where they are.
+    /// </summary>
+    internal void RemoveLayer(CleanupMaskLayer layer)
+    {
+        if (!CanRunNow || _strokeLayers is not null)
+            return;
+        if (layer.Mask is { } mask && mask.ReplaceAll(new byte[mask.Values.Length]) is { } edit)
+        {
+            layer.KeptStored = null;
+            layer.Touched();
+            PushUndo([edit]);
+            SaveNow([layer]);
+        }
+        // Region's setter stores the choices and builds the job again.
+        layer.Region = null;
+        Refresh();
+    }
+
     private void Clear()
     {
         if (_activeLayer.Mask is not { } mask || mask.ReplaceAll(new byte[mask.Values.Length]) is not { } edit)
@@ -532,7 +823,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             _effectiveFiles,
             _regionPreviews);
         var plan = new CleanupPlan(look, tile, G2f(), Studio.Paths.CacheFolder, Path.Combine(Studio.Paths.StudioFolder, Key),
-            _list, _spots.ToList(), _previewInput, _tileImage, _previewWidth, (JsonObject?)BlemishParameters?.DeepClone(), masks);
+            _list, _spots.ToList(), _previewInput, _tileImage, _previewWidth, (JsonObject?)BlemishParameters?.DeepClone(), masks,
+            _sensitivity, _layers.Where(l => !l.IsOn).Select(l => l.Role).ToHashSet(StringComparer.OrdinalIgnoreCase), _dismissedList);
         _plan = plan;
         return plan.Build;
     }
@@ -558,10 +850,15 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         OnPropertyChanged(nameof(RunLabel));
         OnPropertyChanged(nameof(ReviewSheetText));
         OnPropertyChanged(nameof(SummaryText));
+        OnPropertyChanged(nameof(CanReset));
+        Details.Rebuild();
     }
 
     protected override void RunFinished(JobResult result)
     {
+        // T7-7: a run ends what Reset can undo, and a list it dismissed is shown again (the run found it anew).
+        _dismissedList = null;
+        DropResetSnapshot();
         // A detect-only run wrote the spot list: build the job again, which now finds it and cleans.
         if (!IsReviewing)
             Refresh();
@@ -585,10 +882,15 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         SelectedCandidate = null;
         if (list is not null)
         {
-            var off = list.Match(_spots).Matched.Values.ToHashSet(ReferenceEqualityComparer.Instance);
+            var matched = list.Match(_spots).Matched;
+            var off = matched.Values.ToHashSet(ReferenceEqualityComparer.Instance);
+            var removed = matched.Where(m => m.Key.Removed == true).Select(m => m.Value).ToHashSet(ReferenceEqualityComparer.Instance);
             foreach (var c in list.Candidates)
             {
-                c.Load(!off.Contains(c));
+                if (removed.Contains(c))
+                    c.LoadRemoved();
+                else
+                    c.Load(!off.Contains(c));
                 c.Toggled += OnToggled;
                 Candidates.Add(c);
             }
@@ -607,6 +909,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             return;
         _choiceKey = key;
         _spots = look is null ? [] : Choices.Spots(look.Key, tile).ToList();
+        _dismissedList = null;
+        _resetSnapshot = null;
+        var sensitivity = look is null ? null : Choices.Sensitivity(look.Key, tile);
+        if (SetProperty(ref _sensitivity, sensitivity ?? DefaultSensitivity, nameof(Sensitivity)))
+            OnPropertyChanged(nameof(SensitivityText));
         if (_list is not null)
             ShowList(null);
 
@@ -620,7 +927,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                 var mask = stored.FirstOrDefault(m => string.Equals(m.Role, layer.Role, StringComparison.OrdinalIgnoreCase));
                 layer.Mask = null;
                 layer.KeptStored = null;
-                layer.Load(mask?.Region, mask?.Op);
+                layer.Load(mask?.Region, mask?.Op, mask?.Off != true);
             }
         }
         finally
@@ -634,6 +941,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         OnPropertyChanged(nameof(MaskResolution));
         OnPropertyChanged(nameof(CanPaint));
         MaskNotice = null;
+        ResetChanged();
     }
 
     /// <summary>
@@ -689,6 +997,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             _masksToLoad = null;
             OnPropertyChanged(nameof(MaskResolution));
             OnPropertyChanged(nameof(CanPaint));
+            OnPropertyChanged(nameof(CanReset));
+            RelayCommand.RaiseCanExecuteChanged();
         }
         if (_mirrorRole is not null && result.MirrorProblem is { } why)
         {
@@ -746,10 +1056,26 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                 Resolution = Kept(l)?.Resolution ?? l.Mask!.Resolution,
                 Region = l.Region,
                 Op = l.Region is null ? null : l.Op,
+                Off = l.IsOn ? null : true,
             }).ToList();
         try
         {
             Choices.SetMasks(look.Key, Tile, masks);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MaskNotice = $"Your painted masks couldn't be stored with the look ({e.Message}); they hold until the app closes.";
+        }
+    }
+
+    /// <summary>Stores a mask list with the look's choices as given (Reset and its undo).</summary>
+    private void StoreMasks(IReadOnlyList<CleanupMask> masks)
+    {
+        if (Studio.Look is not { } look)
+            return;
+        try
+        {
+            Choices.SetMasks(look.Key, Tile, masks.ToList());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -764,6 +1090,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         SetOff(_list, c, !c.IsEnabled);
         SaveChoices();
         OnPropertyChanged(nameof(SummaryText));
+        Details.Rebuild();
         Refresh();
     }
 
@@ -780,6 +1107,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             SaveChoices();
         });
         OnPropertyChanged(nameof(SummaryText));
+        Details.Rebuild();
     }
 
     /// <summary>Stores a spot as switched off (by its place), or drops the stored spots matched to it.</summary>
@@ -791,6 +1119,27 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             _spots.Add(list.SpotOf(c));
         else if (!off)
             _spots.RemoveAll(s => mine.Contains(s));
+        if (off)
+        {
+            // T7-7: a spot removed in the details pane is stored as removed, so it stays out of the list after a restart.
+            foreach (var spot in list.Match(_spots).Matched.Where(m => ReferenceEquals(m.Value, c)).Select(m => m.Key))
+                spot.Removed = c.IsRemoved ? true : null;
+        }
+    }
+
+    /// <summary>
+    /// Removes a spot in the details pane (T7-7): switched off, hidden and out of the pane's list, and
+    /// stored so (<see cref="CleanupSpot.Removed"/>). Ticking it again in the tab's list brings it back.
+    /// </summary>
+    internal void RemoveSpot(CleanupCandidate c)
+    {
+        c.Remove();
+        if (_list is null)
+            return;
+        SetOff(_list, c, true);
+        SaveChoices();
+        OnPropertyChanged(nameof(SummaryText));
+        Details.Rebuild();
     }
 
     private void SaveChoices()
@@ -825,7 +1174,10 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         ImageSource? previewImage,
         int previewWidth,
         JsonObject? blemish,
-        MaskPlan masks)
+        MaskPlan masks,
+        double sensitivity,
+        IReadOnlySet<string> offRoles,
+        string? dismissedList)
     {
         /// <summary>The painted masks as this refresh left them (read, saved, mirrored), or null when it didn't get to them.</summary>
         public MaskResult? Masks { get; private set; }
@@ -895,6 +1247,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                     ["roles"] = string.Join(",", roles),
                     ["cache"] = cache,
                     ["detectOnly"] = true,
+                    // T7-7: written always, so the tab's jobs never fall back to every spot found.
+                    ["sensitivity"] = Math.Round(sensitivity, 2),
                 },
             };
             if (blemish is not null)
@@ -918,7 +1272,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             var painted = false;
             foreach (var role in MaskRoles.All)
             {
-                if (Masks?.Layers.GetValueOrDefault(role) is not { } done)
+                // A layer switched off in the details pane (T7-7) stays painted but doesn't go into the job.
+                if (offRoles.Contains(role) || Masks?.Layers.GetValueOrDefault(role) is not { } done)
                     continue;
                 foreach (var (jobRole, file) in JobMasks(role, done, masks.State(role)))
                 {
@@ -974,6 +1329,9 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                 var file = new DirectoryInfo(folder).EnumerateFiles($"{tile}_clean_candidates*.json")
                     .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
                 if (file is null)
+                    return null;
+                // T7-7: a list Reset cleared stays off the screen until the next run.
+                if (dismissedList is not null && string.Equals(dismissedList, file.FullName, StringComparison.OrdinalIgnoreCase))
                     return null;
                 if (shown is not null && string.Equals(shown.Path, file.FullName, StringComparison.OrdinalIgnoreCase))
                     return shown;
