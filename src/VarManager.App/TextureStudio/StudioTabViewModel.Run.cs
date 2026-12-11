@@ -237,6 +237,7 @@ public abstract partial class StudioTabViewModel
             RunOutputs.Clear();
             OnPropertyChanged(nameof(HasRunOutputs));
             _runFolder = job.Output;
+            ClearSendNotice();
         }
         RunFraction = null;
         RunStatus = followUp ? $"{lead}: running…" : $"Running {job.Type}…";
@@ -375,6 +376,7 @@ public abstract partial class StudioTabViewModel
             RunFailed = false;
             OnPropertyChanged(nameof(RunFailed));
             _runFolder = null;
+            ClearSendNotice();
         }
         _historySubject = key;
         History.Clear();

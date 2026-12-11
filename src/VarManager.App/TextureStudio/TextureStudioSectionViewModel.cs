@@ -61,6 +61,9 @@ public sealed class TextureStudioPaths
 
     /// <summary>The Cleanup tab's painted masks (T9-2b): <c>CleanupMasks</c> next to the choices file (in the D18-4 backup).</summary>
     public string CleanupMasksFolder => Path.Combine(Path.GetDirectoryName(HistoryFile)!, CleanupChoicesStore.MasksFolderName);
+
+    /// <summary>The Skin Builder tray (T13-2): <c>skinbuildertray.json</c> next to the history file.</summary>
+    public string SkinTrayFile => Path.Combine(Path.GetDirectoryName(HistoryFile)!, VarManager.Core.SkinBuilder.SkinTrayStore.FileName);
 }
 
 /// <summary>
@@ -135,7 +138,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         StudioGenitalsHost? genitals = null)
         : base(SectionKey, "Texture Studio", "")
     {
-        Description = "Skin texture tools: body swap that keeps the face, cleanup, eyebrows and DAZ skin conversion.";
+        Description = "Skin texture tools: body swap that keeps the face, cleanup, eyebrows, DAZ skin conversion and the Skin Builder.";
         _buildCatalog = buildCatalog;
         User = user;
         _checkDazAgain = checkDazAgain;
@@ -174,6 +177,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Brows = new BrowsTabViewModel(this);
         Convert = new ConvertTabViewModel(this, pickFolder);
         Tabs = [BodySwap, Cleanup, Brows, Convert];
+        // T13-2: the Skin Builder, where every tool sends its maps; a tab of its own, not a job tab.
+        SkinBuilder = new SkinBuilderViewModel(this, pickFolder);
+        Pages = [.. Tabs, SkinBuilder];
         _selectedTab = BodySwap;
         RefreshTabs();
         UpdateDetail();
@@ -235,15 +241,76 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
 
     public ConvertTabViewModel Convert { get; }
 
+    /// <summary>The job tabs: Body swap, Cleanup, Brows and Convert.</summary>
     public IReadOnlyList<StudioTabViewModel> Tabs { get; }
 
+    /// <summary>The Skin Builder tab (T13): the tray every tool sends its maps to.</summary>
+    public SkinBuilderViewModel SkinBuilder { get; }
+
+    /// <summary>What the tab strip shows: the job tabs, then the Skin Builder.</summary>
+    public IReadOnlyList<object> Pages { get; }
+
+    private bool _isSkinBuilderSelected;
+
+    /// <summary>True while the Skin Builder tab is shown (the look pickers are hidden: it reads no look).</summary>
+    public bool IsSkinBuilderSelected => _isSkinBuilderSelected;
+
+    /// <summary>The tab on screen: a job tab (<see cref="SelectedTab"/>) or the Skin Builder.</summary>
+    public object SelectedPage
+    {
+        get => _isSkinBuilderSelected ? SkinBuilder : _selectedTab;
+        set
+        {
+            if (value == SkinBuilder)
+            {
+                if (_isSkinBuilderSelected)
+                    return;
+                _isSkinBuilderSelected = true;
+                PagesChanged();
+                SkinBuilder.Refresh();
+            }
+            else if (value is StudioTabViewModel tab)
+            {
+                var was = _isSkinBuilderSelected;
+                _isSkinBuilderSelected = false;
+                if (tab == _selectedTab)
+                {
+                    if (!was)
+                        return;
+                    PagesChanged();
+                    tab.Refresh();
+                }
+                else
+                    SelectedTab = tab;
+            }
+        }
+    }
+
+    private void PagesChanged()
+    {
+        OnPropertyChanged(nameof(SelectedPage));
+        OnPropertyChanged(nameof(IsSkinBuilderSelected));
+        OnPropertyChanged(nameof(ShowsBodySet));
+        OnPropertyChanged(nameof(ShowsPickers));
+        UpdateDetail();
+    }
+
+    /// <summary>The job tab shown (or last shown, while the Skin Builder is on screen).</summary>
     public StudioTabViewModel SelectedTab
     {
         get => _selectedTab;
         set
         {
+            if (value is not null && _isSkinBuilderSelected && value == _selectedTab)
+            {
+                SelectedPage = value;
+                return;
+            }
             if (value is not null && SetProperty(ref _selectedTab, value))
             {
+                _isSkinBuilderSelected = false;
+                OnPropertyChanged(nameof(SelectedPage));
+                OnPropertyChanged(nameof(IsSkinBuilderSelected));
                 // What the tab reads of a look (T9-7): Brows lists only looks with a face diffuse, by their face maps.
                 Looks.Scope = value.LookScope;
                 LookMaps.ShownZones = value.LookScope?.Zones;
@@ -261,6 +328,11 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// </summary>
     private void UpdateDetail()
     {
+        if (_isSkinBuilderSelected)
+        {
+            Detail = _skinBuilderDetail ??= new StudioDetailViewModel(SkinBuilder, StudioGuide.For(SkinBuilder.Key, SkinBuilder.Title), null, () => DetailPane);
+            return;
+        }
         if (!_details.TryGetValue(_selectedTab, out var detail))
         {
             detail = new StudioDetailViewModel(_selectedTab, StudioGuide.For(_selectedTab.Key, _selectedTab.Title),
@@ -273,6 +345,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <summary>The detail pane content per tab (T9-8), made the first time the tab is shown.</summary>
     private readonly Dictionary<StudioTabViewModel, StudioDetailViewModel> _details = [];
 
+    private StudioDetailViewModel? _skinBuilderDetail;
+
     /// <summary>What the detail pane shows now: the selected tab's guide and its own detail.</summary>
     public StudioDetailViewModel StudioDetail => (StudioDetailViewModel)Detail!;
 
@@ -284,10 +358,10 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     }
 
     /// <summary>The body set picker matters only to Body swap.</summary>
-    public bool ShowsBodySet => _selectedTab == BodySwap;
+    public bool ShowsBodySet => !_isSkinBuilderSelected && _selectedTab == BodySwap;
 
-    /// <summary>Convert reads a folder of DAZ skin files, not the library's sets.</summary>
-    public bool ShowsPickers => _selectedTab != Convert;
+    /// <summary>Convert reads a folder of DAZ skin files, not the library's sets; the Skin Builder reads its tray.</summary>
+    public bool ShowsPickers => !_isSkinBuilderSelected && _selectedTab != Convert;
 
     /// <summary>What the last DAZ library scan found (Settings runs it); null before the first scan ends.</summary>
     public DazLibraryScan? DazScan => _dazScan;
@@ -408,5 +482,11 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     }
 
     /// <summary>Only the tab on screen is built again; another is when it is selected (<see cref="SelectedTab"/>).</summary>
-    private void RefreshTabs() => _selectedTab.Refresh();
+    private void RefreshTabs()
+    {
+        if (_isSkinBuilderSelected)
+            SkinBuilder.Refresh();
+        else
+            _selectedTab.Refresh();
+    }
 }
