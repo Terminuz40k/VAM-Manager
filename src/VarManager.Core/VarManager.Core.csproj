@@ -11,6 +11,9 @@
     <EmbeddedResource Include="Security\SecurityRules.json" LogicalName="VarManager.Core.Security.SecurityRules.json" />
     <!-- D16-1: the package types for Sort into folders, and their priority rule. -->
     <EmbeddedResource Include="Sorting\PackageTypes.json" LogicalName="VarManager.Core.Sorting.PackageTypes.json" />
+    <!-- T13-1: Skin Builder slider ranges (from VaM presets saved at minimum and maximum) and built-in slider profiles. -->
+    <EmbeddedResource Include="SkinPresets\skin-slider-ranges.json" LogicalName="VarManager.Core.SkinPresets.skin-slider-ranges.json" />
+    <EmbeddedResource Include="SkinPresets\skin-profiles.json" LogicalName="VarManager.Core.SkinPresets.skin-profiles.json" />
   </ItemGroup>
 
   <ItemGroup>
