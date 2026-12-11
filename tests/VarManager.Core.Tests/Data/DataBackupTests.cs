@@ -14,6 +14,9 @@ namespace VarManager.Core.Tests.Data;
 /// <summary>D18-4: backing up your own data to a folder you pick, and restoring it.</summary>
 public class DataBackupTests : IDisposable
 {
+    /// <summary>Never reached: a busy machine must not turn a backup test into a "taking a while" one.</summary>
+    private static readonly TimeSpan LongEnough = TimeSpan.FromMinutes(5);
+
     private static readonly DateTimeOffset When = new(2026, 12, 10, 14, 30, 5, TimeSpan.FromHours(1));
     private readonly TempDirectory _temp = new();
 
@@ -477,7 +480,7 @@ public class DataBackupTests : IDisposable
         var service = new BackupService(data, () => settings, "1.0.0", () => now);
 
         Assert.Null(await service.BackUpIfDailyDueAsync());
-        Assert.Null(await service.BackUpBeforeApplyAsync(TimeSpan.FromSeconds(10)));
+        Assert.Null(await service.BackUpBeforeApplyAsync(LongEnough));
 
         settings.Folder = Target();
         Assert.NotNull(await service.BackUpIfDailyDueAsync());
@@ -520,7 +523,7 @@ public class DataBackupTests : IDisposable
         var data = DataFolder();
         var service = new BackupService(data, () => throw new InvalidOperationException("broken settings"), "1.0.0", () => When);
 
-        var warning = await service.BackUpBeforeApplyAsync(TimeSpan.FromSeconds(10));
+        var warning = await service.BackUpBeforeApplyAsync(LongEnough);
 
         Assert.NotNull(warning);
         Assert.Contains("broken settings", warning);
@@ -534,16 +537,16 @@ public class DataBackupTests : IDisposable
         var settings = new BackupSettings { Folder = _temp.Combine("unplugged") };
         var service = new BackupService(data, () => settings, "1.0.0", () => When);
 
-        var warning = await service.BackUpBeforeApplyAsync(TimeSpan.FromSeconds(10));
+        var warning = await service.BackUpBeforeApplyAsync(LongEnough);
 
         Assert.NotNull(warning);
         Assert.Contains("can't be found", warning);
 
         settings.Folder = Target();
-        Assert.Null(await service.BackUpBeforeApplyAsync(TimeSpan.FromSeconds(10)));
+        Assert.Null(await service.BackUpBeforeApplyAsync(LongEnough));
         Assert.Equal(BackupReasons.BeforeApply, Assert.Single(DataBackup.List(settings.Folder)).Manifest.Reason);
         settings.BeforeApply = false;
-        Assert.Null(await service.BackUpBeforeApplyAsync(TimeSpan.FromSeconds(10)));
+        Assert.Null(await service.BackUpBeforeApplyAsync(LongEnough));
         Assert.Single(DataBackup.List(settings.Folder));
     }
 

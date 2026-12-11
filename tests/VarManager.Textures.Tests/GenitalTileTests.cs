@@ -279,6 +279,206 @@ public class GenitalTileTests : IDisposable
     }
 
     [Fact]
+    public void Placeholder_paint_on_the_ring_is_replaced_and_kept_out_of_the_statistics()
+    {
+        // A torso that leaves the genitals area unpainted: a flat grey-blue block over the top of the ring fan
+        // (outside the opening zone) and over half of the hip patch, running off the graft there.
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var donor = GenitalMaskTests.Genitals();
+        var clean = TargetTorso();
+        var torso = clean.Clone();
+        var block = new List<int>();
+        for (var y = 0; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                if (!(x >= 170 && x <= 340 && y >= 244 && y <= 280) && !(x <= 56 && y >= 320 && y <= 384))
+                    continue;
+                var i = y * N + x;
+                torso[0][i] = 0.47f;
+                torso[1][i] = 0.50f;
+                torso[2][i] = 0.60f;
+                block.Add(i);
+            }
+        }
+        var grey = ColorSpace.SrgbToLab(0.47f, 0.50f, 0.60f);
+        var options = GenitalTileOptions.Default with { Dither = false };
+        var built = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options);
+        var kept = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { ReplacePlaceholders = false });
+        var reference = GenitalTileBuilder.BuildDiffuse(clean, donor, masks, layout, options);
+
+        Assert.Equal(2, built.Report.ReplacedIslands);
+        Assert.True(built.Report.PlaceholderTexels >= block.Count(i => masks.Ring[i] > 0.5f), $"placeholder texels {built.Report.PlaceholderTexels}");
+        Assert.Equal(0, reference.Report.ReplacedIslands);
+
+        // No block texel on the graft keeps the grey; with the option off, the ones outside the zone do.
+        long onGraft = 0;
+        foreach (var i in block)
+        {
+            if (masks.Ring[i] <= 0.5f)
+                continue;
+            onGraft++;
+            var tile = ColorSpace.SrgbToLab(built.Image[0][i], built.Image[1][i], built.Image[2][i]);
+            Assert.True(GenitalTileBuilder.IsTorsoSkin(tile), $"texel ({i % N},{i / N}) isn't skin: L {tile.L:0.0} a {tile.A:0.0} b {tile.B:0.0}");
+            Assert.True(ColorSpace.DeltaE76(tile, grey) > 10);
+            Assert.Equal(1f, built.Alpha[i]);
+            if (masks.Opening[i] <= 0f)
+                Assert.Equal(torso[2][i], kept.Image[2][i]);
+        }
+        Assert.True(onGraft > 3000, $"block texels on the graft {onGraft}");
+        // Off the graft, beyond the pad's reach, the block stays the torso's: those texels aren't on the mesh.
+        for (var y = 330; y < 375; y++)
+        {
+            for (var x = 0; x < 10; x++)
+            {
+                var i = y * N + x;
+                Assert.True(masks.Graft[i] <= 0.5f && !layout.WithAlpha(built.Alpha).PadKeep[i]);
+                for (var c = 0; c < 3; c++)
+                    Assert.Equal(torso[c][i], built.Image[c][i]);
+            }
+        }
+
+        // The grey never enters the torso's statistics: the target and the tone match are the clean torso's.
+        Assert.True(ColorSpace.DeltaE76(Lab(built.Report.TorsoSkin), Lab(reference.Report.TorsoSkin)) < 1.5,
+            $"torso skin {Lab(built.Report.TorsoSkin)} vs clean {Lab(reference.Report.TorsoSkin)}");
+        Assert.True(built.Report.DeltaE < 3, $"ring skin dE {built.Report.DeltaE:0.00}");
+        // The replaced islands meet the torso at their outer border: within 2 px of it the tile is close to the clean torso.
+        double seam = 0;
+        long seamCount = 0;
+        var graft = masks.Graft.Select(v => v > 0.5f).ToArray();
+        var distance = Filters.DistanceTransform.Compute(graft.Select(g => !g).ToArray(), N, N).Distance;
+        for (var i = 0; i < N * N; i++)
+        {
+            if (!graft[i] || masks.Inner[i] > 0.5f || masks.Opening[i] > 0f || distance[i] > 2f || (i / N > 300 && i % N > 100))
+                continue;
+            var tile = ColorSpace.SrgbToLab(built.Image[0][i], built.Image[1][i], built.Image[2][i]);
+            seam += ColorSpace.DeltaE76(tile, ColorSpace.SrgbToLab(clean[0][i], clean[1][i], clean[2][i]));
+            seamCount++;
+        }
+        Assert.True(seamCount > 200, $"seam texels {seamCount}");
+        Assert.True(seam / seamCount < 3, $"seam dE {seam / seamCount:0.00}");
+    }
+
+    private static Lab Lab(double[] v) => new(v[0], v[1], v[2]);
+
+    [Fact]
+    public void Where_the_feather_lies_on_replaced_islands_the_graft_edge_is_reported_as_not_measured()
+    {
+        // The placeholder block of the test above, through the job: the fan is taken from the donor, so the
+        // opening zone's feather has no torso skin to meet. The edge measure is null with a note, never NaN.
+        var setup = Files();
+        var torso = TargetTorso();
+        for (var y = 0; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                if (!(x >= 170 && x <= 340 && y >= 244 && y <= 280) && !(x <= 56 && y >= 320 && y <= 384))
+                    continue;
+                var i = y * N + x;
+                torso[0][i] = 0.47f;
+                torso[1][i] = 0.50f;
+                torso[2][i] = 0.60f;
+            }
+        }
+        ImageIO.SavePng(torso, setup.Torso[TextureSlots.Diffuse]);
+        var direct = GenitalTileBuilder.BuildDiffuse(torso, GenitalMaskTests.Genitals(), Masks(), GenitalTileLayout.For(Masks()), GenitalTileOptions.Default with { Dither = false });
+        var result = Run(setup, "out");
+        var report = JsonNode.Parse(File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("Look_genitals_report_", StringComparison.Ordinal)).Path))!;
+        var tone = report["tone"]!;
+
+        Assert.True(direct.Report.ReplacedIslands > 0);
+        Assert.Equal(0L, direct.Report.EdgeTexels);
+        Assert.Equal(0L, (long)tone["edgeTexels"]!);
+        Assert.Null(tone["edgeDeltaE"]);
+        Assert.Null(tone["edgeDeltaEBefore"]);
+        Assert.Contains(report["notes"]!.AsArray(), n => ((string)n!).Contains("graft edge isn't measured", StringComparison.Ordinal));
+        Assert.Contains(direct.Report.Lines(), l => l.StartsWith("graft edge dE: n/a", StringComparison.Ordinal));
+        Assert.Equal("n/a", direct.Report.EdgeSummary);
+        Assert.DoesNotContain(direct.Report.Lines(), l => l.Contains("NaN", StringComparison.Ordinal));
+        Assert.DoesNotContain("NaN", File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("Look_genitals_report_", StringComparison.Ordinal)).Path), StringComparison.Ordinal);
+        Assert.True((long)tone["seamTexels"]! == 0 ? tone["seamDeltaE"] is null : (double)tone["seamDeltaE"]! >= 0);
+    }
+
+    [Fact]
+    public void A_report_with_nothing_measured_says_n_a_not_NaN()
+    {
+        var report = new GenitalToneReport { TorsoSkin = [70, 10, 2], DonorSkin = [60, 16, 18], TonedSkin = [70, 10, 2] };
+        Assert.Equal("n/a", report.EdgeSummary);
+        Assert.Equal("n/a", report.SeamSummary);
+        Assert.DoesNotContain(report.Lines(), l => l.Contains("NaN", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Mucosa_takes_only_a_share_of_the_hue_turn_on_a_torso_of_another_hue()
+    {
+        // A pink torso (hue near 10 degrees, far from the fixture donor's): the transfer turns the hue a long way.
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var donor = GenitalMaskTests.Genitals();
+        var torso = new PlanarImage(N, N, 3);
+        for (var i = 0; i < N * N; i++)
+        {
+            int x = i % N, y = i / N;
+            var noise = 1.5 * Math.Sin(x * 0.37 + y * 0.61) * Math.Cos(x * 0.13 - y * 0.29);
+            var (r, g, b) = ColorSpace.LabToSrgb(new Lab(72 + 2 * noise, 11 + noise, 2 + 0.5 * noise));
+            torso[0][i] = (float)r;
+            torso[1][i] = (float)g;
+            torso[2][i] = (float)b;
+        }
+        var options = GenitalTileOptions.Default with { Dither = false };
+        var full = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { MucosaHueShift = 1 });
+        var half = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options);
+        var none = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { MucosaHueShift = 0 });
+        var turn = full.Report.HueShift;
+        Assert.True(Math.Abs(turn) > 15, $"the fixture should turn the hue a long way (turn {turn:0.0})");
+        Assert.Equal(0.5, GenitalTileOptions.Default.MucosaHueShift);
+
+        static double Hue(PlanarImage image, int i)
+        {
+            var x = ColorSpace.SrgbToLab(image[0][i], image[1][i], image[2][i]);
+            return Math.Atan2(x.B, x.A) * 180 / Math.PI;
+        }
+        static double Chroma(PlanarImage image, int i)
+        {
+            var x = ColorSpace.SrgbToLab(image[0][i], image[1][i], image[2][i]);
+            return Math.Sqrt(x.A * x.A + x.B * x.B);
+        }
+        double fullHue = 0, halfHue = 0, noneHue = 0, fullChroma = 0, halfChroma = 0;
+        var count = 0;
+        for (var i = 0; i < N * N; i++)
+        {
+            if (masks.Inner[i] < 1f || full.Mucosa[i] < 1f)
+                continue;
+            fullHue += Hue(full.Image, i);
+            halfHue += Hue(half.Image, i);
+            noneHue += Hue(none.Image, i);
+            fullChroma += Chroma(full.Image, i);
+            halfChroma += Chroma(half.Image, i);
+            count++;
+        }
+        Assert.True(count > 5000);
+        fullHue /= count;
+        halfHue /= count;
+        noneHue /= count;
+        // Half the turn sits half way; none keeps the donor's mucosa hue (as toned, before the turn).
+        Assert.True(Math.Abs(halfHue - fullHue - (-turn / 2)) < 3, $"mucosa hue {fullHue:0.0} (full), {halfHue:0.0} (half), turn {turn:0.0}");
+        Assert.True(Math.Abs(noneHue - fullHue - (-turn)) < 4, $"mucosa hue {fullHue:0.0} (full), {noneHue:0.0} (none), turn {turn:0.0}");
+        // Only the hue moves: chroma (and lightness) stay the reduced rule's.
+        Assert.True(Math.Abs(halfChroma - fullChroma) / count < 1, $"mucosa chroma {fullChroma / count:0.0} (full), {halfChroma / count:0.0} (half)");
+
+        // Skin-like texels (no mucosa weight) are the same whatever the share.
+        for (var i = 0; i < N * N; i++)
+        {
+            if (layout.Alpha[i] > 0f && half.Mucosa[i] == 0f)
+            {
+                for (var c = 0; c < 3; c++)
+                    Assert.Equal(full.Image[c][i], half.Image[c][i]);
+            }
+        }
+    }
+
+    [Fact]
     public void Where_the_zone_reaches_the_graft_border_the_paste_meets_the_torso_there_and_the_gutter_is_not_pasted()
     {
         // The zone runs over the ring's lower border into the gutter (as round VaM's anus patch): the feather
