@@ -203,9 +203,12 @@ public sealed class GenitalDonorCatalog
         var chosen = donors.FirstOrDefault(d => GenitalDonorKeys.Same(d.Key, key));
         if (chosen is { Valid: true })
             return chosen;
+        var instead = fallback is not null
+            ? "VaM's own genitals maps are used instead."
+            : "VaM's own genitals maps can't be read either, so there is no donor.";
         note = chosen is null
-            ? $"The chosen genitals donor ({key}) isn't in the donor list any more; VaM's own genitals maps are used instead."
-            : $"The chosen genitals donor \"{chosen.Name}\" can't be used ({chosen.Problems[0]}); VaM's own genitals maps are used instead.";
+            ? $"The chosen genitals donor ({key}) isn't in the donor list any more; {instead}"
+            : $"The chosen genitals donor \"{chosen.Name}\" can't be used ({chosen.Problems[0]}); {instead}";
         return fallback;
     }
 

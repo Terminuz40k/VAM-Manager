@@ -223,10 +223,14 @@ public static class GenitalDonorFinder
         // Genitals images no set lists (a folder with only a genitals map isn't a texture set).
         if (index is not null)
         {
-            foreach (var group in index.Records.Where(r => r.PackageId is not null && r.Content?.TextureImages is { Count: > 0 }).GroupBy(r => r.PackageId!, StringComparer.OrdinalIgnoreCase))
+            // The newest checked version decides, as for sets (TextureSetCatalog.Build): an older
+            // version's map isn't offered when the newest version no longer has it.
+            foreach (var group in index.Records.Where(r => r.PackageId is not null && r.Content?.TextureImages is not null).GroupBy(r => r.PackageId!, StringComparer.OrdinalIgnoreCase))
             {
                 var record = TextureSetCatalog.Newest(group);
-                foreach (var folder in (record.Content!.TextureImages ?? []).GroupBy(i => FolderOf(i.Path), StringComparer.OrdinalIgnoreCase))
+                if (record.Content!.TextureImages is not { Count: > 0 } images)
+                    continue;
+                foreach (var folder in images.GroupBy(i => FolderOf(i.Path), StringComparer.OrdinalIgnoreCase))
                 {
                     var maps = GenitalMaps(folder.Select(i => (i.Path, i.Width, i.Height)));
                     if (maps is null)

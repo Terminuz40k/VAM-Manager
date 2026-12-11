@@ -101,6 +101,15 @@ public class GenitalDonorSourceTests : IDisposable
     }
 
     [Fact]
+    public void An_older_versions_map_isnt_offered_when_the_newest_version_dropped_it()
+    {
+        new VarBuilder("Moss", "Gens", 1).AddTextureImage("Rosy", "genitalsD.png", 512, 512).Build(_addon);
+        new VarBuilder("Moss", "Gens", 2).AddTextureImage("Rosy", "torsoD.png", 512, 512).Build(_addon);
+
+        Assert.Empty(FromLibrary(Scan()));
+    }
+
+    [Fact]
     public void Loose_genitals_maps_are_donors_but_VaMs_FemaleBase_folder_is_left_to_the_fallback()
     {
         var mine = Directory.CreateDirectory(Path.Combine(_vam, "Custom", "Atom", "Person", "Textures", "Me", "Gens")).FullName;
