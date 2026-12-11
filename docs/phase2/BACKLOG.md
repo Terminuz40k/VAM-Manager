@@ -340,8 +340,10 @@ Acceptance criteria:
 Per makeup face: the full converted makeup face, and a makeup detail map (4096 RGBA PNG on the face layout, alpha where it differs from the set's plain face). Skipped with a message without a plain face.
 
 Acceptance criteria:
-- On a sample set, the detail map over the plain face reproduces the makeup face within mean ΔE 3 inside the alpha area
-- No visible halo at the alpha edge in the review sheet
+- [x] On a sample set, the detail map over the plain face reproduces the makeup face within mean ΔE 3 inside the alpha area
+- [x] No visible halo at the alpha edge in the review sheet
+
+Note, as built: a set job (T11-13a) writes, besides each make-up face converted in full, `<file>_face_detail_<hash>.png` (RGBA, straight alpha, the job's resolution, default 4096) and its review sheet; job parameters `makeupDetail`, `makeupThreshold` (ΔE, default 5), `makeupClose` (default 6 px at 4096), `makeupFeather` (default 12 px at 4096), and the same `vmtex convert-set` options. Alpha 1 where the blurred Lab difference is above the threshold (specks dropped, closed), with a fade-out that follows the difference down to 0.3 × the threshold (a cut at the threshold showed as a ring in the first review run); colour = the make-up face at alpha 1, unmixed from the plain face at partial alpha, carried outwards under low and zero alpha and in the gutter, so filtering in VaM brings no fringe. A set without a plain image of the make-up's map, or without the face tile, skips the detail map and the set report says why. The V4 sample has no make-up faces, so the test paints two on its real face and saves them as JPEG. Measured at 2048: mean ΔE 0.25 and 0.26 inside the alpha, gutter included; 0.19 to 0.21 at the 1/2, 1/4 and 1/8 mipmaps. Review sheets in `out/review/T11-14/`. Details in SPEC 15.7 (As built T11-14). Which VaM slot (Detail or Decal) and VaM's blend are checked in VaM at the Skin Builder gate (T13-9).
 
 ### T11-15 Lip detail maps (VM-275)
 

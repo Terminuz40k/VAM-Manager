@@ -76,6 +76,14 @@ namespace VarManager.Textures.Jobs;
 /// can say. <c>scleraFill</c>: what the sclera half is when it isn't converted, <c>neutral</c> (default, a plain
 /// sclera of <c>scleraColor</c>, default #D9D2CC) or <c>transparent</c> (an alpha channel). A job without eye
 /// inputs converts exactly as before.</item>
+/// <item>Make-up detail maps (T11-14, <see cref="MakeupDetail"/>; a set job): each make-up face converts in full, as above,
+/// and also into a detail map on the face tile, <c>&lt;make-up name&gt;_face_detail_&lt;hash&gt;.png</c>: RGBA (straight
+/// alpha), alpha where the converted make-up face differs from the set's converted plain face, colour the make-up's, with a
+/// review sheet <c>&lt;make-up name&gt;_face_detail_review</c>. A set without a plain image of the make-up's map, or a job
+/// without the face tile, writes no detail map and the set report says why. <c>makeupDetail</c>: false writes none (default
+/// true). <c>makeupThreshold</c>: the ΔE above which a texel is make-up (default 5). <c>makeupClose</c>: the closing radius
+/// in texels at 4096 (default 6; 0 to 64). <c>makeupFeather</c>: how far outside the make-up the alpha fades, in texels at
+/// 4096 (default 12; 0 to 128).</item>
 /// </list>
 /// </remarks>
 public sealed class ConvertJob : IJobHandler
@@ -90,7 +98,8 @@ public sealed class ConvertJob : IJobHandler
     public IReadOnlyCollection<string>? ParameterNames { get; } =
         ["route", "maps", "types", "daz", "uvSet", "tiles", "resolution", "cache", "name", "bitDepth", "padSource", "review",
             "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing", "variants", "classes",
-            "eyeResolution", "convertSclera", "scleraFill", "scleraColor", "sclera"];
+            "eyeResolution", "convertSclera", "scleraFill", "scleraColor", "sclera",
+            "makeupDetail", "makeupThreshold", "makeupClose", "makeupFeather"];
 
     /// <summary>The map name an eye map takes in <c>maps</c> (T11-11); the route's own maps never use it.</summary>
     public const string EyeMap = "eyes";
@@ -219,6 +228,20 @@ public sealed class ConvertJob : IJobHandler
         var scleraColorText = p.GetString("scleraColor", null) ?? EyeOptions.DefaultScleraColor;
         var scleraColor = UvWire.ParseColor(scleraColorText) ?? throw new JobException($"convert: scleraColor is a colour written #rrggbb, not \"{scleraColorText}\".");
 
+        // T11-14: the make-up detail maps of a set job.
+        MakeupDetailOptions? makeup = null;
+        if (p.GetBool("makeupDetail", true))
+        {
+            makeup = new MakeupDetailOptions
+            {
+                Threshold = p.GetDouble("makeupThreshold", MakeupDetailOptions.DefaultThreshold),
+                ClosePx = p.GetDouble("makeupClose", MakeupDetailOptions.DefaultClosePx),
+                FeatherPx = p.GetDouble("makeupFeather", MakeupDetailOptions.DefaultFeatherPx),
+            };
+            if (makeup.Problem() is { } problem)
+                throw new JobException("convert: " + problem);
+        }
+
         var tiles = Tiles(p.GetString("tiles", null));
         var resolution = p.GetInt("resolution", 4096);
         if (resolution is < ConversionOptions.MinResolution or > ConversionOptions.MaxResolution)
@@ -292,7 +315,7 @@ public sealed class ConvertJob : IJobHandler
         var settings = new Settings(route.Route.Id, route.Route.Name, table, source, resolution, bitDepth, padSource, review, bumpStrength,
             givenConvention, outputConvention, rotateNormals, nailFix, nailSmoothing,
             cacheFolder is null ? null : new CorrespondenceCache(cacheFolder), cacheFolder is null ? null : new UvMapCache(cacheFolder),
-            new EyeSettings(eyeResolution, convertSclera, scleraPerInput, scleraFill, scleraColor));
+            new EyeSettings(eyeResolution, convertSclera, scleraPerInput, scleraFill, scleraColor), makeup);
         if (givenClasses is not null)
         {
             RunSet(context, settings, givenClasses, tiles, givenName);
@@ -412,7 +435,8 @@ public sealed class ConvertJob : IJobHandler
     /// <summary>What every set of one job shares: the route, the converter's options and the caches.</summary>
     private sealed record Settings(string RouteId, string RouteName, TileTable Table, ConverterSource Source, int Resolution, int BitDepth,
         bool PadSource, bool Review, double BumpStrength, NormalConvention? GivenConvention, NormalConvention OutputConvention,
-        bool RotateNormals, bool NailFix, double NailSmoothing, CorrespondenceCache? Correspondences, UvMapCache? UvMaps, EyeSettings Eyes);
+        bool RotateNormals, bool NailFix, double NailSmoothing, CorrespondenceCache? Correspondences, UvMapCache? UvMaps, EyeSettings Eyes,
+        MakeupDetailOptions? Makeup);
 
     /// <summary>
     /// Converts one output set: reads its inputs, runs the converter on <paramref name="tiles"/> and
@@ -620,6 +644,10 @@ public sealed class ConvertJob : IJobHandler
         // Per input: the tiles that read it, per part; and the output thumbnails for the sheet.
         var results = new string?[count];
         var outputs = new List<(string Label, PlanarImage Image)>();
+        // T11-14: the base set's converted face tile, kept for the make-up faces' detail maps.
+        var detailWanted = s.Makeup is not null && plan.Parts.Any(x => x.Variant is { } m && classes[m].Kind == SetKind.Makeup);
+        // Only its image: the base tile's other layers (normal, specular, ...) aren't held.
+        PlanarImage? plainFace = null;
         for (var k = 0; k < plan.Parts.Count; k++)
         {
             var part = plan.Parts[k];
@@ -640,9 +668,15 @@ public sealed class ConvertJob : IJobHandler
                     BlackOutside(tile, map);
                 return null;
             } : null;
+            var isMakeup = part.Variant is { } mu && classes[mu].Kind == SetKind.Makeup;
+            MakeupDetailWrite? detail = null;
             var (summary, written) = ConvertOne(context, s, partInputs, maps, types, part.Name, part.Tiles, header,
                 $"Converting {part.Name} ({k + 1} of {plan.Count})", keep, tile =>
                 {
+                    if (detailWanted && part.Variant is null && IsFaceTile(tile))
+                        plainFace = tile.Image;
+                    if (isMakeup && s.Makeup is not null && plainFace is not null && IsFaceTile(tile))
+                        detail = MakeupDetailFor(context, s, plainFace, tile, classes[part.Variant!.Value].Map!, part.Name);
                     if (sheet is null)
                         return;
                     outputs.Add(($"{part.Name}: {tile.Tile.Name} D", SheetImages.Fit(tile.Image, SetSheetCell, SetSheetCell)));
@@ -658,6 +692,30 @@ public sealed class ConvertJob : IJobHandler
                 results[x.Input] = read.Count > 0
                     ? $"converted: {part.Name}, tiles {string.Join(", ", read)} ({SkinMaps.Name(x.Type)}{(x.Type == MapType.Bump ? ", written as the normal map" : "")})"
                     : $"not converted: no tile reading the {x.Map} map was converted ({string.Join("; ", summary.Skipped)})";
+            }
+
+            // T11-14: the make-up face's detail map, or why there is none.
+            if (isMakeup && s.Makeup is not null && results[part.Variant!.Value] is { } done && done.StartsWith("converted", StringComparison.Ordinal))
+            {
+                var map = classes[part.Variant.Value].Map!;
+                if (detail is { } d)
+                {
+                    context.Output.Write(d.Name, ".png", d.Png);
+                    if (d.SheetPng is not null)
+                        context.Output.Write(d.Name + "_review", ".png", d.SheetPng);
+                    results[part.Variant.Value] = done + "; " + d.Summary;
+                    if (sheet is not null)
+                        outputs.Add(($"{d.Name} (alpha)", SheetImages.Fit(d.Alpha, SetSheetCell, SetSheetCell)));
+                }
+                else
+                {
+                    var why = !part.Tiles.Any(t => string.Equals(t.Name, FaceTile, StringComparison.OrdinalIgnoreCase))
+                        ? "the job's tiles leave out the face tile"
+                        : plainFace is null
+                            ? $"the set has no plain {map} image (converted on the face tile) to compare it with"
+                            : $"its face tile wasn't written (no texel reads the {map} map)";
+                    results[part.Variant.Value] = done + "; no make-up detail map: " + why;
+                }
             }
         }
 
@@ -703,6 +761,47 @@ public sealed class ConvertJob : IJobHandler
     }
 
     private const int SetSheetColumns = 4, SetSheetCell = 384;
+
+    /// <summary>The VaM tile a make-up detail map is made on (T11-14): the face, where VaM's face Detail slot goes.</summary>
+    public const string FaceTile = "face";
+
+    private static bool IsFaceTile(ConvertedTile tile) => string.Equals(tile.Tile.Name, FaceTile, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A make-up detail map ready to write: its name stem, PNG, review sheet, alpha thumbnail source and a line for the set report.</summary>
+    private sealed record MakeupDetailWrite(string Name, byte[] Png, byte[]? SheetPng, PlanarImage Alpha, string Summary);
+
+    /// <summary>
+    /// T11-14: the detail map of a converted make-up face tile over the base set's converted plain face
+    /// tile (both from the same correspondence), on the texels that read the make-up's <paramref name="map"/>.
+    /// </summary>
+    private static MakeupDetailWrite MakeupDetailFor(JobContext context, Settings s, PlanarImage plain, ConvertedTile makeup, string map, string partName)
+    {
+        context.Report($"Making the make-up detail map of {partName}");
+        var index = MapIndex(makeup, map);
+        var region = new bool[makeup.Map.Length];
+        var known = new bool[makeup.Map.Length];
+        for (var i = 0; i < region.Length; i++)
+        {
+            known[i] = makeup.Map[i] >= 0;
+            region[i] = makeup.Map[i] == index;
+        }
+        var options = s.Makeup!;
+        var result = MakeupDetail.Build(plain, makeup.Image, region, known, options);
+        var fidelity = MakeupDetail.Fidelity(result.Detail, plain, makeup.Image, known, s.BitDepth);
+        var name = $"{partName}_{makeup.Tile.Name}_detail";
+        var sheet = s.Review
+            ? ImageIO.EncodePng(MakeupDetailSheet.Render(
+                Invariant($"make-up detail map {name}: dE above {options.Threshold:0.##}, closed {options.ClosePx:0.##} px, feathered {options.FeatherPx:0.##} px (at 4096); straight alpha"),
+                plain, makeup.Image, result.Detail, region))
+            : null;
+        var summary = Invariant($"make-up detail map {name} ({result.Detail.Width} px RGBA): alpha over {result.AlphaPercent:0.0} % of the {map} map's texels ")
+            + Invariant($"({result.CoreTexels} opaque), dE above {options.Threshold:0.##}, closed {options.ClosePx:0.##} px, feathered {options.FeatherPx:0.##} px; ")
+            + Invariant($"over the plain face it gives back the make-up face within mean dE {fidelity.Mean:0.00} (max {fidelity.Max:0.0}) inside the alpha");
+        if (result.AlphaTexels == 0)
+            summary += "; the make-up face doesn't differ from the plain face above the threshold, so the map is transparent";
+        return new MakeupDetailWrite(name, ImageIO.EncodePng(result.Detail, s.BitDepth), sheet,
+            PlanarImage.FromPlanes(result.Detail.Width, result.Detail.Height, result.Detail[3]), summary);
+    }
 
     /// <summary>
     /// Sets every texel of the tile's image that reads another map than <paramref name="map"/> to black,
