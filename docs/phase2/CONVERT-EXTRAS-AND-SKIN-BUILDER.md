@@ -160,7 +160,7 @@ A new **Texture Studio** tab. Every tool sends its outputs here; it writes one V
 - Reads and writes the format in section 1, including from inside `.var` packages.
 - **Slider names, ranges and defaults** come from the user's sample presets in `samples\skin-presets\` (all sliders at minimum, all at maximum, and optionally one at defaults), stored as app data. Nothing is hardcoded.
 
-**Blocked:** the ranges need those samples; the format work doesn't.
+Done: the samples are in `samples\Skin presets\`; the ranges ship as a data file and two built-in slider profiles (Lexi, Kayla) come with them (`docs/phase2/SPEC.md` 16.2 and 16.3).
 
 Acceptance criteria:
 - round trip of all 12 skin presets in the user's install is lossless
