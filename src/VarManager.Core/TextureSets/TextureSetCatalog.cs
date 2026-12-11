@@ -262,6 +262,8 @@ public static class TextureSetCatalog
     }
 
     /// <summary>The newest version, then the installed copy before Keep, archive and inbox, then not a re-upload.</summary>
+    public static IndexRecord Newest(IEnumerable<IndexRecord> records) => Best(records);
+
     private static IndexRecord Best(IEnumerable<IndexRecord> records) =>
         records.OrderByDescending(r => r.Version ?? -1)
             .ThenBy(r => LocationRank(r.Location))
