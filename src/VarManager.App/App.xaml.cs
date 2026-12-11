@@ -955,6 +955,7 @@ public partial class App : Application
         // T8-3: the characters and UV sets the plugin reported (characters.json), copied into app data
         // on start and Refresh like its requests; a generated look made for a UV set takes a character from it.
         var characterUvSets = new CharacterUvSetStore(dataDirectory);
+        SkinBuilderViewModel? skinBuilderRef = null;
         library.IndexChanged += (_, _) =>
         {
             var shared = settingsSection.Validation.Vam?.PluginData;
@@ -962,6 +963,8 @@ public partial class App : Application
             {
                 lock (characterUvSets)
                     characterUvSets.Import(shared, DateTimeOffset.Now);
+                // T13-3: the Skin Builder's character list, when it is on screen already.
+                Dispatcher.BeginInvoke(() => _ = skinBuilderRef?.Grid.ReloadCharactersAsync());
             });
         };
 
@@ -985,7 +988,14 @@ public partial class App : Application
                 VamRoot = () => settingsSection.Validation.Vam?.Root,
                 FromLibrary = sets => GenitalDonorFinder.FromLibrary(sets, library.Current, ownContent.Current, settingsSection.Validation.Vam?.Root),
                 PickFile = PickImageFile,
+            },
+            // T13-3: the characters the Skin Builder offers, by the UV set the plugin reported (T8-3).
+            characters: () =>
+            {
+                lock (characterUvSets)
+                    return characterUvSets.Known;
             });
+        skinBuilderRef = studioSection.SkinBuilder;
         studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         // T7-7: Cleanup's Reset asks first.
         studioSection.Confirm = Confirm;

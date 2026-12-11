@@ -162,6 +162,23 @@ public static class ImageIO
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// Encodes a 1- or 3-plane image as a baseline JPEG (WPF's encoder) into memory. Only for files VaM wants
+    /// as JPEG, such as preset thumbnails (T13-6); maps are always PNG (texture rule 3).
+    /// </summary>
+    public static byte[] EncodeJpeg(PlanarImage image, int quality = 90)
+    {
+        if (image.Channels is not (1 or 3))
+            throw new ArgumentException($"A JPEG holds 1 or 3 channels, not {image.Channels}.", nameof(image));
+        ArgumentOutOfRangeException.ThrowIfLessThan(quality, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(quality, 100);
+        var encoder = new JpegBitmapEncoder { QualityLevel = quality };
+        encoder.Frames.Add(BitmapFrame.Create(ToBitmap(image, 8)));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
     /// <summary>A frozen 8-bit WPF bitmap of a 1-, 3- or 4-plane image (the previews, T9-3).</summary>
     public static BitmapSource ToBitmap(PlanarImage image) => ToBitmap(image, 8);
 

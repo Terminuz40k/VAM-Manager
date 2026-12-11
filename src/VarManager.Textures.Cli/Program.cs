@@ -143,6 +143,14 @@ public static partial class Program
                      copies into VaM in <data>\pending.json, refused while Var Manager runs (--force overrides).
                      VaM folder and AddonPackages come from <data>\settings.json unless given
 
+          vmtex swatch <face diffuse> (--figure <Genesis2Female.dsf> --uv <UV set .dsf> | --region x,y,w,h) --out <folder>
+                       [--skin-color h,s,v|#rrggbb | --preset <skin .vap>] [--contents <contents.json>] [--item <kind>=<variant>]...
+                       [--color #rrggbb] [--data <VarManagerData>] [--cache <folder>] [--margin 0.04] [--size 512]
+                       [--text-size 50] [--name <stem>] [--packages <folder>] [--save <job.json>]
+                     a skin preset's thumbnail (T13-6): a square JPEG of the face around the eyes, nose and mouth
+                     (found on the UV set's face tile, or --region as fractions of the tile) tinted by the Skin Color,
+                     with one line per non-zero pack count bottom right (kinds lips, makeup, eyes; one count per
+                     variant). The counts' colour is --color, else the one in --data's settings, else #FFD400
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
         Outputs never go into an input's folder or a .var (exit code 2 when refused).
@@ -166,6 +174,7 @@ public static partial class Program
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 "convert-set" when options.Positional.Count >= 1 => ConvertSet(options),
                 "look" when options.Positional.Count == 1 => Look(options),
+                "swatch" when options.Positional.Count == 1 => Swatch(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
