@@ -86,6 +86,8 @@ Acceptance criteria:
 - a loose iris image converts with no route selected
 - circle overlay shown for confirmation
 
+Built (T11-12): `vmtex eyes-radial` and job type `eyes-radial`; see SPEC 15.9 (As built T11-12).
+
 ### T11-13 Bulk set job
 
 One job converts a whole texture set:
