@@ -20,7 +20,7 @@ internal sealed class SyntheticSkinLibrary
     /// <summary>Every material group VaM's figure tiles name, so the tile rasterizer finds them all (only <see cref="Groups"/> have polygons).</summary>
     private static readonly string[] AllGroups =
         Groups.Concat(VarManager.Textures.Uv.VamTileTable.Default.Tiles.Where(t => t.Mesh == VarManager.Textures.Uv.VamTile.FigureMesh)
-            .SelectMany(t => t.MaterialGroups)).Distinct().ToArray();
+            .SelectMany(t => t.MaterialGroups)).Concat(VarManager.Textures.Uv.VamTileTable.Default.Eyes!.MaterialGroups).Distinct().ToArray();
 
     /// <param name="omitGroup">A tile's material group to leave out of the figure, so building that tile fails.</param>
     /// <param name="torsoSourceTurns">Quarter turns (counterclockwise) of the Torso quad's source UVs about the quad's centre (T11-6 frames).</param>
@@ -31,7 +31,11 @@ internal sealed class SyntheticSkinLibrary
     /// which no source triangle covers (the source figure's own skin is there), and the nail reads an
     /// empty area of the map, as the G9 kit lays out G8's nails.
     /// </param>
-    public SyntheticSkinLibrary(string root, string? omitGroup = null, int torsoSourceTurns = 0, bool mirrorLegsSource = false, bool finger = false)
+    /// <param name="eyes">
+    /// Adds an eye (T11-11): an Irises quad and a Sclera quad, in VaM's eye map at <see cref="IrisBase"/>
+    /// and <see cref="ScleraBase"/>, in the V4 layout at <see cref="IrisSource"/> and <see cref="ScleraSource"/>.
+    /// </param>
+    public SyntheticSkinLibrary(string root, string? omitGroup = null, int torsoSourceTurns = 0, bool mirrorLegsSource = false, bool finger = false, bool eyes = true)
     {
         var groups = AllGroups.Where(g => !string.Equals(g, omitGroup, StringComparison.OrdinalIgnoreCase)).ToArray();
         Root = root;
@@ -96,6 +100,20 @@ internal sealed class SyntheticSkinLibrary
                 }
             }
         }
+        if (eyes)
+        {
+            foreach (var (group, b, src, x0) in new[] { ("Irises", IrisBase, IrisSource, 200.0), ("Sclera", ScleraBase, ScleraSource, 210.0) })
+            {
+                var first = vertices.Count;
+                foreach (var (x, y) in new[] { (0, 0), (1, 0), (1, 1), (0, 1) })
+                {
+                    vertices.Add($"[{F(x0 + 2 * x)}, {F(2 * y)}, 0]");
+                    baseUv.Add($"[{F(b.U + b.Span * x)}, {F(b.V + b.Span * y)}]");
+                    sourceUv.Add($"[{F(src.U + src.Span * x)}, {F(src.V + src.Span * y)}]");
+                }
+                polys.Add($"[0, {Array.IndexOf(groups, group)}, {first}, {first + 1}, {first + 2}, {first + 3}]");
+            }
+        }
         File.WriteAllText(Path.Combine(g2f, "Genesis2Female.dsf"), $$"""
             { "geometry_library": [ { "id": "Genesis2Female",
               "vertices": { "values": [ {{string.Join(", ", vertices)}} ] },
@@ -107,6 +125,47 @@ internal sealed class SyntheticSkinLibrary
     }
 
     public string Root { get; }
+
+    // ---- the eye (eyes: true): VaM's eye map, the iris half at the bottom, the sclera half at the top ----
+
+    /// <summary>The Irises quad in VaM's eye map (lower-left corner and side, UV units).</summary>
+    public static readonly (double U, double V, double Span) IrisBase = (0.1, 0.1, 0.3);
+
+    /// <summary>The Sclera quad in VaM's eye map.</summary>
+    public static readonly (double U, double V, double Span) ScleraBase = (0.1, 0.6, 0.3);
+
+    /// <summary>The Irises quad in the source's (V4) eye map: moved and smaller.</summary>
+    public static readonly (double U, double V, double Span) IrisSource = (0.55, 0.05, 0.2);
+
+    /// <summary>The Sclera quad in the source's eye map.</summary>
+    public static readonly (double U, double V, double Span) ScleraSource = (0.55, 0.7, 0.2);
+
+    /// <summary>
+    /// A source eye map: the iris quad red = 0.8 with green and blue its own position in the quad
+    /// (0..1), the sclera quad white, grey elsewhere.
+    /// </summary>
+    public static PlanarImage EyeMap(int size)
+    {
+        var image = new PlanarImage(size, size, 3);
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                double u = (x + 0.5) / size, v = 1 - (y + 0.5) / size;
+                var i = y * size + x;
+                var m = 1.0 / size;
+                (float R, float G, float B) c = (0.5f, 0.5f, 0.5f);
+                if (u >= IrisSource.U - m && u <= IrisSource.U + IrisSource.Span + m && v >= IrisSource.V - m && v <= IrisSource.V + IrisSource.Span + m)
+                    c = (0.8f, (float)((u - IrisSource.U) / IrisSource.Span), (float)((v - IrisSource.V) / IrisSource.Span));
+                else if (u >= ScleraSource.U - m && u <= ScleraSource.U + ScleraSource.Span + m && v >= ScleraSource.V - m && v <= ScleraSource.V + ScleraSource.Span + m)
+                    c = (0.95f, 0.95f, 0.95f);
+                image[0][i] = c.R;
+                image[1][i] = c.G;
+                image[2][i] = c.B;
+            }
+        }
+        return image;
+    }
 
     // ---- the fingertip (finger: true), in the limbs tile and the LIMBS map, clear of the Legs quad ----
 

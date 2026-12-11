@@ -15,6 +15,14 @@ public sealed record SetPartInput(int Input, string Map, MapType Type);
 public sealed record SetPart(string Name, IReadOnlyList<SetPartInput> Inputs, IReadOnlyList<VamTile> Tiles, int? Variant);
 
 /// <summary>
+/// One eye map of a set job (T11-11): converted on its own into VaM's eye layout, named after its file.
+/// </summary>
+/// <param name="Name">The output name stem: the eye file's own name.</param>
+/// <param name="Input">The eye map's index among the job's inputs.</param>
+/// <param name="SkinInputs">The set's plain diffuse images of the skin maps the eye surfaces read (the eye socket's head or face map), by map.</param>
+public sealed record SetEyePart(string Name, int Input, IReadOnlyList<SetPartInput> SkinInputs);
+
+/// <summary>
 /// What a set job converts, from the class of every input: the parts, and for each input that no part
 /// reads why it is left out. Pure: no images are read.
 /// </summary>
@@ -23,8 +31,11 @@ public sealed record SetPlan(IReadOnlyList<SetPart> Parts, IReadOnlyList<string?
     /// <summary>VaM's material group of the lips (in its own tile table, not a DAZ value).</summary>
     public const string LipsGroup = "Lips";
 
-    /// <summary>The note for an eye map until eye surfaces are converted (T11-11).</summary>
-    public const string EyesWait = "eye maps wait for T11-11 (eye surfaces in every route); not converted yet";
+    /// <summary>The eye maps (T11-11), each converted on its own into VaM's eye layout.</summary>
+    public IReadOnlyList<SetEyePart> Eyes { get; init; } = [];
+
+    /// <summary>Output sets in all: the skin parts and the eye maps.</summary>
+    public int Count => Parts.Count + Eyes.Count;
 
     /// <summary>
     /// Plans the conversion of a set: <paramref name="classes"/> (one per input) on <paramref name="route"/>,
@@ -42,8 +53,8 @@ public sealed record SetPlan(IReadOnlyList<SetPart> Parts, IReadOnlyList<string?
         foreach (var i in Enumerable.Range(0, classes.Count))
         {
             var c = classes[i];
-            if (c.Kind == SetKind.Eyes)
-                skipped[i] = EyesWait;
+            if (c.Kind == SetKind.Eyes && route.Eyes is null)
+                skipped[i] = $"route {route.RouteId}'s tile table has no eye surfaces";
             else if (c.Kind == SetKind.Skip)
                 skipped[i] = "skipped (class skip)";
             else if (c.Kind == SetKind.Diffuse && !plain.TryAdd(c.Map!, i))
@@ -128,6 +139,24 @@ public sealed record SetPlan(IReadOnlyList<SetPart> Parts, IReadOnlyList<string?
                 unique = $"{stem}_{n}";
             parts.Add(new SetPart(unique, inputs, reading, i));
         }
-        return new SetPlan(parts, skipped);
+
+        // Eye maps (T11-11): each on its own, named after its file, with the set's plain images of the
+        // skin maps the eye surfaces read (the eye socket, which takes G2F's lacrimals).
+        var eyes = new List<SetEyePart>();
+        if (route.Eyes is { } surfaces)
+        {
+            var skin = surfaces.SkinMaps.Where(plain.ContainsKey).Select(m => new SetPartInput(plain[m], m, MapType.Diffuse)).ToList();
+            foreach (var i in Enumerable.Range(0, classes.Count).Where(i => classes[i].Kind == SetKind.Eyes))
+            {
+                var stem = SetClassifier.FileStem(stems[i]);
+                if (stem.Length == 0)
+                    stem = "eyes";
+                var unique = stem;
+                for (var n = 2; !names.Add(unique); n++)
+                    unique = $"{stem}_{n}";
+                eyes.Add(new SetEyePart(unique, i, skin));
+            }
+        }
+        return new SetPlan(parts, skipped) { Eyes = eyes };
     }
 }

@@ -62,22 +62,27 @@ public static partial class Program
                         [--res|--resolution 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
                         [--uvset <name or .dsf>] [--tiles face,torso,limbs] [--name <stem>] [--16] [--no-pad]
                         [--bump-strength <mm>] [--normal-convention auto|directx|opengl] [--no-nail-fix]
-                        [--nail-smoothing <px>] [--save <job.json>] [--confirm]
+                        [--nail-smoothing <px>] [--eyes <eye map>] [eye options] [--save <job.json>] [--confirm]
                      convert a legacy DAZ skin into VaM's tiles (diffuse, and normal, bump, specular, gloss,
                      roughness maps when it has them; on g9 the nails read the fingertip's nail area,
                      --no-nail-fix leaves them as converted): prints which image is which map and type (preset,
                      then file names; --map chooses a file, an empty file means none, * converts every file
                      that fits, one output set each named <stem>_<suffix>), and
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
-                     --save keeps the job. Exit codes: 0 done (or assignment printed), 1 error or the
-                     assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
+                     --save keeps the job. --eyes adds the skin's eye map, converted into VaM's eye layout
+                     (<name>_eyes_D_<hash>.png, 2048 px). Eye options: --eye-res <px>, --no-sclera (the iris
+                     half only), --sclera <file>=on|off (one eye map), --sclera-fill neutral|transparent (what the
+                     sclera half is then), --sclera-color #rrggbb. Exit codes: 0 done (or assignment printed),
+                     1 error or the assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
           vmtex convert-set <folder, .var or image>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
                         [--class <file>=<class>]... [the convert options: --res, --cache, --uvset, --tiles, --name, --16,
-                        --no-pad, --bump-strength, --normal-convention, --no-nail-fix, --nail-smoothing] [--save <job.json>] [--confirm]
+                        --no-pad, --bump-strength, --normal-convention, --no-nail-fix, --nail-smoothing, the eye options]
+                        [--save <job.json>] [--confirm]
                      convert a whole texture set in one job (T11-13): every image is classed by its name, then its
                      layout (diffuse:<map>, makeup:<map>, lips:<map>, normal:, bump:, specular:, gloss:, roughness:<map>,
                      eyes, skip); --class corrects one. The plain maps convert as one set; each make-up face and lip
-                     map converts on its own, named after its file; eye maps wait for T11-11. Prints the classes and
+                     map converts on its own, named after its file; each eye map converts into VaM's eye layout,
+                     named after its file (eye socket from the set's head or face map). Prints the classes and
                      output sets, converts with --confirm, and writes <name>_set_<hash>.txt listing every file with its
                      class and result. Exit codes as vmtex convert
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
@@ -470,6 +475,21 @@ public static partial class Program
             throw new JobException("vmtex convert: the assignment needs your input (ERROR lines above). Choose a file with --map <map>=<file> "
                 + "(or <map>:<type>=<file>), convert every file that fits with --map <map>=*, or give the skin's material preset with --preset.");
         var variants = ConvertVariants.AddTo(inputs, plan);
+        // T11-11: --eyes <file> adds an eye map, converted on its own into VaM's eye layout.
+        if (options.Values("--eyes").ToList() is { Count: > 0 } eyeFiles)
+        {
+            if (eyeFiles.Count > 1)
+                throw new JobException("vmtex convert: one --eyes per job; convert several eye maps with vmtex convert-set.");
+            var eyeFile = Path.GetFullPath(eyeFiles[0]);
+            if (!File.Exists(eyeFile))
+                throw new JobException($"vmtex convert: --eyes \"{eyeFile}\" doesn't exist.");
+            if (table.Eyes is null)
+                throw new JobException($"vmtex convert: route {table.RouteId} has no eye surfaces.");
+            inputs.Add((ConvertJob.EyeMap, MapType.Diffuse, eyeFile));
+            if (variants is not null)
+                variants += ",";
+            Console.WriteLine($"eye map: {eyeFile} (into VaM's eye layout{(options.Has("--no-sclera") ? ", iris half only" : "")})");
+        }
 
         if (!options.Has("--confirm") && !options.Has("--save"))
         {
@@ -508,6 +528,7 @@ public static partial class Program
             job.Parameters["nailFix"] = false;
         if (options.Value("--nail-smoothing") is { } smoothing)
             job.Parameters["nailSmoothing"] = ParamValue(smoothing);
+        EyeParameters(job, options, inputs.Select(i => i.File).ToList());
 
         if (options.Value("--save") is { } save)
         {
@@ -524,15 +545,50 @@ public static partial class Program
 
         var result = JobRunner.Run(job, Environment.CurrentDirectory);
         Report(result);
-        // The job's coverage report: the only .txt it writes.
-        var report = result.Files.FirstOrDefault(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
-        if (report is null)
-            return 0;
-        var text = File.ReadAllText(report.Path);
-        Console.Write(text);
-        if (ReportFlagged(text))
+        // The job's coverage reports: one per output set, and the eye map's.
+        var flagged = false;
+        foreach (var report in result.Files.Where(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)))
+        {
+            var text = File.ReadAllText(report.Path);
+            Console.Write(text);
+            flagged |= ReportFlagged(text);
+        }
+        if (flagged)
             return Fail("vmtex convert: converted, but coverage is FLAGGED (see the report above); check the review sheet.", ExitFlagged);
         return 0;
+    }
+
+    /// <summary>
+    /// The eye map options (T11-11) of vmtex convert and convert-set: --eye-res, --no-sclera,
+    /// --sclera-fill neutral|transparent, --sclera-color #rrggbb, and --sclera &lt;file&gt;=on|off per eye map.
+    /// </summary>
+    private static void EyeParameters(JobFile job, Options options, IReadOnlyList<string> inputs)
+    {
+        if (options.Value("--eye-res") is { } eyeRes)
+            job.Parameters["eyeResolution"] = ParamValue(eyeRes);
+        if (options.Has("--no-sclera"))
+            job.Parameters["convertSclera"] = false;
+        if (options.Value("--sclera-fill") is { } fill)
+            job.Parameters["scleraFill"] = fill;
+        if (options.Value("--sclera-color") is { } color)
+            job.Parameters["scleraColor"] = color;
+        var perInput = new string[inputs.Count];
+        foreach (var text in options.Values("--sclera"))
+        {
+            var equals = text.LastIndexOf('=');
+            var value = equals <= 0 ? "" : text[(equals + 1)..].Trim().ToLowerInvariant();
+            if (value is not ("on" or "off"))
+                throw new JobException($"--sclera {text}: write it as <file>=on or <file>=off.");
+            var file = text[..equals].Trim().Trim('"');
+            var matches = Enumerable.Range(0, inputs.Count).Where(i => string.Equals(inputs[i], file, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Path.GetFileName(inputs[i].Replace('/', '\\')), file, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Path.GetFileNameWithoutExtension(inputs[i].Replace('/', '\\')), file, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count != 1)
+                throw new JobException(matches.Count == 0 ? $"--sclera {text}: no input is called {file}." : $"--sclera {text}: {matches.Count} inputs are called {file}; give the full path.");
+            perInput[matches[0]] = value;
+        }
+        if (perInput.Any(v => v is not null))
+            job.Parameters["sclera"] = string.Join(",", perInput.Select(v => v ?? ""));
     }
 
     /// <summary>
@@ -675,7 +731,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet", "--no-sclera" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

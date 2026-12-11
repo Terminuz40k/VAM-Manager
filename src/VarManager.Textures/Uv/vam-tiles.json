@@ -7,5 +7,12 @@
     { "name": "torso", "mesh": "figure", "materialGroups": [ "Ears", "Head", "Hips", "Neck", "Nipples", "Torso" ] },
     { "name": "limbs", "mesh": "figure", "materialGroups": [ "Feet", "Fingernails", "Forearms", "Hands", "Legs", "Shoulders", "Toenails" ] },
     { "name": "genitals", "mesh": "genitalia", "materialGroups": [], "note": "The G2F genitalia mesh, not the figure; which mesh and layout VaM uses is open check O7." }
-  ]
+  ],
+  "eyes": {
+    "name": "eyes",
+    "mesh": "figure",
+    "materialGroups": [ "Irises", "Pupils", "Sclera", "Cornea", "Lacrimals" ],
+    "irisGroups": [ "Irises", "Pupils" ],
+    "note": "The eye map (T11-11, docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md): VaM's eye texture in G2F's base eye layout, iris discs in the bottom half, sclera discs in the top half (VaM's own UV template G2F EYES names these five surfaces). Not a skin tile, so it is kept out of tiles: the skin conversion, seam table and masks never see it. irisGroups are the surfaces the iris half keeps when the sclera isn't converted."
+  }
 }

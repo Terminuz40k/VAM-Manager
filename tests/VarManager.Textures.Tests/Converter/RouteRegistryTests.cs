@@ -122,6 +122,31 @@ public class RouteRegistryTests : IDisposable
         Assert.Contains("ignored", SpecLine("**G8.1 base UDIM:**"));
     }
 
+    [Fact]
+    public void Eye_sections_match_SPEC_15_5()
+    {
+        // T11-11: one row per route and map: its material groups, its graft groups and its UDIM tile.
+        var rows = SpecTableAfter("**Eye surfaces**");
+        foreach (var table in RouteRegistry.TileTables)
+        {
+            var eyes = table.Eyes!;
+            var mine = rows.Where(r => r[0] == table.RouteId).ToList();
+            Assert.True(mine.Count > 0, $"SPEC 15.5 has no eye row for route {table.RouteId}");
+            Assert.Equal(mine.Select(r => r[1]).Order(), eyes.Table.MapNames.Order());
+            foreach (var row in mine)
+            {
+                var map = eyes.Table.Maps.SingleOrDefault(m => m.Map == row[1]);
+                Assert.Equal(Groups(row[2]), map?.FigureGroups ?? []);
+                Assert.Equal(Groups(row[3]), map?.GraftGroups ?? []);
+                if (row[4] is "—" or "-")
+                    Assert.DoesNotContain(eyes.Table.Udim, u => u.Map == row[1]);
+                else
+                    Assert.Equal(row[1], eyes.Table.MapForUdim(int.Parse(row[4], System.Globalization.CultureInfo.InvariantCulture)));
+                Assert.Equal(row[5] == "yes", eyes.ReadsEyeImage(row[1]));
+            }
+        }
+    }
+
     private static void AssertMatchesSpecTable(string heading, string routeId)
     {
         var rows = SpecTableAfter(heading);

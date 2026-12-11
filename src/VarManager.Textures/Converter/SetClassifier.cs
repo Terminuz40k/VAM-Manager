@@ -19,7 +19,7 @@ public enum SetKind
     /// <summary>A lip map: a face-layout image, black except a small area round the mouth. Converted through the face route.</summary>
     Lips,
 
-    /// <summary>An eye map: classed and listed, converted once eye surfaces exist (T11-11).</summary>
+    /// <summary>An eye map: converted on its own into VaM's eye layout (T11-11), diffuse only.</summary>
     Eyes,
 
     Normal,
@@ -71,7 +71,7 @@ public sealed record SetClass(SetKind Kind, string? Map)
 
     public override string ToString() => Map is null ? Name(Kind) : $"{Name(Kind)}:{Map}";
 
-    /// <summary>A label for people: "face diffuse", "makeup (face)", "eyes (waits for T11-11)".</summary>
+    /// <summary>A label for people: "face diffuse", "makeup / variant (face)", "eye map".</summary>
     public string Label => Kind switch
     {
         SetKind.Diffuse => $"{Map} diffuse",
@@ -416,7 +416,10 @@ public static class SetClassifier
             }
             if (words.Eyes(w) is { } eye)
             {
-                result[i] = new(image, SetClass.Eyes, $"name ({eye})");
+                // Eye maps convert diffuse only (T11-11): an eye bump or normal map is left out.
+                result[i] = type is null or MapType.Diffuse
+                    ? new(image, SetClass.Eyes, $"name ({eye})")
+                    : new(image, SetClass.Skip, $"name ({eye}): an eye {SkinMaps.Name(type.Value)} map isn't converted (eye maps convert diffuse only)");
                 continue;
             }
             if (words.Lips(w) is { } lip)
