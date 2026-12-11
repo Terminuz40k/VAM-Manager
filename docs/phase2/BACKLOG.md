@@ -814,8 +814,10 @@ A new Texture Studio tab: every tool sends its outputs here; it writes one VaM s
 Reads and writes VaM's skin preset format, also inside `.var` packages. Slider names, ranges and defaults come from the user's sample presets in `samples\skin-presets\` (all minimum, all maximum, optionally defaults), stored as app data; nothing hardcoded. The range part waits for those samples; the format work doesn't.
 
 Acceptance criteria:
-- Round trip of all 12 skin presets in the user's install is lossless
-- Ranges loaded from the samples (blocked on samples)
+- [x] Round trip of all 12 skin presets in the user's install is lossless
+- [ ] Ranges loaded from the samples (blocked on samples)
+
+As built (format part): `VarManager.Core/SkinPresets` (SPEC section 16). `VamJsonDocument` keeps the file's text as read and edits only the changed value's characters (new fields added after the last one in VaM's layout); `SkinPreset` gives typed access to the character, `setUnlistedParamsToDefault`, the h/s/v colours, the numeric sliders, Face and Nails, the 24 slot URLs and the `autoBlendGenital*` fields, and reads loose files and files inside packages through `PackageEntryReader`. Lossless means byte-identical: run against the user's test install (`VM_VAM_ROOT`), all 12 skin presets come back byte for byte, also after reading every typed field and after an edit and its undo, and each parsed tree written fresh in VaM's format equals the file. Ranges: `SkinSliderRanges` (computed from all-minimum, all-maximum and optional defaults presets found by name in `samples\skin-presets\`) and `SkinSliderRangeStore` (`VarManagerData\skinsliderranges.json`) are built and tested on synthetic presets; the real import waits for the samples (its test skips) and is wired up in T13-4.
 
 ### T13-2 Tray and Send buttons (VM-280)
 
