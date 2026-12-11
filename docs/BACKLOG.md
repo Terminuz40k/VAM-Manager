@@ -419,6 +419,15 @@ Cleanup section with the three lists; stage bulk disable (unused, old) or remova
 Acceptance criteria:
 - [x] Goes through D8 and IFileOps rules; all actions logged
 
+#### D9-6 Remove the Unused list
+
+User feedback (2026-12-12): the Unused list (D9-2) flagged every package that isn't a look and that nothing uses, so it always hit scripts, assets, skin packs and so on. It is gone, with its code; D9-2 is superseded.
+
+Acceptance criteria:
+- [x] The Cleanup screen shows only Old versions and Duplicates, and opens on Old versions
+- [x] Old versions and Duplicates work as before
+- [x] Cleanup entries already waiting in Pending still apply (the group is only a label; the entries are ordinary Archive entries)
+
 ### D10: Library report
 
 One screen with the numbers.
