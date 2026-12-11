@@ -7,7 +7,7 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance studio:SkinGridViewModel}">
     <!-- T13-3: the skin preset being built. The character with its UV set check, the 4 by 6 slot grid, and
-         VaM's genital blend. The sliders and the preview come in later steps. -->
+         VaM's genital blend. The sliders are in SkinSlidersView; the preview comes in a later step. -->
     <UserControl.Resources>
         <DataTemplate x:Key="SlotTemplate" DataType="{x:Type studio:SkinSlotViewModel}">
             <Button x:Name="Slot" Margin="0,0,6,6" Padding="6" MinWidth="0" Height="96" HorizontalAlignment="Stretch"
@@ -53,7 +53,7 @@
         <StackPanel>
             <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Right" Padding="12,5" Content="Empty the grid" Command="{Binding ClearAllCommand}" AutomationProperties.AutomationId="SkinGridClear"
-                        ToolTip="Takes every map out of the slots, to start another skin. The files and the tray stay as they are." />
+                        ToolTip="Takes every map out of the slots, to start another skin. The files, the tray and the sliders stay as they are." />
                 <TextBlock VerticalAlignment="Center" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
                     <Run Text="Skin preset" /><Run Text="   " /><Run Text="{Binding SummaryText, Mode=OneWay}" FontWeight="Normal" FontSize="{StaticResource TextSizeSmall}"
                                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />

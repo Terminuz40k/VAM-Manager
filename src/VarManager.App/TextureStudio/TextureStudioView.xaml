@@ -995,7 +995,8 @@
         </DataTemplate>
         <!-- T13-2: the Skin Builder. The skin preset being built (T13-3: slots and character), then the tray: every send
              as one group (a bulk set as one set), each map with its thumbnail, what it is (changeable) and its file; a
-             file that is gone shows as missing. A tray map can be dragged onto a slot. -->
+             file that is gone shows as missing. A tray map can be dragged onto a slot. Last the
+             preset's sliders and their profiles (T13-4). -->
         <DataTemplate DataType="{x:Type studio:SkinBuilderViewModel}">
             <StackPanel>
                 <TextBlock Margin="0,0,0,12" Text="{Binding Description}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -1091,6 +1092,8 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <!-- Below the tray, so the tray and the slots stay near enough for a drag. -->
+                <studio:SkinSlidersView Margin="0,8,0,0" DataContext="{Binding Grid.Sliders}" />
             </StackPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
