@@ -85,15 +85,24 @@ public sealed class SkinGrid(SkinGridFile file)
             return null;
         RemoveSlots();
         File.Edited = false;
-        return Fill(group, isMissing);
+        return FillSlots(group, isMissing);
     }
 
-    /// <summary>The user's Fill grid: the group's maps replace what is in their slots; the other slots keep theirs.</summary>
+    /// <summary>
+    /// The user's Fill grid: the group's maps replace what is in their slots; the other slots keep theirs. It is
+    /// the user's choice of maps, also on an empty grid, so a later send no longer replaces it by itself.
+    /// </summary>
     public SkinGridFill Fill(SkinTrayGroup group, Func<string, bool> isMissing)
+    {
+        var fill = FillSlots(group, isMissing);
+        File.Edited |= fill.Filled.Count > 0;
+        return fill;
+    }
+
+    private SkinGridFill FillSlots(SkinTrayGroup group, Func<string, bool> isMissing)
     {
         var filled = new List<(SkinRegion, SkinMap)>();
         var missing = new List<(SkinRegion, SkinMap)>();
-        var kept = !IsEmpty;
         foreach (var region in Regions)
         {
             foreach (var map in Maps)
@@ -107,8 +116,6 @@ public sealed class SkinGrid(SkinGridFile file)
                     missing.Add((region, map));
             }
         }
-        // Laid over maps that were there: the user's own mix from here on.
-        File.Edited |= kept && filled.Count > 0;
         return new SkinGridFill(filled, missing);
     }
 

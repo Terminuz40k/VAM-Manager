@@ -114,6 +114,9 @@ public sealed class SkinGridViewModel : ObservableObject
             SetNotice("The saved skin preset couldn't be read; its previous copy was used. The unreadable file was kept beside it.", warning: true);
         else if (result.Status == DataFileLoadStatus.Unreadable)
             SetNotice("The saved skin preset couldn't be read, so the grid starts empty. The unreadable file was kept beside it.", warning: true);
+        else if (result.Status == DataFileLoadStatus.LoadedNewerVersion)
+            SetNotice("The saved skin preset was written by a newer version of Var Manager. "
+                + (result.PreservedFile is null ? "Something in it may be missing here." : "A copy was kept beside it."), warning: true);
         UpdateAll();
     }
 
@@ -388,7 +391,7 @@ public sealed class SkinGridViewModel : ObservableObject
         (false, false) => "Off: the genitals maps are in their slots, so VaM shows them as they are.",
         (false, true) => "The color blend is off: the genitals Diffuse map is in its slot, so VaM shows it as it is.",
         (true, false) => "The specular, gloss and normal blend is off: a genitals map for it is in its slot.",
-        _ => "The genitals slots are empty, so VaM can make those maps from the torso's. A genitals tile in its slots turns this off.",
+        _ => "The genitals slots are empty. With the color blend on, VaM colors the character's own genitals maps to match the torso. A genitals tile in its slots turns the blend off.",
     };
 
     private void SetBlend(Action set)
@@ -401,9 +404,9 @@ public sealed class SkinGridViewModel : ObservableObject
 
     private void SetNumber(string text, Action<float> set)
     {
-        // A comma is a decimal point too; text that isn't a number puts the old value back.
+        // A comma is a decimal point too; text that isn't a number puts the old value back, and VaM's limits are -1 and 1.
         if (SkinPreset.ParseFloat(text.Trim().Replace(',', '.')) is { } value && float.IsFinite(value))
-            SetBlend(() => set(value));
+            SetBlend(() => set(SkinGridStore.ClampBlend(value)));
         else
             UpdateBlend();
     }
@@ -494,7 +497,7 @@ public sealed class SkinSlotViewModel : ObservableObject
         private set => SetProperty(ref _isMissing, value);
     }
 
-    /// <summary>What a screen reader says: "Face Diffuse: hana_face_D.png", "Face Detail: empty".</summary>
+    /// <summary>What a screen reader says: "Face Diffuse: demo_face_D.png", "Face Detail: empty".</summary>
     public string AutomationText => IsEmpty ? $"{Title}: empty" : $"{Title}: {FileName}{(IsMissing ? ", missing" : "")}";
 
     public string ToolTip

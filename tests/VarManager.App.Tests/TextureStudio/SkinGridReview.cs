@@ -86,17 +86,17 @@ public class SkinGridReview
         Snap(screen, Path.Combine(outDir, "1_empty.png"));
 
         // A converted set with a genitals tile, made-up maps.
-        var set = Directory.CreateDirectory(fixture.Combine("vmtex", "hana")).FullName;
+        var set = Directory.CreateDirectory(fixture.Combine("vmtex", "demo")).FullName;
         var seed = 1;
         foreach (var zone in new[] { "face", "torso", "limbs", "genitals" })
         {
-            File.WriteAllBytes(Path.Combine(set, $"hana_{zone}_D_00000{seed}.png"), StudioFixture.Skin(256, 0.86f, 0.66f - seed * 0.03f, 0.55f - seed * 0.04f, seed));
-            File.WriteAllBytes(Path.Combine(set, $"hana_{zone}_S_00000{seed}.png"), StudioFixture.Grey(256, 0.3f + seed * 0.05f));
-            File.WriteAllBytes(Path.Combine(set, $"hana_{zone}_N_00000{seed}.png"), StudioFixture.FlatNormal(256));
+            File.WriteAllBytes(Path.Combine(set, $"demo_{zone}_D_00000{seed}.png"), StudioFixture.Skin(256, 0.86f, 0.66f - seed * 0.03f, 0.55f - seed * 0.04f, seed));
+            File.WriteAllBytes(Path.Combine(set, $"demo_{zone}_S_00000{seed}.png"), StudioFixture.Grey(256, 0.3f + seed * 0.05f));
+            File.WriteAllBytes(Path.Combine(set, $"demo_{zone}_N_00000{seed}.png"), StudioFixture.FlatNormal(256));
             seed++;
         }
-        File.WriteAllBytes(Path.Combine(set, "hana_FACE_MU1_face_D_0000a1.png"), StudioFixture.Skin(256, 0.9f, 0.5f, 0.6f, 9));
-        File.WriteAllText(Path.Combine(set, "job_0000a2.json"), """{ "type": "convert", "parameters": { "name": "hana" } }""");
+        File.WriteAllBytes(Path.Combine(set, "demo_FACE_MU1_face_D_0000a1.png"), StudioFixture.Skin(256, 0.9f, 0.5f, 0.6f, 9));
+        File.WriteAllText(Path.Combine(set, "job_0000a2.json"), """{ "type": "convert", "parameters": { "name": "demo" } }""");
         tab.AddFolder(set);
         Snap(screen, Path.Combine(outDir, "2_filled.png"));
         Assert.Equal("12 of 24 slots filled", tab.Grid.SummaryText);
@@ -127,7 +127,7 @@ public class SkinGridReview
         drop.RoutedEvent = DragDrop.DropEvent;
         target.RaiseEvent(drop);
         Assert.True(drop.Handled);
-        File.Delete(Path.Combine(set, "hana_torso_S_000002.png"));
+        File.Delete(Path.Combine(set, "demo_torso_S_000002.png"));
         tab.Grid.Slots.Single(s => s is { Region: SkinRegion.Genitals, Map: SkinMap.Diffuse }).ClearCommand.Execute(null);
         tab.Refresh();
         Snap(screen, Path.Combine(outDir, "5_mixed_missing_blend.png"));

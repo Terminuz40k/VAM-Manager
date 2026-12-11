@@ -35,7 +35,7 @@ public class SkinGridTests : IDisposable
     };
 
     /// <summary>A converted skin: D, S, G and N of every region, as the tray holds it.</summary>
-    private static SkinTrayGroup Converted(string name = "hana") =>
+    private static SkinTrayGroup Converted(string name = "demo") =>
         Group(SkinTrayTools.Convert, name, [.. SkinTrayKinds.TileMaps.Select(k => (k, $"{name}_{k}.png"))]);
 
     private static string? File(SkinGrid grid, SkinRegion region, SkinMap map) => Path.GetFileName(grid[region, map]?.Path);
@@ -55,11 +55,11 @@ public class SkinGridTests : IDisposable
         {
             foreach (var map in SkinGrid.Maps)
             {
-                var expected = map is SkinMap.Detail or SkinMap.Decal ? null : $"hana_{region}-{map}.png".ToLowerInvariant();
+                var expected = map is SkinMap.Detail or SkinMap.Decal ? null : $"demo_{region}-{map}.png".ToLowerInvariant();
                 Assert.Equal(expected, File(grid, region, map));
             }
         }
-        Assert.Equal("Convert · hana", grid[SkinRegion.Face, SkinMap.Diffuse]!.Source);
+        Assert.Equal("Convert · demo", grid[SkinRegion.Face, SkinMap.Diffuse]!.Source);
         Assert.False(grid.File.Edited);
     }
 
@@ -96,7 +96,7 @@ public class SkinGridTests : IDisposable
     [Fact]
     public void A_missing_file_is_passed_over_for_the_next_one_and_reported_when_there_is_none()
     {
-        var set = Group(SkinTrayTools.Convert, "hana", ("face-diffuse", "gone.png"), ("face-diffuse", "face.png"), ("torso-diffuse", "gone_torso.png"), ("limbs-diffuse", "limbs.png"));
+        var set = Group(SkinTrayTools.Convert, "demo", ("face-diffuse", "gone.png"), ("face-diffuse", "face.png"), ("torso-diffuse", "gone_torso.png"), ("limbs-diffuse", "limbs.png"));
         var grid = NewGrid();
         var fill = grid.FillFromSend(set, p => p.Contains("gone"))!;
 
@@ -144,7 +144,9 @@ public class SkinGridTests : IDisposable
         var grid = NewGrid();
         var set = Group(SkinTrayTools.SetJob, "skin", ("face-diffuse", "face.png"), ("makeup-face", "mu1.png"));
         grid.Fill(set, NoneMissing);
-        Assert.False(grid.File.Edited); // the first fill of an empty grid isn't a change by hand
+        Assert.True(grid.File.Edited); // the user's choice of maps, also on an empty grid
+        Assert.Null(grid.FillFromSend(Converted("other"), NoneMissing));
+        Assert.Equal("face.png", File(grid, SkinRegion.Face, SkinMap.Diffuse));
         grid.Put(SkinRegion.Face, SkinMap.Diffuse, set, set.Items[1]);
         Assert.Equal("mu1.png", File(grid, SkinRegion.Face, SkinMap.Diffuse));
         Assert.Equal("makeup-face", grid[SkinRegion.Face, SkinMap.Diffuse]!.Kind);
@@ -194,7 +196,7 @@ public class SkinGridTests : IDisposable
     public void Maps_for_different_UV_sets_are_named()
     {
         var grid = NewGrid();
-        grid.FillFromSend(Group(SkinTrayTools.Convert, "hana", ("face-diffuse", "f.png"), ("torso-diffuse", "t.png")), NoneMissing);
+        grid.FillFromSend(Group(SkinTrayTools.Convert, "demo", ("face-diffuse", "f.png"), ("torso-diffuse", "t.png")), NoneMissing);
         var other = Group(SkinTrayTools.Cleanup, "look", ("limbs-diffuse", "l.png"));
         other.Character = "female 3"; // its look's character tells the UV set
         grid.Fill(other, NoneMissing);
@@ -223,7 +225,7 @@ public class SkinGridTests : IDisposable
         Assert.Equal("Somebody", SkinCharacters.Default(grid.Filled, Known));
 
         // With converted maps beside them, only those are checked and the rest are counted.
-        grid.Fill(Group(SkinTrayTools.Convert, "hana", ("torso-diffuse", "t.png")), NoneMissing);
+        grid.Fill(Group(SkinTrayTools.Convert, "demo", ("torso-diffuse", "t.png")), NoneMissing);
         var check = SkinCharacters.Check(grid.Filled, "Lexi", Known);
         Assert.Equal(SkinUvState.Match, check.State);
         Assert.Equal(2, check.UnknownMaps);
@@ -235,7 +237,7 @@ public class SkinGridTests : IDisposable
     public void The_grid_writes_its_slots_character_and_genital_blend_into_a_preset()
     {
         var grid = NewGrid();
-        grid.FillFromSend(Group(SkinTrayTools.Convert, "hana", ("face-diffuse", "f.png"), ("torso-normal", "tn.png")), NoneMissing);
+        grid.FillFromSend(Group(SkinTrayTools.Convert, "demo", ("face-diffuse", "f.png"), ("torso-normal", "tn.png")), NoneMissing);
         grid.File.Character = "Lexi";
         grid.File.AutoBlendGenitalHueOffset = 0.25f;
         var preset = SkinPreset.Create("");
@@ -245,8 +247,8 @@ public class SkinGridTests : IDisposable
         Assert.Equal("SELF:/Custom/Atom/Person/Textures/f.png", preset.GetTextureUrl(SkinRegion.Face, SkinMap.Diffuse));
         Assert.Equal("SELF:/Custom/Atom/Person/Textures/tn.png", preset.GetTextureUrl(SkinRegion.Torso, SkinMap.Normal));
         Assert.Null(preset.GetTextureUrl(SkinRegion.Limbs, SkinMap.Diffuse)); // reset by setUnlistedParamsToDefault
-        // No genitals map: VaM's blend stays on, with its values.
-        Assert.True(preset.AutoBlendGenitalTextures);
+        // No genitals map: the blend's own settings, which start as VaM's defaults.
+        Assert.False(preset.AutoBlendGenitalTextures);
         Assert.True(preset.AutoBlendGenitalSpecGlossNormalTextures);
         Assert.Equal(0.25f, preset.AutoBlendGenitalHueOffset);
 
@@ -260,10 +262,11 @@ public class SkinGridTests : IDisposable
     public void Genitals_maps_in_their_slots_set_VaMs_auto_blend_off_and_emptying_them_gives_the_choice_back()
     {
         var grid = NewGrid();
-        grid.Fill(Group(SkinTrayTools.Genitals, "hana", ("genitals-diffuse", "gd.png")), NoneMissing);
+        grid.File.AutoBlendGenitalTextures = true;
+        grid.Fill(Group(SkinTrayTools.Genitals, "demo", ("genitals-diffuse", "gd.png")), NoneMissing);
         Assert.False(grid.AutoBlendTextures);
         Assert.True(grid.AutoBlendSurface); // no genitals S, G or N: the blend still makes those
-        grid.Fill(Group(SkinTrayTools.Genitals, "hana", ("genitals-normal", "gn.png")), NoneMissing);
+        grid.Fill(Group(SkinTrayTools.Genitals, "demo", ("genitals-normal", "gn.png")), NoneMissing);
         Assert.False(grid.AutoBlendSurface);
 
         var preset = SkinPreset.Parse("""{ "storables" : [ { "id" : "textures", "autoBlendGenitalTextures" : "true", "autoBlendGenitalSpecGlossNormalTextures" : "true" } ] }""");
@@ -312,7 +315,7 @@ public class SkinGridTests : IDisposable
         store.Grid.FillFromSend(Converted(), NoneMissing);
         store.Grid.File.Character = "Bess";
         store.Grid.File.CharacterChosen = true;
-        store.Grid.File.AutoBlendGenitalTextures = false;
+        store.Grid.File.AutoBlendGenitalTextures = true;
         store.Save();
 
         var again = new SkinGridStore(path);
@@ -320,15 +323,20 @@ public class SkinGridTests : IDisposable
         Assert.Equal(store.Grid.Filled.Select(s => (s.Slot, s.Path, s.Kind, s.Source, s.UvSet)), again.Grid.Filled.Select(s => (s.Slot, s.Path, s.Kind, s.Source, s.UvSet)));
         Assert.Equal("Bess", again.Grid.File.Character);
         Assert.True(again.Grid.File.CharacterChosen);
-        Assert.False(again.Grid.File.AutoBlendGenitalTextures);
+        Assert.True(again.Grid.File.AutoBlendGenitalTextures);
+        Assert.False(again.Grid.File.Edited);
 
         System.IO.File.WriteAllText(path, """
-            { "schemaVersion": 1, "sliders": { "Gloss": 6 }, "character": null,
-              "slots": [ null, { "slot": "faceDiffuseUrl", "path": "C:\\x\\f.png", "kind": null, "tint": 1 }, { "slot": "noseDiffuseUrl", "path": "C:\\x\\n.png" }, { "slot": "torsoDiffuseUrl" } ] }
+            { "schemaVersion": 1, "sliders": { "Gloss": 6 }, "autoBlendGenitalHueOffset": 1e50, "character": null,
+              "slots": [ null, { "slot": "faceDiffuseUrl", "path": "C:\\x\\f.png", "kind": null, "tint": 1 }, { "slot": "FaceDiffuseUrl", "path": "C:\\x\\second.png" }, { "slot": "noseDiffuseUrl", "path": "C:\\x\\n.png" }, { "slot": "torsoDiffuseUrl" } ] }
             """);
         again.Load();
         Assert.Equal("faceDiffuseUrl", Assert.Single(again.Grid.Filled).Slot);
-        Assert.True(again.Grid.AutoBlendTextures); // the default of a field that isn't there
+        Assert.False(again.Grid.AutoBlendTextures); // VaM's defaults for fields that aren't there
+        Assert.True(again.Grid.AutoBlendSurface);
+        Assert.Equal(1f, again.Grid.File.AutoBlendGenitalHueOffset);
+        Assert.True(again.Grid.Clear(SkinRegion.Face, SkinMap.Diffuse));
+        Assert.Null(again.Grid[SkinRegion.Face, SkinMap.Diffuse]); // a second entry for the slot doesn't come up
         again.Grid.ClearAll();
         again.Save();
         var text = System.IO.File.ReadAllText(path);
@@ -353,6 +361,23 @@ public class SkinGridTests : IDisposable
         System.IO.File.WriteAllText(path + DataFile.BackupSuffix, "]");
         Assert.Equal(DataFileLoadStatus.Unreadable, store.Load().Status);
         Assert.True(store.Grid.IsEmpty);
+    }
+
+    [Fact]
+    public void A_file_of_a_newer_schema_version_is_copied_before_it_is_used_and_its_fields_are_kept()
+    {
+        var path = _temp.Combine(SkinGridStore.FileName);
+        const string newer = """{ "schemaVersion": 2, "edited": true, "layers": [ 1 ], "slots": [ { "slot": "faceDiffuseUrl", "path": "C:\\x\\f.png", "tint": 1 } ] }""";
+        System.IO.File.WriteAllText(path, newer);
+        var store = new SkinGridStore(path);
+        var result = store.Load();
+        Assert.Equal(DataFileLoadStatus.LoadedNewerVersion, result.Status);
+        Assert.Equal(newer, System.IO.File.ReadAllText(result.PreservedFile!));
+        Assert.Null(store.Grid.FillFromSend(Converted(), NoneMissing)); // the user's grid there stays theirs here
+        store.Save();
+        var text = System.IO.File.ReadAllText(path);
+        Assert.Contains("layers", text);
+        Assert.Contains("tint", text);
     }
 
     [Fact]

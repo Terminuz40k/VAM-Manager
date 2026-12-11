@@ -130,7 +130,7 @@ public class SkinGridViewModelTests : IDisposable
         var own = Directory.CreateDirectory(fixture.Combine("own")).FullName;
         var map = Path.Combine(own, "torso_D.png");
         File.WriteAllBytes(map, SkinBuilderTrayTests.Png());
-        tab.Send(new SkinTrayGathered(SkinTrayTools.Cleanup, "Hana", own, false, [new SkinTrayItem { Path = map, Kind = "torso-diffuse" }]), character: "Female 1");
+        tab.Send(new SkinTrayGathered(SkinTrayTools.Cleanup, "Demo look", own, false, [new SkinTrayItem { Path = map, Kind = "torso-diffuse" }]), character: "Female 1");
         Assert.Equal("Female 1", tab.Grid.SelectedCharacter!.Name);
         Assert.Equal(["Female 1", "Female 3"], tab.Grid.Characters.Select(c => c.Label));
         tab.Grid.SelectedCharacter = tab.Grid.Characters[1];
@@ -252,7 +252,11 @@ public class SkinGridViewModelTests : IDisposable
         var fixture = Fixture();
         var grid = fixture.Studio.SkinBuilder.Grid;
         Assert.True(grid.CanBlendTextures);
-        Assert.True(grid.AutoBlendTextures);
+        Assert.False(grid.AutoBlendTextures); // VaM's defaults
+        Assert.True(grid.AutoBlendSurface);
+        grid.AutoBlendTextures = true;
+        grid.HueOffset = "7";
+        Assert.Equal("1", grid.HueOffset); // VaM's limit
         grid.HueOffset = "0,04"; // a comma is a decimal point too
         Assert.Equal("0.04", grid.HueOffset);
         grid.HueOffset = "lots";
@@ -285,6 +289,19 @@ public class SkinGridViewModelTests : IDisposable
         Assert.Equal(tab.Grid.Slots.Select(s => s.Entry?.Path), again.Grid.Slots.Select(s => s.Entry?.Path));
         Assert.Equal("Bess", again.Grid.SelectedCharacter!.Name);
         Assert.Null(again.Grid.Notice);
+
+        // A slot the user changed: after a restart a new converted set still doesn't take the grid.
+        _pick = fixture.Combine("mine_D.png");
+        File.WriteAllBytes(_pick, SkinBuilderTrayTests.Png());
+        Slot(tab, SkinRegion.Face, SkinMap.Diffuse).PickFileCommand.Execute(null);
+        again = Restart(fixture);
+        again.AddFolder(SkinBuilderTrayTests.SetFolder(fixture.Combine("vmtex", "later")));
+        Assert.Equal(_pick, Slot(again, SkinRegion.Face, SkinMap.Diffuse).Entry!.Path);
+        Assert.Contains("press Fill grid", again.Notice);
+
+        File.WriteAllText(fixture.Paths.SkinGridFile, "{ \"schemaVersion\": 2, \"character\": \"Bess\" }");
+        again = Restart(fixture);
+        Assert.Contains("newer version", again.Grid.Notice);
 
         File.WriteAllText(fixture.Paths.SkinGridFile, "{ not json");
         File.WriteAllText(fixture.Paths.SkinGridFile + ".bak", "{ not json");

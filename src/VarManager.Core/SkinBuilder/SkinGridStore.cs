@@ -17,7 +17,7 @@ public sealed class SkinSlotEntry
     /// <summary>What the tray said the map is (<see cref="SkinTrayKinds"/>), or empty for a file picked by hand.</summary>
     public string Kind { get; set; } = "";
 
-    /// <summary>Where it came from, for the user: "Convert · hana"; empty for a file picked by hand.</summary>
+    /// <summary>Where it came from, for the user: "Convert · demo"; empty for a file picked by hand.</summary>
     public string Source { get; set; } = "";
 
     /// <summary>The UV set the map is made for when the tool knows it ("Base Female" for a converted map), or empty.</summary>
@@ -41,7 +41,7 @@ public sealed class SkinGridFile : IVersionedData
     /// <summary>The filled slots; an empty slot has no entry.</summary>
     public List<SkinSlotEntry> Slots { get; set; } = [];
 
-    /// <summary>True once the user changed a slot by hand: a new set no longer replaces the grid by itself.</summary>
+    /// <summary>True once the user changed a slot or pressed Fill grid: a new set no longer replaces the grid by itself.</summary>
     public bool Edited { get; set; }
 
     /// <summary>The VaM character, or empty.</summary>
@@ -50,8 +50,14 @@ public sealed class SkinGridFile : IVersionedData
     /// <summary>True when the user picked the character; otherwise it follows the maps.</summary>
     public bool CharacterChosen { get; set; }
 
-    /// <summary>VaM's genital auto-blend, used while the genitals slots are empty (<see cref="SkinGrid"/>).</summary>
-    public bool AutoBlendGenitalTextures { get; set; } = true;
+    /// <summary>VaM limits the blend's lighten, hue and saturation values to -1..1.</summary>
+    public const float BlendLimit = 1f;
+
+    /// <summary>
+    /// VaM's genital auto-blend, used while the genitals slots are empty (<see cref="SkinGrid"/>). These start as
+    /// VaM's own defaults: the color blend off, the specular, gloss and normal blend on, the three values 0.
+    /// </summary>
+    public bool AutoBlendGenitalTextures { get; set; }
 
     public bool AutoBlendGenitalSpecGlossNormalTextures { get; set; } = true;
 
@@ -89,6 +95,12 @@ public sealed class SkinGridStore(string path)
         // Lenient: nulls a hand-edited or damaged file may hold are dropped, never a crash.
         file.Slots ??= [];
         file.Slots.RemoveAll(s => s is null || string.IsNullOrWhiteSpace(s.Slot) || string.IsNullOrWhiteSpace(s.Path));
+        // One map per slot, or emptying a slot would bring up the second one.
+        file.Slots = [.. file.Slots.DistinctBy(s => s.Slot, StringComparer.OrdinalIgnoreCase)];
+        // A number too large for a float reads as infinity, which can't be saved again.
+        file.AutoBlendGenitalLightenDarken = ClampBlend(file.AutoBlendGenitalLightenDarken);
+        file.AutoBlendGenitalHueOffset = ClampBlend(file.AutoBlendGenitalHueOffset);
+        file.AutoBlendGenitalSaturationOffset = ClampBlend(file.AutoBlendGenitalSaturationOffset);
         file.Character ??= "";
         foreach (var slot in file.Slots)
         {
@@ -100,6 +112,9 @@ public sealed class SkinGridStore(string path)
         Grid = new SkinGrid(file);
         return result;
     }
+
+    /// <summary>A blend value inside VaM's limits.</summary>
+    public static float ClampBlend(float value) => Math.Clamp(value, -SkinGridFile.BlendLimit, SkinGridFile.BlendLimit);
 
     /// <summary>Saves the grid. Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the file can't be written.</summary>
     public void Save() => DataFile.Save(FilePath, Grid.File);

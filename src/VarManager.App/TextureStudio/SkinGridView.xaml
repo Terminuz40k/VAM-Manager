@@ -146,11 +146,11 @@
                     </WrapPanel>
                     <WrapPanel Margin="0,6,0,0" IsEnabled="{Binding AutoBlendTextures}" Visibility="{Binding CanBlendTextures, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Style="{StaticResource BlendLabel}" Text="Lighten or darken" />
-                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding LightenDarken}" AutomationProperties.Name="Genitals blend: lighten or darken" />
+                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding LightenDarken}" ToolTip="-1 (darker) to 1 (lighter); 0 changes nothing." AutomationProperties.Name="Genitals blend: lighten or darken" />
                         <TextBlock Style="{StaticResource BlendLabel}" Text="Hue" />
-                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding HueOffset}" AutomationProperties.Name="Genitals blend: hue" />
+                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding HueOffset}" ToolTip="-1 to 1; 0 changes nothing." AutomationProperties.Name="Genitals blend: hue" />
                         <TextBlock Style="{StaticResource BlendLabel}" Text="Saturation" />
-                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding SaturationOffset}" AutomationProperties.Name="Genitals blend: saturation" />
+                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding SaturationOffset}" ToolTip="-1 (less color) to 1 (more color); 0 changes nothing." AutomationProperties.Name="Genitals blend: saturation" />
                     </WrapPanel>
                 </StackPanel>
             </DockPanel>
