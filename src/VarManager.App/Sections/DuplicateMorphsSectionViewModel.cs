@@ -222,7 +222,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
         }
     }
 
-    /// <summary>"1,240 morphs in 310 installed packages · 18 names listed more than once (23 extra copies) · of those names: 15 byte-identical in every copy, 3 with different contents · …".</summary>
+    /// <summary>"1,240 morphs in 310 installed packages · 18 morphs in more than one package (23 extra copies) · of those: 15 byte-identical in every copy, 3 with different contents · …".</summary>
     public string Summary
     {
         get
@@ -232,8 +232,8 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
             var parts = new List<string>
             {
                 $"{Plural(r.TotalMorphs, "morph", "morphs")} in {Plural(r.Packages.Count, "installed package", "installed packages")}",
-                $"{Plural(r.SameName.Count, "name listed more than once", "names listed more than once")} ({Plural(r.ExtraCopies, "extra copy", "extra copies")})",
-                $"of those names: {r.IdenticalGroups:N0} byte-identical in every copy, {r.DifferentContentGroups:N0} with different contents",
+                $"{Plural(r.SameName.Count, "morph in more than one package", "morphs in more than one package")} ({Plural(r.ExtraCopies, "extra copy", "extra copies")})",
+                $"of those: {r.IdenticalGroups:N0} byte-identical in every copy, {r.DifferentContentGroups:N0} with different contents",
                 $"{Plural(r.SameContent.Count, "shape", "shapes")} under more than one name",
                 $"{Plural(r.PreloadPackages, "package preloads", "packages preload")} {Plural(r.PreloadMorphs, "morph", "morphs")} at every startup",
             };
@@ -328,7 +328,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
 
     public string EmptyTitle => _show switch
     {
-        ShowSameName => "No morph listed twice",
+        ShowSameName => "No morph in two packages",
         ShowSameContent => "No shape under two names",
         _ => "No installed package has morphs",
     };
@@ -336,7 +336,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     public string EmptyText => string.IsNullOrWhiteSpace(_searchText)
         ? _show switch
         {
-            ShowSameName => "Every morph name VaM lists comes from one package.",
+            ShowSameName => "No two packages hold a morph with the same name, figure and size.",
             ShowSameContent => "No morph file is byte-identical to one under another name.",
             _ => "Nothing loads morphs at startup.",
         }
@@ -487,7 +487,7 @@ public sealed class DuplicateMorphsSectionViewModel : SectionViewModel
     internal static string PackageName(IndexRecord record) => record.FullName ?? System.IO.Path.GetFileName(record.Path);
 }
 
-/// <summary>One name VaM lists more than once.</summary>
+/// <summary>One morph in several packages.</summary>
 public sealed class MorphNameRowViewModel
 {
     public MorphNameRowViewModel(SameNameGroup group)
@@ -497,7 +497,7 @@ public sealed class MorphNameRowViewModel
 
     public SameNameGroup Group { get; }
 
-    public string Key => Group.Figure + "|" + Group.DisplayName.ToLowerInvariant();
+    public string Key => Group.Key;
 
     public string Name => Group.DisplayName;
 
@@ -535,7 +535,7 @@ public sealed class MorphContentRowViewModel
 
     public SameContentGroup Group { get; }
 
-    public string Key => Group.ContentHash;
+    public string Key => Group.Figure + "|" + Group.ContentHash;
 
     public string Names => string.Join(", ", Group.Names);
 

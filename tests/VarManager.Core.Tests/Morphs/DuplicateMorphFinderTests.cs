@@ -180,6 +180,62 @@ public class DuplicateMorphFinderTests : IDisposable
     }
 
     [Fact]
+    public async Task Same_named_morphs_inside_one_package_are_not_reported()
+    {
+        var pack = new VarBuilder("Gale", "NeckPack", 1);
+        Morph(pack, "Gale", "ThinNeck", "Thin Neck", Shape("neck"));
+        Morph(pack, "Gale", "ThinNeck", "Thin Neck", Shape("neck"), figure: "male");
+        Morph(pack, "Other", "ThinNeck2", "Thin Neck", Shape("neck"));
+        pack.Build(_addon);
+
+        var report = Find(await Index());
+
+        Assert.Empty(report.SameName);
+        Assert.Equal(0, Assert.Single(report.Packages).DuplicateNames);
+    }
+
+    [Fact]
+    public async Task Female_and_male_morphs_are_kept_apart_across_packages()
+    {
+        foreach (var (creator, name) in new[] { ("Gale", "Thin Neck"), ("Moss", "Slim Neck") })
+        {
+            var figure = creator == "Gale" ? "female" : "male";
+            Morph(new VarBuilder(creator, "Shared", 1), creator, "ThinNeck", "Thin Neck", Shape("neck"), figure).Build(_addon);
+            Morph(new VarBuilder(creator, "Shape", 1), creator, "Same", name, Shape("same", 700), figure).Build(_addon);
+        }
+
+        var report = Find(await Index());
+
+        Assert.Empty(report.SameName);
+        Assert.Empty(report.SameContent); // the same bytes, but one is for the female and one for the male figure
+        Assert.Empty(report.DebloatCandidates());
+    }
+
+    [Fact]
+    public async Task The_same_name_with_another_file_size_is_another_morph()
+    {
+        Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        Morph(new VarBuilder("Moss", "Necks", 1), "Moss", "ThinNeck", "Thin Neck", Shape("neck", 900)).Build(_addon);
+
+        Assert.Empty(Find(await Index()).SameName);
+    }
+
+    [Fact]
+    public async Task Each_size_of_a_name_is_its_own_group_with_its_own_key()
+    {
+        foreach (var n in new[] { "A", "B", "C" })
+            Morph(new VarBuilder("Gale", n, 1), "Gale", "ThinNeck", "Thin Neck", Shape("neck")).Build(_addon);
+        foreach (var n in new[] { "A", "B" })
+            Morph(new VarBuilder("Moss", n, 1), "Moss", "ThinNeck", "Thin Neck", Shape("long", 700)).Build(_addon);
+
+        var report = Find(await Index());
+
+        Assert.Equal([(800L, 3), (700L, 2)], report.SameName.Select(g => (g.ShapeSize, g.Copies.Count)));
+        // The plain key is what earlier versions stored for an ignored problem in Health check.
+        Assert.Equal(["female/Thin Neck", "female/Thin Neck|700"], report.SameName.Select(g => g.Key));
+    }
+
+    [Fact]
     public async Task The_display_name_falls_back_to_the_file_name()
     {
         Morph(new VarBuilder("Gale", "NeckPack", 1), "Gale", "Thin Neck", null, Shape("neck")).Build(_addon);

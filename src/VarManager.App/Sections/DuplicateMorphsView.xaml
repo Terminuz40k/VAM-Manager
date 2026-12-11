@@ -17,7 +17,7 @@
                            VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <StackPanel>
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="Morphs that several installed packages bundle show up more than once in VaM. A package with preload morphs on loads all its morphs at every startup. This screen only reads your packages; nothing changes until you apply something on the Pending screen." />
+                               Text="Morphs that several installed packages bundle show up more than once in VaM. A package with preload morphs on loads all its morphs at every startup. Female and male morphs are compared separately, and a different file size counts as a different morph. This screen only reads your packages; nothing changes until you apply something on the Pending screen." />
                     <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Text="{Binding OriginalRule}"
                                AutomationProperties.Name="How the original pack is chosen" />
                 </StackPanel>

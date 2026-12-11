@@ -454,7 +454,7 @@ public static class HealthCheck
             var original = group.Copies.FirstOrDefault(c => c.IsOriginal)?.Package;
             var content = group.AllIdentical ? "byte-identical" : $"{group.Variants:N0} different contents";
             var detail = $"{group.Figure} · {Plural(group.Copies.Count, "copy", "copies")} in {Plural(group.Packages, "package", "packages")} · {content}{(original is null ? "" : $" · original pack {Name(original)}")}";
-            return new HealthProblem(HealthProblemTypes.DuplicateMorph, group.Figure + "/" + group.DisplayName, group.DisplayName, detail)
+            return new HealthProblem(HealthProblemTypes.DuplicateMorph, group.Key, group.DisplayName, detail)
             {
                 Packages = group.Copies.Select(c => c.Package).DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToList(),
                 FixKind = candidates.Count > 0 ? HealthFixKinds.Debloat : null,
@@ -472,7 +472,7 @@ public static class HealthCheck
             .OrderByDescending(p => p.StartupMorphs)
             .ThenBy(p => Name(p.Package), StringComparer.OrdinalIgnoreCase)
             .Select(p => new HealthProblem(HealthProblemTypes.PreloadMorphs, Name(p.Package), Name(p.Package),
-                $"Loads {Plural(p.StartupMorphs, "morph", "morphs")} at every startup{(p.DuplicateNames > 0 ? $" · {p.DuplicateNames:N0} listed twice" : "")}")
+                $"Loads {Plural(p.StartupMorphs, "morph", "morphs")} at every startup{(p.DuplicateNames > 0 ? $" · {p.DuplicateNames:N0} also in other packages" : "")}")
             {
                 Packages = [p.Package],
                 FixNote = "No fix yet: turning preload morphs off comes with D18-3.",

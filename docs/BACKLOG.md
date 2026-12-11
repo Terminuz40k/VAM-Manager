@@ -1362,7 +1362,12 @@ Acceptance criteria:
 - [x] Two versions of one package with the same morph give no duplicate group (test)
 - [x] Two different packages with the same morph are still a duplicate, using the newest version of each (test)
 - [x] Older versions are listed in the summary as not compared
+- [x] Several morphs of one name inside one package are not reported (user feedback, 2026-12-12; test)
+- [x] Female and male morphs are never compared with each other, in either list; the folder in the .var decides (test)
+- [x] The same name with a different file size is a different morph, not a duplicate (test)
 - [ ] User checks in the app
+
+After the user's check (2026-12-12): "Same name in several packages" also listed groups that came from a single package; it now needs two packages. Groups are per figure, name and shape file size (the `.vmb`, or the `.dsf`; the small `.vmi` can differ without changing the shape). "Same shape under other names" compared female with male; it is per figure now. Two morphs of one name and size but with different bytes are still listed, as different contents. Health check uses the same groups, and ignored ones stay ignored.
 
 As built (D18-7): `DuplicateMorphFinder.OlderVersions` picks, per package id, every installed file below the highest installed version (a package without a parsed id or version is always compared); a morph in one of them is left out of the same-name and same-shape groups and of hashing when the newest version has the same morph (same path, or same figure and name); a morph only the older version has is still compared, since VaM still loads it. `DuplicateMorphReport.OlderVersions` lists the older packages, and the screen's summary adds "N older package versions: morphs the newest version also has are not compared". Tests: `DuplicateMorphFinderTests` (versions only, newest of each package, a morph only the older version has), `DuplicateMorphsSectionTests` (summary).
 

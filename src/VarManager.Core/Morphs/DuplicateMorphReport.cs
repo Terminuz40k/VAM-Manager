@@ -46,19 +46,32 @@ public sealed class MorphCopy
     public int Variant { get; internal set; }
 }
 
-/// <summary>Morphs VaM lists under the same name for the same figure, from more than one copy.</summary>
+/// <summary>
+/// One morph several installed packages hold: the same name, for the same figure (female and male are kept
+/// apart), with a shape file of the same size. Another size is another morph that happens to share the name.
+/// </summary>
 public sealed class SameNameGroup
 {
-    internal SameNameGroup(string figure, string displayName, IReadOnlyList<MorphCopy> copies)
+    internal SameNameGroup(string key, string figure, string displayName, IReadOnlyList<MorphCopy> copies)
     {
+        Key = key;
         Figure = figure;
         DisplayName = displayName;
         Copies = copies;
     }
 
+    /// <summary>
+    /// "female/Thin Neck": unique in the report. Health check stores it for ignored problems, so when a name
+    /// has groups of several sizes, the one with most copies keeps the plain key and the others add their size.
+    /// </summary>
+    public string Key { get; }
+
     public string Figure { get; }
 
     public string DisplayName { get; }
+
+    /// <summary>Size in bytes of the shape file, the same for every copy.</summary>
+    public long ShapeSize => Copies[0].Morph.Delta.Size;
 
     /// <summary>Every copy; each original first, followed by the copies of its content.</summary>
     public IReadOnlyList<MorphCopy> Copies { get; internal set; }
@@ -71,14 +84,17 @@ public sealed class SameNameGroup
     public int Packages => Copies.Select(c => c.Package.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 }
 
-/// <summary>The same shape (byte-identical .vmb or .dsf) under more than one name.</summary>
+/// <summary>The same shape (byte-identical .vmb or .dsf) for the same figure under more than one name.</summary>
 public sealed class SameContentGroup
 {
-    internal SameContentGroup(string contentHash, IReadOnlyList<MorphCopy> copies)
+    internal SameContentGroup(string figure, string contentHash, IReadOnlyList<MorphCopy> copies)
     {
+        Figure = figure;
         ContentHash = contentHash;
         Copies = copies;
     }
+
+    public string Figure { get; }
 
     public string ContentHash { get; }
 
@@ -108,7 +124,7 @@ public sealed class MorphPackage
 
     public long MorphBytes => Info.Morphs.Sum(m => m.Size);
 
-    /// <summary>Its morphs that VaM also lists from another copy under the same name.</summary>
+    /// <summary>Its morphs that another package also holds (<see cref="SameNameGroup"/>).</summary>
     public int DuplicateNames { get; internal set; }
 
     /// <summary>Its morphs that are byte-identical copies of an original in another package.</summary>
@@ -189,10 +205,10 @@ public sealed class DuplicateMorphReport
 
 /// <summary>
 /// Builds the duplicate morph report (D18-2) over the installed packages that have morphs: groups
-/// morphs by the name VaM shows (per figure), finds byte-identical copies, the same shape under
+/// morphs by the name VaM shows, per figure and shape file size, finds byte-identical copies, the same shape under
 /// another name, and which packages preload their morphs. Reads lazily: only installed, readable
 /// packages the index says have morphs are opened, and a file is hashed only when another copy has
-/// the same name or a shape file of the same size. Hashes go to the de-bloat cache (assethashes.json).
+/// a shape file of the same size for the same figure. Hashes go to the de-bloat cache (assethashes.json).
 /// Changes nothing on disk except that cache.
 /// </summary>
 public sealed class DuplicateMorphFinder
@@ -276,10 +292,16 @@ public sealed class DuplicateMorphFinder
         var older = OlderVersions(morphPackages.Select(p => p.Package));
         var compared = copies.Where(c => !older.Contains(c.Package) || !NewestHasSameMorph(c, copies, older)).ToList();
 
-        // 2. Which copies need hashing: those sharing a name, and those whose shape file shares a size.
-        var byName = compared.GroupBy(c => (c.Morph.Figure, Name: c.DisplayName.ToLowerInvariant())).Where(g => g.Count() > 1).ToList();
-        var toHash = new HashSet<MorphCopy>(byName.SelectMany(g => g));
-        foreach (var sameSize in compared.GroupBy(c => c.Morph.Delta.Size).Where(g => g.Count() > 1))
+        // 2. Same name: for the same figure, with a shape file of the same size (another size is another morph),
+        // and held by more than one package (D18-7). Two files of one package in two folders count as two.
+        // Every one of these shares its figure and size with another copy, so that rule says what to hash.
+        var byName = compared.GroupBy(c => (c.Morph.Figure, Name: c.DisplayName.ToLowerInvariant(), c.Morph.Delta.Size))
+            .Where(g => g.Select(c => c.Package.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Key.Size)
+            .ToList();
+        var toHash = new HashSet<MorphCopy>();
+        foreach (var sameSize in compared.GroupBy(c => (c.Morph.Figure, c.Morph.Delta.Size)).Where(g => g.Count() > 1))
             toHash.UnionWith(sameSize);
         HashCopies(toHash, progress, cancellationToken);
 
@@ -289,6 +311,7 @@ public sealed class DuplicateMorphFinder
 
         // 4. Same name: each content's original first, then its copies.
         var sameName = new List<SameNameGroup>();
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in byName)
         {
             var variants = group.GroupBy(c => c.FullHash ?? c.Package.Path + "|" + c.Path, StringComparer.Ordinal)
@@ -310,14 +333,17 @@ public sealed class DuplicateMorphFinder
                 ordered.AddRange(list);
             }
             var first = ordered[0];
-            sameName.Add(new SameNameGroup(first.Morph.Figure, first.DisplayName, ordered));
+            var key = first.Morph.Figure + "/" + first.DisplayName;
+            if (!keys.Add(key))
+                keys.Add(key += "|" + group.Key.Size);
+            sameName.Add(new SameNameGroup(key, first.Morph.Figure, first.DisplayName, ordered));
         }
 
-        // 5. Same shape, different names.
+        // 5. Same shape for the same figure, different names.
         var sameContent = compared.Where(c => c.ContentHash is not null)
-            .GroupBy(c => c.ContentHash!, StringComparer.Ordinal)
+            .GroupBy(c => (c.Morph.Figure, Hash: c.ContentHash!))
             .Where(g => g.Select(c => c.DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            .Select(g => new SameContentGroup(g.Key, g.OrderBy(c => c, original).ToList()))
+            .Select(g => new SameContentGroup(g.Key.Figure, g.Key.Hash, g.OrderBy(c => c, original).ToList()))
             .OrderBy(g => g.Copies[0].DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
