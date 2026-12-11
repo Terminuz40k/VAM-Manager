@@ -370,8 +370,10 @@ Note, as built: a set job (T11-13a) writes, besides each lip map converted on th
 A lip detail map and a makeup layer alpha-composited, in a chosen order, into one face detail PNG.
 
 Acceptance criteria:
-- The merged PNG equals compositing the inputs in order (pixel test)
-- The result is listed in the Skin Builder tray
+- [x] The merged PNG equals compositing the inputs in order (pixel test)
+- [ ] The result is listed in the Skin Builder tray (delivered with T13-2: the tray isn't built yet; the merge writes what the tray needs, see below)
+
+Note, as built: job `merge-layers` and `vmtex merge-layers <bottom> <layer>... <top> --out <folder>` merge any number of RGBA layers on the face layout, bottom first, with straight-alpha "over" in float32 (`A' = a + A·(1 − a)`, `C' = (a·c + A·(1 − a)·C) / A'`; alpha 0 passes through and alpha 1 replaces, bit for bit; an input without alpha is opaque). Colour under merged alpha 0 is filled from around it (push-pull), so no halo; the inputs' alpha is already padded into the gutter by the tools that made them and "over" keeps it. Inputs of another size (same aspect ratio) are resampled to the largest, or to `resolution`, on premultiplied colour, and the report says so. Writes `<name>_face_detail_<hash>.png` (8-bit, or `bitDepth` 16), the review sheet, and `<name>_merge_<hash>.json` for the Skin Builder tray: `kind` `faceDetail`, the output, and the layers in order with their inputs and SHA-256. Pixel tests against a reference in double; on the V4 sample at 4096 the merged map over the face is within mean ΔE 0.003 (largest 0.57, 8-bit rounding) of the layers stacked. No Texture Studio UI here: the Skin Builder (T13) hosts it. Details in SPEC 15.7 (As built T11-16).
 
 Note (T13-2): the tray lists a merge's result: **Add from a job folder…** on the Skin Builder tab reads the folder's `_merge_*.json` (`kind: faceDetail`, `output`) and lists the map as "Face detail, merged". Read generically (any `_merge_*.json` with an `output`), so it works with the merge job as PR #237 writes it; tick the criterion above when that PR merges.
 
@@ -868,8 +870,10 @@ As built: a fifth Texture Studio tab, **Skin Builder** (`SkinBuilderViewModel`; 
 ### T13-3 Slot grid and character (VM-281)
 
 Acceptance criteria:
-- A converted set fills the grid (face, torso, limbs, genitals × Diffuse, Specular, Gloss, Normal, Detail, Decal) automatically
-- A UV mismatch is shown, with the matching characters offered
+- [x] A converted set fills the grid (face, torso, limbs, genitals × Diffuse, Specular, Gloss, Normal, Detail, Decal) automatically
+- [x] A UV mismatch is shown, with the matching characters offered
+
+As built: the **Skin preset** card above the tray on the Skin Builder tab (`SkinGridView` over `SkinGridViewModel`), a thin view of the Core model `SkinGrid` (SPEC 16.6). An empty grid fills from any send; a whole converted skin (Convert, set job) also replaces a grid only the app filled; a grid the user changed keeps its maps until **Fill grid** on a tray group is pressed. With several maps for one slot the plain map wins, then the first that isn't missing; make-up and lip maps beyond that are the user's choice in the slot's menu. A slot takes a map by dragging from the tray, from its menu (tray maps for it, **Pick a file…**, **Empty this slot**) or the Delete key to empty it. The character dropdown holds only characters whose UV set (T8-3's `characteruvsets.json`) matches the maps; a converted skin is Base Female and starts on Lexi, VaM's default character. A mismatch, or maps made for different UV sets, shows a warning naming both UV sets and up to six matching characters as buttons; a character the user chose is never changed by the app. VaM's genital auto-blend goes off per part as in T11-8c: the color blend with a genitals diffuse in its slot, the specular, gloss and normal blend with one of those; otherwise its settings show. `SkinGrid.WriteTo` puts it all in a `SkinPreset` for T13-5 and T13-7; nothing writes a preset file or stages anything yet. The work survives a restart (`VarManagerData\skinbuilder.json`, precious, in both backups). Phase 1 change: `MainWindow`'s file drop leaves a dragged tray map to the slots. Tests: `SkinGridTests` (Core), `SkinGridViewModelTests` (App), the compatibility tests. Review: `out/review/T13-3/` (`SkinGridReview`, `VM_REVIEW=1`).
 
 ### T13-4 Sliders and slider profiles (VM-282)
 
@@ -888,8 +892,10 @@ Acceptance criteria:
 ### T13-6 Swatch thumbnail with pack counts (VM-284)
 
 Acceptance criteria:
-- Counts match the package contents
-- Text readable at VaM's thumbnail size
+- [x] Counts match the package contents
+- [x] Text readable at VaM's thumbnail size
+
+As built: `VarManager.Textures/Swatch`, job type `swatch`, `vmtex swatch` (SPEC 16.4). A 512 px JPEG (`<name>_<hash>.jpg`, plus a `.json` record of region, colours and counts) of the face diffuse around the eyes, nose and mouth: the region is the `face_features` region mask's extent on the face tile, from the figure and UV set .dsf files at run time, grown by 4 % and made square (or a `region` parameter). The picture comes from a pluggable renderer; only `flat` exists until T13-5: the crop × the base preset's Skin Color (h,s,v from the preset, multiplied in linear light). Counts come from a package-content description (`contents`: `{kind: lips|makeup|eyes, variant}` items; one count per distinct variant, zero counts left out; T13-7 fills it from the real package), drawn one line per non-zero count, right-aligned bottom right (stacked lines read at thumbnail size, one slash-separated line wouldn't), bold Segoe UI 50 px at 512 (lines 0.8 of the line height apart, 10 px from the edges, so the block sits beside the mouth rather than over its corner) with a dark outline, colour from Settings (Skin Builder card, `skinBuilder.swatchTextColor`, default #FFD400). VaM's preset thumbnail size wasn't measured: estimated 96 to 200 px; the readability test and the review images cover 96, 128, 160 and 200. Copying the JPEG next to the `.vap` under the preset's name is T13-7's.
 
 ### T13-7 Package per look (VM-285)
 

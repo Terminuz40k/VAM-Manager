@@ -92,6 +92,7 @@ public static class DataBackup
         TextureSets.CleanupChoicesStore.FileName,
         // The Skin Builder's tray (T13-2): which maps the user gathered and the kinds they set can't be rebuilt.
         SkinBuilder.SkinTrayStore.FileName,
+        SkinBuilder.SkinGridStore.FileName,
     ];
 
     /// <summary>

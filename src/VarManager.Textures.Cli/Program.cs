@@ -145,6 +145,13 @@ public static partial class Program
                      opening zone and inner islands pasted, the diffuse tone-matched; writes <name>_D/S/G/N, a
                      report and the review sheet. The donor is --donor, else the default in --data's settings,
                      else VaM's FemaleBase (see vmtex genitals donors for the keys)
+          vmtex merge-layers <bottom layer> <layer>... <top layer> --out <folder> [--name <stem>] [--res <px>] [--16]
+                        [--no-sheet] [--packages <folder>] [--save <job.json>]
+                     merge RGBA layers on the face layout (lip detail map, make-up detail map, decal) into one face
+                     detail map, <stem>_face_detail_<hash>.png (default stem merged), straight-alpha "over" in the
+                     order given, the last on top; a layer without alpha is opaque. Layers of another size are
+                     resampled to the largest (or --res); writes <stem>_merge_<hash>.json (kind, layers in order)
+                     and a review sheet
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -153,6 +160,14 @@ public static partial class Program
                      copies into VaM in <data>\pending.json, refused while Var Manager runs (--force overrides).
                      VaM folder and AddonPackages come from <data>\settings.json unless given
 
+          vmtex swatch <face diffuse> (--figure <Genesis2Female.dsf> --uv <UV set .dsf> | --region x,y,w,h) --out <folder>
+                       [--skin-color h,s,v|#rrggbb | --preset <skin .vap>] [--contents <contents.json>] [--item <kind>=<variant>]...
+                       [--color #rrggbb] [--data <VarManagerData>] [--cache <folder>] [--margin 0.04] [--size 512]
+                       [--text-size 50] [--name <stem>] [--packages <folder>] [--save <job.json>]
+                     a skin preset's thumbnail (T13-6): a square JPEG of the face around the eyes, nose and mouth
+                     (found on the UV set's face tile, or --region as fractions of the tile) tinted by the Skin Color,
+                     with one line per non-zero pack count bottom right (kinds lips, makeup, eyes; one count per
+                     variant). The counts' colour is --color, else the one in --data's settings, else #FFD400
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
         Outputs never go into an input's folder or a .var (exit code 2 when refused).
@@ -177,10 +192,12 @@ public static partial class Program
                 "convert-set" when options.Positional.Count >= 1 => ConvertSet(options),
                 "eyes-radial" when options.Positional.Count >= 1 => EyesRadial(options),
                 "look" when options.Positional.Count == 1 => Look(options),
+                "swatch" when options.Positional.Count == 1 => Swatch(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
+                "merge-layers" when options.Positional.Count >= 1 => MergeLayers(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
