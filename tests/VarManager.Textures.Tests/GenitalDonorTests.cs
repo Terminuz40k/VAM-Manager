@@ -248,6 +248,28 @@ public class GenitalDonorTests : IDisposable
     }
 
     [Fact]
+    public void A_cache_entry_from_an_older_check_is_checked_again()
+    {
+        // VM-267 changed the check (format 2): a result an older version cached, such as a wrongly
+        // refused donor, must not be served.
+        var (catalog, _) = NewCatalog();
+        var source = GenitalDonorFinder.FromAdded([Donor("good", GenitalMaskTests.Genitals())], null)[0];
+        var first = catalog.Check(source);
+        foreach (var json in Directory.GetFiles(catalog.DonorFolder, "*.json"))
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(json))!;
+            node["Version"] = 1;
+            node["Problems"] = new System.Text.Json.Nodes.JsonArray("an old refusal");
+            File.WriteAllText(json, node.ToJsonString());
+        }
+
+        var second = catalog.Check(source);
+
+        Assert.True(second.Valid, string.Join("; ", second.Problems));
+        Assert.Equal(first.Report, second.Report);
+    }
+
+    [Fact]
     public void An_unreadable_diffuse_is_listed_with_the_reason()
     {
         var (catalog, _) = NewCatalog();

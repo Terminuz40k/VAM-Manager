@@ -41,6 +41,13 @@ public sealed record GenitalDonorCheckOptions
     /// </summary>
     public double MinBandSpread { get; init; } = 0.2;
 
+    /// <summary>
+    /// The least contrast when the ring skin is the reference: the ring alone separates less well than the
+    /// band (VaM's and six real torso maps, their surround painted black, score up to 10.1 against their
+    /// ring; real genitals maps 14.3 and up), so a torso map with a black surround isn't taken for a donor.
+    /// </summary>
+    public double MinRingContrast { get; init; } = 12;
+
     /// <summary>At least this share of the ring outside the opening zone must look like skin.</summary>
     public double MinRingSkinShare { get; init; } = 0.6;
 
@@ -61,7 +68,7 @@ public sealed record GenitalDonorCheckOptions
     public int ThumbnailSize { get; init; } = 192;
 
     public string Signature => string.Create(CultureInfo.InvariantCulture,
-        $"work={WorkResolution};min={MinResolution};band={BandInner:R}-{BandOuter:R};bandskin={MinBandSkinShare:R};bandspread={MinBandSpread:R};contrast={MinInnerContrast:R};skin={MinRingSkinShare:R};mucosa={MucosaRedness:R};edge={HairEdgeMargin:R};hair={HairWarnShare:R};thumb={ThumbnailSize}");
+        $"work={WorkResolution};min={MinResolution};band={BandInner:R}-{BandOuter:R};bandskin={MinBandSkinShare:R};bandspread={MinBandSpread:R};contrast={MinInnerContrast:R};ringcontrast={MinRingContrast:R};skin={MinRingSkinShare:R};mucosa={MucosaRedness:R};edge={HairEdgeMargin:R};hair={HairWarnShare:R};thumb={ThumbnailSize}");
 }
 
 /// <summary>What <see cref="GenitalDonorCheck"/> found about one donor.</summary>
@@ -135,7 +142,7 @@ public sealed class GenitalDonorCheckResult
 /// <item>its inner islands must differ from its own skin around them (a torso map, or a map in another
 /// layout, has plain skin there), measured as the islands' mean ΔE from the surrounding band's mean colour
 /// less the band's own spread; when that band isn't skin (black or flat paint round the graft, as many
-/// genitals maps have), the donor's own ring skin is the reference instead;</item>
+/// genitals maps have), the donor's own ring skin is the reference instead, with a higher bar;</item>
 /// <item>its ring outside the opening zone must look like skin (lightness, chroma and hue in skin's
 /// range for most texels);</item>
 /// <item>the hair detector (T7-3) runs over the inner islands and the opening zone: hair there gives a
@@ -190,11 +197,12 @@ public static class GenitalDonorCheck
 
         var measure = InnerContrast(lab, masks, n, s, options);
         var contrast = measure.Contrast;
+        var minContrast = measure.RingReference ? options.MinRingContrast : options.MinInnerContrast;
         if (double.IsNaN(contrast))
             problems.Add("The masks have no inner islands to compare, so the donor can't be checked. Rebuild the genital masks.");
-        else if (contrast < options.MinInnerContrast)
+        else if (contrast < minContrast)
             problems.Add(string.Create(CultureInfo.InvariantCulture,
-                $"Where VaM's layout has the labia and canal, this map shows the same skin as around them (contrast {contrast:0.0}, needs {options.MinInnerContrast:0}). It isn't a genitals map in VaM's layout; it may be a torso map or one made for another figure."));
+                $"Where VaM's layout has the labia and canal, this map shows the same skin as around them (contrast {contrast:0.0}, needs {minContrast:0}). It isn't a genitals map in VaM's layout; it may be a torso map or one made for another figure."));
 
         var skin = RingSkinShare(lab, masks, n);
         if (!(skin >= options.MinRingSkinShare))

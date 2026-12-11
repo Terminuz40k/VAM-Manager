@@ -70,7 +70,7 @@ public class GenitalDonorSurroundTests
 
         Assert.True(result.Valid, string.Join("; ", result.Problems));
         Assert.True(result.ContrastAgainstRing, $"band skin {result.BandSkinShare}, spread {result.BandSpread}");
-        Assert.True(result.InnerContrast > 6, $"contrast {result.InnerContrast}");
+        Assert.True(result.InnerContrast > GenitalDonorCheckOptions.Default.MinRingContrast, $"contrast {result.InnerContrast}");
         Assert.Contains("against the ring skin", result.Report());
     }
 
@@ -128,5 +128,37 @@ public class GenitalDonorSurroundTests
         Assert.True(result.Valid, string.Join("; ", result.Problems));
         Assert.False(result.ContrastAgainstRing, $"band skin {result.BandSkinShare}, spread {result.BandSpread}");
         Assert.Contains("against the skin outside the graft", result.Report());
+    }
+
+    [Fact]
+    public void Against_the_ring_the_bar_is_higher()
+    {
+        // Faint genitals paint: enough against the band, but against the ring it is in the range torso
+        // maps with a black surround reach (up to about 10 on real maps), so it is refused there.
+        var options = GenitalDonorCheckOptions.Default;
+        var band = GenitalDonorCheck.Check(Faint(0.75f), Masks);
+        var ring = GenitalDonorCheck.Check(Surround(Faint(0.75f), 0f, 0f, 0f), Masks);
+        var ringLower = GenitalDonorCheck.Check(Surround(Faint(0.75f), 0f, 0f, 0f), Masks, null, options with { MinRingContrast = options.MinInnerContrast });
+
+        Assert.False(band.ContrastAgainstRing);
+        Assert.True(band.Valid, string.Join("; ", band.Problems));
+        Assert.True(ring.ContrastAgainstRing);
+        Assert.InRange(ring.InnerContrast, options.MinInnerContrast, options.MinRingContrast);
+        Assert.False(ring.Valid);
+        Assert.Contains(ring.Problems, p => p.Contains("same skin as around them") && p.Contains("needs 12"));
+        Assert.True(ringLower.Valid, string.Join("; ", ringLower.Problems));
+    }
+
+    /// <summary>VaM-layout genitals paint faded toward the torso map by <paramref name="t"/> (0 none, 1 all).</summary>
+    private static PlanarImage Faint(float t)
+    {
+        var genitals = GenitalMaskTests.Genitals();
+        var torso = GenitalMaskTests.Torso();
+        for (var c = 0; c < 3; c++)
+        {
+            for (var i = 0; i < N * N; i++)
+                genitals[c][i] = genitals[c][i] * (1f - t) + torso[c][i] * t;
+        }
+        return genitals;
     }
 }
