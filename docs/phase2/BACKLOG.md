@@ -360,8 +360,10 @@ Acceptance criteria:
 A lip detail map and a makeup layer alpha-composited, in a chosen order, into one face detail PNG.
 
 Acceptance criteria:
-- The merged PNG equals compositing the inputs in order (pixel test)
-- The result is listed in the Skin Builder tray
+- [x] The merged PNG equals compositing the inputs in order (pixel test)
+- [ ] The result is listed in the Skin Builder tray (delivered with T13-2: the tray isn't built yet; the merge writes what the tray needs, see below)
+
+Note, as built: job `merge-layers` and `vmtex merge-layers <bottom> <layer>... <top> --out <folder>` merge any number of RGBA layers on the face layout, bottom first, with straight-alpha "over" in float32 (`A' = a + A·(1 − a)`, `C' = (a·c + A·(1 − a)·C) / A'`; alpha 0 passes through and alpha 1 replaces, bit for bit; an input without alpha is opaque). Colour under merged alpha 0 is filled from around it (push-pull), so no halo; the inputs' alpha is already padded into the gutter by the tools that made them and "over" keeps it. Inputs of another size (same aspect ratio) are resampled to the largest, or to `resolution`, on premultiplied colour, and the report says so. Writes `<name>_face_detail_<hash>.png` (8-bit, or `bitDepth` 16), the review sheet, and `<name>_merge_<hash>.json` for the Skin Builder tray: `kind` `faceDetail`, the output, and the layers in order with their inputs and SHA-256. Pixel tests against a reference in double; on the V4 sample at 4096 the merged map over the face is within mean ΔE 0.003 (largest 0.57, 8-bit rounding) of the layers stacked. No Texture Studio UI here: the Skin Builder (T13) hosts it. Details in SPEC 15.7 (As built T11-16).
 
 ### T11-17 Eye presets (VM-277) — **blocked on samples**
 
