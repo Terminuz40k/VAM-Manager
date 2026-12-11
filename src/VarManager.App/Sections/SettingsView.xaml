@@ -146,6 +146,32 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="Skin Builder" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,8,0,4"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock Style="{StaticResource SecondaryText}" Margin="0,0,0,8" TextWrapping="Wrap"
+                       Text="Each skin preset the Skin Builder writes gets a thumbnail that counts the lips, make-up and eyes in its package." />
+            <Border Margin="0,0,0,12" Padding="16,12" CornerRadius="{StaticResource RadiusMedium}"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="Colour of the counts on thumbnails" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Style="{StaticResource SecondaryText}" Margin="0,2,0,8" TextWrapping="Wrap"
+                               Text="Written # and six hex digits. The counts get a dark outline, so a bright colour reads best." />
+                    <StackPanel Orientation="Horizontal">
+                        <!-- The sample shows the user's chosen colour, not a theme colour. -->
+                        <Border Width="28" Height="28" CornerRadius="{StaticResource RadiusSmall}" VerticalAlignment="Center"
+                                Background="{Binding SwatchTextColorPreview}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                AutomationProperties.Name="Sample of the counts' colour" />
+                        <TextBox Margin="8,0,0,0" Width="110" VerticalAlignment="Center" Text="{Binding SwatchTextColor, UpdateSourceTrigger=LostFocus}"
+                                 AutomationProperties.Name="Colour of the counts on thumbnails" />
+                        <Button Margin="8,0,0,0" Padding="12,5" Content="Default" Command="{Binding ResetSwatchTextColorCommand}"
+                                ToolTip="Back to the default yellow." />
+                    </StackPanel>
+                    <TextBlock Margin="0,6,0,0" Text="{Binding SwatchTextColorError}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}" Style="{StaticResource CollapsedWhenEmpty}" />
+                </StackPanel>
+            </Border>
+
             <StackPanel Visibility="{Binding HasBackup, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,12">
                 <TextBlock Text="Backup" FontSize="{StaticResource TextSizeHeading}" FontWeight="SemiBold" Margin="0,0,0,4"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />

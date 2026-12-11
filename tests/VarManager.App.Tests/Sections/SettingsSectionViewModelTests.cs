@@ -25,6 +25,38 @@ public class SettingsSectionViewModelTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
+    public void The_swatch_count_colour_defaults_to_yellow_and_saves_only_valid_colours()
+    {
+        var settings = new AppSettings();
+        var saves = 0;
+        var vm = new SettingsSectionViewModel(settings, _ => saves++, _ => null, "data");
+
+        Assert.Equal("#FFD400", vm.SwatchTextColor);
+        Assert.Equal("#FFD400", vm.SwatchTextColorPreview);
+        Assert.Null(settings.SkinBuilder.SwatchTextColor);
+
+        var previews = new List<string>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.SwatchTextColorPreview)) previews.Add(vm.SwatchTextColorPreview); };
+        vm.SwatchTextColor = "#00ff80";
+        Assert.Equal(["#00FF80"], previews); // the sample shows the new colour when it's told to update
+        Assert.Equal("#00FF80", settings.SkinBuilder.SwatchTextColor);
+        Assert.Equal("#00FF80", vm.SwatchTextColorPreview);
+        Assert.Null(vm.SwatchTextColorError);
+        Assert.Equal(1, saves);
+
+        vm.SwatchTextColor = "green";
+        Assert.NotNull(vm.SwatchTextColorError);
+        Assert.Equal("#00FF80", settings.SkinBuilder.SwatchTextColor);
+        Assert.Equal(1, saves);
+
+        vm.ResetSwatchTextColorCommand.Execute(null);
+        Assert.Null(vm.SwatchTextColorError);
+        Assert.Null(settings.SkinBuilder.SwatchTextColor);
+        Assert.Equal("#FFD400", settings.SkinBuilder.EffectiveSwatchTextColor());
+        Assert.Equal(2, saves);
+    }
+
+    [Fact]
     public void Fresh_settings_cannot_scan_and_ask_only_for_the_VaM_folder()
     {
         var vm = Create();
