@@ -266,7 +266,7 @@ Two converted V4 sets and one G8 set, through bulk convert → Skin Builder → 
 
 ## 4. Order
 
-1. T11-13 bulk set job: the backbone for everything else.
+1. T11-13 bulk set job: the backbone for everything else (split: T11-13a job, classifier and `vmtex convert-set`; T11-13b the Convert tab's review list).
 2. T11-11 eyes.
 3. T11-14 makeup.
 4. T11-15 lips.
