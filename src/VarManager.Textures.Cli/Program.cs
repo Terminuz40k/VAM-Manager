@@ -5,6 +5,7 @@ using VarManager.Core.Packages;
 using VarManager.Textures.Color;
 using VarManager.Textures.Converter;
 using VarManager.Textures.Daz;
+using VarManager.Textures.Genitals;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
@@ -25,7 +26,8 @@ public static partial class Program
 
     /// <summary>
     /// Exit code when vmtex convert finished but flagged its coverage (more than 0.01 % of a tile found
-    /// no source), or vmtex mesh compare found the mesh and the UV set differ.
+    /// no source), vmtex mesh compare found the mesh and the UV set differ, or vmtex mesh graft-compare
+    /// found the graft mesh and the genitals template differ.
     /// </summary>
     public const int ExitFlagged = 3;
 
@@ -126,6 +128,12 @@ public static partial class Program
                      optional (T2-5): check a mesh dump from the VaM plugin (meshdump-<uvset>.json in
                      <VaM>\Saves\PluginData\VarManager) against a .dsf UV set; prints the largest position and UV
                      differences (report also in --out, default out/review/mesh). Exit code 3 when they differ
+          vmtex mesh graft-compare <meshdump-graft-<uvset>.json> --template <G2F GENS (defaultmat).png>
+                        [--out <folder>] [--param <name>=<value>]... [--save <job.json>]
+                     optional (T11-8e): compare the genitals graft mesh from the plugin's "Dump genitals graft
+                     mesh" with the template's graft islands; writes the report and a review sheet to --out
+                     (default out/review/T11-8e). Params: material, tolerance, maxDifference, sheet. Exit code 3
+                     when they differ
           vmtex genitals masks --template <G2F GENS (defaultmat).png> --out <folder>
                         [--vam <VaM folder> | --female-base <FemaleBase folder> | --data <VarManagerData>]
                         [--res 4096] [--cache <folder>] [--no-sheet] [--param <name>=<value>]... [--save <job.json>]
@@ -199,6 +207,7 @@ public static partial class Program
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
                 "merge-layers" when options.Positional.Count >= 1 => MergeLayers(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
+                "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("graft-compare", StringComparison.OrdinalIgnoreCase) => GraftCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -694,6 +703,32 @@ public static partial class Program
         var text = File.ReadAllText(report.Path);
         Console.Write(text);
         return text.Contains(MeshDumpComparison.DifferentLine, StringComparison.Ordinal) ? ExitFlagged : 0;
+    }
+
+    /// <summary>
+    /// vmtex mesh graft-compare (T11-8e, optional): builds a graft-compare job from the plugin's graft
+    /// dump and the genitals template, runs it and prints the report. Exit code 3 when they differ.
+    /// </summary>
+    private static int GraftCompare(Options options)
+    {
+        var template = options.FullPath("--template") ?? throw new JobException("Give the genitals UV template with --template (G2F GENS (defaultmat).png).");
+        if (!File.Exists(template))
+            throw new JobException($"No template at {template}.");
+        var output = options.FullPath("--out") ?? Path.GetFullPath(Path.Combine("out", "review", "T11-8e"));
+        var job = BuildJob(GraftCompareJob.TypeName, [options.Positional[1], template], options, output);
+        if (options.Value("--save") is { } save)
+        {
+            if (File.Exists(save))
+                throw new JobRefusedException($"\"{save}\" exists; won't overwrite a job file.");
+            job.Save(save);
+            Console.WriteLine($"wrote {save}");
+        }
+        var result = JobRunner.Run(job, Environment.CurrentDirectory);
+        Report(result);
+        var report = result.Files.First(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+        var text = File.ReadAllText(report.Path);
+        Console.Write(text);
+        return text.Contains(GraftMeshComparison.DifferentLine, StringComparison.Ordinal) ? ExitFlagged : 0;
     }
 
     /// <summary>Runs a sheet job directly. Without --out the sheet goes to out/review/sheet under the current folder.</summary>
