@@ -214,6 +214,37 @@ public class LayerMergeTests : IDisposable
         Assert.Equal(1f, small[0][2], 6);
     }
 
+    [Fact]
+    public void Shrinking_averages_premultiplied_colour_across_alpha_edges()
+    {
+        // Columns alternate opaque grey and transparent red: shrunk by 2, every texel averages one of
+        // each. Premultiplied, the colour stays grey at alpha 0.5; averaged straight it would turn
+        // pinkish (0.75, 0.25, 0.25). A partial-alpha pair weighs by alpha: 0.2 white + 0.6 black at
+        // alpha 0.4 is 0.25 grey, not the straight 0.5.
+        var layer = Layer(8, 8, 0.5f, 0.5f, 0.5f, 1f);
+        for (var y = 0; y < 8; y++)
+        {
+            for (var x = 1; x < 8; x += 2)
+            {
+                var i = y * 8 + x;
+                (layer[0][i], layer[1][i], layer[2][i], layer[3][i]) = (1f, 0f, 0f, 0f);
+            }
+        }
+        var small = LayerMerge.Resample(layer, 4, 4);
+        for (var i = 0; i < small.PixelCount; i++)
+        {
+            Assert.Equal(0.5f, small[3][i], 5);
+            for (var c = 0; c < 3; c++)
+                Assert.Equal(0.5f, small[c][i], 5);
+        }
+
+        var partial = Layer(2, 1, 1f, 1f, 1f, 0.2f);
+        (partial[0][1], partial[1][1], partial[2][1], partial[3][1]) = (0f, 0f, 0f, 0.6f);
+        var one = LayerMerge.Resample(partial, 1, 1);
+        Assert.Equal(0.4f, one[3][0], 5);
+        Assert.Equal(0.25f, one[0][0], 5);
+    }
+
     private string SaveLayer(PlanarImage layer, string name)
     {
         var path = _temp.File(Path.Combine("in", name + ".png"));
@@ -332,12 +363,25 @@ public class LayerMergeTests : IDisposable
     [Fact]
     public void A_16_bit_job_writes_16_bit()
     {
-        var job = Job(SaveLayer(RandomLayer(16, 16, 15), "a"), SaveLayer(RandomLayer(16, 16, 16), "b"));
+        var layers = new[] { RandomLayer(16, 16, 15), RandomLayer(16, 16, 16) };
+        var job = Job(SaveLayer(layers[0], "a"), SaveLayer(layers[1], "b"));
         job.Parameters["bitDepth"] = 16;
         job.Parameters["sheet"] = false;
         var result = JobRunner.Run(job, _temp.Path);
         Assert.Equal(3, result.Files.Count); // map, report, job
-        Assert.Equal(16, ImageIO.Load(result.Files[0].Path).BitDepth);
+        var loaded = ImageIO.Load(result.Files[0].Path);
+        Assert.Equal(16, loaded.BitDepth);
+        // The 16-bit map keeps the float result to one 16-bit level, not just to 8 bits.
+        var merged = loaded.Image;
+        for (var i = 0; i < merged.PixelCount; i++)
+        {
+            var (rgb, a) = Reference(layers, i);
+            Assert.True(Math.Abs(merged[3][i] - a) <= 1.0 / 65535 + 1e-6, $"alpha {merged[3][i]} vs {a}");
+            if (a <= 0)
+                continue;
+            for (var c = 0; c < 3; c++)
+                Assert.True(Math.Abs(merged[c][i] - rgb[c]) <= 1.0 / 65535 + 1e-5, $"colour {merged[c][i]} vs {rgb[c]}");
+        }
     }
 }
 
