@@ -115,13 +115,16 @@ public static partial class Program
         foreach (var part in plan.Parts)
             Console.WriteLine($"  {part.Name}: tiles {string.Join(", ", part.Tiles.Select(t => t.Name))}"
                 + (part.Variant is { } v ? $" ({SetClass.Name(classes[v].Kind)} {images[v].Name}, diffuse only)" : " (the base set)"));
+        foreach (var eye in plan.Eyes)
+            Console.WriteLine($"  {eye.Name}: the eye map {images[eye.Input].Name}, into VaM's eye layout"
+                + (eye.SkinInputs.Count > 0 ? $" (the eye socket reads {string.Join(", ", eye.SkinInputs.Select(x => images[x.Input].Name))})" : ""));
         for (var i = 0; i < sources.Count; i++)
         {
             if (plan.Skipped[i] is { } why)
                 Console.WriteLine($"  left out: {images[i].Name}: {(classes[i].Kind == SetKind.Skip && !corrections.ContainsKey(i) ? found[i].Reason : why)}");
         }
-        if (plan.Parts.Count == 0)
-            throw new JobException("vmtex convert-set: nothing in the set converts (no plain map, make-up face or lip map). Correct the classes with --class <file>=<class>.");
+        if (plan.Count == 0)
+            throw new JobException("vmtex convert-set: nothing in the set converts (no plain map, make-up face, lip map or eye map). Correct the classes with --class <file>=<class>.");
 
         if (!options.Has("--confirm") && !options.Has("--save"))
         {
@@ -154,6 +157,7 @@ public static partial class Program
             job.Parameters["nailFix"] = false;
         if (options.Value("--nail-smoothing") is { } smoothing)
             job.Parameters["nailSmoothing"] = ParamValue(smoothing);
+        EyeParameters(job, options, sources);
 
         if (options.Value("--save") is { } save)
         {

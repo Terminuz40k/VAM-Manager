@@ -142,7 +142,10 @@ public class ConvertSetTests : IDisposable
         Assert.Equal([0, 1, 2, 7], plan.Parts[0].Inputs.Select(i => i.Input));
         Assert.Equal(["face"], plan.Parts[1].Tiles.Select(t => t.Name)); // the V4 face tile reads only the face map
         Assert.Equal([3, 1, 2], plan.Parts[1].Inputs.Select(i => i.Input)); // its own image, then the other plain maps a graft may read
-        Assert.Equal(SetPlan.EyesWait, plan.Skipped[5]);
+        Assert.Null(plan.Skipped[5]); // the eye map converts on its own (T11-11), named after its file
+        Assert.Equal(("skin_EYES", 5), (plan.Eyes.Single().Name, plan.Eyes.Single().Input));
+        Assert.Empty(plan.Eyes.Single().SkinInputs); // V4 paints the lacrimals on its eye map
+        Assert.Equal(4, plan.Count);
         Assert.NotNull(plan.Skipped[6]);
         Assert.Contains("no specular image for limbs, torso", plan.Skipped[8]); // specular needs every converted map
         Assert.Null(plan.Skipped[7]);
@@ -230,7 +233,10 @@ public class ConvertSetTests : IDisposable
             Assert.True(files.ContainsKey(stem), $"{stem} is missing; wrote {string.Join(", ", files.Keys.Order())}");
         // A variant writes only the tiles that read its map, diffuse only.
         Assert.DoesNotContain(files.Keys, k => k.StartsWith("skin_FACE_MU1_torso", StringComparison.Ordinal) || k.StartsWith("skin_FACE_MU1_face_N", StringComparison.Ordinal));
-        Assert.DoesNotContain(files.Keys, k => k.Contains("EYES", StringComparison.Ordinal) || k.Contains("TEETH", StringComparison.Ordinal));
+        Assert.DoesNotContain(files.Keys, k => k.Contains("TEETH", StringComparison.Ordinal));
+        // The eye map converts on its own into VaM's eye layout, named after its file (T11-11).
+        foreach (var stem in new[] { "skin_EYES_Blue_eyes_D", "skin_EYES_Blue_eyes_review", "skin_EYES_Blue_eyes_report" })
+            Assert.True(files.ContainsKey(stem), $"{stem} is missing; wrote {string.Join(", ", files.Keys.Order())}");
         Assert.NotEqual(files["skin_face_D"], files["skin_FACE_MU1_face_D"]);
         Assert.NotEqual(files["skin_FACE_MU1_face_D"], files["skin_FACE_MU2_face_D"]);
 
@@ -243,15 +249,15 @@ public class ConvertSetTests : IDisposable
         Assert.Contains("class:  bump:torso", log);
         Assert.Contains("result: converted: skin_FACE_MU2, tiles face (diffuse)", log);
         Assert.Contains("result: converted: skin, tiles torso (bump, written as the normal map)", log);
-        Assert.Contains("result: skipped: " + SetPlan.EyesWait, log);
+        Assert.Contains("result: converted: skin_EYES_Blue, the eye map", log);
         Assert.Contains("result: skipped: name (TEETH)", log);
-        Assert.Contains("7 of 9 file(s) converted", log);
+        Assert.Contains("8 of 9 file(s) converted", log);
 
         // A make-up set's face is the plain conversion of that image: the same bytes as a convert job of it.
         var plain = ByStem(JobRunner.Run(Job(library, [set[3], set[1], set[2]], _temp.File("plain"), p => p["maps"] = "face,torso,limbs"), _temp.Path));
         Assert.Equal(plain["converted_face_D"], files["skin_FACE_MU1_face_D"]);
-        // The sets shared the cached correspondence: one file per tile.
-        Assert.Equal(3, Directory.GetFiles(_temp.File("cache"), "corr-*.bin").Length);
+        // The sets shared the cached correspondence: one file per tile, and one for the eye map.
+        Assert.Equal(4, Directory.GetFiles(_temp.File("cache"), "corr-*.bin").Length);
 
         // Same job, same bytes.
         var again = ByStem(JobRunner.Run(Job(library, set, _temp.File("again"), p => p["classes"] = new string(',', set.Count - 1)), _temp.Path));
@@ -365,7 +371,7 @@ public class ConvertSetCliTests : IDisposable
         Assert.Contains("makeup:face", dry.Out);
         Assert.Contains("eyes", dry.Out);
         Assert.Contains("skin_FACE_MU1: tiles face", dry.Out);
-        Assert.Contains("left out: skin_EYES", dry.Out);
+        Assert.Contains("skin_EYES: the eye map skin_EYES, into VaM's eye layout", dry.Out);
         Assert.False(Directory.Exists(_temp.File("out")));
 
         var run = Main([.. common, "--class", "skin_FACE_MU1.png=skip", "--out", _temp.File("out"), "--confirm", "--save", _temp.File("job.json")]);
@@ -379,6 +385,20 @@ public class ConvertSetCliTests : IDisposable
         Assert.Equal(job.Inputs.Count, parameters.GetString("classes", null)!.Split(',').Length);
         Assert.DoesNotContain(parameters.GetString("classes", null)!.Split(','), c => c.Length == 0); // every class written out
         Assert.Equal(0, Main("run", _temp.File("job.json")).Code);
+
+        // T11-11: the eye options go into the saved job; the per-file switch names the eye map.
+        var eyes = Main([.. common, "--class", "skin_FACE_MU1.png=skip", "--eye-res", "64", "--sclera", "skin_EYES=off", "--sclera-fill", "transparent",
+            "--sclera-color", "#c0c0c0", "--out", _temp.File("out-eyes"), "--save", _temp.File("eyes.json")]);
+        Assert.True(eyes.Code == 0, eyes.Out + eyes.Error);
+        var eyeFile = JobFile.Load(_temp.File("eyes.json"));
+        var eyeJob = new JobParameters(eyeFile.Parameters);
+        Assert.Equal(64, eyeJob.GetInt("eyeResolution", 0));
+        Assert.Equal("transparent", eyeJob.GetString("scleraFill", null));
+        Assert.Equal("#c0c0c0", eyeJob.GetString("scleraColor", null));
+        var eyeIndex = eyeFile.Inputs.FindIndex(i => i.EndsWith("skin_EYES.png", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("off", eyeJob.GetString("sclera", null)!.Split(',')[eyeIndex]);
+        Assert.Equal(Program.ExitError, Main([.. common, "--sclera", "skin_EYES=maybe", "--save", _temp.File("bad.json")]).Code);
+        Assert.Equal(Program.ExitError, Main([.. common, "--sclera", "nothing=off", "--save", _temp.File("bad.json")]).Code);
 
         Assert.Equal(Program.ExitError, Main([.. common, "--class", "nothing.png=skip"]).Code);
         Assert.Equal(Program.ExitError, Main([.. common, "--class", "skin_EYES=diffuse:head"]).Code);

@@ -11,6 +11,12 @@ public enum HopBHitKind
 
     /// <summary>In a gap between islands, within <see cref="HopBLookup.GapUv"/> of a triangle: its closest point is used.</summary>
     Near,
+
+    /// <summary>
+    /// Beyond the gap tolerance but within the caller's reach of a painted triangle: its closest point
+    /// is used, as for <see cref="Near"/> (<see cref="HopBLookup.Reach"/>; eye surfaces only, T11-11).
+    /// </summary>
+    Reached,
 }
 
 /// <summary>Where hop B sends one G8-layout point.</summary>
@@ -245,6 +251,66 @@ public sealed class HopBLookup
         if (near >= 0 && nearDistance <= GapUv)
             return Hit(HopBHitKind.Near, near, n0, n1, n2, nearDistance);
         return new HopBHit(HopBHitKind.Miss, -1, -1, float.NaN, float.NaN, -1, 0);
+    }
+
+    /// <summary>
+    /// For a point <see cref="Locate"/> misses: the closest point of the nearest painted triangle in
+    /// the same UDIM tile within <paramref name="reachUv"/> (weights clamped, as for a gap), so a
+    /// surface that reaches further in the source's base layout than the route's mesh does reads the
+    /// edge of the surface it borders, never past it (T11-11: G2F's iris and pupil discs are larger in
+    /// the G3 kit's layout than G8's own, which leaves rings between them that no G8 triangle covers;
+    /// continuing a triangle past its edge instead ran the pupil out into the iris). A miss when no
+    /// painted triangle is within reach. Ties go to the lower triangle index.
+    /// </summary>
+    public HopBHit Reach(int tile, double u, double v, double reachUv)
+    {
+        var miss = new HopBHit(HopBHitKind.Miss, -1, -1, float.NaN, float.NaN, -1, 0);
+        if ((uint)tile >= (uint)_tiles || !double.IsFinite(u) || !double.IsFinite(v) || !(reachUv > 0))
+            return miss;
+        var cx = (int)Math.Floor(u * Cells);
+        var cy = (int)Math.Floor(v * Cells);
+        var rings = (int)Math.Ceiling(reachUv * Cells) + 1;
+        int best = -1;
+        var bestDistance = double.MaxValue;
+        double w0 = 0, w1 = 0, w2 = 0;
+        for (var r = 0; r <= rings; r++)
+        {
+            // Every triangle within (r − 1) cells of the point's cell has been seen: stop once that
+            // is further than the best so far.
+            if (best >= 0 && (r - 1.0) / Cells > bestDistance)
+                break;
+            for (var y = cy - r; y <= cy + r; y++)
+            {
+                if (y is < 0 or >= Cells)
+                    continue;
+                var edgeRow = y == cy - r || y == cy + r;
+                for (var x = cx - r; x <= cx + r; x += edgeRow ? 1 : 2 * r)
+                {
+                    if (x is >= 0 and < Cells)
+                    {
+                        var c = (tile * Cells + y) * Cells + x;
+                        for (var k = _cellStart[c]; k < _cellStart[c + 1]; k++)
+                        {
+                            var t = _cellTriangles[k];
+                            if (_map[t] < 0)
+                                continue;
+                            var d = ClosestPoint(t, u, v, out var c0, out var c1, out var c2);
+                            if (d < bestDistance || (d == bestDistance && t < best))
+                            {
+                                bestDistance = d;
+                                best = t;
+                                (w0, w1, w2) = (c0, c1, c2);
+                            }
+                        }
+                    }
+                    if (r == 0)
+                        break;
+                }
+            }
+        }
+        if (best < 0 || bestDistance > reachUv)
+            return miss;
+        return Hit(HopBHitKind.Reached, best, w0, w1, w2, bestDistance);
     }
 
     private HopBHit Hit(HopBHitKind kind, int t, double w0, double w1, double w2, double gap)

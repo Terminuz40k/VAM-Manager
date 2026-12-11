@@ -63,9 +63,19 @@ namespace VarManager.Textures.Jobs;
 /// makeup, lips, normal, bump, specular, gloss, roughness (each with its route map), eyes, skip. An empty
 /// entry leaves that input to <see cref="SetClassifier"/> (name, then layout). The base set converts
 /// every plain map; each make-up face and lip map converts on its own, named after its file, in the tiles
-/// that read its map (diffuse only); eye maps wait for T11-11. Writes a set report
+/// that read its map (diffuse only); each eye map converts on its own into VaM's eye layout (T11-11). Writes a set report
 /// <c>&lt;name&gt;_set_&lt;hash&gt;.txt</c> (every file, its class and result) and a set review sheet. The default
 /// <c>name</c> is the plain images' shared name start.</item>
+/// <item>Eye maps (T11-11, <see cref="EyeConverter"/>): an input of map <c>eyes</c> (in <c>maps</c>; one per job,
+/// diffuse) or of class <c>eyes</c> converts into VaM's eye layout, written <c>&lt;name&gt;_eyes_D_&lt;hash&gt;.png</c>
+/// (a set job names it after the eye file) with a review sheet <c>&lt;name&gt;_eyes_review</c> (the source, the result,
+/// the result under VaM's eye wireframe) and report <c>&lt;name&gt;_eyes_report</c>. The eye socket (G2F's lacrimals)
+/// reads the skin's head or face image when the job has it. <c>eyeResolution</c>: the eye map's size (default 2048;
+/// 64 to 8192). <c>convertSclera</c>: false keeps the iris half only (default true); <c>sclera</c>: per input,
+/// comma-separated like <c>maps</c>, <c>on</c>, <c>off</c> or empty (the job's <c>convertSclera</c>), so each eye map
+/// can say. <c>scleraFill</c>: what the sclera half is when it isn't converted, <c>neutral</c> (default, a plain
+/// sclera of <c>scleraColor</c>, default #D9D2CC) or <c>transparent</c> (an alpha channel). A job without eye
+/// inputs converts exactly as before.</item>
 /// </list>
 /// </remarks>
 public sealed class ConvertJob : IJobHandler
@@ -79,7 +89,11 @@ public sealed class ConvertJob : IJobHandler
 
     public IReadOnlyCollection<string>? ParameterNames { get; } =
         ["route", "maps", "types", "daz", "uvSet", "tiles", "resolution", "cache", "name", "bitDepth", "padSource", "review",
-            "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing", "variants", "classes"];
+            "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing", "variants", "classes",
+            "eyeResolution", "convertSclera", "scleraFill", "scleraColor", "sclera"];
+
+    /// <summary>The map name an eye map takes in <c>maps</c> (T11-11); the route's own maps never use it.</summary>
+    public const string EyeMap = "eyes";
 
     /// <summary>The route whose skins need the fingernail fix by default (SPEC 15.9).</summary>
     public const string NailFixRoute = "g9";
@@ -136,6 +150,7 @@ public sealed class ConvertJob : IJobHandler
         List<string> allMaps = [];
         List<MapType> allTypes = [];
         List<(string? Suffix, List<int> Inputs)> variants = [];
+        int? eyeInput = null;
         if (classesText is not null)
         {
             if (p.Has("maps") || p.Has("types") || p.Has("variants"))
@@ -149,12 +164,32 @@ public sealed class ConvertJob : IJobHandler
                 throw new JobException($"convert: {context.Inputs.Count} input(s) but \"maps\" names {allMaps.Count}.");
             foreach (var map in allMaps)
             {
-                if (!routeMaps.Contains(map, StringComparer.OrdinalIgnoreCase))
-                    throw new JobException($"convert: route {routeId} has no {map} map; its maps are {string.Join(", ", routeMaps)}.");
+                if (!routeMaps.Contains(map, StringComparer.OrdinalIgnoreCase) && !string.Equals(map, EyeMap, StringComparison.OrdinalIgnoreCase))
+                    throw new JobException($"convert: route {routeId} has no {map} map; its maps are {string.Join(", ", routeMaps)} (and {EyeMap} for an eye map).");
             }
             allTypes = Types(p.GetString("types", null), allMaps.Count);
+            // T11-11: an eye map converts on its own, into VaM's eye layout; the skin sets leave it out.
+            var eyes = Enumerable.Range(0, allMaps.Count).Where(i => string.Equals(allMaps[i], EyeMap, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (eyes.Count > 1)
+                throw new JobException($"convert: \"maps\" names {EyeMap} {eyes.Count} times; convert several eye maps with a set job (\"classes\").");
+            if (eyes.Count == 1)
+            {
+                eyeInput = eyes[0];
+                if (allTypes[eyeInput.Value] != MapType.Diffuse)
+                    throw new JobException($"convert: an eye map converts as a diffuse image, not {SkinMaps.Name(allTypes[eyeInput.Value])}.");
+                if (table.Eyes is null)
+                    throw new JobException($"convert: route {routeId}'s tile table has no eye surfaces.");
+            }
             // T11-10: one output set per variant; a job without "variants" is one set of every input.
             variants = Variants(p.GetString("variants", null), allMaps.Count);
+            if (eyeInput is { } eye)
+            {
+                if (p.GetString("variants", null) is { } variantText && variantText.Split(',')[eye].Trim().Length > 0)
+                    throw new JobException("convert: \"variants\" can't name an eye map; it converts once.");
+                variants = variants.Select(v => (v.Suffix, v.Inputs.Where(i => i != eye).ToList())).ToList();
+                if (variants.All(v => v.Inputs.Count == 0))
+                    variants = [];
+            }
             foreach (var variant in variants)
                 CheckSet(routeId, routeMaps, variant.Inputs.Select(i => allMaps[i]).ToList(), variant.Inputs.Select(i => allTypes[i]).ToList(), variant.Suffix);
         }
@@ -169,6 +204,20 @@ public sealed class ConvertJob : IJobHandler
         var nailSmoothing = p.GetDouble("nailSmoothing", NailFixOptions.DefaultSmoothingPx);
         if (!double.IsFinite(nailSmoothing) || nailSmoothing < 0 || nailSmoothing > NailFixOptions.MaxSmoothingPx)
             throw new JobException($"convert: nailSmoothing is in texels at 4096, 0 to {NailFixOptions.MaxSmoothingPx}, not {nailSmoothing.ToString(CultureInfo.InvariantCulture)}.");
+
+        var eyeResolution = p.GetInt("eyeResolution", EyeOptions.DefaultResolution);
+        if (eyeResolution is < ConversionOptions.MinResolution or > ConversionOptions.MaxResolution)
+            throw new JobException($"convert: eyeResolution {eyeResolution} is out of range ({ConversionOptions.MinResolution} to {ConversionOptions.MaxResolution}).");
+        var convertSclera = p.GetBool("convertSclera", true);
+        var scleraPerInput = ScleraPerInput(p.GetString("sclera", null), context.Inputs.Count);
+        var scleraFill = (p.GetString("scleraFill", null) ?? EyeOptions.Name(ScleraFill.Neutral)).Trim().ToLowerInvariant() switch
+        {
+            "neutral" => ScleraFill.Neutral,
+            "transparent" => ScleraFill.Transparent,
+            var other => throw new JobException($"convert: scleraFill is neutral or transparent, not \"{other}\"."),
+        };
+        var scleraColorText = p.GetString("scleraColor", null) ?? EyeOptions.DefaultScleraColor;
+        var scleraColor = UvWire.ParseColor(scleraColorText) ?? throw new JobException($"convert: scleraColor is a colour written #rrggbb, not \"{scleraColorText}\".");
 
         var tiles = Tiles(p.GetString("tiles", null));
         var resolution = p.GetInt("resolution", 4096);
@@ -242,7 +291,8 @@ public sealed class ConvertJob : IJobHandler
         // One cache for every variant: the correspondence is built (or read) once, the other sets only sample.
         var settings = new Settings(route.Route.Id, route.Route.Name, table, source, resolution, bitDepth, padSource, review, bumpStrength,
             givenConvention, outputConvention, rotateNormals, nailFix, nailSmoothing,
-            cacheFolder is null ? null : new CorrespondenceCache(cacheFolder), cacheFolder is null ? null : new UvMapCache(cacheFolder));
+            cacheFolder is null ? null : new CorrespondenceCache(cacheFolder), cacheFolder is null ? null : new UvMapCache(cacheFolder),
+            new EyeSettings(eyeResolution, convertSclera, scleraPerInput, scleraFill, scleraColor));
         if (givenClasses is not null)
         {
             RunSet(context, settings, givenClasses, tiles, givenName);
@@ -261,12 +311,108 @@ public sealed class ConvertJob : IJobHandler
             ConvertOne(context, settings, inputs, maps, types, name, tiles, header,
                 variant.Suffix is null ? "Converting the tiles" : $"Converting the tiles ({variant.Suffix})", null);
         }
+        if (eyeInput is { } eyeIndex)
+        {
+            // The eye socket reads the skin's own head or face image: the first diffuse input of that map.
+            var skin = table.Eyes!.SkinMaps
+                .Select(m => Enumerable.Range(0, allMaps.Count).FirstOrDefault(i => i != eyeIndex && allTypes[i] == MapType.Diffuse
+                    && string.Equals(allMaps[i], m, StringComparison.OrdinalIgnoreCase), -1) is var k and >= 0 ? (Map: m, Input: context.Inputs[k]) : default)
+                .Where(x => x.Map is not null).ToList();
+            ConvertEyes(context, settings, eyeIndex, skin, baseName, "Converting the eye map");
+        }
+    }
+
+    /// <summary>The eye maps' options of one job (T11-11).</summary>
+    private sealed record EyeSettings(int Resolution, bool ConvertSclera, IReadOnlyList<bool?> ScleraPerInput, ScleraFill Fill, (float R, float G, float B) Color)
+    {
+        /// <summary>Whether input <paramref name="input"/>'s sclera converts: its own entry, else the job's.</summary>
+        public bool Sclera(int input) => ScleraPerInput.Count > input && ScleraPerInput[input] is { } own ? own : ConvertSclera;
+    }
+
+    /// <summary>
+    /// Converts one eye map (T11-11) and writes <c>&lt;name&gt;_eyes_D</c>, its review sheet (the source, the
+    /// result, the result under VaM's eye wireframe) and its report. <paramref name="skin"/> holds the
+    /// skin images the eye socket may read (head or face).
+    /// </summary>
+    private static ConvertedEyes ConvertEyes(JobContext context, Settings s, int input, IReadOnlyList<(string Map, JobInput Input)> skin, string name, string step)
+    {
+        var e = s.Eyes;
+        var sclera = e.Sclera(input);
+        var eyeInput = context.Inputs[input];
+        context.Report($"Reading {Path.GetFileName(eyeInput.Source)}");
+        var eyes = eyeInput.LoadImage().Image;
+        var skinImages = new Dictionary<string, PlanarImage>(StringComparer.OrdinalIgnoreCase);
+        var report = new StringBuilder();
+        report.AppendLine(Invariant($"vmtex convert: eye map, route {s.RouteId} ({s.RouteName}), {e.Resolution} px, {s.BitDepth}-bit"));
+        report.AppendLine(Invariant($"  eyes   {Path.GetFileName(eyeInput.Source)}  ({eyes.Width}x{eyes.Height})"));
+        foreach (var (map, skinInput) in skin)
+        {
+            context.Report($"Reading {Path.GetFileName(skinInput.Source)}");
+            var image = skinInput.LoadImage().Image;
+            skinImages[map] = image;
+            report.AppendLine(Invariant($"  {map,-6} {Path.GetFileName(skinInput.Source)}  ({image.Width}x{image.Height}), for the eye socket"));
+        }
+        report.AppendLine(sclera
+            ? "sclera: converted"
+            : $"sclera: NOT converted, the iris half only; the sclera half is {(e.Fill == ScleraFill.Neutral ? "a plain neutral sclera" : "transparent")}");
+        context.Report(step);
+        var options = new EyeOptions
+        {
+            Resolution = e.Resolution,
+            ConvertSclera = sclera,
+            ScleraFill = e.Fill,
+            ScleraColor = e.Color,
+            PadSource = s.PadSource,
+            Cancellation = context.Cancellation,
+        };
+        var converted = EyeConverter.Convert(s.Source, eyes, skinImages, options, s.Correspondences, s.UvMaps);
+        report.AppendLine("coverage (texels that found no source are filled by padding):");
+        report.AppendLine("  " + converted.Coverage);
+        foreach (var note in converted.Notes)
+            report.AppendLine("note: " + note);
+        if (converted.Coverage.Flagged)
+            report.AppendLine(Invariant($"{FlaggedLine} more than {TileCoverage.FlagPercent} % of the eye map's texels found no source. Check the review sheet."));
+
+        var png = ImageIO.EncodePng(converted.Image, s.BitDepth);
+        byte[]? sheetPng = null;
+        if (s.Review)
+        {
+            var sheet = new ReviewSheet($"convert {s.RouteId} ({s.RouteName}), eye map {e.Resolution} px: {name}: the source, the result, the result under VaM's eye wireframe", 3, EyeSheetCell);
+            sheet.Add($"source: {Path.GetFileName(eyeInput.Source)}", SheetImages.ToRgb(SheetImages.Fit(eyes, EyeSheetCell, EyeSheetCell)));
+            sheet.Add("converted (G2F eye layout)", SheetImages.ToRgb(SheetImages.Fit(converted.Image, EyeSheetCell, EyeSheetCell)));
+            sheet.Add("converted, VaM's eye wireframe", EyeConverter.Overlay(s.Source, converted.Image, EyeSheetCell));
+            sheetPng = ImageIO.EncodePng(sheet.Render());
+        }
+        context.Output.Write($"{name}_eyes_D", ".png", png);
+        if (sheetPng is not null)
+            context.Output.Write($"{name}_eyes_review", ".png", sheetPng);
+        context.Output.Write($"{name}_eyes_report", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
+        return converted;
+    }
+
+    private const int EyeSheetCell = 768;
+
+    /// <summary>"sclera": per input <c>on</c>, <c>off</c> or empty (the job's <c>convertSclera</c>); none given: all empty.</summary>
+    private static IReadOnlyList<bool?> ScleraPerInput(string? text, int count)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return [];
+        var entries = text.Split(',', StringSplitOptions.TrimEntries);
+        if (entries.Length != count)
+            throw new JobException($"convert: {count} input(s) but \"sclera\" has {entries.Length} entries.");
+        return entries.Select(e => e.ToLowerInvariant() switch
+        {
+            "" => (bool?)null,
+            "on" or "true" => true,
+            "off" or "false" => false,
+            _ => throw new JobException($"convert: \"sclera\" entries are on, off or empty, not \"{e}\"."),
+        }).ToList();
     }
 
     /// <summary>What every set of one job shares: the route, the converter's options and the caches.</summary>
     private sealed record Settings(string RouteId, string RouteName, TileTable Table, ConverterSource Source, int Resolution, int BitDepth,
         bool PadSource, bool Review, double BumpStrength, NormalConvention? GivenConvention, NormalConvention OutputConvention,
-        bool RotateNormals, bool NailFix, double NailSmoothing, CorrespondenceCache? Correspondences, UvMapCache? UvMaps);
+        bool RotateNormals, bool NailFix, double NailSmoothing, CorrespondenceCache? Correspondences, UvMapCache? UvMaps, EyeSettings Eyes);
 
     /// <summary>
     /// Converts one output set: reads its inputs, runs the converter on <paramref name="tiles"/> and
@@ -481,8 +627,8 @@ public sealed class ConvertJob : IJobHandler
             var maps = part.Inputs.Select(x => x.Map).ToList();
             var types = part.Inputs.Select(x => x.Type).ToList();
             string[] header = part.Variant is { } v
-                ? [$"set job: {SetClass.Name(classes[v].Kind)} {Path.GetFileName(inputs[v].Source)} in place of the plain {classes[v].Map} image; the tiles that read it, diffuse only ({k + 1} of {plan.Parts.Count})."]
-                : [$"set job: the base set, every plain map and its other map types ({k + 1} of {plan.Parts.Count})."];
+                ? [$"set job: {SetClass.Name(classes[v].Kind)} {Path.GetFileName(inputs[v].Source)} in place of the plain {classes[v].Map} image; the tiles that read it, diffuse only ({k + 1} of {plan.Count})."]
+                : [$"set job: the base set, every plain map and its other map types ({k + 1} of {plan.Count})."];
             if (part.Variant is { } lip && classes[lip].Kind == SetKind.Lips)
                 header = [.. header, "a lip map: the texels the tile reads from other maps are black, as the lip map is outside the mouth."];
             Func<ConvertedTile, string?>? keep = part.Variant is { } variant ? tile =>
@@ -495,7 +641,7 @@ public sealed class ConvertJob : IJobHandler
                 return null;
             } : null;
             var (summary, written) = ConvertOne(context, s, partInputs, maps, types, part.Name, part.Tiles, header,
-                $"Converting {part.Name} ({k + 1} of {plan.Parts.Count})", keep, tile =>
+                $"Converting {part.Name} ({k + 1} of {plan.Count})", keep, tile =>
                 {
                     if (sheet is null)
                         return;
@@ -515,8 +661,20 @@ public sealed class ConvertJob : IJobHandler
             }
         }
 
+        // Eye maps (T11-11): each on its own, into VaM's eye layout, named after its file.
+        for (var k = 0; k < plan.Eyes.Count; k++)
+        {
+            var eye = plan.Eyes[k];
+            var skin = eye.SkinInputs.Select(x => (x.Map, inputs[x.Input])).ToList();
+            var eyeResult = ConvertEyes(context, s, eye.Input, skin, eye.Name, $"Converting {eye.Name} ({plan.Parts.Count + k + 1} of {plan.Count})");
+            results[eye.Input] = $"converted: {eye.Name}, the eye map{(s.Eyes.Sclera(eye.Input) ? "" : ", iris half only (sclera not converted)")}"
+                + (skin.Count > 0 ? $"; the eye socket reads {string.Join(", ", skin.Select(x => Path.GetFileName(x.Item2.Source)))}" : "");
+            if (sheet is not null)
+                outputs.Add(($"{eye.Name}: eyes D", SheetImages.ToRgb(SheetImages.Fit(eyeResult.Image, SetSheetCell, SetSheetCell))));
+        }
+
         var report = new StringBuilder();
-        report.AppendLine(Invariant($"vmtex convert (set job): route {s.RouteId} ({s.RouteName}), {s.Resolution} px, {count} file(s), {plan.Parts.Count} output set(s), name {name}"));
+        report.AppendLine(Invariant($"vmtex convert (set job): route {s.RouteId} ({s.RouteName}), {s.Resolution} px, {count} file(s), {plan.Count} output set(s), name {name}"));
         report.AppendLine("every file, its class (and how it was found) and its result:");
         var converted = 0;
         for (var i = 0; i < count; i++)
@@ -541,7 +699,7 @@ public sealed class ConvertJob : IJobHandler
         context.Output.Write($"{name}_set", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
 
         static string Short(string result) => result.StartsWith("converted", StringComparison.Ordinal) ? "converted"
-            : result.Contains("T11-11", StringComparison.Ordinal) ? "waits for T11-11" : result.StartsWith("skipped", StringComparison.Ordinal) ? "skipped" : "not converted";
+            : result.StartsWith("skipped", StringComparison.Ordinal) ? "skipped" : "not converted";
     }
 
     private const int SetSheetColumns = 4, SetSheetCell = 384;

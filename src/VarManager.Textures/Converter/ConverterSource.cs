@@ -44,6 +44,24 @@ public sealed class ConverterSource
     public IEnumerable<string> AllPaths => HopA?.AllPaths ?? HopB!.AllPaths;
 
     /// <summary>
+    /// The route's eye surfaces (T11-11): the same files with the route's eye table (and, on a hop B
+    /// route, hop A's), so a correspondence of VaM's eye map reads the source's eye image and, where
+    /// the table says so, a skin map. Throws when the route's table has no eye section.
+    /// </summary>
+    public ConverterSource ForEyes()
+    {
+        static TileTable EyesOf(TileTable table) => table.Eyes?.Table
+            ?? throw new InvalidDataException($"Route {table.RouteId}'s tile table has no eye section (tile-tables.json).");
+        if (HopA is not null)
+            return new ConverterSource(HopA.WithTiles(EyesOf(HopA.Tiles)));
+        var hopB = HopB!;
+        return new ConverterSource(hopB.WithTiles(EyesOf(hopB.Tiles), hopB.HopA.WithTiles(EyesOf(hopB.HopA.Tiles)), Converter.HopB.EyeReachUv, registerEyeDiscs: true));
+    }
+
+    /// <summary>The route's eye surfaces as its tile table gives them (which maps read the eye image); null without an eye section.</summary>
+    public EyeSurfaces? EyeSurfaces => Tiles.Eyes;
+
+    /// <summary>
     /// The correspondence of <paramref name="tile"/>: from <paramref name="cache"/> when given (built
     /// and saved on a miss), else built with <paramref name="target"/> (the tile's UV maps) when given.
     /// </summary>

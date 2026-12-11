@@ -57,7 +57,7 @@ public static class HopA
         if (grafts.Count > 0)
         {
             surface = GraftTriangles(source, maps, hidden, out graftUv, out graftTriangleMap, out graftTriangleGraft, log);
-            log?.Invoke($"hop A {source.RouteId}: {grafts.Count} grafts, {surface.TriangleCount} graft triangles, {hidden.Count(h => h)} hidden G2F polygons");
+            log?.Invoke($"hop A {source.RouteId}: {grafts.Count} grafts, {surface?.TriangleCount ?? 0} graft triangles, {hidden.Count(h => h)} hidden G2F polygons");
         }
 
         var n = resolution * resolution;
@@ -102,6 +102,10 @@ public static class HopA
                     continue;
                 }
 
+                // A table whose maps no graft group paints (the eye surfaces, T11-11): a texel on a hidden
+                // polygon reads nothing. The grafts hide no eye surface, so none of the tile's texels do.
+                if (surface is null)
+                    continue;
                 var q = 9 * t;
                 double px = (double)w0 * positions[q] + (double)w1 * positions[q + 3] + (double)w2 * positions[q + 6];
                 double py = (double)w0 * positions[q + 1] + (double)w1 * positions[q + 4] + (double)w2 * positions[q + 7];
@@ -221,9 +225,10 @@ public static class HopA
 
     /// <summary>
     /// All graft triangles with their source UVs, map and graft index; marks the figure polygons
-    /// the grafts hide. Triangles of groups the tile table ignores take no part.
+    /// the grafts hide. Triangles of groups the tile table ignores take no part; null when that
+    /// leaves none (a table that paints no graft group, such as the eye surfaces').
     /// </summary>
-    private static GraftSurface GraftTriangles(HopASource source, string[] maps, bool[] hidden,
+    private static GraftSurface? GraftTriangles(HopASource source, string[] maps, bool[] hidden,
         out float[] uvs, out sbyte[] triangleMap, out sbyte[] triangleGraft, Action<string>? log)
     {
         var figure = source.Figure;
@@ -297,6 +302,6 @@ public static class HopA
         uvs = uvList.ToArray();
         triangleMap = mapList.ToArray();
         triangleGraft = graftList.ToArray();
-        return new GraftSurface(positions.ToArray());
+        return positions.Count == 0 ? null : new GraftSurface(positions.ToArray());
     }
 }

@@ -86,10 +86,14 @@ public class ConvertSetRealFileTests(ITestOutputHelper output) : IDisposable, IC
         Assert.Contains("12 file(s)", log);
         Assert.Equal(12, log.Split('\n').Count(l => l.TrimStart().StartsWith("class:", StringComparison.Ordinal)));
         Assert.Equal(12, log.Split('\n').Count(l => l.TrimStart().StartsWith("result:", StringComparison.Ordinal)));
-        Assert.Contains("8 of 12 file(s) converted", log); // face, torso, limbs, 3 make-ups, 2 lip maps; 2 eye maps, the eye bump and teeth not
+        Assert.Contains("10 of 12 file(s) converted", log); // face, torso, limbs, 3 make-ups, 2 lip maps, 2 eye maps; the eye bump and teeth not
         foreach (var file in made.Where(f => f.Contains("MU", StringComparison.Ordinal) || f.Contains("Lips", StringComparison.Ordinal)))
             Assert.Contains(names, n => n.StartsWith(Path.GetFileNameWithoutExtension(file) + "_face_D_", StringComparison.Ordinal));
-        Assert.Equal(3, log.Split('\n').Count(l => l.Contains("result: skipped: " + SetPlan.EyesWait, StringComparison.Ordinal))); // two made-up eye maps and the eye bump
+        // The two made-up eye maps convert into VaM's eye layout (T11-11); the eye bump is left out (eye maps convert diffuse only).
+        Assert.Equal(2, log.Split('\n').Count(l => l.Contains("result: converted: ", StringComparison.Ordinal) && l.Contains("the eye map", StringComparison.Ordinal)));
+        Assert.Contains("an eye bump map isn't converted", log);
+        foreach (var file in made.Where(f => f.Contains("EYES", StringComparison.Ordinal)))
+            Assert.Contains(names, n => n.StartsWith(Path.GetFileNameWithoutExtension(file) + "_eyes_D_", StringComparison.Ordinal));
 
         // A make-up output differs from the plain face where the make-up is, and only a little elsewhere.
         var plain = ImageIO.Load(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("v4set_face_D_", StringComparison.Ordinal)).Path).Image;

@@ -82,7 +82,7 @@ public sealed class CorrespondenceCache
             return cached;
         }
         var hopA = GetOrBuild(source.HopA, tile, resolution, uvMaps);
-        var built = HopB.Compose(hopA, source.Lookup(_log), _log);
+        var built = HopB.Compose(hopA, source.Lookup(_log), out _, _log, source.ReachUv, source.EyeDiscs(_log));
         Save(path, key, built);
         _log?.Invoke($"correspondence cache miss: route {source.RouteId}, tile {tile.Name}, {resolution} built and saved in {watch.ElapsedMilliseconds} ms ({Path.GetFileName(path)})");
         return built;
@@ -215,7 +215,10 @@ public sealed class CorrespondenceCache
     {
         PathFor(source.HopA, tile, resolution, out var hopAKey);
         CheckFolder(source.AllPaths);
-        key = $"v{FormatVersion}|hopB v{HopB.AlgorithmVersion} gap {HopBLookup.GapUv:R}|{TableSignature(source.Tiles)}|{source.Identity}|{hopAKey}";
+        // The eye surfaces (T11-11): their reach and registration are in the key; the skin's keys are as before.
+        var reach = (source.ReachUv > 0 ? FormattableString.Invariant($" reach {source.ReachUv:R}") : "")
+            + (source.RegisterEyeDiscs ? " eyes v1 (disc registration, reach on unpainted)" : "");
+        key = $"v{FormatVersion}|hopB v{HopB.AlgorithmVersion} gap {HopBLookup.GapUv:R}{reach}|{TableSignature(source.Tiles)}|{source.Identity}|{hopAKey}";
         return FileFor(source.RouteId, tile, resolution, key);
     }
 
