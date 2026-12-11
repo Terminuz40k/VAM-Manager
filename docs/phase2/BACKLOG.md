@@ -236,10 +236,12 @@ As built: library `GenitalMaskBuilder` (`src/VarManager.Textures/Genitals`), cac
 Section 3.2: donors from the texture-set index and files the user adds; layout validation; default donor in settings with a per-look and per-job override; thumbnails; a hair warning when the T7-3 detector fires inside a donor's islands. VaM's `FemaleBase` is only the fallback.
 
 Acceptance criteria:
-- Donors found from the index and added files
-- Invalid layouts rejected with a message
-- Default donor setting plus per-look override
-- Thumbnails
+- [x] Donors found from the index and added files
+- [x] Invalid layouts rejected with a message
+- [x] Default donor setting plus per-look override
+- [x] Thumbnails
+
+As built: `GenitalDonorFinder` (Core) finds donors: VaM's FemaleBase (fallback, always first), sets and lone genitals diffuse images in the texture-set index, and added files and folders (settings `genitals.addedDonors`). `GenitalDonorCatalog` (`src/VarManager.Textures/Genitals`) checks each against the T11-8a masks (square, at least 512 px, inner islands at least ΔE 6 from the skin around them, ring at least 60% skin-coloured; S/G/N of another size left out with a warning), runs the T7-3 hair detector over the islands and opening zone (mucosa and island edges left out; hair is a warning, never cleaned), and caches results and thumbnails in `<data>\TextureCache\genital-donors`. Choice: job, then look (user.json `genitalDonors`, by texture set key), then default (settings `genitals.defaultDonor`), then FemaleBase; a gone or refused choice falls back with a note. Job `genital-donor-check`; `vmtex genitals donors --template <png> [--vam <VaM>] [--data <VarManagerData>] [--add <path>]... [--default <key>] [--out <folder>]` writes the list sheet. FemaleBase's light hair on the outer labia isn't found (detector limit). Details: docs/phase2/T11-8-genitals-tile.md 3.2 "As built".
 
 ### T11-8c Build the genitals tile (VM-268)
 

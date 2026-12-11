@@ -20,6 +20,34 @@ public sealed class AppSettings : IVersionedData
 
     /// <summary>Backing up your own data to a folder you pick (D18-4). Off until a folder is chosen.</summary>
     public BackupSettings Backup { get; set; } = new();
+
+    /// <summary>
+    /// Genitals donors for the Texture Studio's genitals tile (T11-8b). Empty by default: no default
+    /// donor (VaM's FemaleBase is used) and no added files, which is what settings from before T11-8b load as.
+    /// </summary>
+    public GenitalDonorSettings Genitals
+    {
+        get => _genitals;
+        set => _genitals = value ?? new(); // "genitals": null in a hand-edited file
+    }
+
+    private GenitalDonorSettings _genitals = new();
+}
+
+/// <summary>
+/// The genitals donor list's settings (T11-8b, docs/phase2/T11-8-genitals-tile.md 3.2). Both fields are
+/// null until the user sets them, so an older settings.json keeps today's behaviour.
+/// </summary>
+public sealed class GenitalDonorSettings
+{
+    /// <summary>
+    /// The default donor's key (<c>GenitalDonorKeys</c>); a look (user.json) or a job can override it.
+    /// Null: VaM's own FemaleBase maps.
+    /// </summary>
+    public string? DefaultDonor { get; set; }
+
+    /// <summary>Files and folders the user added to the donor list (full paths); null when none.</summary>
+    public List<string>? AddedDonors { get; set; }
 }
 
 /// <summary>

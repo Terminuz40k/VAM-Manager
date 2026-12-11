@@ -1,5 +1,10 @@
+using System.Text;
+using VarManager.Core.Index;
+using VarManager.Core.OwnContent;
 using VarManager.Core.Settings;
+using VarManager.Core.TextureSets;
 using VarManager.Textures.Genitals;
+using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 
 namespace VarManager.Textures.Cli;
@@ -60,6 +65,86 @@ public static partial class Program
             return Report(JobRunner.RunFile(path));
         }
         return Report(JobRunner.Run(job, Environment.CurrentDirectory));
+    }
+
+    /// <summary>
+    /// vmtex genitals donors (T11-8b): lists the genitals donors (VaM's FemaleBase, the texture-set index
+    /// of a VarManagerData folder, its added files and folders, and any --add) with each one's check,
+    /// and with --out writes the list as a review sheet and a text report. Results and thumbnails are
+    /// cached in --cache (default &lt;data&gt;\TextureCache).
+    /// </summary>
+    private static int GenitalDonors(Options options)
+    {
+        var template = options.FullPath("--template") ?? throw new JobException("vmtex genitals donors: give the genitals UV template with --template (G2F GENS (defaultmat).png).");
+        var data = options.FullPath("--data");
+        var settings = data is null ? null : new SettingsStore(data).Load().Value;
+        var vam = options.FullPath("--vam") ?? settings?.Folders.VamRoot
+            ?? throw new JobException("vmtex genitals donors: give VaM's folder with --vam, or a VarManagerData folder with --data whose settings name it.");
+        var cache = options.FullPath("--cache") ?? (data is null ? null : Path.Combine(data, "TextureCache"))
+            ?? throw new JobException("vmtex genitals donors: give a cache folder in app data with --cache, or a VarManagerData folder with --data.");
+        var femaleBase = GenitalDonorFinder.FemaleBase(vam);
+        var (torso, genitals) = FemaleBaseMaps.Find(FemaleBaseMaps.Folder(vam));
+
+        var sources = new List<GenitalDonorSource> { femaleBase };
+        if (data is not null)
+        {
+            var index = new IndexStore(data).Load().Index;
+            var own = new OwnContentService(data).Current;
+            sources.AddRange(GenitalDonorFinder.FromLibrary(TextureSetCatalog.Build(index, own, vam), index, own, vam));
+            sources.AddRange(GenitalDonorFinder.FromAdded(settings!.Genitals.AddedDonors ?? [], vam));
+        }
+        var added = options.Values("--add").Select(Path.GetFullPath).ToList();
+        sources.AddRange(GenitalDonorFinder.FromAdded(added, vam));
+        var defaultDonor = options.Value("--default") ?? settings?.Genitals.DefaultDonor;
+
+        var output = options.FullPath("--out");
+        if (output is not null)
+        {
+            var inputs = new[] { Path.GetDirectoryName(template)!, FemaleBaseMaps.Folder(vam) }.Concat(added.Select(a => File.Exists(a) ? Path.GetDirectoryName(a)! : a));
+            foreach (var input in inputs)
+            {
+                if (OutputGuard.IsInside(output, input) || OutputGuard.IsInside(input, output))
+                    throw new JobRefusedException($"the output folder {output} overlaps the input folder {input}; outputs never go next to the inputs (texture rule 1).");
+            }
+        }
+
+        var catalog = new GenitalDonorCatalog(GenitalMaskSources.FromFiles(template, torso, genitals), cache);
+        var donors = catalog.List(sources, new Progress<(int Done, int Total, string Name)>(p =>
+        {
+            if (p.Done < p.Total)
+                Console.Error.WriteLine($"checking {p.Done + 1}/{p.Total}: {p.Name}");
+        }));
+        var picked = GenitalDonorCatalog.Pick(donors, null, null, defaultDonor, out var note);
+
+        var report = new StringBuilder();
+        foreach (var donor in donors)
+        {
+            var status = !donor.Valid ? "REJECTED" : donor.Hair ? "hair" : "ok";
+            report.AppendLine($"[{status}] {donor.Name} ({donor.Source.Origin}: {donor.Source.Location})");
+            report.AppendLine($"    key: {donor.Key}");
+            foreach (var problem in donor.Problems)
+                report.AppendLine("    problem: " + problem);
+            foreach (var warning in donor.Warnings)
+                report.AppendLine("    warning: " + warning);
+            foreach (var line in donor.Report.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith("problem:") && !l.StartsWith("warning:") && !l.StartsWith("status:")))
+                report.AppendLine("    " + line);
+            if (donor.ThumbnailPath is not null)
+                report.AppendLine("    thumbnail: " + donor.ThumbnailPath);
+        }
+        report.AppendLine($"genitals tile donor: {picked?.Name ?? "none (VaM's own maps can't be read)"}");
+        if (note is not null)
+            report.AppendLine("note: " + note);
+        Console.Write(report.ToString());
+
+        if (output is not null)
+        {
+            Directory.CreateDirectory(output);
+            var sheet = Path.Combine(output, "genital-donors.png");
+            ImageIO.SavePng(GenitalDonorSheet.Render(donors, defaultDonor), sheet);
+            File.WriteAllText(Path.Combine(output, "genital-donors.txt"), report.ToString());
+            Console.WriteLine($"wrote {sheet}");
+        }
+        return 0;
     }
 
     /// <summary>A path relative to <paramref name="folder"/> when both are on the same drive; else as is.</summary>
