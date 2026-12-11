@@ -56,7 +56,7 @@ public sealed class GenitalDonor
 public sealed class GenitalDonorCatalog
 {
     /// <summary>Bump when the check or the stored result changes.</summary>
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
     public const string CacheFolderName = "genital-donors";
 
