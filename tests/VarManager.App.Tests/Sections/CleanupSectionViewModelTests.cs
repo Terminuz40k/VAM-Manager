@@ -2,11 +2,10 @@ using VarManager.App.Sections;
 using VarManager.Core.Cleanup;
 using VarManager.Core.Index;
 using VarManager.Core.OwnContent;
-using VarManager.Core.Shared;
 
 namespace VarManager.App.Tests.Sections;
 
-/// <summary>D9-5: the Cleanup section's three lists and what it stages.</summary>
+/// <summary>D9-5: the Cleanup section's lists and what it stages.</summary>
 public sealed class CleanupSectionViewModelTests
 {
     private const string Addon = @"C:\VaM\AddonPackages";
@@ -48,7 +47,7 @@ public sealed class CleanupSectionViewModelTests
     }
 
     private CleanupSectionViewModel Create() => new(
-        () => (_index, new OwnContentIndex(), r => LookDetection.For(r)),
+        () => (_index, new OwnContentIndex()),
         (records, group) =>
         {
             _disabled.Add((records, group));
@@ -61,35 +60,35 @@ public sealed class CleanupSectionViewModelTests
         });
 
     [Fact]
-    public async Task The_three_lists_show_count_and_size()
+    public async Task The_lists_show_count_and_size_and_open_on_old_versions()
     {
         var vm = Create();
         await vm.LoadAsync();
 
-        // Version 2 is old, and "latest" picks version 3, so version 2 is also unused.
-        Assert.Equal(["Moss.Clothes.1", "Gale.Bob.2", "Moss.Empty.1", "Moss.Empty.1"], vm.Unused.Select(r => r.Name));
+        // Moss.Clothes isn't a look and nothing uses it: that alone is no reason to list it (D9-6).
+        Assert.True(vm.IsOldVersions);
         Assert.Equal(["Gale.Bob.2"], vm.OldVersions.Select(r => r.Name));
         Assert.Equal(["Moss.Empty.1"], vm.Duplicates.Select(d => d.FullName));
-        Assert.StartsWith("Unused · 4 · ", vm.UnusedText);
+        Assert.Equal("Old versions · 1 · 200 B", vm.OldVersionsText);
         Assert.Equal("Duplicates · 1 · 100 B to free", vm.DuplicatesText);
         Assert.Equal(["Keep · " + Path.Combine(Addon, @"Dup\Moss.Empty.1.var"), "Remove · " + Path.Combine(Addon, "Moss.Empty.1.var")],
             vm.Duplicates.Single().Copies.Select(c => c.Text));
     }
 
     [Fact]
-    public async Task Ticked_unused_packages_are_staged_as_a_Disable_group()
+    public async Task Ticked_old_versions_are_staged_as_a_Disable_group()
     {
         var vm = Create();
         await vm.LoadAsync();
-        vm.Unused[0].IsChecked = true;
+        vm.OldVersions[0].IsChecked = true;
 
         Assert.Equal("Archive 1 selected", vm.StageSelectedText);
         vm.StageSelectedCommand.Execute(null);
         await Task.Yield();
 
         var (records, group) = Assert.Single(_disabled);
-        Assert.Equal(["Moss.Clothes.1"], records.Select(r => r.FullName));
-        Assert.Equal(CleanupSectionViewModel.UnusedGroup, group);
+        Assert.Equal(["Gale.Bob.2"], records.Select(r => r.FullName));
+        Assert.Equal(CleanupSectionViewModel.OldVersionsGroup, group);
         Assert.Equal("Staged 1 to disable", vm.Notice);
     }
 
@@ -156,11 +155,11 @@ public sealed class CleanupSectionViewModelTests
     {
         var vm = Create();
         await vm.LoadAsync();
-        vm.Unused.Single(r => r.Name == "Moss.Clothes.1").IsChecked = true;
+        vm.OldVersions.Single().IsChecked = true;
 
         await vm.LoadAsync();
 
-        Assert.True(vm.Unused.Single(r => r.Name == "Moss.Clothes.1").IsChecked);
+        Assert.True(vm.OldVersions.Single().IsChecked);
         Assert.Equal(1, vm.CheckedCount);
     }
 
@@ -172,12 +171,12 @@ public sealed class CleanupSectionViewModelTests
         _index = new PackageIndex([Rec("Moss.Clothes.1", 3000)]);
 
         vm.Invalidate();
-        Assert.Equal(4, vm.Unused.Count);
+        Assert.Single(vm.OldVersions);
 
         vm.OnActivated();
-        for (var i = 0; i < 100 && vm.Unused.Count != 1; i++)
+        for (var i = 0; i < 100 && vm.OldVersions.Count != 0; i++)
             await Task.Delay(10);
-        Assert.Single(vm.Unused);
+        Assert.Empty(vm.OldVersions);
         Assert.Empty(vm.Duplicates);
     }
 }

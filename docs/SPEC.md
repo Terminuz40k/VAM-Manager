@@ -53,7 +53,7 @@ The window layout, the grid and list views and the pending changes queue are des
 
 ### 2. Library browser, tags and collections
 
-- Browse all packages or only looks, with thumbnails and search by creator and name. Filters: location, missing dependencies, no preset, disabled, unused.
+- Browse all packages or only looks, with thumbnails and search by creator and name. Filters: location, missing dependencies, no preset, disabled.
 - Favorites, ratings, tags and custom collections are stored in the app's own data files, keyed by `Creator.Package` so they survive version updates.
 - **Notes** (D16-2): a free-text note per package ("skin normal map missing, otherwise fine"), in `user.json` keyed by `Creator.Package` (`note`), so it survives rescans, new versions, archiving and moves. A note can be kept to one version (`versionNotes`, by version number); that version shows its own note instead. Applied at once, never through Pending. Search matches note text, and a "Has note" filter lists packages with one. The plugin index carries each look's note, and the plugin shows it in the look detail.
 
@@ -87,13 +87,13 @@ The window layout, the grid and list views and the pending changes queue are des
 - Works per package, per creator, per tag or per collection.
 - Warns when the package being disabled is a dependency of an enabled package or of your own scenes.
 
-### 6. Unused packages, old versions and duplicates
+### 6. Old versions and duplicates
 
-- **Unused:** packages that aren't looks and that no enabled package, or scene or preset of your own in `Saves` and `Custom`, depends on.
+- No list of unused packages (removed in D9-6, user decision, 2026-12-12): "not a look and nothing depends on it" is also true of scripts, assets and skin packs the user does want, so it says nothing about whether a package can go.
 - **Old versions:** lower versions of a package where nothing pins that exact version. `.latest` and `.minN` references resolve to the newest version.
 - **Duplicates:** the same `Creator.Package.Version` present more than once in AddonPackages, for example in two subfolders.
   - The copy kept is the one in the deepest folder: packages you sorted into subfolders are the ones you chose to keep, while new downloads land at the top of AddonPackages. When two or more copies share the deepest folder level, you pick the one to keep; nothing is removed from that group until you do. You can also keep any other copy instead.
-- Action for all three: archive, or remove the extras, in bulk after reviewing the list. An extra with an identical archive copy is deleted against it; any other extra moves to the To be deleted folder.
+- Action for both: archive, or remove the extras, in bulk after reviewing the list. An extra with an identical archive copy is deleted against it; any other extra moves to the To be deleted folder.
 
 ### 7. Strip dependencies
 
