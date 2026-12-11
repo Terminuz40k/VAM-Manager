@@ -84,6 +84,15 @@ namespace VarManager.Textures.Jobs;
 /// true). <c>makeupThreshold</c>: the ΔE above which a texel is make-up (default 5). <c>makeupClose</c>: the closing radius
 /// in texels at 4096 (default 6; 0 to 64). <c>makeupFeather</c>: how far outside the make-up the alpha fades, in texels at
 /// 4096 (default 12; 0 to 128).</item>
+/// <item>Lip detail maps (T11-15, <see cref="LipDetail"/>; a set job): each lip map converts on the face tile, as above, and
+/// also into a layer for VaM's face Detail slot, <c>&lt;lip name&gt;_face_detail_&lt;hash&gt;.png</c> (RGBA, straight alpha),
+/// with a review sheet <c>&lt;lip name&gt;_face_detail_review</c>. Its alpha fades out inside where the lip map's
+/// rectangle (its non-black bounding box) lands, so no rectangle edge shows. <c>lipDetail</c>: false writes none (default
+/// true). <c>lipAlpha</c>: <c>lips</c> (default: VaM's Lips surface from the G2F UV data, grown by <c>lipDilate</c> and
+/// feathered by <c>lipFeather</c>) or <c>rectangle</c> (all of where the rectangle lands, feathered). <c>lipDilate</c>: in
+/// texels at 4096 (default 16; 0 to 128). <c>lipFeather</c>: in texels at 4096 (default 8; 0 to 128). <c>lipSlot</c>:
+/// <c>detail</c> (default) or <c>decal</c>, the slot it is meant for; it names the file (<c>_face_decal_</c>), the pixels
+/// are the same.</item>
 /// </list>
 /// </remarks>
 public sealed class ConvertJob : IJobHandler
@@ -99,7 +108,8 @@ public sealed class ConvertJob : IJobHandler
         ["route", "maps", "types", "daz", "uvSet", "tiles", "resolution", "cache", "name", "bitDepth", "padSource", "review",
             "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing", "variants", "classes",
             "eyeResolution", "convertSclera", "scleraFill", "scleraColor", "sclera",
-            "makeupDetail", "makeupThreshold", "makeupClose", "makeupFeather"];
+            "makeupDetail", "makeupThreshold", "makeupClose", "makeupFeather",
+            "lipDetail", "lipAlpha", "lipDilate", "lipFeather", "lipSlot"];
 
     /// <summary>The map name an eye map takes in <c>maps</c> (T11-11); the route's own maps never use it.</summary>
     public const string EyeMap = "eyes";
@@ -242,6 +252,31 @@ public sealed class ConvertJob : IJobHandler
                 throw new JobException("convert: " + problem);
         }
 
+        // T11-15: the lip maps' detail maps of a set job.
+        LipDetailOptions? lips = null;
+        if (p.GetBool("lipDetail", true))
+        {
+            lips = new LipDetailOptions
+            {
+                Alpha = (p.GetString("lipAlpha", null) ?? "lips").Trim().ToLowerInvariant() switch
+                {
+                    "lips" => LipAlphaSource.Lips,
+                    "rectangle" => LipAlphaSource.Rectangle,
+                    var other => throw new JobException($"convert: lipAlpha is lips or rectangle, not \"{other}\"."),
+                },
+                DilatePx = p.GetDouble("lipDilate", LipDetailOptions.DefaultDilatePx),
+                FeatherPx = p.GetDouble("lipFeather", LipDetailOptions.DefaultFeatherPx),
+                Slot = (p.GetString("lipSlot", null) ?? "detail").Trim().ToLowerInvariant() switch
+                {
+                    "detail" => LipSlot.Detail,
+                    "decal" => LipSlot.Decal,
+                    var other => throw new JobException($"convert: lipSlot is detail or decal, not \"{other}\"."),
+                },
+            };
+            if (lips.Problem() is { } problem)
+                throw new JobException("convert: " + problem);
+        }
+
         var tiles = Tiles(p.GetString("tiles", null));
         var resolution = p.GetInt("resolution", 4096);
         if (resolution is < ConversionOptions.MinResolution or > ConversionOptions.MaxResolution)
@@ -315,7 +350,7 @@ public sealed class ConvertJob : IJobHandler
         var settings = new Settings(route.Route.Id, route.Route.Name, table, source, resolution, bitDepth, padSource, review, bumpStrength,
             givenConvention, outputConvention, rotateNormals, nailFix, nailSmoothing,
             cacheFolder is null ? null : new CorrespondenceCache(cacheFolder), cacheFolder is null ? null : new UvMapCache(cacheFolder),
-            new EyeSettings(eyeResolution, convertSclera, scleraPerInput, scleraFill, scleraColor), makeup);
+            new EyeSettings(eyeResolution, convertSclera, scleraPerInput, scleraFill, scleraColor), makeup, lips);
         if (givenClasses is not null)
         {
             RunSet(context, settings, givenClasses, tiles, givenName);
@@ -436,7 +471,7 @@ public sealed class ConvertJob : IJobHandler
     private sealed record Settings(string RouteId, string RouteName, TileTable Table, ConverterSource Source, int Resolution, int BitDepth,
         bool PadSource, bool Review, double BumpStrength, NormalConvention? GivenConvention, NormalConvention OutputConvention,
         bool RotateNormals, bool NailFix, double NailSmoothing, CorrespondenceCache? Correspondences, UvMapCache? UvMaps, EyeSettings Eyes,
-        MakeupDetailOptions? Makeup);
+        MakeupDetailOptions? Makeup, LipDetailOptions? Lips);
 
     /// <summary>
     /// Converts one output set: reads its inputs, runs the converter on <paramref name="tiles"/> and
@@ -646,6 +681,8 @@ public sealed class ConvertJob : IJobHandler
         var outputs = new List<(string Label, PlanarImage Image)>();
         // T11-14: the base set's converted face tile, kept for the make-up faces' detail maps.
         var detailWanted = s.Makeup is not null && plan.Parts.Any(x => x.Variant is { } m && classes[m].Kind == SetKind.Makeup);
+        // T11-15: the lip detail maps' review sheets show the layer over the plain face too.
+        var lipWanted = s.Lips is not null && plan.Parts.Any(x => x.Variant is { } l && classes[l].Kind == SetKind.Lips);
         // Only its image: the base tile's other layers (normal, specular, ...) aren't held.
         PlanarImage? plainFace = null;
         for (var k = 0; k < plan.Parts.Count; k++)
@@ -670,11 +707,21 @@ public sealed class ConvertJob : IJobHandler
             } : null;
             var isMakeup = part.Variant is { } mu && classes[mu].Kind == SetKind.Makeup;
             MakeupDetailWrite? detail = null;
+            // T11-15: a lip map's rectangle, from its source image (read here; the converter pads its own copy).
+            var isLips = part.Variant is { } lv && classes[lv].Kind == SetKind.Lips && s.Lips is not null;
+            LipSource? lipSource = null;
+            if (isLips)
+            {
+                var lipImage = inputs[part.Variant!.Value].LoadImage().Image;
+                lipSource = new LipSource(LipDetail.FindRectangle(lipImage), lipImage.Width, lipImage.Height);
+            }
             var (summary, written) = ConvertOne(context, s, partInputs, maps, types, part.Name, part.Tiles, header,
                 $"Converting {part.Name} ({k + 1} of {plan.Count})", keep, tile =>
                 {
-                    if (detailWanted && part.Variant is null && IsFaceTile(tile))
+                    if ((detailWanted || lipWanted) && part.Variant is null && IsFaceTile(tile))
                         plainFace = tile.Image;
+                    if (isLips && lipSource is { Rectangle: not null } && detail is null && tile.Tile.MaterialGroups.Contains(SetPlan.LipsGroup, StringComparer.OrdinalIgnoreCase))
+                        detail = LipDetailFor(context, s, plainFace, tile, classes[part.Variant!.Value].Map!, lipSource, part.Name);
                     if (isMakeup && s.Makeup is not null && plainFace is not null && IsFaceTile(tile))
                         detail = MakeupDetailFor(context, s, plainFace, tile, classes[part.Variant!.Value].Map!, part.Name);
                     if (sheet is null)
@@ -692,6 +739,26 @@ public sealed class ConvertJob : IJobHandler
                 results[x.Input] = read.Count > 0
                     ? $"converted: {part.Name}, tiles {string.Join(", ", read)} ({SkinMaps.Name(x.Type)}{(x.Type == MapType.Bump ? ", written as the normal map" : "")})"
                     : $"not converted: no tile reading the {x.Map} map was converted ({string.Join("; ", summary.Skipped)})";
+            }
+
+            // T11-15: the lip map's detail map, or why there is none.
+            if (isLips && results[part.Variant!.Value] is { } lipDone && lipDone.StartsWith("converted", StringComparison.Ordinal))
+            {
+                if (detail is { } d)
+                {
+                    context.Output.Write(d.Name, ".png", d.Png);
+                    if (d.SheetPng is not null)
+                        context.Output.Write(d.Name + "_review", ".png", d.SheetPng);
+                    results[part.Variant.Value] = lipDone + "; " + d.Summary;
+                    if (sheet is not null)
+                        outputs.Add(($"{d.Name} (alpha)", SheetImages.Fit(d.Alpha, SetSheetCell, SetSheetCell)));
+                }
+                else
+                {
+                    results[part.Variant.Value] = lipDone + "; no lip detail map: " + (lipSource?.Rectangle is null
+                        ? "the lip map is black throughout (no rectangle found)"
+                        : "no tile with the lips was written");
+                }
             }
 
             // T11-14: the make-up face's detail map, or why there is none.
@@ -799,6 +866,70 @@ public sealed class ConvertJob : IJobHandler
             + Invariant($"over the plain face it gives back the make-up face within mean dE {fidelity.Mean:0.00} (max {fidelity.Max:0.0}) inside the alpha");
         if (result.AlphaTexels == 0)
             summary += "; the make-up face doesn't differ from the plain face above the threshold, so the map is transparent";
+        return new MakeupDetailWrite(name, ImageIO.EncodePng(result.Detail, s.BitDepth), sheet,
+            PlanarImage.FromPlanes(result.Detail.Width, result.Detail.Height, result.Detail[3]), summary);
+    }
+
+    /// <summary>A lip map's painted rectangle (null when it is black throughout) and its image size.</summary>
+    private sealed record LipSource(SourceRectangle? Rectangle, int Width, int Height);
+
+    /// <summary>
+    /// T11-15: the lip detail map of a converted lip map tile (black outside the lip map's map): alpha from
+    /// VaM's Lips surface (the tile's UV maps, from the G2F UV data) or the rectangle, inside where the
+    /// lip map's rectangle lands. <paramref name="plain"/>, the set's plain face when it has one, is only
+    /// for the review sheet.
+    /// </summary>
+    private static MakeupDetailWrite LipDetailFor(JobContext context, Settings s, PlanarImage? plain, ConvertedTile lip, string map, LipSource source, string partName)
+    {
+        context.Report($"Making the lip detail map of {partName}");
+        var options = s.Lips!;
+        var index = MapIndex(lip, map);
+        var n = lip.Image.Width;
+        var region = new bool[lip.Map.Length];
+        var known = new bool[lip.Map.Length];
+        for (var i = 0; i < region.Length; i++)
+        {
+            known[i] = lip.Map[i] >= 0;
+            region[i] = lip.Map[i] == index;
+        }
+        var landed = LipDetail.Landed(lip, index, source.Rectangle!, source.Width, source.Height);
+        bool[]? lipsSurface = null;
+        if (options.Alpha == LipAlphaSource.Lips)
+        {
+            // VaM's Lips surface, read from the G2F UV data at run time (never a table in the code).
+            var target = s.UvMaps?.GetOrBuild(s.Source.Target, lip.Tile, n)
+                ?? UvTileMapBuilder.Build(s.Source.Target.Geometry, s.Source.Target.UvSet, lip.Tile, n);
+            var id = Array.FindIndex(target.SurfaceNames, x => string.Equals(x, SetPlan.LipsGroup, StringComparison.OrdinalIgnoreCase));
+            if (id >= 0)
+            {
+                lipsSurface = new bool[target.TexelCount];
+                var surface = target.Surface;
+                for (var i = 0; i < lipsSurface.Length; i++)
+                    lipsSurface[i] = surface[i] == id;
+            }
+        }
+        var result = LipDetail.Build(lip.Image, region, known, landed, lipsSurface, options);
+        var slot = LipDetailOptions.Name(options.Slot);
+        var name = $"{partName}_{lip.Tile.Name}_{slot}";
+        var how = result.UsedLipsSurface
+            ? Invariant($"alpha from the Lips surface grown {options.DilatePx:0.##} px, feathered {options.FeatherPx:0.##} px (at 4096)")
+            : Invariant($"alpha from the rectangle, feathered {options.FeatherPx:0.##} px (at 4096)")
+                + (options.Alpha == LipAlphaSource.Lips ? " (the tile has no Lips surface)" : "");
+        var sheet = s.Review
+            ? ImageIO.EncodePng(LipDetailSheet.Render(
+                Invariant($"lip detail map {name} (for the face {slot} slot): {how}, inside where the lip map's rectangle {source.Rectangle} lands; straight alpha"),
+                lip.Image, result.Detail, region, landed, plain is not null && plain.SameSize(lip.Image) ? [("the set's plain face", plain)] : []))
+            : null;
+        var summary = Invariant($"lip detail map {name} ({result.Detail.Width} px RGBA, for the face {slot} slot): {how}, ")
+            + Invariant($"inside where the lip map's rectangle {source.Rectangle} lands; alpha over {result.AlphaTexels} texels ({result.OpaqueTexels} opaque)");
+        if (result.UsedLipsSurface)
+        {
+            summary += Invariant($"; the rectangle covers {result.LipsCoveredPercent:0.0} % of the Lips surface");
+            if (result.LipsCoveredPercent < 95)
+                summary += " (the lip map's rectangle doesn't cover all of the lips: the rest stays the face's own)";
+        }
+        if (result.AlphaTexels == 0)
+            summary += "; the rectangle lands on none of the lips, so the map is transparent";
         return new MakeupDetailWrite(name, ImageIO.EncodePng(result.Detail, s.BitDepth), sheet,
             PlanarImage.FromPlanes(result.Detail.Width, result.Detail.Height, result.Detail[3]), summary);
     }

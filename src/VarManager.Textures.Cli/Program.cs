@@ -78,6 +78,8 @@ public static partial class Program
                         [--class <file>=<class>]... [the convert options: --res, --cache, --uvset, --tiles, --name, --16,
                         --no-pad, --bump-strength, --normal-convention, --no-nail-fix, --nail-smoothing, the eye options]
                         [--makeup-threshold <dE>] [--makeup-close <px>] [--makeup-feather <px>] [--no-makeup-detail]
+                        [--lip-alpha lips|rectangle] [--lip-dilate <px>] [--lip-feather <px>] [--lip-slot detail|decal]
+                        [--no-lip-detail]
                         [--save <job.json>] [--confirm]
                      convert a whole texture set in one job (T11-13): every image is classed by its name, then its
                      layout (diffuse:<map>, makeup:<map>, lips:<map>, normal:, bump:, specular:, gloss:, roughness:<map>,
@@ -88,8 +90,11 @@ public static partial class Program
                      class and result. Each make-up face also gets a detail map for VaM's face Detail slot
                      (<make-up>_face_detail_<hash>.png, RGBA: alpha where it differs from the plain face by more
                      than --makeup-threshold dE, default 5; closed --makeup-close px, default 6; feathered
-                     --makeup-feather px, default 12, both at 4096); --no-makeup-detail writes none. Exit codes as
-                     vmtex convert
+                     --makeup-feather px, default 12, both at 4096); --no-makeup-detail writes none. Each lip map
+                     also gets a detail map (<lip>_face_detail_<hash>.png, RGBA; --lip-slot decal names it _face_decal_):
+                     alpha from VaM's Lips surface grown --lip-dilate px (default 16) and feathered --lip-feather px
+                     (default 8, both at 4096), or with --lip-alpha rectangle all of the lip map's rectangle, feathered;
+                     it fades out before the rectangle's edge. --no-lip-detail writes none. Exit codes as vmtex convert
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
@@ -736,7 +741,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet", "--no-sclera", "--no-makeup-detail" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet", "--no-sclera", "--no-makeup-detail", "--no-lip-detail" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];
