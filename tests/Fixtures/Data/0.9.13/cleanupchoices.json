@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "choices": [
+    {
+      "look": "Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana",
+      "tile": "torso",
+      "disabled": [
+        "b12"
+      ],
+      "spots": [
+        {
+          "id": "b12",
+          "x": 1024.5,
+          "y": 2048,
+          "radius": 6.5,
+          "resolution": 4096,
+          "removed": true
+        }
+      ],
+      "masks": [
+        {
+          "role": "fix",
+          "file": "fix_fedcba9876543210.png",
+          "resolution": 4096,
+          "region": "areola_l",
+          "op": "add",
+          "off": true
+        },
+        {
+          "role": "protect",
+          "file": "protect_0123456789abcdef.png",
+          "resolution": 4096,
+          "region": null,
+          "op": null
+        }
+      ],
+      "sensitivity": 0.55,
+      "changed": "2026-12-11T01:30:48.5841542+01:00"
+    }
+  ]
+}
