@@ -17,13 +17,13 @@ public static class TextRaster
 {
     public const string FontFamilyName = "Segoe UI";
 
-    /// <summary>Renders <paramref name="text"/> in one line at <paramref name="sizePixels"/>.</summary>
-    public static TextBitmap Render(string text, double sizePixels)
+    /// <summary>Renders <paramref name="text"/> in one line at <paramref name="sizePixels"/> (semibold, or bold).</summary>
+    public static TextBitmap Render(string text, double sizePixels, bool bold = false)
     {
         if (string.IsNullOrEmpty(text))
             return new TextBitmap([0f], 1, 1);
         if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
-            return RenderOnThisThread(text, sizePixels);
+            return RenderOnThisThread(text, sizePixels, bold);
 
         TextBitmap? result = null;
         Exception? error = null;
@@ -31,7 +31,7 @@ public static class TextRaster
         {
             try
             {
-                result = RenderOnThisThread(text, sizePixels);
+                result = RenderOnThisThread(text, sizePixels, bold);
             }
             catch (Exception ex)
             {
@@ -46,9 +46,9 @@ public static class TextRaster
         return result!;
     }
 
-    private static TextBitmap RenderOnThisThread(string text, double size)
+    private static TextBitmap RenderOnThisThread(string text, double size, bool bold)
     {
-        var typeface = new Typeface(new FontFamily(FontFamilyName), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+        var typeface = new Typeface(new FontFamily(FontFamilyName), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.SemiBold, FontStretches.Normal);
         var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, Brushes.White, pixelsPerDip: 1.0);
         var width = Math.Max(1, (int)Math.Ceiling(formatted.WidthIncludingTrailingWhitespace));
         var height = Math.Max(1, (int)Math.Ceiling(formatted.Height));

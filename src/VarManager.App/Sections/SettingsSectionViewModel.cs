@@ -50,7 +50,7 @@ public sealed class SettingsSectionViewModel : SectionViewModel
     public SettingsSectionViewModel(AppSettings settings, Action<AppSettings> save, Func<string?, string?> pickFolder, string dataDirectory)
         : base(SectionKey, "Settings", "", pinnedToBottom: true)
     {
-        Description = "Folders, tags, collections, stripping, backup and where the app keeps its data.";
+        Description = "Folders, tags, collections, stripping, Skin Builder, backup and where the app keeps its data.";
         _settings = settings;
         _save = save;
         DataDirectory = dataDirectory;
@@ -187,6 +187,55 @@ public sealed class SettingsSectionViewModel : SectionViewModel
             Save();
         }
     }
+
+    /// <summary>
+    /// The colour of the pack counts on skin preset thumbnails (T13-6), as typed: #RRGGBB. A valid colour is
+    /// saved right away (the default is stored as none, so settings.json only changes when it differs); an
+    /// invalid one shows <see cref="SwatchTextColorError"/> and isn't saved.
+    /// </summary>
+    public string SwatchTextColor
+    {
+        get => _swatchTextColor ??= _settings.SkinBuilder.EffectiveSwatchTextColor();
+        set
+        {
+            value ??= "";
+            if (_swatchTextColor == value)
+                return;
+            _swatchTextColor = value;
+            OnPropertyChanged();
+            if (!SkinBuilderSettings.IsHexColor(value))
+            {
+                SwatchTextColorError = "Write the colour as # and six hex digits, for example " + SkinBuilderSettings.DefaultSwatchTextColor + ".";
+                return;
+            }
+            SwatchTextColorError = null;
+            var normalized = value.Trim().ToUpperInvariant();
+            var stored = normalized == SkinBuilderSettings.DefaultSwatchTextColor ? null : normalized;
+            if (_settings.SkinBuilder.SwatchTextColor == stored)
+                return;
+            _settings.SkinBuilder.SwatchTextColor = stored;
+            // Raised after the setting changes: the sample reads the saved colour.
+            OnPropertyChanged(nameof(SwatchTextColorPreview));
+            Save();
+        }
+    }
+
+    private string? _swatchTextColor;
+    private string? _swatchTextColorError;
+    private RelayCommand? _resetSwatchTextColorCommand;
+
+    /// <summary>Why the typed colour isn't used, or null.</summary>
+    public string? SwatchTextColorError
+    {
+        get => _swatchTextColorError;
+        private set => SetProperty(ref _swatchTextColorError, value);
+    }
+
+    /// <summary>The colour in use, for the sample next to the box (the saved one while the typed text is invalid).</summary>
+    public string SwatchTextColorPreview => _settings.SkinBuilder.EffectiveSwatchTextColor();
+
+    /// <summary>Puts the counts' colour back to the default.</summary>
+    public RelayCommand ResetSwatchTextColorCommand => _resetSwatchTextColorCommand ??= new RelayCommand(() => SwatchTextColor = SkinBuilderSettings.DefaultSwatchTextColor);
 
     private void OnFoldersChanged()
     {

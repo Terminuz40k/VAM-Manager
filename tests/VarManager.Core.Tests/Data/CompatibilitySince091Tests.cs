@@ -4,6 +4,7 @@ using VarManager.Core.Files;
 using VarManager.Core.Logging;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
+using VarManager.Core.SkinBuilder;
 using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Fixtures;
@@ -561,6 +562,40 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     }
 
     [Fact]
+    public void A_data_folder_without_the_Skin_Builder_tray_loads_with_an_empty_tray_and_saving_one_keeps_the_rest()
+    {
+        // T13-2 adds skinbuildertray.json; no released version wrote it.
+        var folder = Copy();
+        var path = Path.Combine(folder, SkinTrayStore.FileName);
+        Assert.False(File.Exists(path));
+        var tray = new SkinTrayStore(path);
+        Assert.Equal(DataFileLoadStatus.Missing, tray.Load().Status);
+        Assert.Empty(tray.Groups);
+        Assert.False(File.Exists(path)); // loading writes nothing
+
+        tray.Add(new SkinTrayGroup { Tool = SkinTrayTools.Convert, Source = "hana", Items = [new SkinTrayItem { Path = @"C:\x\hana_face_D_000001.png", Kind = "face-diffuse" }] });
+        var reloaded = new SkinTrayStore(path);
+        Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
+        Assert.Single(reloaded.Groups);
+
+        // T13-3 adds skinbuilder.json (the skin preset being built); no released version wrote it either.
+        var gridPath = Path.Combine(folder, SkinGridStore.FileName);
+        Assert.False(File.Exists(gridPath));
+        var grid = new SkinGridStore(gridPath);
+        Assert.Equal(DataFileLoadStatus.Missing, grid.Load().Status);
+        Assert.True(grid.Grid.IsEmpty);
+        Assert.False(File.Exists(gridPath));
+        Assert.NotNull(grid.Grid.FillFromSend(reloaded.Groups[0], _ => false));
+        grid.Save();
+        Assert.Equal(DataFileLoadStatus.Loaded, grid.Load().Status);
+        Assert.Single(grid.Grid.Filled);
+        var user = new UserStore(folder);
+        Assert.Equal(DataFileLoadStatus.Loaded, user.Load().Status);
+        Assert.Equal(["keep"], user.Tags("Kestrel.Hana"));
+        Assert.Equal(DataFileLoadStatus.Loaded, new SettingsStore(folder).Load().Status);
+    }
+
+    [Fact]
     public void Settings_from_0_9_1_load_with_the_To_be_deleted_folder()
     {
         var result = new SettingsStore(Copy()).Load();
@@ -655,6 +690,26 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         Assert.Equal(GenitalDonorKeys.FemaleBase, reloaded.GenitalDonor(look));
         Assert.Equal(["keep"], reloaded.Tags("Kestrel.Hana"));
         Assert.NotNull(reloaded.Disabled("Velvet.Noor.2"));
+    }
+
+    [Fact]
+    public void The_swatch_count_colour_starts_at_the_default_and_saving_it_keeps_the_rest()
+    {
+        // T13-6 adds skinBuilder to settings.json; no released version wrote it.
+        var folder = Copy();
+        var store = new SettingsStore(folder);
+        var settings = store.Load().Value;
+        Assert.Null(settings.SkinBuilder.SwatchTextColor);
+        Assert.Equal(SkinBuilderSettings.DefaultSwatchTextColor, settings.SkinBuilder.EffectiveSwatchTextColor());
+
+        settings.SkinBuilder.SwatchTextColor = "#00FF80";
+        store.Save(settings);
+
+        var reloaded = new SettingsStore(folder).Load();
+        Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Status);
+        Assert.Equal("#00FF80", reloaded.Value.SkinBuilder.EffectiveSwatchTextColor());
+        Assert.Equal(@"C:\VaM", reloaded.Value.Folders.VamRoot);
+        Assert.Equal(@"D:\To be deleted", reloaded.Value.Folders.ToBeDeletedFolder);
     }
 
     [Fact]

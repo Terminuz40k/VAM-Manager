@@ -386,7 +386,12 @@
                         <Button Margin="8,0,0,0" Padding="12,4" Content="Build genitals tile now" Command="{Binding BuildNowCommand}"
                                 AutomationProperties.AutomationId="BuildGenitals"
                                 ToolTip="Builds the genitals tile from the newest torso with the donor picked above, without running the tool again." />
+                        <Button Margin="8,0,0,0" Padding="12,4" Content="Send to Skin Builder" Command="{Binding SendCommand}"
+                                AutomationProperties.AutomationId="SendGenitalsToSkinBuilder"
+                                ToolTip="Puts the genitals tile built from the newest torso in the Skin Builder's tray." />
                     </StackPanel>
+                    <TextBlock Margin="0,6,0,0" Text="{Binding SendNotice}" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                               Visibility="{Binding HasSendNotice, Converter={StaticResource BoolToVisibility}}" />
                     <TextBlock Margin="0,8,0,0" Text="{Binding StatusText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                AutomationProperties.AutomationId="GenitalsStatus" />
                     <Image Margin="0,8,0,0" Source="{Binding Sheet}" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="280" HorizontalAlignment="Left"
@@ -492,6 +497,9 @@
                                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
                         <Button Margin="8,0,0,0" Padding="12,5" Content="Open folder" Command="{Binding OpenFolderCommand}"
                                 ToolTip="Opens the folder the last run wrote to." />
+                        <Button Margin="8,0,0,0" Padding="12,5" Content="Send to Skin Builder" Command="{Binding SendToSkinBuilderCommand}"
+                                AutomationProperties.AutomationId="SendToSkinBuilder"
+                                ToolTip="Puts the maps the last run wrote in the Skin Builder's tray, as one group. The files stay where they are; nothing goes into VaM." />
                     </StackPanel>
                     <ProgressBar Margin="0,10,0,0" Height="4" Width="460" HorizontalAlignment="Left"
                                  IsIndeterminate="{Binding IsProgressIndeterminate, Mode=OneWay}" Value="{Binding RunPercent, Mode=OneWay}" Maximum="100"
@@ -500,6 +508,9 @@
                     <TextBlock x:Name="RunStatus" Margin="0,6,0,0" Text="{Binding RunStatus}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                AutomationProperties.AutomationId="RunStatus"
                                Visibility="{Binding HasRunStatus, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Margin="0,6,0,0" Text="{Binding SendNotice}" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                               AutomationProperties.AutomationId="SendNotice"
+                               Visibility="{Binding HasSendNotice, Converter={StaticResource BoolToVisibility}}" />
                     <StackPanel Margin="0,10,0,0" Visibility="{Binding HasRunOutputs, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="Results" Style="{StaticResource StudioHeading}" Margin="0,0,0,6" />
                         <ItemsControl ItemsSource="{Binding RunOutputs}" Focusable="False" AutomationProperties.Name="Results">
@@ -547,6 +558,8 @@
                                                     ToolTip="Runs exactly this job again (the same job.json)." />
                                             <Button Margin="8,0,0,0" Padding="10,4" Content="Open outputs" Command="{Binding OpenOutputsCommand}"
                                                     ToolTip="{Binding Run.OutputFolder}" />
+                                            <Button Margin="8,0,0,0" Padding="10,4" Content="Send to Skin Builder" Command="{Binding SendCommand}"
+                                                    ToolTip="Puts the maps this run wrote in the Skin Builder's tray, as one group." />
                                         </StackPanel>
                                         <StackPanel>
                                             <TextBlock TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
@@ -874,6 +887,9 @@
                                         Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
                                 <Button Margin="8,0,0,0" Padding="12,5" Content="Open folder" Command="{Binding OpenFolderCommand}"
                                         ToolTip="Opens the folder the last run wrote to." />
+                                <Button Margin="8,0,0,0" Padding="12,5" Content="Send to Skin Builder" Command="{Binding SendToSkinBuilderCommand}"
+                                        AutomationProperties.AutomationId="SendToSkinBuilder"
+                                        ToolTip="Puts the maps the last run wrote (the face maps without brows, or with new ones) in the Skin Builder's tray. Find writes no maps to send." />
                             </StackPanel>
                             <ProgressBar Margin="0,10,0,0" Height="4" MaxWidth="460" HorizontalAlignment="Stretch"
                                          IsIndeterminate="{Binding IsProgressIndeterminate, Mode=OneWay}" Value="{Binding RunPercent, Mode=OneWay}" Maximum="100"
@@ -882,6 +898,8 @@
                             <TextBlock x:Name="BrowRunStatus" Margin="0,6,0,0" Text="{Binding RunStatus}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
                                        AutomationProperties.AutomationId="RunStatus"
                                        Visibility="{Binding HasRunStatus, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Margin="0,6,0,0" Text="{Binding SendNotice}" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                       Visibility="{Binding HasSendNotice, Converter={StaticResource BoolToVisibility}}" />
                             <Expander Margin="0,6,0,0" Header="Files the run wrote" Visibility="{Binding HasRunOutputs, Converter={StaticResource BoolToVisibility}}">
                                 <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding RunOutputs}" Focusable="False" AutomationProperties.Name="Results">
                                     <ItemsControl.ItemTemplate>
@@ -975,6 +993,111 @@
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>
+        <!-- T13-2: the Skin Builder. The skin preset being built (T13-3: slots and character), then the tray: every send
+             as one group (a bulk set as one set), each map with its thumbnail, what it is (changeable) and its file; a
+             file that is gone shows as missing. A tray map can be dragged onto a slot. -->
+        <DataTemplate DataType="{x:Type studio:SkinBuilderViewModel}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,12" Text="{Binding Description}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <studio:SkinGridView Margin="0,0,0,16" DataContext="{Binding Grid}" />
+                <DockPanel Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Padding="12,5" Content="Add from a job folder&#x2026;" Command="{Binding AddFolderCommand}"
+                                AutomationProperties.AutomationId="SkinTrayAddFolder"
+                                ToolTip="Adds the maps in a job's output folder as one group: a merge of layers, a whole set converted with vmtex, or any other job run outside the app. The files stay where they are." />
+                        <Button Margin="8,0,0,0" Padding="12,5" Content="Remove missing" Command="{Binding RemoveMissingCommand}"
+                                ToolTip="Takes every map whose file is gone out of the tray." />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource StudioHeading}" VerticalAlignment="Center">
+                        <Run Text="Tray" /><Run Text="   " /><Run Text="{Binding SummaryText, Mode=OneWay}" FontWeight="Normal" FontSize="{StaticResource TextSizeSmall}"
+                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </TextBlock>
+                </DockPanel>
+                <TextBlock x:Name="TrayNotice" Margin="0,0,0,8" Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           AutomationProperties.AutomationId="SkinTrayNotice"
+                           Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}" />
+                <Border Padding="16" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Visibility="{Binding HasGroups, Converter={StaticResource InverseBoolToVisibility}}">
+                    <TextBlock TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                               Text="Nothing here yet. Run a tool, then press Send to Skin Builder under its results, in its History, or on the genitals tile card. For a merge of layers or a set converted with vmtex, use Add from a job folder." />
+                </Border>
+                <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" AutomationProperties.Name="Skin Builder tray">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type studio:SkinTrayGroupViewModel}">
+                            <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Margin="0,0,8,0" Padding="10,4" Content="Fill grid" Command="{Binding FillGridCommand}"
+                                                    ToolTip="Puts this group's maps in their slots of the skin preset. They replace the maps in those slots; the other slots stay as they are." />
+                                            <Button Padding="10,4" Content="Open folder" Command="{Binding OpenFolderCommand}" ToolTip="{Binding Folder}" />
+                                            <Button Margin="8,0,0,0" Padding="10,4" Content="Remove" Command="{Binding RemoveCommand}"
+                                                    ToolTip="Takes this group out of the tray. The files stay where they are." />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                            <Border Margin="8,0,0,0" Padding="6,1" CornerRadius="{StaticResource RadiusSmall}" Background="{StaticResource AccentSoftBrush}"
+                                                    VerticalAlignment="Center" Visibility="{Binding IsSet, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="Set" FontSize="{StaticResource TextSizeSmall}" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                            </Border>
+                                            <TextBlock Margin="12,0,0,0" Text="{Binding DetailText}" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <ItemsControl ItemsSource="{Binding Items}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" AutomationProperties.Name="{Binding Header}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type studio:SkinTrayItemViewModel}">
+                                                <Border x:Name="Cell" Width="292" Margin="0,0,6,6" Padding="6" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="1"
+                                                        Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                                        studio:SkinTrayDrag.Item="{Binding}" ToolTip="{Binding Path}">
+                                                    <DockPanel>
+                                                        <Border DockPanel.Dock="Left" Width="72" Height="72" Margin="0,0,8,0" CornerRadius="{StaticResource RadiusSmall}" ClipToBounds="True"
+                                                                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                                            <Grid>
+                                                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
+                                                                <TextBlock x:Name="MissingIcon" Style="{StaticResource IconText}" Text="&#xE7BA;" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                           Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <Button DockPanel.Dock="Right" VerticalAlignment="Top" Padding="4,2" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
+                                                                Command="{Binding RemoveCommand}" ToolTip="Takes this map out of the tray. The file stays where it is."
+                                                                AutomationProperties.Name="{Binding FileName, StringFormat=Remove {0} from the tray}">
+                                                            <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeTiny}" Text="&#xE711;" />
+                                                        </Button>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <ComboBox ItemsSource="{Binding KindChoices}" SelectedItem="{Binding SelectedKind}" DisplayMemberPath="Label" MinWidth="0" HorizontalAlignment="Left"
+                                                                      AutomationProperties.Name="{Binding FileName, StringFormat=What {0} is}"
+                                                                      ToolTip="What the map is. Change it when the name didn't say." />
+                                                            <TextBlock Margin="0,4,0,0" Text="{Binding FileName}" FontSize="{StaticResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
+                                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                            <TextBlock x:Name="Missing" Text="Missing: the file was moved, renamed or deleted." FontSize="{StaticResource TextSizeSmall}"
+                                                                       TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                                        <Setter TargetName="Missing" Property="Visibility" Value="Visible" />
+                                                        <Setter TargetName="MissingIcon" Property="Visibility" Value="Visible" />
+                                                        <Setter TargetName="Cell" Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
+                    <Setter TargetName="TrayNotice" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid>
@@ -1031,9 +1154,10 @@
                      Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}" />
         </Grid>
 
-        <TabControl Grid.Column="1" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" AutomationProperties.Name="Texture Studio tools">
+        <TabControl Grid.Column="1" ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}" AutomationProperties.Name="Texture Studio tools">
             <TabControl.ItemTemplate>
-                <DataTemplate DataType="{x:Type studio:StudioTabViewModel}">
+                <!-- The job tabs and the Skin Builder (T13-2) both have a Title. -->
+                <DataTemplate>
                     <TextBlock Text="{Binding Title}" />
                 </DataTemplate>
             </TabControl.ItemTemplate>

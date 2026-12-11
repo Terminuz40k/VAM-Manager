@@ -1111,7 +1111,7 @@ public sealed class ConvertJob : IJobHandler
     }
 
     /// <summary>Folders from "a;b" or a JSON array, made absolute against the job's folder.</summary>
-    private static List<string> Paths(string? text, string baseFolder)
+    internal static List<string> Paths(string? text, string baseFolder)
     {
         if (string.IsNullOrWhiteSpace(text))
             return [];

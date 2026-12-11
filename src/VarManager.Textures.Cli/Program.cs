@@ -96,6 +96,16 @@ public static partial class Program
                      it) then feathered --lip-feather px (default 8, both at 4096), or with --lip-alpha rectangle all of
                      the lip map's rectangle, feathered;
                      it fades out before the rectangle's edge. --no-lip-detail writes none. Exit codes as vmtex convert
+          vmtex eyes-radial <eye image, folder or .var>... --out <folder> [--daz <folder>...] [--circles <px,py,pr,ix,iy,ir>[;...]]
+                        [--eye-res <px>] [--sclera-fill neutral|transparent] [--sclera-color #rrggbb] [--16] [--cache <folder>]
+                        [--save <job.json>] [--confirm]
+                     eye maps no route knows (a loose iris image, two irises side by side, any layout; T11-12): finds
+                     each iris and pupil as circles in the first image (or takes --circles, texels: pupil x,y,r then
+                     iris x,y,r, eyes split by ';') and prints them; without --confirm writes only the circles drawn on
+                     each image (<file>_eyes_circles_<hash>.png) to check. With --confirm (and --daz, the G2F Starter
+                     Essentials) every image of the pack is mapped radially into VaM's iris discs with those circles:
+                     <file>_eyes_D_<hash>.png (2048 px), a review sheet and a report; the sclera half is a plain neutral
+                     sclera (or transparent)
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
@@ -135,6 +145,13 @@ public static partial class Program
                      opening zone and inner islands pasted, the diffuse tone-matched; writes <name>_D/S/G/N, a
                      report and the review sheet. The donor is --donor, else the default in --data's settings,
                      else VaM's FemaleBase (see vmtex genitals donors for the keys)
+          vmtex merge-layers <bottom layer> <layer>... <top layer> --out <folder> [--name <stem>] [--res <px>] [--16]
+                        [--no-sheet] [--packages <folder>] [--save <job.json>]
+                     merge RGBA layers on the face layout (lip detail map, make-up detail map, decal) into one face
+                     detail map, <stem>_face_detail_<hash>.png (default stem merged), straight-alpha "over" in the
+                     order given, the last on top; a layer without alpha is opaque. Layers of another size are
+                     resampled to the largest (or --res); writes <stem>_merge_<hash>.json (kind, layers in order)
+                     and a review sheet
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -149,6 +166,14 @@ public static partial class Program
                      preview_<preset>_<view>_<hash>.png (default folder out/review/preview); slot URLs relative
                      to VaM are read from --vam, package references from --packages
 
+          vmtex swatch <face diffuse> (--figure <Genesis2Female.dsf> --uv <UV set .dsf> | --region x,y,w,h) --out <folder>
+                       [--skin-color h,s,v|#rrggbb | --preset <skin .vap>] [--contents <contents.json>] [--item <kind>=<variant>]...
+                       [--color #rrggbb] [--data <VarManagerData>] [--cache <folder>] [--margin 0.04] [--size 512]
+                       [--text-size 50] [--name <stem>] [--packages <folder>] [--save <job.json>]
+                     a skin preset's thumbnail (T13-6): a square JPEG of the face around the eyes, nose and mouth
+                     (found on the UV set's face tile, or --region as fractions of the tile) tinted by the Skin Color,
+                     with one line per non-zero pack count bottom right (kinds lips, makeup, eyes; one count per
+                     variant). The counts' colour is --color, else the one in --data's settings, else #FFD400
         An input is a plain file, a package entry (C:\path\Creator.Package.12.var:/Custom/...) or a
         VaM reference (Creator.Package.12:/Custom/...), looked up recursively in --packages.
         Outputs never go into an input's folder or a .var (exit code 2 when refused).
@@ -171,11 +196,14 @@ public static partial class Program
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 "convert-set" when options.Positional.Count >= 1 => ConvertSet(options),
+                "eyes-radial" when options.Positional.Count >= 1 => EyesRadial(options),
                 "look" when options.Positional.Count == 1 => Look(options),
+                "swatch" when options.Positional.Count == 1 => Swatch(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
+                "merge-layers" when options.Positional.Count >= 1 => MergeLayers(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
                 "preview" when options.Positional.Count == 1 => SkinPreview(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
