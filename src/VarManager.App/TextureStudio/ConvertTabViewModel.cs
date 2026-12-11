@@ -142,6 +142,9 @@ public sealed class ConvertTabViewModel : StudioTabViewModel
     /// <summary>Convert reads a folder of DAZ skin files, not the look's maps.</summary>
     protected override bool UsesLook => false;
 
+    /// <summary>T11-8d: a converted torso gets its genitals tile.</summary>
+    protected override bool HasGenitalsStep => true;
+
     /// <summary>Convert's history (T9-4) is per source folder: <c>folder:&lt;full path&gt;</c>.</summary>
     protected override (string Key, string Label)? HistorySubject()
     {

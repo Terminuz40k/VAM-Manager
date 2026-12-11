@@ -400,6 +400,17 @@ public class ConvertSetCliTests : IDisposable
         Assert.Equal(Program.ExitError, Main([.. common, "--sclera", "skin_EYES=maybe", "--save", _temp.File("bad.json")]).Code);
         Assert.Equal(Program.ExitError, Main([.. common, "--sclera", "nothing=off", "--save", _temp.File("bad.json")]).Code);
 
+        // T11-14: the make-up detail options go into the saved job.
+        var mu = Main([.. common, "--makeup-threshold", "7", "--makeup-close", "3", "--makeup-feather", "20", "--out", _temp.File("out-mu"), "--save", _temp.File("mu.json")]);
+        Assert.True(mu.Code == 0, mu.Out + mu.Error);
+        var muJob = new JobParameters(JobFile.Load(_temp.File("mu.json")).Parameters);
+        Assert.Equal(7, muJob.GetDouble("makeupThreshold", 0));
+        Assert.Equal(3, muJob.GetDouble("makeupClose", 0));
+        Assert.Equal(20, muJob.GetDouble("makeupFeather", 0));
+        Assert.True(muJob.GetBool("makeupDetail", true));
+        Assert.Equal(0, Main([.. common, "--no-makeup-detail", "--out", _temp.File("out-mu"), "--save", _temp.File("nomu.json")]).Code);
+        Assert.False(new JobParameters(JobFile.Load(_temp.File("nomu.json")).Parameters).GetBool("makeupDetail", true));
+
         Assert.Equal(Program.ExitError, Main([.. common, "--class", "nothing.png=skip"]).Code);
         Assert.Equal(Program.ExitError, Main([.. common, "--class", "skin_EYES=diffuse:head"]).Code);
     }

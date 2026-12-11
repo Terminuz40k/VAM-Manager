@@ -24,4 +24,9 @@
     <ProjectReference Include="..\Fixtures\VarManager.Fixtures.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- T11-8d: the procedural genitals layout of the T11-8 tests (a plain class, no tests in it). -->
+    <Compile Include="..\VarManager.Textures.Tests\GenitalLayout.cs" Link="TextureStudio\GenitalLayout.cs" />
+  </ItemGroup>
+
 </Project>

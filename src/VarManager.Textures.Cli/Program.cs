@@ -77,6 +77,7 @@ public static partial class Program
           vmtex convert-set <folder, .var or image>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
                         [--class <file>=<class>]... [the convert options: --res, --cache, --uvset, --tiles, --name, --16,
                         --no-pad, --bump-strength, --normal-convention, --no-nail-fix, --nail-smoothing, the eye options]
+                        [--makeup-threshold <dE>] [--makeup-close <px>] [--makeup-feather <px>] [--no-makeup-detail]
                         [--save <job.json>] [--confirm]
                      convert a whole texture set in one job (T11-13): every image is classed by its name, then its
                      layout (diffuse:<map>, makeup:<map>, lips:<map>, normal:, bump:, specular:, gloss:, roughness:<map>,
@@ -84,7 +85,11 @@ public static partial class Program
                      map converts on its own, named after its file; each eye map converts into VaM's eye layout,
                      named after its file (eye socket from the set's head or face map). Prints the classes and
                      output sets, converts with --confirm, and writes <name>_set_<hash>.txt listing every file with its
-                     class and result. Exit codes as vmtex convert
+                     class and result. Each make-up face also gets a detail map for VaM's face Detail slot
+                     (<make-up>_face_detail_<hash>.png, RGBA: alpha where it differs from the plain face by more
+                     than --makeup-threshold dE, default 5; closed --makeup-close px, default 6; feathered
+                     --makeup-feather px, default 12, both at 4096); --no-makeup-detail writes none. Exit codes as
+                     vmtex convert
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
@@ -731,7 +736,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet", "--no-sclera" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet", "--no-sclera", "--no-makeup-detail" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

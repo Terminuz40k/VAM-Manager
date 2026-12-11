@@ -120,6 +120,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <param name="openFolder">Opens a folder in Explorer; null in tests.</param>
     /// <param name="registry">The job types runs use (T9-4); vmtex's own (<see cref="JobRegistry.CreateDefault"/>) when null.</param>
     /// <param name="pickFile">Opens an image file dialog (title, current file) for a loose map (T9-6); null in tests.</param>
+    /// <param name="genitals">The donor settings, VaM folder and library donors for the genitals step (T11-8d); null leaves the step out.</param>
     public TextureStudioSectionViewModel(
         Func<IReadOnlyList<TextureSetEntry>> buildCatalog,
         UserStore user,
@@ -130,7 +131,8 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Action? checkDazAgain = null,
         Action<string>? openFolder = null,
         JobRegistry? registry = null,
-        Func<string, string?, string?>? pickFile = null)
+        Func<string, string?, string?>? pickFile = null,
+        StudioGenitalsHost? genitals = null)
         : base(SectionKey, "Texture Studio", "")
     {
         Description = "Skin texture tools: body swap that keeps the face, cleanup, eyebrows and DAZ skin conversion.";
@@ -163,6 +165,10 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         LookMaps.FolderChosen += (_, _) => Looks.Selected = null;
         BodyMaps.FolderChosen += (_, _) => BodySets.Selected = null;
 
+        // T11-8d: the genitals donor list, shared by the tabs that make a torso.
+        if (genitals is not null)
+            GenitalDonors = new GenitalDonorListViewModel(this, genitals);
+
         BodySwap = new BodySwapTabViewModel(this);
         Cleanup = new CleanupTabViewModel(this);
         Brows = new BrowsTabViewModel(this);
@@ -174,6 +180,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     }
 
     public TextureStudioPaths Paths { get; }
+
+    /// <summary>The genitals donor list and the genitals step's switch (T11-8d), or null when the app gave no genitals host.</summary>
+    public GenitalDonorListViewModel? GenitalDonors { get; }
 
     /// <summary>The user's data: texture set favorites and the material choice per set (T6-3).</summary>
     internal UserStore User { get; }
@@ -368,6 +377,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         _sets = sets;
         Looks.Reload();
         BodySets.Reload();
+        // T11-8d: the library's donors may have changed; checked donors come from the cache.
+        if (GenitalDonors is { IsLoaded: true } donors)
+            donors.Reload();
         RefreshTabs();
     }
 
