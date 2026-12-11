@@ -363,6 +363,122 @@ public class GenitalTileTests : IDisposable
     private static Lab Lab(double[] v) => new(v[0], v[1], v[2]);
 
     [Fact]
+    public void Where_the_feather_lies_on_replaced_islands_the_graft_edge_is_reported_as_not_measured()
+    {
+        // The placeholder block of the test above, through the job: the fan is taken from the donor, so the
+        // opening zone's feather has no torso skin to meet. The edge measure is null with a note, never NaN.
+        var setup = Files();
+        var torso = TargetTorso();
+        for (var y = 0; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                if (!(x >= 170 && x <= 340 && y >= 244 && y <= 280) && !(x <= 56 && y >= 320 && y <= 384))
+                    continue;
+                var i = y * N + x;
+                torso[0][i] = 0.47f;
+                torso[1][i] = 0.50f;
+                torso[2][i] = 0.60f;
+            }
+        }
+        ImageIO.SavePng(torso, setup.Torso[TextureSlots.Diffuse]);
+        var direct = GenitalTileBuilder.BuildDiffuse(torso, GenitalMaskTests.Genitals(), Masks(), GenitalTileLayout.For(Masks()), GenitalTileOptions.Default with { Dither = false });
+        var result = Run(setup, "out");
+        var report = JsonNode.Parse(File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("Look_genitals_report_", StringComparison.Ordinal)).Path))!;
+        var tone = report["tone"]!;
+
+        Assert.True(direct.Report.ReplacedIslands > 0);
+        Assert.Equal(0L, direct.Report.EdgeTexels);
+        Assert.Equal(0L, (long)tone["edgeTexels"]!);
+        Assert.Null(tone["edgeDeltaE"]);
+        Assert.Null(tone["edgeDeltaEBefore"]);
+        Assert.Contains(report["notes"]!.AsArray(), n => ((string)n!).Contains("graft edge isn't measured", StringComparison.Ordinal));
+        Assert.Contains(direct.Report.Lines(), l => l.StartsWith("graft edge dE: n/a", StringComparison.Ordinal));
+        Assert.Equal("n/a", direct.Report.EdgeSummary);
+        Assert.DoesNotContain(direct.Report.Lines(), l => l.Contains("NaN", StringComparison.Ordinal));
+        Assert.DoesNotContain("NaN", File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith("Look_genitals_report_", StringComparison.Ordinal)).Path), StringComparison.Ordinal);
+        Assert.True((long)tone["seamTexels"]! == 0 ? tone["seamDeltaE"] is null : (double)tone["seamDeltaE"]! >= 0);
+    }
+
+    [Fact]
+    public void A_report_with_nothing_measured_says_n_a_not_NaN()
+    {
+        var report = new GenitalToneReport { TorsoSkin = [70, 10, 2], DonorSkin = [60, 16, 18], TonedSkin = [70, 10, 2] };
+        Assert.Equal("n/a", report.EdgeSummary);
+        Assert.Equal("n/a", report.SeamSummary);
+        Assert.DoesNotContain(report.Lines(), l => l.Contains("NaN", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Mucosa_takes_only_a_share_of_the_hue_turn_on_a_torso_of_another_hue()
+    {
+        // A pink torso (hue near 10 degrees, far from the fixture donor's): the transfer turns the hue a long way.
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var donor = GenitalMaskTests.Genitals();
+        var torso = new PlanarImage(N, N, 3);
+        for (var i = 0; i < N * N; i++)
+        {
+            int x = i % N, y = i / N;
+            var noise = 1.5 * Math.Sin(x * 0.37 + y * 0.61) * Math.Cos(x * 0.13 - y * 0.29);
+            var (r, g, b) = ColorSpace.LabToSrgb(new Lab(72 + 2 * noise, 11 + noise, 2 + 0.5 * noise));
+            torso[0][i] = (float)r;
+            torso[1][i] = (float)g;
+            torso[2][i] = (float)b;
+        }
+        var options = GenitalTileOptions.Default with { Dither = false };
+        var full = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { MucosaHueShift = 1 });
+        var half = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options);
+        var none = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { MucosaHueShift = 0 });
+        var turn = full.Report.HueShift;
+        Assert.True(Math.Abs(turn) > 15, $"the fixture should turn the hue a long way (turn {turn:0.0})");
+        Assert.Equal(0.5, GenitalTileOptions.Default.MucosaHueShift);
+
+        static double Hue(PlanarImage image, int i)
+        {
+            var x = ColorSpace.SrgbToLab(image[0][i], image[1][i], image[2][i]);
+            return Math.Atan2(x.B, x.A) * 180 / Math.PI;
+        }
+        static double Chroma(PlanarImage image, int i)
+        {
+            var x = ColorSpace.SrgbToLab(image[0][i], image[1][i], image[2][i]);
+            return Math.Sqrt(x.A * x.A + x.B * x.B);
+        }
+        double fullHue = 0, halfHue = 0, noneHue = 0, fullChroma = 0, halfChroma = 0;
+        var count = 0;
+        for (var i = 0; i < N * N; i++)
+        {
+            if (masks.Inner[i] < 1f || full.Mucosa[i] < 1f)
+                continue;
+            fullHue += Hue(full.Image, i);
+            halfHue += Hue(half.Image, i);
+            noneHue += Hue(none.Image, i);
+            fullChroma += Chroma(full.Image, i);
+            halfChroma += Chroma(half.Image, i);
+            count++;
+        }
+        Assert.True(count > 5000);
+        fullHue /= count;
+        halfHue /= count;
+        noneHue /= count;
+        // Half the turn sits half way; none keeps the donor's mucosa hue (as toned, before the turn).
+        Assert.True(Math.Abs(halfHue - fullHue - (-turn / 2)) < 3, $"mucosa hue {fullHue:0.0} (full), {halfHue:0.0} (half), turn {turn:0.0}");
+        Assert.True(Math.Abs(noneHue - fullHue - (-turn)) < 4, $"mucosa hue {fullHue:0.0} (full), {noneHue:0.0} (none), turn {turn:0.0}");
+        // Only the hue moves: chroma (and lightness) stay the reduced rule's.
+        Assert.True(Math.Abs(halfChroma - fullChroma) / count < 1, $"mucosa chroma {fullChroma / count:0.0} (full), {halfChroma / count:0.0} (half)");
+
+        // Skin-like texels (no mucosa weight) are the same whatever the share.
+        for (var i = 0; i < N * N; i++)
+        {
+            if (layout.Alpha[i] > 0f && half.Mucosa[i] == 0f)
+            {
+                for (var c = 0; c < 3; c++)
+                    Assert.Equal(full.Image[c][i], half.Image[c][i]);
+            }
+        }
+    }
+
+    [Fact]
     public void Where_the_zone_reaches_the_graft_border_the_paste_meets_the_torso_there_and_the_gutter_is_not_pasted()
     {
         // The zone runs over the ring's lower border into the gutter (as round VaM's anus patch): the feather

@@ -33,6 +33,16 @@ public sealed record GenitalTileOptions
     public double FeatureDarkness { get; init; } = 1;
 
     /// <summary>
+    /// The share of the transfer's hue turn that mucosa takes (0 keeps the donor's mucosa hue, 1 turns it
+    /// like the skin). Mucosa sits about 20 to 30° of hue below its skin on every donor sample, but on a pink
+    /// torso (hue near 10° against the donors' 45 to 50°) the full turn of about −35° took the donor's mucosa
+    /// to −12°, past the pink creators' own mucosa (about −2°) into mauve. Lightness and chroma still follow
+    /// the reduced rule; only the turn is shared. On torsos near the donor's hue (turns within ±10°) it
+    /// changes the mucosa by a few degrees at most.
+    /// </summary>
+    public double MucosaHueShift { get; init; } = 0.5;
+
+    /// <summary>
     /// The transfer's spread ratio clamp (T5). Narrower than the tone match's 0.7 to 1.3: the ring's
     /// spread holds the torso's broad shading round the crotch (and any stubble), not only its skin
     /// texture, so on every converted torso the L scale hit 1.3 and the donor's folds came out too
@@ -105,7 +115,7 @@ public sealed record GenitalTileOptions
     public int? PadRadius { get; init; }
 
     public string Signature => string.Create(CultureInfo.InvariantCulture,
-        $"mucosa={MucosaRedness:R}/{MucosaSoftness:R};featureChroma={FeatureChroma:R};featureDarkness={FeatureDarkness:R};scale={MinScale:R}-{MaxScale:R};" +
+        $"mucosa={MucosaRedness:R}/{MucosaSoftness:R};featureChroma={FeatureChroma:R};featureDarkness={FeatureDarkness:R};mucosaHue={MucosaHueShift:R};scale={MinScale:R}-{MaxScale:R};" +
         $"local={LocalMatch}/{LocalSigma:R}/{InnerBorder:R}/{SeamBand:R};gaps={FillTorsoGaps}/{GapFrom:R}-{GapTo:R};" +
         $"placeholders={ReplacePlaceholders}/{PlaceholderShare:R}/{FlatSpread:R};dither={Dither};pad={PadRadius?.ToString(CultureInfo.InvariantCulture) ?? "auto"}");
 
@@ -120,6 +130,7 @@ public sealed record GenitalTileOptions
         Check(MucosaSoftness is >= 0 and <= 30, $"mucosaSoftness {MucosaSoftness} must be 0 to 30.");
         Check(FeatureChroma is >= 0 and <= 1, $"featureChroma {FeatureChroma} must be 0 to 1.");
         Check(FeatureDarkness is >= 0 and <= 1, $"featureDarkness {FeatureDarkness} must be 0 to 1.");
+        Check(MucosaHueShift is >= 0 and <= 1, $"mucosaHueShift {MucosaHueShift} must be 0 to 1.");
         Check(MinScale is >= 0.1 and <= 1, $"minScale {MinScale} must be 0.1 to 1.");
         Check(MaxScale is >= 1 and <= 10, $"maxScale {MaxScale} must be 1 to 10.");
         Check(PadRadius is null or (>= 0 and <= 64), $"padRadius {PadRadius} must be 0 to 64.");
@@ -317,6 +328,24 @@ public sealed class GenitalToneReport
 
     private static Lab Lab(double[] v) => new(v[0], v[1], v[2]);
 
+    /// <summary>
+    /// Why the graft edge wasn't measured (<see cref="EdgeTexels"/> 0): the feather lies on ring islands taken
+    /// from the donor (where the paste meets the body at the outer seam instead), or the torso has no skin there.
+    /// </summary>
+    public string NoEdgeReason => ReplacedIslands > 0
+        ? "the opening zone's feather lies on ring islands taken from the donor; the paste meets the torso at the outer seam"
+        : "no torso skin in the opening zone's feather";
+
+    /// <summary>The graft edge for a one-line summary: "before -> after", or "n/a" when it wasn't measured.</summary>
+    public string EdgeSummary => EdgeTexels > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"{EdgeDeltaEBefore:0.0} -> {EdgeDeltaE:0.0}")
+        : "n/a";
+
+    /// <summary>The outer seam for a one-line summary: "before -> after", or "n/a" when it wasn't measured.</summary>
+    public string SeamSummary => SeamTexels > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"{SeamDeltaEBefore:0.0} -> {SeamDeltaE:0.00}")
+        : "n/a";
+
     public IEnumerable<string> Lines()
     {
         static string F(double[] v) => string.Create(CultureInfo.InvariantCulture, $"L {v[0]:0.00} a {v[1]:0.00} b {v[2]:0.00}");
@@ -324,8 +353,12 @@ public sealed class GenitalToneReport
         yield return "donor ring skin: " + F(DonorSkin);
         yield return "toned donor ring skin: " + F(TonedSkin);
         yield return string.Create(CultureInfo.InvariantCulture, $"ring skin dE: {DeltaEBefore:0.00} before, {DeltaE:0.00} after");
-        yield return string.Create(CultureInfo.InvariantCulture, $"graft edge dE (feather band, {EdgeTexels} texels): {EdgeDeltaEBefore:0.00} before, {EdgeDeltaE:0.00} after");
-        yield return string.Create(CultureInfo.InvariantCulture, $"outer seam dE (graft border in the zone, {SeamTexels} texels): {SeamDeltaEBefore:0.00} before, {SeamDeltaE:0.00} after");
+        yield return EdgeTexels > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"graft edge dE (feather band, {EdgeTexels} texels): {EdgeDeltaEBefore:0.00} before, {EdgeDeltaE:0.00} after")
+            : "graft edge dE: n/a (" + NoEdgeReason + ")";
+        yield return SeamTexels > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"outer seam dE (graft border in the zone, {SeamTexels} texels): {SeamDeltaEBefore:0.00} before, {SeamDeltaE:0.00} after")
+            : "outer seam dE: n/a (no pasted ring texels next to the graft's outer border where the torso is skin)";
         yield return string.Create(CultureInfo.InvariantCulture, $"transfer: L scale {LScale:0.000}, chroma ratio {ChromaRatio:0.000}, hue shift {HueShift:0.00} deg");
         yield return string.Create(CultureInfo.InvariantCulture, $"mucosa: a* above {MucosaThreshold:0.00}: {MucosaTexels} texels; skin-like {SkinTexels} texels");
         yield return string.Create(CultureInfo.InvariantCulture, $"torso gaps on the graft: {GapTexels} filled in the feather, {GapTexelsOutside} outside the zone (kept)");
@@ -400,6 +433,8 @@ public static class GenitalTileBuilder
         var full = ToneTransform.Fit(torsoStats, donorStats, plain);
         var reduced = ToneTransform.Fit(torsoStats, donorStats, withFeatures);
         var level = reduced.Features?.LocalLevel(Rgb(donor), null);
+        // Mucosa takes only a share of the hue turn (MucosaHueShift): the rest is turned back on its texels.
+        var mucosaTurn = -(1 - options.MucosaHueShift) * (reduced.Chroma?.HueShift ?? 0) * (Math.PI / 180);
 
         var threshold = donorStats.Median[1] + options.MucosaRedness;
         var soft = options.MucosaSoftness;
@@ -443,7 +478,7 @@ public static class GenitalTileBuilder
                 var m = MucosaWeight(x.A, threshold, soft);
                 if (alpha[i] > 0f)
                     mucosa[i] = (float)m;
-                var t = Tone(x, full, reduced, level, i, m);
+                var t = Tone(x, full, reduced, level, i, m, mucosaTurn);
                 toned[0][i] = (float)t.L;
                 toned[1][i] = (float)t.A;
                 toned[2][i] = (float)t.B;
@@ -754,12 +789,18 @@ public static class GenitalTileBuilder
         return t * t * (3 - 2 * t);
     }
 
-    private static Lab Tone(Lab x, ToneTransform full, ToneTransform reduced, float[][]? level, int i, double mucosa)
+    private static Lab Tone(Lab x, ToneTransform full, ToneTransform reduced, float[][]? level, int i, double mucosa, double mucosaTurn)
     {
         var y = full.Apply(x);
         if (mucosa <= 0)
             return y;
         var r = level is null ? reduced.Apply(x) : reduced.Apply(x, level[0][i], level[1][i], level[2][i]);
+        if (mucosaTurn != 0)
+        {
+            // Turned about the a*b* origin: chroma and lightness stay the reduced rule's.
+            double cos = Math.Cos(mucosaTurn), sin = Math.Sin(mucosaTurn);
+            r = new Lab(r.L, cos * r.A - sin * r.B, sin * r.A + cos * r.B);
+        }
         return mucosa >= 1 ? r : new Lab(y.L + mucosa * (r.L - y.L), y.A + mucosa * (r.A - y.A), y.B + mucosa * (r.B - y.B));
     }
 

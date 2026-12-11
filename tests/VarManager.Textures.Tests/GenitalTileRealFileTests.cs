@@ -197,9 +197,11 @@ public class GenitalTileRealFileTests(ITestOutputHelper output) : IClassFixture<
             var job = GenitalsTileJob.Create(TemplatePath!, new Dictionary<string, string> { [TextureSlots.Diffuse] = torsoPath }, donor, GenitalDonorKeys.FemaleBase, femaleBase, cache, name: name);
             job.Output = review is null ? _temp.File(name) : Path.Combine(review, name);
             var result = JobRunner.Run(job, _temp.Path);
-            var report = JsonNode.Parse(File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith(name + "_report_", StringComparison.Ordinal)).Path))!;
+            var reportText = File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith(name + "_report_", StringComparison.Ordinal)).Path);
+            Assert.DoesNotContain("NaN", reportText, StringComparison.Ordinal);
+            var report = JsonNode.Parse(reportText)!;
             var tone = report["tone"]!;
-            var line = $"{name}: ring skin dE {tone["ringSkinDeltaEBefore"]} -> {tone["ringSkinDeltaE"]}, outer seam dE {tone["seamDeltaEBefore"]} -> {tone["seamDeltaE"]}, "
+            var line = $"{name}: ring skin dE {tone["ringSkinDeltaEBefore"]} -> {tone["ringSkinDeltaE"]}, graft edge dE {tone["edgeDeltaE"]?.ToJsonString() ?? "n/a"}, outer seam dE {tone["seamDeltaEBefore"]} -> {tone["seamDeltaE"]}, "
                 + $"placeholder texels {tone["placeholderTexels"]}, ring islands from the donor {tone["replacedIslands"]}, gaps outside {tone["torsoGapTexelsOutside"]}";
             Assert.True((double)tone["ringSkinDeltaE"]! < 3, line);
             if ((long)tone["seamTexels"]! > 0)
