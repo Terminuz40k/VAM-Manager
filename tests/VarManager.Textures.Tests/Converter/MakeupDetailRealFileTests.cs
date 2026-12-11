@@ -28,7 +28,7 @@ public class MakeupDetailRealFileTests(ITestOutputHelper output) : IDisposable, 
     private static string CacheFolder => Path.Combine(Path.GetTempPath(), "vmtex-test-cache", "T11-4");
 
     /// <summary>The V4 sample's face, torso and limbs copied into <paramref name="folder"/>, plus two make-up faces as JPEG.</summary>
-    private static void V4Set(string folder)
+    internal static void V4Set(string folder)
     {
         Directory.CreateDirectory(folder);
         var real = Directory.GetFiles(Path.Combine(Samples.Root!, "Victoria4"), "*.jpg", SearchOption.AllDirectories)
@@ -74,7 +74,7 @@ public class MakeupDetailRealFileTests(ITestOutputHelper output) : IDisposable, 
         encoder.Save(stream);
     }
 
-    private static JobFile Job(string folder, string outFolder, int resolution)
+    internal static JobFile Job(string folder, string outFolder, int resolution)
     {
         var inputs = SetSources.Collect([folder]);
         return new JobFile

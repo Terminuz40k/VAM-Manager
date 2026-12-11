@@ -28,7 +28,9 @@ public sealed record ItemMatch(AssetItem Item, MatchStatus Status, IndexRecord? 
 /// Matching goes by SHA-256, never by path, so renamed and moved copies are found. Only same-size
 /// entries are hashed, and hashes are cached. An item is matched only when one package holds all of
 /// its files, laid out so VaM finds them: the .vam, .vab and .vaj (or .vmi and .vmb) that sit
-/// together under one name must sit together under one name in the target too. Targets should be
+/// together under one name must sit together under one name in the target too. A morph only matches
+/// a morph for the same figure: VaM lists morphs per figure, so a male morph pointed at a female file
+/// would be lost, even when the bytes are the same. Targets should be
 /// the original asset packages, not other looks: two looks that bundle the same file would otherwise
 /// each delete their copy and point at the other's, so the app only lets non-looks be targets.
 /// </summary>
@@ -187,6 +189,8 @@ public sealed class AssetMatcher
                 var hash = _cache.Hash(look, file);
                 foreach (var (package, entry) in sameSize)
                 {
+                    if (item.Kind == AssetKind.Morph && AssetGrouper.MorphFigure(entry) != AssetGrouper.MorphFigure(file))
+                        continue;
                     if (string.Equals(SafeHash(package, entry), hash, StringComparison.Ordinal))
                     {
                         if (!found.TryGetValue(package, out var list))
@@ -216,14 +220,15 @@ public sealed class AssetMatcher
 
     /// <summary>
     /// A file map for the item into one package, or null when a file has no copy there, or the files
-    /// that sit together under the main file's name don't sit together under one name there.
+    /// that sit together under the main file's name don't sit together under one name there. When the
+    /// package holds several copies, the one at the item's own path is taken first.
     /// </summary>
     private static Dictionary<string, string>? Layout(AssetItem item, IndexRecord package, Dictionary<string, Dictionary<IndexRecord, List<string>>> copies)
     {
         if (item.Files.Any(f => !copies[f].ContainsKey(package)))
             return null;
         var main = item.Key;
-        foreach (var targetMain in copies[main][package])
+        foreach (var targetMain in copies[main][package].OrderByDescending(e => string.Equals(e, main, StringComparison.OrdinalIgnoreCase)))
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [main] = targetMain };
             var ok = true;

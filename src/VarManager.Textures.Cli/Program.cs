@@ -5,6 +5,7 @@ using VarManager.Core.Packages;
 using VarManager.Textures.Color;
 using VarManager.Textures.Converter;
 using VarManager.Textures.Daz;
+using VarManager.Textures.Genitals;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
@@ -25,7 +26,8 @@ public static partial class Program
 
     /// <summary>
     /// Exit code when vmtex convert finished but flagged its coverage (more than 0.01 % of a tile found
-    /// no source), or vmtex mesh compare found the mesh and the UV set differ.
+    /// no source), vmtex mesh compare found the mesh and the UV set differ, or vmtex mesh graft-compare
+    /// found the graft mesh and the genitals template differ.
     /// </summary>
     public const int ExitFlagged = 3;
 
@@ -96,6 +98,16 @@ public static partial class Program
                      it) then feathered --lip-feather px (default 8, both at 4096), or with --lip-alpha rectangle all of
                      the lip map's rectangle, feathered;
                      it fades out before the rectangle's edge. --no-lip-detail writes none. Exit codes as vmtex convert
+          vmtex eyes-radial <eye image, folder or .var>... --out <folder> [--daz <folder>...] [--circles <px,py,pr,ix,iy,ir>[;...]]
+                        [--eye-res <px>] [--sclera-fill neutral|transparent] [--sclera-color #rrggbb] [--16] [--cache <folder>]
+                        [--save <job.json>] [--confirm]
+                     eye maps no route knows (a loose iris image, two irises side by side, any layout; T11-12): finds
+                     each iris and pupil as circles in the first image (or takes --circles, texels: pupil x,y,r then
+                     iris x,y,r, eyes split by ';') and prints them; without --confirm writes only the circles drawn on
+                     each image (<file>_eyes_circles_<hash>.png) to check. With --confirm (and --daz, the G2F Starter
+                     Essentials) every image of the pack is mapped radially into VaM's iris discs with those circles:
+                     <file>_eyes_D_<hash>.png (2048 px), a review sheet and a report; the sclera half is a plain neutral
+                     sclera (or transparent)
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...
                       [--rules <file>] [--cache <folder>] [--save <job.json>]
@@ -116,6 +128,12 @@ public static partial class Program
                      optional (T2-5): check a mesh dump from the VaM plugin (meshdump-<uvset>.json in
                      <VaM>\Saves\PluginData\VarManager) against a .dsf UV set; prints the largest position and UV
                      differences (report also in --out, default out/review/mesh). Exit code 3 when they differ
+          vmtex mesh graft-compare <meshdump-graft-<uvset>.json> --template <G2F GENS (defaultmat).png>
+                        [--out <folder>] [--param <name>=<value>]... [--save <job.json>]
+                     optional (T11-8e): compare the genitals graft mesh from the plugin's "Dump genitals graft
+                     mesh" with the template's graft islands; writes the report and a review sheet to --out
+                     (default out/review/T11-8e). Params: material, tolerance, maxDifference, sheet. Exit code 3
+                     when they differ
           vmtex genitals masks --template <G2F GENS (defaultmat).png> --out <folder>
                         [--vam <VaM folder> | --female-base <FemaleBase folder> | --data <VarManagerData>]
                         [--res 4096] [--cache <folder>] [--no-sheet] [--param <name>=<value>]... [--save <job.json>]
@@ -135,6 +153,13 @@ public static partial class Program
                      opening zone and inner islands pasted, the diffuse tone-matched; writes <name>_D/S/G/N, a
                      report and the review sheet. The donor is --donor, else the default in --data's settings,
                      else VaM's FemaleBase (see vmtex genitals donors for the keys)
+          vmtex merge-layers <bottom layer> <layer>... <top layer> --out <folder> [--name <stem>] [--res <px>] [--16]
+                        [--no-sheet] [--packages <folder>] [--save <job.json>]
+                     merge RGBA layers on the face layout (lip detail map, make-up detail map, decal) into one face
+                     detail map, <stem>_face_detail_<hash>.png (default stem merged), straight-alpha "over" in the
+                     order given, the last on top; a layer without alpha is opaque. Layers of another size are
+                     resampled to the largest (or --res); writes <stem>_merge_<hash>.json (kind, layers in order)
+                     and a review sheet
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -173,13 +198,16 @@ public static partial class Program
                 "sheet" when options.Positional.Count >= 2 => Sheet(options),
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 "convert-set" when options.Positional.Count >= 1 => ConvertSet(options),
+                "eyes-radial" when options.Positional.Count >= 1 => EyesRadial(options),
                 "look" when options.Positional.Count == 1 => Look(options),
                 "swatch" when options.Positional.Count == 1 => Swatch(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
+                "merge-layers" when options.Positional.Count >= 1 => MergeLayers(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
+                "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("graft-compare", StringComparison.OrdinalIgnoreCase) => GraftCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
         }
@@ -675,6 +703,32 @@ public static partial class Program
         var text = File.ReadAllText(report.Path);
         Console.Write(text);
         return text.Contains(MeshDumpComparison.DifferentLine, StringComparison.Ordinal) ? ExitFlagged : 0;
+    }
+
+    /// <summary>
+    /// vmtex mesh graft-compare (T11-8e, optional): builds a graft-compare job from the plugin's graft
+    /// dump and the genitals template, runs it and prints the report. Exit code 3 when they differ.
+    /// </summary>
+    private static int GraftCompare(Options options)
+    {
+        var template = options.FullPath("--template") ?? throw new JobException("Give the genitals UV template with --template (G2F GENS (defaultmat).png).");
+        if (!File.Exists(template))
+            throw new JobException($"No template at {template}.");
+        var output = options.FullPath("--out") ?? Path.GetFullPath(Path.Combine("out", "review", "T11-8e"));
+        var job = BuildJob(GraftCompareJob.TypeName, [options.Positional[1], template], options, output);
+        if (options.Value("--save") is { } save)
+        {
+            if (File.Exists(save))
+                throw new JobRefusedException($"\"{save}\" exists; won't overwrite a job file.");
+            job.Save(save);
+            Console.WriteLine($"wrote {save}");
+        }
+        var result = JobRunner.Run(job, Environment.CurrentDirectory);
+        Report(result);
+        var report = result.Files.First(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+        var text = File.ReadAllText(report.Path);
+        Console.Write(text);
+        return text.Contains(GraftMeshComparison.DifferentLine, StringComparison.Ordinal) ? ExitFlagged : 0;
     }
 
     /// <summary>Runs a sheet job directly. Without --out the sheet goes to out/review/sheet under the current folder.</summary>
