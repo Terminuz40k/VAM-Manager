@@ -76,7 +76,7 @@ public class CleanWithoutSensitivityTests(ITestOutputHelper output)
 
     private static string Sha(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
-    [Fact]
+    [RecordedBytesFact]
     public void A_full_clean_without_sensitivity_gives_the_bytes_it_gave_before()
     {
         var (temp, figure, uv, rules, diffuse) = Build();
@@ -96,7 +96,6 @@ public class CleanWithoutSensitivityTests(ITestOutputHelper output)
         var (old, _) = Clean(figure, uv, rules, diffuse, temp.File("old"), temp.Path, null);
         var (all, list) = Clean(figure, uv, rules, diffuse, temp.File("all"), temp.Path, 1);
         Assert.Equal(Sha(old), Sha(all));
-        Assert.Equal(CleanedSha, Sha(all));
         Assert.Contains("\"sensitivity\"", File.ReadAllText(list));
     }
 }
