@@ -4,35 +4,31 @@ using VarManager.App.Shell;
 using VarManager.Core.Cleanup;
 using VarManager.Core.Index;
 using VarManager.Core.OwnContent;
-using VarManager.Core.Shared;
 
 namespace VarManager.App.Sections;
 
 public enum CleanupList
 {
-    Unused,
     OldVersions,
     Duplicates,
 }
 
 /// <summary>
-/// The Cleanup section (D9-5): unused packages, old versions and duplicates, each a list to tick.
-/// Unused and old versions are staged as Disable (D8: archived first, deleted against the verified
+/// The Cleanup section (D9-5): old versions and duplicates, each a list to tick (D9-6 removed
+/// the unused packages list). Old versions are staged as Disable (D8: archived first, deleted against the verified
 /// copy); duplicates as removal of the extra copies. Everything goes through the pending queue.
-/// The lists are worked out off the UI thread, again whenever the library, your own content or
-/// your look choices change while the section is shown, or the next time it is opened.
+/// The lists are worked out off the UI thread, again whenever the library, or your own content
+/// changes while the section is shown, or the next time it is opened.
 /// </summary>
 public sealed class CleanupSectionViewModel : SectionViewModel
 {
     public const string SectionKey = "cleanup";
 
-    public const string UnusedGroup = "Archive · unused";
     public const string OldVersionsGroup = "Archive · old versions";
 
-    private readonly Func<(PackageIndex Index, OwnContentIndex Own, Func<IndexRecord, LookVerdict> Look)> _source;
+    private readonly Func<(PackageIndex Index, OwnContentIndex Own)> _source;
     private readonly Func<IReadOnlyList<IndexRecord>, string, Task<string>>? _disable;
     private readonly Func<IReadOnlyList<DuplicateGroup>, Task<string>>? _removeExtras;
-    private IReadOnlyList<CleanupRowViewModel> _unused = [];
     private IReadOnlyList<CleanupRowViewModel> _oldVersions = [];
     private IReadOnlyList<DuplicateRowViewModel> _duplicates = [];
     private readonly Dictionary<string, string> _chosenKeep = new(StringComparer.OrdinalIgnoreCase);
@@ -42,28 +38,22 @@ public sealed class CleanupSectionViewModel : SectionViewModel
     private bool _isStaging;
     private int _loadVersion;
 
-    /// <param name="source">The current index, your own content and the look verdict with overrides.</param>
+    /// <param name="source">The current index and your own content.</param>
     /// <param name="disable">Stages Disable for the records under the given Pending group; returns what happened.</param>
     /// <param name="removeExtras">Stages removal of the extra copies of the groups; returns what happened.</param>
     public CleanupSectionViewModel(
-        Func<(PackageIndex Index, OwnContentIndex Own, Func<IndexRecord, LookVerdict> Look)> source,
+        Func<(PackageIndex Index, OwnContentIndex Own)> source,
         Func<IReadOnlyList<IndexRecord>, string, Task<string>>? disable = null,
         Func<IReadOnlyList<DuplicateGroup>, Task<string>>? removeExtras = null)
         : base(SectionKey, "Cleanup", "")
     {
-        Description = "Unused packages, old versions and duplicates to archive or remove. Nothing changes until you apply it on the Pending screen.";
+        Description = "Old versions and duplicates to archive or remove. Nothing changes until you apply it on the Pending screen.";
         _source = source;
         _disable = disable;
         _removeExtras = removeExtras;
         StageSelectedCommand = new RelayCommand(() => _ = StageAsync(selectedOnly: true), () => CanStage && CheckedCount > 0);
         StageAllCommand = new RelayCommand(() => _ = StageAsync(selectedOnly: false), () => CanStage && CurrentCount > 0);
         ToggleAllCommand = new RelayCommand(ToggleAll, () => CurrentCount > 0);
-    }
-
-    public IReadOnlyList<CleanupRowViewModel> Unused
-    {
-        get => _unused;
-        private set => SetProperty(ref _unused, value);
     }
 
     public IReadOnlyList<CleanupRowViewModel> OldVersions
@@ -86,22 +76,11 @@ public sealed class CleanupSectionViewModel : SectionViewModel
         {
             if (!SetProperty(ref _list, value))
                 return;
-            OnPropertyChanged(nameof(IsUnused));
             OnPropertyChanged(nameof(IsOldVersions));
             OnPropertyChanged(nameof(IsDuplicates));
             OnPropertyChanged(nameof(IsPackageList));
             OnPropertyChanged(nameof(CurrentRows));
             RaiseCounts();
-        }
-    }
-
-    public bool IsUnused
-    {
-        get => _list == CleanupList.Unused;
-        set
-        {
-            if (value)
-                List = CleanupList.Unused;
         }
     }
 
@@ -125,20 +104,13 @@ public sealed class CleanupSectionViewModel : SectionViewModel
         }
     }
 
-    /// <summary>Unused or old versions: a list of packages (duplicates are groups of copies).</summary>
+    /// <summary>Old versions: a list of packages (duplicates are groups of copies).</summary>
     public bool IsPackageList => _list != CleanupList.Duplicates;
 
     /// <summary>The package rows of the list shown; empty for duplicates.</summary>
-    public IReadOnlyList<CleanupRowViewModel> CurrentRows => _list switch
-    {
-        CleanupList.Unused => _unused,
-        CleanupList.OldVersions => _oldVersions,
-        _ => [],
-    };
+    public IReadOnlyList<CleanupRowViewModel> CurrentRows => _list == CleanupList.OldVersions ? _oldVersions : [];
 
-    /// <summary>"Unused · 12 · 3.4 GB".</summary>
-    public string UnusedText => $"Unused · {_unused.Count:N0} · {Formatting.Bytes(_unused.Sum(r => r.Item.Size))}";
-
+    /// <summary>"Old versions · 12 · 3.4 GB".</summary>
     public string OldVersionsText => $"Old versions · {_oldVersions.Count:N0} · {Formatting.Bytes(_oldVersions.Sum(r => r.Item.Size))}";
 
     /// <summary>"Duplicates · 3 · 120 MB to free".</summary>
@@ -155,7 +127,6 @@ public sealed class CleanupSectionViewModel : SectionViewModel
 
     public string EmptyText => _list switch
     {
-        CleanupList.Unused => "Nothing unused: every installed package is a look or is used by something.",
         CleanupList.OldVersions => "No old versions: only the newest version of each package is installed, or older ones are referenced exactly.",
         _ => "No duplicates: every package is installed once.",
     };
@@ -236,31 +207,29 @@ public sealed class CleanupSectionViewModel : SectionViewModel
             _ = LoadAsync();
     }
 
-    /// <summary>Works the three lists out off the UI thread; ticks are kept by path.</summary>
+    /// <summary>Works the lists out off the UI thread; ticks are kept by path.</summary>
     public async Task LoadAsync()
     {
         _stale = false;
         var version = ++_loadVersion;
         IsLoading = true;
         OnPropertyChanged(nameof(IsEmpty));
-        var (index, own, look) = _source();
-        var (unused, old, duplicates) = await Task.Run(() =>
+        var (index, own) = _source();
+        var (old, duplicates) = await Task.Run(() =>
         {
             var analyzer = new CleanupAnalyzer(index, own);
-            return (analyzer.Unused(look), analyzer.OldVersions(), analyzer.Duplicates());
+            return (analyzer.OldVersions(), analyzer.Duplicates());
         });
         if (version != _loadVersion)
             return;
 
-        var ticked = Unused.Concat(OldVersions).Where(r => r.IsChecked).Select(r => r.Item.Record.Path)
+        var ticked = OldVersions.Where(r => r.IsChecked).Select(r => r.Item.Record.Path)
             .Concat(Duplicates.Where(d => d.IsChecked).Select(d => d.Group.FullName))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Unused = unused.Select(i => new CleanupRowViewModel(i, ticked.Contains(i.Record.Path), RaiseCounts)).ToList();
         OldVersions = old.Select(i => new CleanupRowViewModel(i, ticked.Contains(i.Record.Path), RaiseCounts)).ToList();
         Duplicates = duplicates.Select(d => new DuplicateRowViewModel(Chosen(d), ticked.Contains(d.FullName), RaiseCounts, KeepChosen)).ToList();
         IsLoading = false;
         OnPropertyChanged(nameof(CurrentRows));
-        OnPropertyChanged(nameof(UnusedText));
         OnPropertyChanged(nameof(OldVersionsText));
         OnPropertyChanged(nameof(DuplicatesText));
         RaiseCounts();
@@ -320,7 +289,7 @@ public sealed class CleanupSectionViewModel : SectionViewModel
             {
                 var records = CurrentRows.Where(r => !selectedOnly || r.IsChecked).Select(r => r.Item.Record).ToList();
                 if (records.Count > 0)
-                    Notice = await _disable!(records, _list == CleanupList.Unused ? UnusedGroup : OldVersionsGroup);
+                    Notice = await _disable!(records, OldVersionsGroup);
             }
         }
         finally
@@ -341,7 +310,7 @@ public sealed class CleanupSectionViewModel : SectionViewModel
     }
 }
 
-/// <summary>An unused package or old version: name, size, why it is listed, and its tick.</summary>
+/// <summary>An old version: name, size, why it is listed, and its tick.</summary>
 public sealed class CleanupRowViewModel : ObservableObject
 {
     private readonly Action _changed;

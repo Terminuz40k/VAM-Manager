@@ -127,6 +127,8 @@ public class HealthCheckTests : IDisposable
 
         var morph = Single(report, HealthProblemTypes.DuplicateMorph);
         Assert.Equal("Thin Neck", morph.Title);
+        Assert.Equal("duplicate-morph|female/Thin Neck|800", morph.Key);
+        Assert.StartsWith("female · 800 bytes · 2 copies in 2 packages", morph.Detail);
         Assert.Equal(HealthFixKinds.Debloat, morph.FixKind);
         Assert.Single(morph.FixTargets);
         Assert.Equal(2, morph.Packages.Count);

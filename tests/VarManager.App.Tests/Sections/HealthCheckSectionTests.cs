@@ -1,6 +1,8 @@
 using VarManager.App.Sections;
+using VarManager.Core.Debloat;
 using VarManager.Core.Health;
 using VarManager.Core.Index;
+using VarManager.Core.Morphs;
 using VarManager.Core.User;
 using VarManager.Fixtures;
 
@@ -146,6 +148,55 @@ public sealed class HealthCheckSectionTests : IDisposable
         shown.IgnoreCommand.Execute(null);
         Assert.Empty(restarted.HealthIgnored());
         Assert.False(Assert.Single(Group(again, HealthProblemTypes.Note).Rows).IsIgnored);
+    }
+
+    private static void Neck(string creator, string package, int size, string folder) => new VarBuilder(creator, package, 1)
+        .AddFile("Custom/Atom/Person/Morphs/female/Gale/Neck.vmi", "{ \"displayName\" : \"Thin Neck\" }")
+        .AddFile("Custom/Atom/Person/Morphs/female/Gale/Neck.vmb", new byte[size])
+        .Build(folder);
+
+    [Fact]
+    public async Task A_morph_name_ignored_by_an_earlier_version_hides_every_size_and_can_be_shown_again_one_by_one()
+    {
+        foreach (var creator in new[] { "Ann", "Bea", "Cid" })
+            Neck(creator, "Long", 700, _addon);
+        foreach (var creator in new[] { "Ann", "Bea" })
+        {
+            Neck(creator, "Short", 500, _addon);
+            Neck(creator, "Wide", 900, _addon);
+        }
+        // As 0.9.13 wrote it: figure and name, no size, in the spelling it showed.
+        var data = Directory.CreateDirectory(_temp.Combine("Older")).FullName;
+        var file = Path.Combine(data, UserStore.FileName);
+        File.WriteAllText(file, """{ "schemaVersion": 1, "healthCheck": { "ignored": [ "duplicate-morph|female/thin neck", "note|Kestrel.Hana" ] } }""");
+        var before = File.ReadAllText(file);
+        var user = new UserStore(data);
+        user.Load();
+        var service = new LibraryService(new IndexStore(data));
+        await service.RefreshAsync(new ScanLocations(_addon, null, null));
+        var morphs = new DuplicateMorphFinder(new MorphScanner(), new AssetHashCache(data)).Find(service.Current);
+        var vm = new HealthCheckSectionViewModel(
+            (_, _) => Task.FromResult(HealthCheck.Gather(new HealthInputs { Index = service.Current, Morphs = morphs, Ignored = user.HealthIgnored() }, RanAt)),
+            user, _ => { });
+        Assert.Equal(before, File.ReadAllText(file));
+
+        await vm.RunAsync();
+        Assert.Equal("None · 3 ignored", Group(vm, HealthProblemTypes.DuplicateMorph).CountText);
+
+        vm.ShowIgnored = true;
+        Group(vm, HealthProblemTypes.DuplicateMorph).Rows.Single(r => r.Detail.Contains("500 bytes")).IgnoreCommand.Execute(null);
+
+        // Only the one chosen comes back; the others are now ignored by their own key.
+        Assert.Contains("500 bytes", Assert.Single(Group(vm, HealthProblemTypes.DuplicateMorph).Group.Shown).Detail);
+        var restarted = new UserStore(data);
+        restarted.Load();
+        Assert.Equal(["duplicate-morph|female/Thin Neck|700", "duplicate-morph|female/Thin Neck|900", "note|Kestrel.Hana"],
+            restarted.HealthIgnored().Order(StringComparer.OrdinalIgnoreCase));
+
+        // Ignored again, it is stored with its size.
+        Group(vm, HealthProblemTypes.DuplicateMorph).Rows.Single(r => !r.IsIgnored).IgnoreCommand.Execute(null);
+        Assert.Contains("duplicate-morph|female/Thin Neck|500", user.HealthIgnored());
+        Assert.Empty(Group(vm, HealthProblemTypes.DuplicateMorph).Group.Shown);
     }
 
     [Fact]

@@ -90,6 +90,18 @@ public static class AssetGrouper
     private static IReadOnlyList<string> MainFirst(string main, List<string> files) =>
         [main, .. files.Where(f => !string.Equals(f, main, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase)];
 
+    /// <summary>
+    /// The figure a morph file is for: "female", "male", "female_genitalia"…, the folder after
+    /// Custom/Atom/Person/Morphs, in lower case. "" when the file isn't in a figure folder.
+    /// </summary>
+    public static string MorphFigure(string path)
+    {
+        if (!IsUnder(path, MorphFolder))
+            return "";
+        var end = path.IndexOf('/', MorphFolder.Length);
+        return end < 0 ? "" : path[MorphFolder.Length..end].ToLowerInvariant();
+    }
+
     public static string Normalize(string entry) => entry.Replace('\\', '/');
 
     private static string Folder(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
