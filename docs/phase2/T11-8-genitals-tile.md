@@ -1,0 +1,103 @@
+# T11-8 Genitals tile: spec and backlog split
+
+Replaces the single T11-8 item. Source: the planning doc "Var Manager: Genitals tile and figure morph conversion — plan" (11 Dec 2026), with the user's answers A1–A8. Male figures are out of scope.
+
+## 1. What VaM's genitals tile is (measured)
+
+- VaM's female uses a **third-party genital graft**, a separate mesh from the 21,556-vertex body. It isn't selectable as its own object in VaM. DAZ G2F skins ship nothing for it.
+- VaM's default `Custom/Atom/Person/Textures/FemaleBase/genitalsD.png` (4096 px) **is the torso map plus genital paint**. Compared with `FemaleBase/torsoD.jpg`:
+
+| Region | Content | vs torso |
+| --- | --- | --- |
+| Outside the graft (ears, chest, nipples, …) | torso pixels, never sampled by the graft | identical |
+| **Outer ring**: graft islands on the torso layout (fan from mons to perineum, two small patches at the hip creases) | torso layout, so the graft takes torso colour where it meets the body | identical, except an **opening zone** around the vulva and anus |
+| **Inner islands**: two islands over the torso layout's belly/navel area | labia, clitoral hood, vaginal canal | replaced by genital paint |
+| Gutter | flat fill | different, never sampled |
+
+- The UV template `samples/Genesis2female/UV Maps/G2F GENS (defaultmat).png` shows this layout. **Use it, not the "HIGH RES" one** (user decision A8). The community PSD template in `samples/` is built the same way: a full torso base layer, then painted labia/clitoris/cavity/anus layers.
+- VaM's built-in auto-generation blends the torso diffuse with a built-in template that has light pubic hair, and its colour blending is rudimentary (user, A1). **That is the bar to beat.**
+
+## 2. Decisions (user answers)
+
+| # | Decision |
+| --- | --- |
+| A1 | Must beat VaM's own generator: hair-free donor paint and a proper tone match |
+| A2 | The genital mesh isn't selectable in VaM. Masks come from the template; finding the mesh through the plugin is an optional, timeboxed investigation |
+| A3 | The user keeps a collection of genitals textures with different islands. Donor is chosen per look, with a default. VaM's `FemaleBase` is only the fallback |
+| A4 | If the source skin has genitals painted on its torso map, the genitals tile ignores that paint and uses the donor's |
+| A5 | Output is always hair-free; donors are hair-free |
+| A6 | Stock skins show no graft seam in diffuse, specular, gloss or normal. Only diffuse is tone-matched; S, G and N islands are copied from the donor unchanged |
+| A7 | Female only |
+| A8 | Use the standard `G2F GENS (defaultmat).png` template |
+
+## 3. Design
+
+Genitals tile = **converted torso tile (copy) + donor's opening zone and inner islands, diffuse tone-matched to the torso.**
+
+### 3.1 Masks (once per resolution, cached in app data, never in git)
+
+Build three masks at 4096 px, resampled per output resolution:
+
+1. **Graft islands:** threshold the template's wire lines, close small gaps, flood-fill from the outside; everything enclosed is graft. Split into connected islands.
+2. **Inner vs ring:** classify each island by VaM's own maps. Inner islands are where `FemaleBase/genitalsD` differs strongly from `FemaleBase/torsoD` (mean ΔE > 10 inside the island). Everything else is the ring. Read these maps from the VaM install path the app already knows; don't copy them anywhere.
+3. **Opening zone:** inside the ring, the pixels where `genitalsD` differs from `torsoD` (ΔE > 6), closed, hole-filled, dilated by 24 px × s. It must also cover **the whole inner border of the ring around the vulva**. That border is where the ring meets the inner islands on the mesh, so if donor paint fills both sides, the donor's own continuity carries over and no 3D seam data is needed. Feather the opening zone's outer edge by 12 px × s.
+
+Write a mask review sheet: template overlaid on `FemaleBase/genitalsD`, with the three masks in distinct colours.
+
+### 3.2 Donors
+
+- **Sources:** genitals maps found by the texture-set index (T8-1) in the user's library, plus files the user adds. A donor is a VaM-layout genitals set: D required, S/G/N optional (missing ones fall back to the converted torso's maps for the ring, and to `FemaleBase` for the islands).
+- **Validation:** a donor must match the template layout. Check that its inner islands differ from its own surroundings and that its ring area looks like skin. Reject with a clear message otherwise.
+- **Listing:** name, source package, thumbnail crop of the inner islands and opening zone. One default donor in settings, overridable per look and per job.
+- **Hair:** donors are expected hair-free (A5). If the hair detector (T7-3) fires inside a donor's islands, show a warning on that donor; don't auto-clean.
+
+### 3.3 Building the tile (all map types unless noted)
+
+1. **Torso copy:** start each genitals map (D, S, G, N) as a bit-identical copy of the corresponding converted or body-swapped torso map.
+2. **Opening zone:** paste the donor's opening zone, feathered (3.1).
+3. **Inner islands:** paste the donor's inner islands, not feathered (island edges are mesh seams).
+4. **Diffuse tone match (D only):**
+   - Apply the T5 chroma-preserving transfer from the donor's skin to the target torso skin, using two masks inside the pasted area:
+     - **skin-like:** outer labia, clitoral hood, mons part of the opening zone
+     - **mucosa:** inner labia and canal, found by redness (a* above the island's skin median + a threshold)
+   - The statistics come from the donor's ring skin versus the target torso's ring skin, outside the opening zone.
+   - Skin-like pixels get the full transfer; mucosa gets the same reduced-strength rule T5-6 uses for nipples and lips.
+5. **S, G, N:** pasted from the donor unchanged (A6).
+6. **Re-pad islands** (rule 4 in CLAUDE.md).
+
+Pubic hair on the **ring outside the opening zone** follows the torso, since it is a copy. If the user cleans the torso with T7, the genitals tile must be rebuilt from the cleaned torso. The job graph handles this: genitals depend on the final torso.
+
+### 3.4 Output
+
+- `GenitalsD/S/G/N` with hash names next to the converted or body-swapped set.
+- Added to the generated preset by the T8-2 writer, for the genitals texture slots.
+- Produced automatically by the Convert tab (T11) and the Body swap tab (T9-5) when a donor default exists, and on demand for any generated look.
+
+### 3.5 Optional: find the genital mesh (timeboxed to one day)
+
+Plugin investigation: look for the graft's mesh among the Person's components, for example a DAZ mesh or skin object whose material is `defaultmat` or whose vertex count isn't 21,556.
+
+- **If found:** dump vertices, UVs, polygons and the vertices welded to the body (same format as T2-5), and compare its rasterized islands with the template masks. Report the differences.
+- **If not found:** close it as not possible and keep the template masks.
+
+Nothing else depends on it.
+
+## 4. Backlog items (epic T11, replacing T11-8)
+
+| ID | Item | Acceptance criteria |
+| --- | --- | --- |
+| T11-8a | Genital masks from template + VaM classification (3.1) | Masks built from `G2F GENS (defaultmat).png` and the user's `FemaleBase` maps; 2 inner islands found; review sheet shows the opening zone covering the whole vulva and anus area and the ring's inner border |
+| T11-8b | Donor list (3.2) | Donors found from the index and added files; invalid layouts rejected with a message; default donor setting plus per-look override; thumbnails |
+| T11-8c | Build genitals tile (3.3, 3.4) | Ring pixels outside the dilated opening zone bit-identical to the torso tile in all four maps; S/G/N islands bit-identical to the donor; mean ΔE between toned donor skin and torso ring skin under 3; output in preset; review sheet with before/after crops |
+| T11-8d | UI: donor picker and genitals step in Convert, Body swap and generated looks | Picker with thumbnails; the genitals tile is regenerated when the torso changes (cleanup, tone) |
+| T11-8e | Optional: genital mesh investigation (3.5), timeboxed one day | Mesh dumped and compared, or closed as not possible with what was tried |
+| T11-8 | **USER GATE:** genitals tile in VaM | Three looks (one converted G8, one G9, one body swap), two different donors: no visible edge where the graft meets the body, labia colour plausible against the skin, no pubic hair |
+
+Order: T11-8a → T11-8b → T11-8c → T11-8d → gate. T11-8e can run any time and doesn't block anything.
+
+## 5. Inputs already in place
+
+- Template: `samples/Genesis2female/UV Maps/G2F GENS (defaultmat).png`
+- VaM's `FemaleBase` maps: in the user's VaM install (read in place)
+- Converted test skins: `samples/converted/` and T11 outputs
+- **Optional from the user:** 2–3 favourite donor sets in `samples/genitals-donors/<name>/` (D, plus S/G/N if they exist), so T11-8c can be tested with real donors before T11-8b's list is built. Without them, use `FemaleBase` plus donors found by the index.
