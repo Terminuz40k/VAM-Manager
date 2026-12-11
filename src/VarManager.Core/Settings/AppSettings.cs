@@ -114,6 +114,12 @@ public sealed class UiState
     public string? DetailTab { get; set; }
 
     /// <summary>
+    /// Whether the Texture Studio guide in the detail pane is folded (T9-8). False (the default, and what
+    /// settings from before T9-8 load as) shows the guide open.
+    /// </summary>
+    public bool StudioGuideCollapsed { get; set; }
+
+    /// <summary>
     /// Keys of the sidebar groups the user collapsed (U1-1). Null or empty (the default, and what
     /// settings from before U1-1 load as) means every group is expanded.
     /// </summary>

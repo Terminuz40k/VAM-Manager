@@ -1,0 +1,86 @@
+<UserControl x:Class="VarManager.App.TextureStudio.StudioDetailView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance studio:StudioDetailViewModel}">
+    <!-- T9-8: the Texture Studio's detail pane: the selected tab's guide in a section that folds away (its
+         state is remembered), and below it the tab's own detail (Cleanup: Changes on this tile). -->
+    <UserControl.Resources>
+        <DataTemplate DataType="{x:Type studio:GuideHeading}">
+            <TextBlock Margin="0,14,0,4" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                       studio:GuideText.Spans="{Binding Spans}" />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type studio:GuideParagraph}">
+            <TextBlock Margin="0,0,0,6" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       studio:GuideText.Spans="{Binding Spans}" />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type studio:GuideBullet}">
+            <DockPanel Margin="0,0,0,4">
+                <TextBlock DockPanel.Dock="Left" Width="16" Text="&#x2022;" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" studio:GuideText.Spans="{Binding Spans}" />
+            </DockPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type studio:GuideStep}">
+            <DockPanel Margin="0,0,0,6">
+                <TextBlock DockPanel.Dock="Left" Width="20" Text="{Binding NumberText}" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" studio:GuideText.Spans="{Binding Spans}" />
+            </DockPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <!-- Alone, the guide takes the whole pane and scrolls; with a detail below, it takes what it needs, up to a cap. -->
+            <RowDefinition>
+                <RowDefinition.Style>
+                    <Style TargetType="RowDefinition">
+                        <Setter Property="Height" Value="*" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasExtra}" Value="True">
+                                <Setter Property="Height" Value="Auto" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </RowDefinition.Style>
+            </RowDefinition>
+            <RowDefinition>
+                <RowDefinition.Style>
+                    <Style TargetType="RowDefinition">
+                        <Setter Property="Height" Value="Auto" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasExtra}" Value="True">
+                                <Setter Property="Height" Value="*" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </RowDefinition.Style>
+            </RowDefinition>
+        </Grid.RowDefinitions>
+
+        <Expander Grid.Row="0" Margin="20,20,12,0" VerticalAlignment="Stretch" IsExpanded="{Binding Pane.IsStudioGuideExpanded}"
+                  AutomationProperties.Name="Guide" AutomationProperties.AutomationId="StudioGuide">
+            <Expander.Header>
+                <TextBlock Text="{Binding Guide.Header}" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            </Expander.Header>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <ScrollViewer.Style>
+                    <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasExtra}" Value="True">
+                                <Setter Property="MaxHeight" Value="360" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ScrollViewer.Style>
+                <ItemsControl Margin="0,0,8,8" ItemsSource="{Binding Guide.Blocks}" Focusable="False" AutomationProperties.AutomationId="StudioGuideText" />
+            </ScrollViewer>
+        </Expander>
+
+        <ContentControl Grid.Row="1" Content="{Binding Extra}" Focusable="False" />
+    </Grid>
+</UserControl>

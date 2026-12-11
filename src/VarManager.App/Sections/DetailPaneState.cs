@@ -62,6 +62,19 @@ public sealed class DetailPaneState : ObservableObject
                 TabIndex = i;
     }
 
+    /// <summary>T9-8: whether the Texture Studio tab's guide is open in the pane (kept in settings.json under the UI state).</summary>
+    public bool IsStudioGuideExpanded
+    {
+        get => !_ui.StudioGuideCollapsed;
+        set
+        {
+            if (value == IsStudioGuideExpanded)
+                return;
+            _ui.StudioGuideCollapsed = !value;
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>The preview shown large over the window; null when none is.</summary>
     public ImageSource? Enlarged
     {

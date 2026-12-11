@@ -19,6 +19,8 @@
   <!-- U1-3: the planned menu items, one data file read at start. -->
   <ItemGroup>
     <EmbeddedResource Include="Shell\PlannedMenu.json" LogicalName="VarManager.App.Shell.PlannedMenu.json" />
+    <!-- T9-8: the Texture Studio guides, one per tab, shown in the detail pane. -->
+    <EmbeddedResource Include="TextureStudio\Guides\*.md" LogicalName="VarManager.App.TextureStudio.Guides.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
