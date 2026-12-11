@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using VarManager.App.Sections;
 using VarManager.App.TextureStudio;
 using VarManager.Core.Settings;
@@ -66,7 +66,8 @@ public class StudioGuideTests : IDisposable
 
     private static readonly string[] Keys = ["body-swap", "cleanup", "brows", "convert"];
 
-    public static TheoryData<string> TabKeys => new(Keys);
+    /// <summary>The job tabs and the Skin Builder (T13-2), which has a guide too.</summary>
+    public static TheoryData<string> TabKeys => new([.. Keys, SkinBuilderViewModel.TabKey]);
 
     [Fact]
     public void Every_tab_on_the_screen_has_a_guide_of_its_own()
@@ -74,6 +75,7 @@ public class StudioGuideTests : IDisposable
         Assert.Equal(Keys, Studio.Tabs.Select(t => t.Key));
         foreach (var tab in Studio.Tabs)
             Assert.DoesNotContain("no guide", StudioGuide.For(tab.Key, tab.Title).Blocks[0].Text);
+        Assert.DoesNotContain("no guide", StudioGuide.For(Studio.SkinBuilder.Key, Studio.SkinBuilder.Title).Blocks[0].Text);
         Assert.Contains("no guide", StudioGuide.For("not-a-tab", "Other").Blocks.Single().Text);
     }
 

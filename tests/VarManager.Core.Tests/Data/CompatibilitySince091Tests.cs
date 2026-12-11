@@ -1,9 +1,10 @@
-using VarManager.Core.Builder;
+﻿using VarManager.Core.Builder;
 using VarManager.Core.Data;
 using VarManager.Core.Files;
 using VarManager.Core.Logging;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
+using VarManager.Core.SkinBuilder;
 using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Fixtures;
@@ -558,6 +559,28 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
             File.Copy(file, target);
         }
         return folder;
+    }
+
+    [Fact]
+    public void A_data_folder_without_the_Skin_Builder_tray_loads_with_an_empty_tray_and_saving_one_keeps_the_rest()
+    {
+        // T13-2 adds skinbuildertray.json; no released version wrote it.
+        var folder = Copy();
+        var path = Path.Combine(folder, SkinTrayStore.FileName);
+        Assert.False(File.Exists(path));
+        var tray = new SkinTrayStore(path);
+        Assert.Equal(DataFileLoadStatus.Missing, tray.Load().Status);
+        Assert.Empty(tray.Groups);
+        Assert.False(File.Exists(path)); // loading writes nothing
+
+        tray.Add(new SkinTrayGroup { Tool = SkinTrayTools.Convert, Source = "hana", Items = [new SkinTrayItem { Path = @"C:\x\hana_face_D_000001.png", Kind = "face-diffuse" }] });
+        var reloaded = new SkinTrayStore(path);
+        Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
+        Assert.Single(reloaded.Groups);
+        var user = new UserStore(folder);
+        Assert.Equal(DataFileLoadStatus.Loaded, user.Load().Status);
+        Assert.Equal(["keep"], user.Tags("Kestrel.Hana"));
+        Assert.Equal(DataFileLoadStatus.Loaded, new SettingsStore(folder).Load().Status);
     }
 
     [Fact]

@@ -58,6 +58,7 @@ All app data lives in a `VarManagerData\` folder next to the exe, so the app is 
 | `thumbs\` | thumbnail cache |
 | `studiohistory.json` | Texture Studio job history (T9-4): each run's job.json, time, result and outputs; not precious (outputs can be regenerated), so `UpgradeBackup` leaves it out |
 | `cleanupchoices.json` | Texture Studio Cleanup choices per look and tile (T9-2): the detected spots the user unticked; precious (can't be rebuilt), so the D18-4 backup includes it |
+| `skinbuildertray.json` | the Skin Builder's tray (T13-2): each send as a group (tool, source, folder, set or not) with references to the map files and their kinds; precious (the user's gathering and kind fixes can't be rebuilt), so `UpgradeBackup` and the D18-4 backup include it |
 | `CleanupMasks\` | the Cleanup tab's painted masks (T9-2b): PNGs named by content hash, never rewritten; included in the D18-4 backup |
 | `PackageProjects\` | Package Builder projects (D17-2): one `<id>.json` per project (names, metadata, included folders and files, exclusions, last build version); precious, so the D18-4 backup includes it |
 | `characteruvsets.json` | which UV set each VaM character uses (T8-3), copied from the plugin's `characters.json`; rebuildable, so `UpgradeBackup` and the D18-4 backup leave it out |

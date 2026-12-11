@@ -1,4 +1,4 @@
-using VarManager.App.Mvvm;
+﻿using VarManager.App.Mvvm;
 using VarManager.App.Sections;
 
 namespace VarManager.App.TextureStudio;
@@ -13,7 +13,8 @@ public sealed class StudioDetailViewModel : ObservableObject
     private readonly Func<DetailPaneState> _pane;
 
     /// <param name="pane">The window's detail pane state, which keeps whether the guide is open (the shell sets it after the screen is made).</param>
-    public StudioDetailViewModel(StudioTabViewModel tab, StudioGuide guide, object? extra, Func<DetailPaneState> pane)
+    /// <param name="tab">The job tab, or the Skin Builder (T13-2).</param>
+    public StudioDetailViewModel(object tab, StudioGuide guide, object? extra, Func<DetailPaneState> pane)
     {
         Tab = tab;
         Guide = guide;
@@ -21,7 +22,7 @@ public sealed class StudioDetailViewModel : ObservableObject
         _pane = pane;
     }
 
-    public StudioTabViewModel Tab { get; }
+    public object Tab { get; }
 
     public StudioGuide Guide { get; }
 

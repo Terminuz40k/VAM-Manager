@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.IO.Enumeration;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -77,20 +77,22 @@ public abstract partial class StudioTabViewModel
     /// (read from the history, so it holds after a restart), whether it needs building, and the newest
     /// matching tile's review sheet.
     /// </summary>
-    internal (string Status, bool NeedsBuild, string? Sheet) GenitalsState(GenitalDonor? donor)
+    /// <returns>Also the genitals tile runs built from the newest torso with that donor, for Send to Skin Builder (T13-2).</returns>
+    internal (string Status, bool NeedsBuild, string? Sheet, IReadOnlyList<StudioRun> Built) GenitalsState(GenitalDonor? donor)
     {
         if (Genitals is not { } step || step.Problem is not null)
-            return ("", false, null);
+            return ("", false, null, []);
         var newest = NewestTorsoRun();
         if (newest is null)
         {
             return (step.IsOn
                 ? "Run builds the genitals tile from the torso this tool makes, and builds it again each time the torso is made again."
-                : "Off: VaM blends its own genitals from the torso. Switch it on to build a genitals tile with your donor.", false, null);
+                : "Off: VaM blends its own genitals from the torso. Switch it on to build a genitals tile with your donor.", false, null, []);
         }
         if (donor is null)
-            return ("", false, null);
+            return ("", false, null, []);
         string? sheet = null;
+        var tiles = new List<StudioRun>();
         var missing = 0;
         var otherDonor = false;
         foreach (var torso in newest.Value.Torsos)
@@ -107,14 +109,15 @@ public abstract partial class StudioTabViewModel
                 otherDonor |= built.Count > 0;
                 continue;
             }
+            tiles.Add(match.Run);
             sheet ??= match.Run.Outputs.FirstOrDefault(o => FileSystemName.MatchesSimpleExpression("*_review_*.png", Path.GetFileName(o)) && File.Exists(o));
         }
         var when = newest.Value.Run.Finished.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         if (missing == 0)
-            return ($"Built from the newest torso (the run of {when}) with {donor.Name}.", false, sheet);
+            return ($"Built from the newest torso (the run of {when}) with {donor.Name}.", false, sheet, tiles);
         return (otherDonor
             ? $"The newest torso (the run of {when}) has a genitals tile with another donor; build it with {donor.Name}."
-            : $"The newest torso (the run of {when}) has no genitals tile yet.", true, null);
+            : $"The newest torso (the run of {when}) has no genitals tile yet.", true, null, tiles);
     }
 
     private static JobFile? TryParse(string text)

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
@@ -191,7 +191,15 @@ public sealed class StudioHistoryItem
         RerunCommand = new RelayCommand(() => _ = tab.RerunAsync(this), () => MissingText is null && tab.CanRunNow);
         RerunNewerCommand = new RelayCommand(() => _ = tab.RerunAsync(this, newer: true), () => NewerJob is not null && MissingText is null && tab.CanRunNow);
         OpenOutputsCommand = new RelayCommand(() => tab.OpenOutputs(this), () => Directory.Exists(run.OutputFolder));
+        // T13-2: a finished run's maps go to the Skin Builder tray.
+        SendCommand = new RelayCommand(() => tab.SendRun(Run), () => CanSend);
     }
+
+    /// <summary>The run finished and wrote at least one map (not only review sheets, masks or reports).</summary>
+    public bool CanSend => Run.Result == StudioRunResults.Done && Run.Outputs.Any(VarManager.Core.SkinBuilder.SkinTrayGather.IsMap);
+
+    /// <summary>Send to Skin Builder: this run's maps go to the tray as one group.</summary>
+    public ICommand SendCommand { get; }
 
     public StudioRun Run { get; }
 

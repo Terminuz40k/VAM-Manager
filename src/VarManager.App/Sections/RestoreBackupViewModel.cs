@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
 using VarManager.Core.Data;
@@ -151,6 +151,8 @@ public sealed class BackupFileItemViewModel : ObservableObject
         "pending.json" => "Pending changes (pending.json)",
         "actions.jsonl" => "Action log (actions.jsonl)",
         "studiohistory.json" => "Texture Studio history (studiohistory.json)",
+        "cleanupchoices.json" => "Texture Studio Cleanup choices (cleanupchoices.json)",
+        "skinbuildertray.json" => "Skin Builder tray (skinbuildertray.json)",
         _ => $"Texture Studio job ({System.IO.Path.GetFileName(Path)})",
     };
 

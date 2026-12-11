@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 
 namespace VarManager.Core.Data;
 
@@ -41,7 +41,7 @@ public sealed class DataFolderVersion : IVersionedData
 /// <summary>
 /// Before a different version of the app uses an existing VarManagerData folder, copy the files that
 /// can't be rebuilt from the disk (R0-9): settings, your tags and marks, the pending queue, the
-/// action log, the Package Builder's projects and the Cleanup tab's choices and painted masks. They go to VarManagerData\backups\&lt;date&gt; &lt;old&gt; to &lt;new&gt;\ and are never deleted
+/// action log, the Package Builder's projects, the Cleanup tab's choices and painted masks and the Skin Builder's tray. They go to VarManagerData\backups\&lt;date&gt; &lt;old&gt; to &lt;new&gt;\ and are never deleted
 /// by the app. The index, thumbnails and caches are left out: a Refresh rebuilds them.
 /// </summary>
 public static class UpgradeBackup
@@ -54,6 +54,8 @@ public static class UpgradeBackup
         "settings.json", "user.json", "pending.json", "actions.jsonl", "owncontent.json",
         // The Cleanup tab's choices (T9-2): what the user unticked can't be rebuilt.
         TextureSets.CleanupChoicesStore.FileName,
+        // The Skin Builder's tray (T13-2): which maps the user gathered and the kinds they set can't be rebuilt.
+        SkinBuilder.SkinTrayStore.FileName,
     ];
 
     /// <summary>

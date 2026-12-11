@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -411,7 +411,32 @@ public sealed class StudioGenitalsStepViewModel : ObservableObject
             () => { if (Subject is { } subject) List.SetLookChoice(subject.Key, null); },
             () => HasLookChoice && _tab.CanRunNow);
         BuildNowCommand = new RelayCommand(() => _ = _tab.BuildGenitalsNowAsync(), () => _needsBuild && _tab.CanRunNow && !List.IsLoading);
+        SendCommand = new RelayCommand(() => _tab.SendGenitals(_built), () => CanSend);
     }
+
+    private IReadOnlyList<StudioRun> _built = [];
+    private string? _sendNotice;
+
+    /// <summary>T13-2: the newest torso's genitals tile is built with the donor shown, and its maps are there to send.</summary>
+    public bool CanSend => _built.Count > 0 && _built.Any(r => r.Outputs.Any(VarManager.Core.SkinBuilder.SkinTrayGather.IsMap)) && _tab.CanRunNow;
+
+    /// <summary>Send to Skin Builder: the genitals tile of the newest torso goes to the tray.</summary>
+    public ICommand SendCommand { get; }
+
+    /// <summary>What the last send from the card did, or null.</summary>
+    public string? SendNotice
+    {
+        get => _sendNotice;
+        private set
+        {
+            if (SetProperty(ref _sendNotice, value))
+                OnPropertyChanged(nameof(HasSendNotice));
+        }
+    }
+
+    public bool HasSendNotice => _sendNotice is not null;
+
+    internal void ShowSendNotice(string text) => SendNotice = text;
 
     public GenitalDonorListViewModel List { get; }
 
@@ -541,7 +566,10 @@ public sealed class StudioGenitalsStepViewModel : ObservableObject
             DonorText = $"Uses {donor.Name}, {why}." + (note is null ? "" : " " + note);
         }
 
-        var (status, needs, sheet) = _tab.GenitalsState(donor);
+        var (status, needs, sheet, built) = _tab.GenitalsState(donor);
+        if (!built.SequenceEqual(_built))
+            SendNotice = null;
+        _built = built;
         StatusText = status;
         NeedsBuild = needs && Problem is null && donor is not null;
         SheetPath = sheet;

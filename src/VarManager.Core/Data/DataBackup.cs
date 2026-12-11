@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -90,6 +90,8 @@ public static class DataBackup
         "settings.json", "user.json", "pending.json", "actions.jsonl", "studiohistory.json",
         // The Cleanup tab's choices per look (T9-2): what the user unticked can't be rebuilt.
         TextureSets.CleanupChoicesStore.FileName,
+        // The Skin Builder's tray (T13-2): which maps the user gathered and the kinds they set can't be rebuilt.
+        SkinBuilder.SkinTrayStore.FileName,
     ];
 
     /// <summary>

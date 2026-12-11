@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json.Nodes;
 using VarManager.Fixtures;
 using VarManager.Textures.Cli;
@@ -264,6 +264,34 @@ public class ConvertSetTests : IDisposable
         Assert.Equal(files.Keys.Order(), again.Keys.Order());
         foreach (var (stem, bytes) in files)
             Assert.Equal(bytes, again[stem]);
+    }
+
+    [Fact]
+    public void A_set_jobs_folder_arrives_in_the_Skin_Builder_tray_as_one_set_with_each_maps_kind()
+    {
+        // T13-2: the tray reads the set report this job writes; the job copy marks it a set.
+        var library = Library();
+        var set = Set();
+        var output = _temp.File("tray");
+        JobRunner.Run(Job(library, set, output, p => p["classes"] = new string(',', set.Count - 1)), _temp.Path);
+
+        var gathered = VarManager.Core.SkinBuilder.SkinTrayGather.FromFolder(output)!;
+
+        Assert.True(gathered.IsSet);
+        Assert.Equal(VarManager.Core.SkinBuilder.SkinTrayTools.SetJob, gathered.Tool);
+        Assert.Equal("skin", gathered.Source);
+        var kinds = gathered.Items.ToDictionary(i => Stem(i.Path), i => i.Kind);
+        Assert.Equal("face-diffuse", kinds["skin_face_D"]);
+        Assert.Equal("torso-normal", kinds["skin_torso_N"]);
+        Assert.Equal("limbs-diffuse", kinds["skin_limbs_D"]);
+        Assert.Equal("makeup-face", kinds["skin_FACE_MU1_face_D"]);
+        Assert.Equal("makeup-face", kinds["skin_FACE_MU2_face_D"]);
+        Assert.Equal("lip-map", kinds["skin_LIPS_Red_face_D"]);
+        Assert.Equal("eye", kinds["skin_EYES_Blue_eyes_D"]);
+        foreach (var (stem, kind) in kinds.Where(k => k.Key.EndsWith("_face_detail", StringComparison.Ordinal)))
+            Assert.Equal(stem.Contains("LIPS", StringComparison.Ordinal) ? "lip-detail" : "makeup-detail", kind);
+        // No review sheet, alpha preview or report reaches the tray.
+        Assert.DoesNotContain(kinds.Keys, k => k.Contains("review", StringComparison.Ordinal));
     }
 
     [Fact]
