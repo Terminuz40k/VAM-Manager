@@ -91,6 +91,13 @@ public static partial class Program
                      optional (T2-5): check a mesh dump from the VaM plugin (meshdump-<uvset>.json in
                      <VaM>\Saves\PluginData\VarManager) against a .dsf UV set; prints the largest position and UV
                      differences (report also in --out, default out/review/mesh). Exit code 3 when they differ
+          vmtex genitals masks --template <G2F GENS (defaultmat).png> --out <folder>
+                        [--vam <VaM folder> | --female-base <FemaleBase folder> | --data <VarManagerData>]
+                        [--res 4096] [--cache <folder>] [--no-sheet] [--param <name>=<value>]... [--save <job.json>]
+                     the genitals tile's graft, inner, ring and opening-zone masks (T11-8a) from the template
+                     and VaM's FemaleBase torsoD.jpg and genitalsD.png (read in place), plus a report and the
+                     mask review sheet; the cache defaults to <data>\TextureCache; --save keeps the job with
+                     paths relative to its folder
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -122,6 +129,7 @@ public static partial class Program
                 "convert" when options.Positional.Count >= 1 => ConvertSkin(options),
                 "look" when options.Positional.Count == 1 => Look(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
+                "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
@@ -643,7 +651,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];
