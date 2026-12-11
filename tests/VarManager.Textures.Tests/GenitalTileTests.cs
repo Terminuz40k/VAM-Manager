@@ -279,6 +279,90 @@ public class GenitalTileTests : IDisposable
     }
 
     [Fact]
+    public void Placeholder_paint_on_the_ring_is_replaced_and_kept_out_of_the_statistics()
+    {
+        // A torso that leaves the genitals area unpainted: a flat grey-blue block over the top of the ring fan
+        // (outside the opening zone) and over half of the hip patch, running off the graft there.
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var donor = GenitalMaskTests.Genitals();
+        var clean = TargetTorso();
+        var torso = clean.Clone();
+        var block = new List<int>();
+        for (var y = 0; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                if (!(x >= 170 && x <= 340 && y >= 244 && y <= 280) && !(x <= 56 && y >= 320 && y <= 384))
+                    continue;
+                var i = y * N + x;
+                torso[0][i] = 0.47f;
+                torso[1][i] = 0.50f;
+                torso[2][i] = 0.60f;
+                block.Add(i);
+            }
+        }
+        var grey = ColorSpace.SrgbToLab(0.47f, 0.50f, 0.60f);
+        var options = GenitalTileOptions.Default with { Dither = false };
+        var built = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options);
+        var kept = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { ReplacePlaceholders = false });
+        var reference = GenitalTileBuilder.BuildDiffuse(clean, donor, masks, layout, options);
+
+        Assert.Equal(2, built.Report.ReplacedIslands);
+        Assert.True(built.Report.PlaceholderTexels >= block.Count(i => masks.Ring[i] > 0.5f), $"placeholder texels {built.Report.PlaceholderTexels}");
+        Assert.Equal(0, reference.Report.ReplacedIslands);
+
+        // No block texel on the graft keeps the grey; with the option off, the ones outside the zone do.
+        long onGraft = 0;
+        foreach (var i in block)
+        {
+            if (masks.Ring[i] <= 0.5f)
+                continue;
+            onGraft++;
+            var tile = ColorSpace.SrgbToLab(built.Image[0][i], built.Image[1][i], built.Image[2][i]);
+            Assert.True(GenitalTileBuilder.IsTorsoSkin(tile), $"texel ({i % N},{i / N}) isn't skin: L {tile.L:0.0} a {tile.A:0.0} b {tile.B:0.0}");
+            Assert.True(ColorSpace.DeltaE76(tile, grey) > 10);
+            Assert.Equal(1f, built.Alpha[i]);
+            if (masks.Opening[i] <= 0f)
+                Assert.Equal(torso[2][i], kept.Image[2][i]);
+        }
+        Assert.True(onGraft > 3000, $"block texels on the graft {onGraft}");
+        // Off the graft, beyond the pad's reach, the block stays the torso's: those texels aren't on the mesh.
+        for (var y = 330; y < 375; y++)
+        {
+            for (var x = 0; x < 10; x++)
+            {
+                var i = y * N + x;
+                Assert.True(masks.Graft[i] <= 0.5f && !layout.WithAlpha(built.Alpha).PadKeep[i]);
+                for (var c = 0; c < 3; c++)
+                    Assert.Equal(torso[c][i], built.Image[c][i]);
+            }
+        }
+
+        // The grey never enters the torso's statistics: the target and the tone match are the clean torso's.
+        Assert.True(ColorSpace.DeltaE76(Lab(built.Report.TorsoSkin), Lab(reference.Report.TorsoSkin)) < 1.5,
+            $"torso skin {Lab(built.Report.TorsoSkin)} vs clean {Lab(reference.Report.TorsoSkin)}");
+        Assert.True(built.Report.DeltaE < 3, $"ring skin dE {built.Report.DeltaE:0.00}");
+        // The replaced islands meet the torso at their outer border: within 2 px of it the tile is close to the clean torso.
+        double seam = 0;
+        long seamCount = 0;
+        var graft = masks.Graft.Select(v => v > 0.5f).ToArray();
+        var distance = Filters.DistanceTransform.Compute(graft.Select(g => !g).ToArray(), N, N).Distance;
+        for (var i = 0; i < N * N; i++)
+        {
+            if (!graft[i] || masks.Inner[i] > 0.5f || masks.Opening[i] > 0f || distance[i] > 2f || (i / N > 300 && i % N > 100))
+                continue;
+            var tile = ColorSpace.SrgbToLab(built.Image[0][i], built.Image[1][i], built.Image[2][i]);
+            seam += ColorSpace.DeltaE76(tile, ColorSpace.SrgbToLab(clean[0][i], clean[1][i], clean[2][i]));
+            seamCount++;
+        }
+        Assert.True(seamCount > 200, $"seam texels {seamCount}");
+        Assert.True(seam / seamCount < 3, $"seam dE {seam / seamCount:0.00}");
+    }
+
+    private static Lab Lab(double[] v) => new(v[0], v[1], v[2]);
+
+    [Fact]
     public void Where_the_zone_reaches_the_graft_border_the_paste_meets_the_torso_there_and_the_gutter_is_not_pasted()
     {
         // The zone runs over the ring's lower border into the gutter (as round VaM's anus patch): the feather

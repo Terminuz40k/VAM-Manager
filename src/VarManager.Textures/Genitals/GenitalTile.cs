@@ -79,6 +79,25 @@ public sealed record GenitalTileOptions
 
     public double GapTo { get; init; } = 5;
 
+    /// <summary>
+    /// Placeholder paint: many torso maps leave the area the genitals tile replaces unpainted, with a flat
+    /// block (often grey-blue) on the mons and on the hip-crease patches and the skin round it smeared
+    /// outwards by the creator's padding. Those texels are on the genitals mesh, so a copy would show them.
+    /// A torso texel on the ring is placeholder paint when it isn't skin-coloured (<see cref="GenitalTileBuilder.IsTorsoSkin"/>)
+    /// or is flat (the spread of its Lab values over a 7 × 7 px × s window under <see cref="FlatSpread"/>).
+    /// Placeholder texels never count in the torso's statistics or the local match; a ring island (the fan
+    /// with the anus patch, or a hip-crease patch) where at least <see cref="PlaceholderShare"/> of the texels
+    /// outside the opening zone are placeholder paint is taken whole from the toned donor (its smeared skin
+    /// can't be told from real skin texel by texel), meeting the torso at the graft's outer seam.
+    /// </summary>
+    public bool ReplacePlaceholders { get; init; } = true;
+
+    /// <summary>The share of a ring island's texels outside the opening zone that marks it as placeholder paint.</summary>
+    public double PlaceholderShare { get; init; } = 0.05;
+
+    /// <summary>The Lab spread (root of the summed variances over the window) below which a torso texel is flat paint.</summary>
+    public double FlatSpread { get; init; } = 0.2;
+
     /// <summary>Light triangular dither on the toned diffuse texels before quantizing (SPEC 3).</summary>
     public bool Dither { get; init; } = true;
 
@@ -87,7 +106,8 @@ public sealed record GenitalTileOptions
 
     public string Signature => string.Create(CultureInfo.InvariantCulture,
         $"mucosa={MucosaRedness:R}/{MucosaSoftness:R};featureChroma={FeatureChroma:R};featureDarkness={FeatureDarkness:R};scale={MinScale:R}-{MaxScale:R};" +
-        $"local={LocalMatch}/{LocalSigma:R}/{InnerBorder:R}/{SeamBand:R};gaps={FillTorsoGaps}/{GapFrom:R}-{GapTo:R};dither={Dither};pad={PadRadius?.ToString(CultureInfo.InvariantCulture) ?? "auto"}");
+        $"local={LocalMatch}/{LocalSigma:R}/{InnerBorder:R}/{SeamBand:R};gaps={FillTorsoGaps}/{GapFrom:R}-{GapTo:R};" +
+        $"placeholders={ReplacePlaceholders}/{PlaceholderShare:R}/{FlatSpread:R};dither={Dither};pad={PadRadius?.ToString(CultureInfo.InvariantCulture) ?? "auto"}");
 
     public void Validate()
     {
@@ -106,6 +126,8 @@ public sealed record GenitalTileOptions
         Check(LocalSigma is >= 2 and <= 256, $"localSigma {LocalSigma} must be 2 to 256.");
         Check(InnerBorder is >= 1 and <= 256, $"innerBorder {InnerBorder} must be 1 to 256.");
         Check(SeamBand is >= 0 and <= 128, $"seamBand {SeamBand} must be 0 to 128.");
+        Check(PlaceholderShare is > 0 and <= 1, $"placeholderShare {PlaceholderShare} must be above 0 and at most 1.");
+        Check(FlatSpread is >= 0 and <= 10, $"flatSpread {FlatSpread} must be 0 to 10.");
         Check(GapFrom is >= 1 and <= 20 && GapTo > GapFrom && GapTo <= 40, $"gapFrom {GapFrom} and gapTo {GapTo} must be 1 to 20 and up to 40, gapTo above gapFrom.");
     }
 }
@@ -117,8 +139,11 @@ public sealed record GenitalTileOptions
 /// </summary>
 public sealed class GenitalTileLayout
 {
-    private GenitalTileLayout(int resolution, float[] alpha, PaddingPlan pad, bool[] padKeep, int padRadius)
+    private readonly int[] _island;
+
+    private GenitalTileLayout(int resolution, float[] alpha, PaddingPlan pad, bool[] padKeep, int padRadius, int[] island)
     {
+        _island = island;
         Resolution = resolution;
         Alpha = alpha;
         Pad = pad;
@@ -165,13 +190,38 @@ public sealed class GenitalTileLayout
         });
         var radius = padRadius ?? EdgePadding.RadiusFor(n);
         var plan = EdgePadding.Plan(island, n, n, radius);
+        return new GenitalTileLayout(n, alpha, plan, Keep(island, pasted, n, radius), radius, island);
+    }
+
+    /// <summary>
+    /// The same layout with other donor weights (<see cref="GenitalDiffuseResult.Alpha"/>): when they paste
+    /// texels the layout's don't (ring islands taken from the donor over placeholder paint), the gutter
+    /// round those is padded too. Itself when the pasted texels are the same.
+    /// </summary>
+    public GenitalTileLayout WithAlpha(float[] alpha)
+    {
+        if (alpha.Length != Alpha.Length)
+            throw new ArgumentException("The donor weights don't match the layout.");
+        var same = true;
+        var pasted = new bool[alpha.Length];
+        for (var i = 0; i < alpha.Length; i++)
+        {
+            pasted[i] = alpha[i] > 0f;
+            same &= pasted[i] == Alpha[i] > 0f;
+        }
+        return same ? this : new GenitalTileLayout(Resolution, alpha, Pad, Keep(_island, pasted, Resolution, PadRadius), PadRadius, _island);
+    }
+
+    /// <summary>Gutter texels within the pad's reach of a pasted texel.</summary>
+    private static bool[] Keep(int[] island, bool[] pasted, int n, int radius)
+    {
         var distance = DistanceTransform.Compute(pasted, n, n).Distance;
         // The pad counts 8-connected rings (Chebyshev); the Euclidean reach of ring k is up to k·√2.
         var reach = radius * MathF.Sqrt(2f) + 0.5f;
         var keep = new bool[n * n];
         for (var i = 0; i < keep.Length; i++)
             keep[i] = island[i] < 0 && distance[i] <= reach;
-        return new GenitalTileLayout(n, alpha, plan, keep, radius);
+        return keep;
     }
 
     /// <summary>
@@ -259,6 +309,12 @@ public sealed class GenitalToneReport
     /// <summary>Graft texels outside the opening zone where the torso isn't skin: they stay the torso's (its copy), so they show on the mesh.</summary>
     public long GapTexelsOutside { get; init; }
 
+    /// <summary>Torso texels on the ring that are placeholder paint (not skin-coloured, or flat; <see cref="GenitalTileOptions.ReplacePlaceholders"/>).</summary>
+    public long PlaceholderTexels { get; init; }
+
+    /// <summary>Ring islands taken whole from the toned donor because the torso has placeholder paint there.</summary>
+    public int ReplacedIslands { get; init; }
+
     private static Lab Lab(double[] v) => new(v[0], v[1], v[2]);
 
     public IEnumerable<string> Lines()
@@ -273,6 +329,7 @@ public sealed class GenitalToneReport
         yield return string.Create(CultureInfo.InvariantCulture, $"transfer: L scale {LScale:0.000}, chroma ratio {ChromaRatio:0.000}, hue shift {HueShift:0.00} deg");
         yield return string.Create(CultureInfo.InvariantCulture, $"mucosa: a* above {MucosaThreshold:0.00}: {MucosaTexels} texels; skin-like {SkinTexels} texels");
         yield return string.Create(CultureInfo.InvariantCulture, $"torso gaps on the graft: {GapTexels} filled in the feather, {GapTexelsOutside} outside the zone (kept)");
+        yield return string.Create(CultureInfo.InvariantCulture, $"torso placeholder paint on the ring: {PlaceholderTexels} texels; ring islands taken from the donor: {ReplacedIslands}");
     }
 }
 
@@ -315,11 +372,20 @@ public static class GenitalTileBuilder
         if (masks.Resolution != n)
             throw new ArgumentException($"The masks are {masks.Resolution} px; the layout is {n} px.");
 
-        // Ring skin outside the opening zone: where both sets' skin statistics come from.
+        // Ring skin outside the opening zone: where both sets' skin statistics come from. The torso's
+        // placeholder paint never counts; when a ring island is taken from the donor, the torso's skin just
+        // outside the graft stands in for it.
+        var paint = options.ReplacePlaceholders ? FindPlaceholders(torso, masks, options) : null;
         var skin = new float[n * n];
+        var torsoSkin = new float[n * n];
         for (var i = 0; i < skin.Length; i++)
+        {
             skin[i] = masks.Ring[i] > 0.5f && masks.Opening[i] <= 0f ? 1f : 0f;
-        var torsoStats = Stats(torso, skin, "torso");
+            torsoSkin[i] = skin[i] > 0f && (paint is null || !paint.Placeholder[i] && !paint.Replaced[i]) ? 1f : 0f;
+        }
+        if (paint is { ReplacedIslands: > 0 })
+            AddSkinBand(torso, masks, options, torsoSkin);
+        var torsoStats = Stats(torso, torsoSkin, "torso");
         var donorStats = Stats(donor, skin, "donor");
 
         var plain = new ToneTransformOptions { ChromaAb = true, MinScale = options.MinScale, MaxScale = options.MaxScale };
@@ -337,12 +403,22 @@ public static class GenitalTileBuilder
 
         var threshold = donorStats.Median[1] + options.MucosaRedness;
         var soft = options.MucosaSoftness;
-        var (alpha, gaps, gapsOutside) = options.FillTorsoGaps ? GapAlpha(torso, masks, layout, torsoStats, options) : (layout.Alpha, 0L, 0L);
+        var baseAlpha = layout.Alpha;
+        if (paint is { ReplacedIslands: > 0 })
+        {
+            baseAlpha = (float[])layout.Alpha.Clone();
+            for (var i = 0; i < baseAlpha.Length; i++)
+            {
+                if (paint.Replaced[i])
+                    baseAlpha[i] = 1f;
+            }
+        }
+        var (alpha, gaps, gapsOutside) = options.FillTorsoGaps ? GapAlpha(torso, masks, layout, baseAlpha, paint?.Placeholder, torsoStats, options) : (baseAlpha, 0L, 0L);
 
         // The globally toned donor, wherever it is pasted or the local match reads it (the ring round the zone).
         var reference = new bool[n * n];
         for (var i = 0; i < reference.Length; i++)
-            reference[i] = masks.Ring[i] > 0.5f && masks.Inner[i] <= 0.5f && masks.Opening[i] < 1f;
+            reference[i] = masks.Ring[i] > 0.5f && masks.Inner[i] <= 0.5f && masks.Opening[i] < 1f && (paint is null || !paint.Placeholder[i] && !paint.Replaced[i]);
         var seam = SeamDistance(masks);
         // At least the texels next to the border (and their diagonals), however small the tile.
         var seamBand = options.SeamBand <= 0 ? 0 : Math.Max(1.5, options.SeamBand * n / GenitalMaskBuilder.ReferenceResolution);
@@ -350,7 +426,7 @@ public static class GenitalTileBuilder
         {
             for (var i = 0; i < reference.Length; i++)
             {
-                if (masks.Ring[i] > 0.5f && masks.Inner[i] <= 0.5f && seam[i] <= seamBand)
+                if (masks.Ring[i] > 0.5f && masks.Inner[i] <= 0.5f && seam[i] <= seamBand && (paint is null || !paint.Placeholder[i]))
                     reference[i] = true;
             }
         }
@@ -374,7 +450,7 @@ public static class GenitalTileBuilder
             }
         });
         level = null;
-        var local = options.LocalMatch ? LocalOffset(torso, toned, reference, masks, layout, torsoStats, options) : null;
+        var local = options.LocalMatch ? LocalOffset(torso, toned, reference, masks, layout, alpha, torsoStats, options) : null;
 
         var result = torso.Clone();
         var step = options.Dither ? 1f / (bitDepth > 8 ? 65535f : 255f) : 0f;
@@ -407,9 +483,9 @@ public static class GenitalTileBuilder
                 ob[i] = nb;
             }
         });
-        layout.PadInPlace(result);
+        layout.WithAlpha(alpha).PadInPlace(result);
 
-        var report = Measure(torso, donor, masks, skin, torsoStats, donorStats, full, toned, local, threshold, soft, alpha, mucosa, gaps, gapsOutside, seam, result);
+        var report = Measure(torso, donor, masks, skin, torsoStats, donorStats, full, toned, local, threshold, soft, alpha, mucosa, gaps, gapsOutside, seam, result, paint);
         return new GenitalDiffuseResult(result, report, mucosa, alpha);
     }
 
@@ -419,10 +495,10 @@ public static class GenitalTileBuilder
     /// from its ring skin. Also counts the gap texels on the graft outside the zone, which stay the torso's.
     /// </summary>
     private static (float[] Alpha, long Gaps, long Outside) GapAlpha(PlanarImage torso, GenitalMaskSet masks, GenitalTileLayout layout,
-        ToneStats torsoStats, GenitalTileOptions options)
+        float[] baseAlpha, bool[]? placeholder, ToneStats torsoStats, GenitalTileOptions options)
     {
         var n = layout.Resolution;
-        var alpha = (float[])layout.Alpha.Clone();
+        var alpha = (float[])baseAlpha.Clone();
         double medianL = torsoStats.Median[0], spreadL = Math.Max(1e-3, torsoStats.Spread[0]);
         double meanC = torsoStats.MeanChroma, spreadC = Math.Max(1e-3, torsoStats.ChromaSpread);
         double from = options.GapFrom, width = options.GapTo - options.GapFrom;
@@ -438,7 +514,7 @@ public static class GenitalTileBuilder
                 var t = ColorSpace.SrgbToLab(torso[0][i], torso[1][i], torso[2][i]);
                 var c = Math.Sqrt(t.A * t.A + t.B * t.B);
                 var d = Math.Max(Math.Abs(t.L - medianL) / spreadL, Math.Abs(c - meanC) / spreadC);
-                var u = Math.Clamp((d - from) / width, 0, 1);
+                var u = placeholder is not null && placeholder[i] ? 1 : Math.Clamp((d - from) / width, 0, 1);
                 if (u <= 0)
                     continue;
                 if (alpha[i] <= 0f)
@@ -458,6 +534,152 @@ public static class GenitalTileBuilder
             }
         });
         return (alpha, gaps, outside);
+    }
+
+    /// <summary>The torso's placeholder paint on the ring (<see cref="GenitalTileOptions.ReplacePlaceholders"/>).</summary>
+    /// <param name="Placeholder">Ring texels (off the inner islands) whose torso value is placeholder paint.</param>
+    /// <param name="Replaced">Ring texels of the islands taken whole from the donor.</param>
+    internal sealed record TorsoPaint(bool[] Placeholder, bool[] Replaced, int ReplacedIslands, long PlaceholderTexels);
+
+    /// <summary>
+    /// A torso texel's colour is skin: lightness, chroma and hue in skin's range. The hue runs from -30°,
+    /// wider than the donor check's 0° (<see cref="GenitalDonorCheck"/>), because pale pink torsos have much
+    /// of their skin just below 0°; the grey-blue placeholder blocks seen on real torsos lie at -60° to -90°.
+    /// </summary>
+    internal static bool IsTorsoSkin(Lab x)
+    {
+        if (x.L is < 12 or > 97)
+            return false;
+        var chroma = Math.Sqrt(x.A * x.A + x.B * x.B);
+        if (chroma is < 3 or > 65)
+            return false;
+        var hue = Math.Atan2(x.B, x.A) * 180 / Math.PI;
+        return hue is >= -30 and <= 100;
+    }
+
+    /// <summary>
+    /// Finds the torso's placeholder paint on the ring and the ring islands to take whole from the donor:
+    /// those where at least <see cref="GenitalTileOptions.PlaceholderShare"/> of the texels outside the
+    /// opening zone are placeholder paint (and at least 64 px × s²).
+    /// </summary>
+    internal static TorsoPaint FindPlaceholders(PlanarImage torso, GenitalMaskSet masks, GenitalTileOptions options)
+    {
+        var n = masks.Resolution;
+        var ring = new bool[n * n];
+        var ringMask = new float[n * n];
+        for (var i = 0; i < ring.Length; i++)
+        {
+            ring[i] = masks.Ring[i] > 0.5f && masks.Inner[i] <= 0.5f;
+            ringMask[i] = ring[i] ? 1f : 0f;
+        }
+        var placeholder = NotSkin(torso, ring, n, options);
+        var islands = Morphology.Label(ringMask, n, n);
+        var total = new long[islands.Count + 1];
+        var painted = new long[islands.Count + 1];
+        long count = 0;
+        for (var i = 0; i < ring.Length; i++)
+        {
+            if (!ring[i])
+                continue;
+            if (placeholder[i])
+                count++;
+            if (masks.Opening[i] > 0f)
+                continue;
+            var label = islands.Labels[i];
+            total[label]++;
+            if (placeholder[i])
+                painted[label]++;
+        }
+        var s = n / (double)GenitalMaskBuilder.ReferenceResolution;
+        var replace = new bool[islands.Count + 1];
+        var replacedIslands = 0;
+        for (var label = 1; label <= islands.Count; label++)
+        {
+            if (total[label] > 0 && painted[label] >= options.PlaceholderShare * total[label] && painted[label] >= 64 * s * s)
+            {
+                replace[label] = true;
+                replacedIslands++;
+            }
+        }
+        var replaced = new bool[n * n];
+        if (replacedIslands > 0)
+        {
+            for (var i = 0; i < ring.Length; i++)
+                replaced[i] = ring[i] && replace[islands.Labels[i]];
+        }
+        return new TorsoPaint(placeholder, replaced, replacedIslands, count);
+    }
+
+    /// <summary>
+    /// Adds the torso's skin just outside the graft (8 to 64 px × s from it, off the vulva opening; not
+    /// placeholder paint) to its statistics mask: the body skin the graft is welded to, which stands in for
+    /// the ring islands taken from the donor.
+    /// </summary>
+    private static void AddSkinBand(PlanarImage torso, GenitalMaskSet masks, GenitalTileOptions options, float[] mask)
+    {
+        var n = masks.Resolution;
+        var s = n / (double)GenitalMaskBuilder.ReferenceResolution;
+        var graft = new bool[n * n];
+        for (var i = 0; i < graft.Length; i++)
+            graft[i] = masks.Graft[i] > 0.5f || masks.Inner[i] > 0.5f;
+        var distance = DistanceTransform.Compute(graft, n, n).Distance;
+        var hole = Hole(masks);
+        var band = new bool[n * n];
+        for (var i = 0; i < band.Length; i++)
+            band[i] = !graft[i] && !hole[i] && distance[i] >= 8 * s && distance[i] <= 64 * s;
+        var paint = NotSkin(torso, band, n, options);
+        for (var i = 0; i < band.Length; i++)
+        {
+            if (band[i] && !paint[i])
+                mask[i] = 1f;
+        }
+    }
+
+    /// <summary>
+    /// Per texel in <paramref name="where"/>: true when the torso there isn't skin-coloured
+    /// (<see cref="IsTorsoSkin"/>) or is flat paint (the root of the summed Lab variances over a
+    /// 7 × 7 px × s window under <see cref="GenitalTileOptions.FlatSpread"/>).
+    /// </summary>
+    private static bool[] NotSkin(PlanarImage torso, bool[] where, int n, GenitalTileOptions options)
+    {
+        var radius = Math.Max(1, (int)Math.Round(3.0 * n / GenitalMaskBuilder.ReferenceResolution));
+        var flat = options.FlatSpread * options.FlatSpread;
+        var result = new bool[n * n];
+        float[] r = torso[0], g = torso[1], b = torso[2];
+        Parallel.For(0, n, y =>
+        {
+            for (var x = 0; x < n; x++)
+            {
+                var i = y * n + x;
+                if (!where[i])
+                    continue;
+                if (!IsTorsoSkin(ColorSpace.SrgbToLab(r[i], g[i], b[i])))
+                {
+                    result[i] = true;
+                    continue;
+                }
+                double sl = 0, sa = 0, sb = 0, ql = 0, qa = 0, qb = 0;
+                var count = 0;
+                for (int wy = Math.Max(0, y - radius), y1 = Math.Min(n - 1, y + radius); wy <= y1; wy++)
+                {
+                    for (int wx = Math.Max(0, x - radius), x1 = Math.Min(n - 1, x + radius); wx <= x1; wx++)
+                    {
+                        var j = wy * n + wx;
+                        var v = ColorSpace.SrgbToLab(r[j], g[j], b[j]);
+                        sl += v.L;
+                        sa += v.A;
+                        sb += v.B;
+                        ql += v.L * v.L;
+                        qa += v.A * v.A;
+                        qb += v.B * v.B;
+                        count++;
+                    }
+                }
+                var variance = Math.Max(0, ql / count - sl * sl / count / count) + Math.Max(0, qa / count - sa * sa / count / count) + Math.Max(0, qb / count - sb * sb / count / count);
+                result[i] = variance < flat;
+            }
+        });
+        return result;
     }
 
     /// <summary>
@@ -508,7 +730,7 @@ public static class GenitalTileBuilder
                 }
             }
         });
-        layout.PadInPlace(result);
+        layout.WithAlpha(alpha).PadInPlace(result);
         return result;
     }
 
@@ -555,7 +777,7 @@ public static class GenitalTileBuilder
     /// the mean of the zone's offset along the ring's inner border.
     /// </summary>
     private static float[][] LocalOffset(PlanarImage torso, float[][] toned, bool[] reference, GenitalMaskSet masks, GenitalTileLayout layout,
-        ToneStats torsoStats, GenitalTileOptions options)
+        float[] alpha, ToneStats torsoStats, GenitalTileOptions options)
     {
         var n = layout.Resolution;
         var s = n / (double)GenitalMaskBuilder.ReferenceResolution;
@@ -589,7 +811,7 @@ public static class GenitalTileBuilder
         for (var i = 0; i < unknown.Length; i++)
         {
             var known = reference[i] && share[i] >= ToneFeatureKeep.MinLocalWeight;
-            var zone = layout.Alpha[i] > 0f && masks.Inner[i] <= 0.5f;
+            var zone = alpha[i] > 0f && masks.Inner[i] <= 0.5f;
             if (known)
             {
                 valid[i] = 1f;
@@ -658,7 +880,8 @@ public static class GenitalTileBuilder
     }
 
     private static GenitalToneReport Measure(PlanarImage torso, PlanarImage donor, GenitalMaskSet masks, float[] skin,
-        ToneStats torsoStats, ToneStats donorStats, ToneTransform full, float[][] toned, float[][]? local, double threshold, double soft, float[] alpha, float[] mucosa, long gaps, long gapsOutside, float[] seam, PlanarImage result)
+        ToneStats torsoStats, ToneStats donorStats, ToneTransform full, float[][] toned, float[][]? local, double threshold, double soft, float[] alpha, float[] mucosa, long gaps, long gapsOutside, float[] seam, PlanarImage result,
+        TorsoPaint? paint)
     {
         var n = masks.Resolution;
         // The toned donor's ring skin (the global transfer, as the statistics were fitted), measured the way
@@ -695,7 +918,8 @@ public static class GenitalTileBuilder
                     skinCount++;
             }
             var o = masks.Opening[i];
-            if (!(o > 0f && o < 1f) || masks.Ring[i] <= 0.5f || masks.Inner[i] > 0.5f)
+            // Not where the torso is placeholder paint: the paste replaces it there, with nothing to meet.
+            if (!(o > 0f && o < 1f) || masks.Ring[i] <= 0.5f || masks.Inner[i] > 0.5f || paint is not null && (paint.Placeholder[i] || paint.Replaced[i]))
                 continue;
             edge++;
             Add(torsoSum, ColorSpace.SrgbToLab(torso[0][i], torso[1][i], torso[2][i]));
@@ -756,6 +980,8 @@ public static class GenitalTileBuilder
             HueShift = full.Chroma?.HueShift ?? 0,
             GapTexels = gaps,
             GapTexelsOutside = gapsOutside,
+            PlaceholderTexels = paint?.PlaceholderTexels ?? 0,
+            ReplacedIslands = paint?.ReplacedIslands ?? 0,
         };
     }
 

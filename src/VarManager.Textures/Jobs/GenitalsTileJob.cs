@@ -30,7 +30,7 @@ namespace VarManager.Textures.Jobs;
 /// <c>checkDonor</c> (run the T11-8b donor check first, default true: a refused donor stops the job, hair
 /// gives a warning, never a clean), and the tuning of <see cref="GenitalTileOptions"/>:
 /// <c>mucosaRedness</c>, <c>mucosaSoftness</c>, <c>featureChroma</c>, <c>featureDarkness</c>,
-/// <c>minScale</c>, <c>maxScale</c>, <c>localMatch</c>, <c>localSigma</c>, <c>innerBorder</c>, <c>seamBand</c>, <c>fillTorsoGaps</c>, <c>gapFrom</c>, <c>gapTo</c>, <c>dither</c>, <c>padRadius</c>.</para>
+/// <c>minScale</c>, <c>maxScale</c>, <c>localMatch</c>, <c>localSigma</c>, <c>innerBorder</c>, <c>seamBand</c>, <c>fillTorsoGaps</c>, <c>gapFrom</c>, <c>gapTo</c>, <c>replacePlaceholders</c>, <c>placeholderShare</c>, <c>flatSpread</c>, <c>dither</c>, <c>padRadius</c>.</para>
 /// <para>Outputs: <c>&lt;name&gt;_D</c>, <c>_S</c>, <c>_G</c>, <c>_N</c> (lossless PNG, at the torso map's
 /// bit depth), <c>&lt;name&gt;_report</c> (.json: the donor, the file per genitals slot, the tone
 /// measurements, notes and warnings) and <c>&lt;name&gt;_review</c> (the sheet).</para>
@@ -51,7 +51,7 @@ public sealed class GenitalsTileJob : IJobHandler
     [
         "femaleBase", "cache", "donor", "maps", "donorMaps", "name", "sheet", "checkDonor",
         "mucosaRedness", "mucosaSoftness", "featureChroma", "featureDarkness", "minScale", "maxScale", "localMatch", "localSigma", "innerBorder", "seamBand", "fillTorsoGaps", "gapFrom", "gapTo",
-        "dither", "padRadius",
+        "replacePlaceholders", "placeholderShare", "flatSpread", "dither", "padRadius",
     ];
 
     /// <summary>
@@ -122,6 +122,9 @@ public sealed class GenitalsTileJob : IJobHandler
                 FillTorsoGaps = p.GetBool("fillTorsoGaps", d.FillTorsoGaps),
                 GapFrom = p.GetDouble("gapFrom", d.GapFrom),
                 GapTo = p.GetDouble("gapTo", d.GapTo),
+                ReplacePlaceholders = p.GetBool("replacePlaceholders", d.ReplacePlaceholders),
+                PlaceholderShare = p.GetDouble("placeholderShare", d.PlaceholderShare),
+                FlatSpread = p.GetDouble("flatSpread", d.FlatSpread),
                 Dither = p.GetBool("dither", d.Dither),
                 PadRadius = p.Has("padRadius") ? p.GetInt("padRadius", 0) : null,
             };
@@ -253,6 +256,8 @@ public sealed class GenitalsTileJob : IJobHandler
         // A few odd texels (a mole, stray paint) are normal; a gutter patch on the mesh is thousands at 4096.
         if (toneReport.GapTexelsOutside > 2000.0 * n / GenitalMaskBuilder.ReferenceResolution * n / GenitalMaskBuilder.ReferenceResolution)
             warnings.Add($"The torso map isn't skin on {toneReport.GapTexelsOutside} genitals-mesh texels outside the opening zone (gutter or paint where the torso tile has no mesh); they stay the torso's, so check the area round the anus and vulva in VaM.");
+        if (toneReport.ReplacedIslands > 0)
+            notes.Add($"The torso map has placeholder paint where the genitals mesh sits ({toneReport.PlaceholderTexels} texels: a flat block or smeared padding, not skin); {toneReport.ReplacedIslands} of the genitals mesh's outer pieces were taken whole from the toned donor, matched to the torso where they meet the body.");
         diffuse = null!;
         torsoD = null!;
         donorD = null!;
@@ -325,6 +330,8 @@ public sealed class GenitalsTileJob : IJobHandler
                 ["skinLikeTexels"] = toneReport.SkinTexels,
                 ["torsoGapTexels"] = toneReport.GapTexels,
                 ["torsoGapTexelsOutside"] = toneReport.GapTexelsOutside,
+                ["placeholderTexels"] = toneReport.PlaceholderTexels,
+                ["replacedIslands"] = toneReport.ReplacedIslands,
             },
             ["options"] = options.Signature,
             ["notes"] = new JsonArray(notes.Select(x => (JsonNode)x).ToArray()),
