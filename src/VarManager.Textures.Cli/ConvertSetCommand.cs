@@ -167,6 +167,17 @@ public static partial class Program
             job.Parameters["makeupClose"] = ParamValue(makeupClose);
         if (options.Value("--makeup-feather") is { } makeupFeather)
             job.Parameters["makeupFeather"] = ParamValue(makeupFeather);
+        // T11-15: the lip maps' detail maps.
+        if (options.Has("--no-lip-detail"))
+            job.Parameters["lipDetail"] = false;
+        if (options.Value("--lip-alpha") is { } lipAlpha)
+            job.Parameters["lipAlpha"] = lipAlpha;
+        if (options.Value("--lip-dilate") is { } lipDilate)
+            job.Parameters["lipDilate"] = ParamValue(lipDilate);
+        if (options.Value("--lip-feather") is { } lipFeather)
+            job.Parameters["lipFeather"] = ParamValue(lipFeather);
+        if (options.Value("--lip-slot") is { } lipSlot)
+            job.Parameters["lipSlot"] = lipSlot;
 
         if (options.Value("--save") is { } save)
         {

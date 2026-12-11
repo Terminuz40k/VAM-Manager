@@ -100,6 +100,35 @@ public sealed record ConvertedTile(VamTile Tile, PlanarImage Image, sbyte[] Map,
 
     /// <summary>How the normal maps were turned, when the skin has any.</summary>
     public FrameTransformStats? Frames { get; init; }
+
+    /// <summary>
+    /// The correspondence the tile was sampled through (only referenced, not copied): where each texel
+    /// read its source map. T11-15 uses it to find where a lip map's rectangle lands. Null on a tile
+    /// made otherwise.
+    /// </summary>
+    public TileCorrespondence? Correspondence { get; init; }
+
+    /// <summary>Per map of <see cref="Maps"/>: the UDIM tile offset taken off its UVs before sampling its image.</summary>
+    public IReadOnlyList<(int U, int V)>? SourceOffsets { get; init; }
+
+    /// <summary>
+    /// Where texel <paramref name="i"/> read its source image, in pixels of an image of
+    /// <paramref name="width"/> × <paramref name="height"/> (x right, y down, pixel centres at +0.5);
+    /// false where the texel reads no map or the tile has no <see cref="Correspondence"/>.
+    /// </summary>
+    public bool TrySourcePixel(int i, int width, int height, out double x, out double y)
+    {
+        x = y = double.NaN;
+        if (Correspondence is not { } c || Map[i] < 0)
+            return false;
+        double u = c.U[i], v = c.V[i];
+        if (!double.IsFinite(u) || !double.IsFinite(v))
+            return false;
+        var (tu, tv) = SourceOffsets is { } offsets ? offsets[Map[i]] : (0, 0);
+        x = (u - tu) * width;
+        y = (1 - (v - tv)) * height;
+        return true;
+    }
 }
 
 /// <summary>What a conversion did besides the tiles: coverage per tile and warnings for the user.</summary>
@@ -580,7 +609,11 @@ public static class SkinConverter
         PadOutput(output, known);
         var noSource = c.UnmappedTexels + rowBad.Sum();
         var coverage = new TileCoverage(tile.Name, mapped + noSource, noSource, c.Projection);
-        return new ConvertedTile(tile, output, map, c.Graft, c.Grafts, c.Maps, coverage);
+        return new ConvertedTile(tile, output, map, c.Graft, c.Grafts, c.Maps, coverage)
+        {
+            Correspondence = c,
+            SourceOffsets = imageOf.Select(islands.TileOffset).ToArray(),
+        };
     }
 
     /// <summary>

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    "Preset_Skin preset MIN.vap",
+    "Preset_Skin preset MAX.vap",
+    "profile: Lexi (VaM default)"
+  ],
+  "imported": "2026-12-11T00:00:00+00:00",
+  "ranges": [
+    { "storable": "skin", "field": "Specular Texture Offset", "min": -1, "max": 1, "default": 0 },
+    { "storable": "skin", "field": "Specular Intensity", "min": 0, "max": 10, "default": 1 },
+    { "storable": "skin", "field": "Gloss", "min": 2, "max": 8, "default": 6 },
+    { "storable": "skin", "field": "Specular Fresnel", "min": 0, "max": 1, "default": 0.8 },
+    { "storable": "skin", "field": "Gloss Texture Offset", "min": -1, "max": 1, "default": 0.5 },
+    { "storable": "skin", "field": "Diffuse Texture Offset", "min": -1, "max": 1, "default": 0 },
+    { "storable": "skin", "field": "Diffuse Bumpiness", "min": 0, "max": 1, "default": 0.2 },
+    { "storable": "skin", "field": "Specular Bumpiness", "min": 0, "max": 1, "default": 0.2 },
+    { "storable": "skin", "field": "Global Illumination Filter", "min": 0, "max": 1, "default": 0 }
+  ]
+}

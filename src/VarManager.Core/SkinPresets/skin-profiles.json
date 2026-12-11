@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "lexi",
+      "name": "Lexi (VaM default)",
+      "note": "VaM's skin menu for the built-in Lexi skin, the one a new Person atom loads with. Colours are VaM's own h/s/v (from presets saved on that skin); they show as RGB 255,227,227 / 225,237,255 / 255,191,191.",
+      "sliders": {
+        "Specular Texture Offset": 0,
+        "Specular Intensity": 1,
+        "Gloss": 6,
+        "Specular Fresnel": 0.8,
+        "Gloss Texture Offset": 0.5,
+        "Diffuse Texture Offset": 0,
+        "Diffuse Bumpiness": 0.2,
+        "Specular Bumpiness": 0.2,
+        "Global Illumination Filter": 0
+      },
+      "colors": {
+        "Skin Color": { "h": 0, "s": 0.1102941, "v": 1 },
+        "Specular Color": { "h": 0.5999998, "s": 0.1176471, "v": 1 },
+        "Subsurface Color": { "h": 0, "s": 0.2509804, "v": 1 }
+      }
+    },
+    {
+      "id": "kayla",
+      "name": "Kayla",
+      "note": "VaM's skin menu for the built-in Kayla skin. Specular Bumpiness 1.464 is above the slider's normal span (0..1); VaM accepts it. Colours are VaM's own h/s/v (from its REN Kayla preset); they show as RGB 255,255,255 / 255,237,227 / 230,205,187.",
+      "sliders": {
+        "Specular Texture Offset": 0.04,
+        "Specular Intensity": 1,
+        "Gloss": 6.132,
+        "Specular Fresnel": 0.8,
+        "Gloss Texture Offset": 0.836,
+        "Diffuse Texture Offset": 0,
+        "Diffuse Bumpiness": 0.585,
+        "Specular Bumpiness": 1.464,
+        "Global Illumination Filter": 0
+      },
+      "colors": {
+        "Skin Color": { "h": 0, "s": 0, "v": 1 },
+        "Specular Color": { "h": 0.06201547, "s": 0.1102941, "v": 1 },
+        "Subsurface Color": { "h": 0.06976748, "s": 0.1869566, "v": 0.9019608 }
+      }
+    }
+  ]
+}

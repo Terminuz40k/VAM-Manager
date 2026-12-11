@@ -61,7 +61,7 @@ All app data lives in a `VarManagerData\` folder next to the exe, so the app is 
 | `CleanupMasks\` | the Cleanup tab's painted masks (T9-2b): PNGs named by content hash, never rewritten; included in the D18-4 backup |
 | `PackageProjects\` | Package Builder projects (D17-2): one `<id>.json` per project (names, metadata, included folders and files, exclusions, last build version); precious, so the D18-4 backup includes it |
 | `characteruvsets.json` | which UV set each VaM character uses (T8-3), copied from the plugin's `characters.json`; rebuildable, so `UpgradeBackup` and the D18-4 backup leave it out |
-| `skinsliderranges.json` | Skin Builder slider ranges and defaults (T13-1), read from the user's all-minimum, all-maximum and defaults skin presets; rebuildable from those, so `UpgradeBackup` and the D18-4 backup leave it out |
+| `skinsliderranges.json` | Skin Builder slider ranges and defaults (T13-1), imported from all-minimum, all-maximum and (optional) defaults skin presets; only exists after an import, and then overrides the ranges shipped inside the app; rebuildable, so `UpgradeBackup` and the D18-4 backup leave it out |
 | `BuilderStaging\` | packages the Package Builder built and verified, waiting in Pending to be moved into AddonPackages (D17-4); a file no pending entry uses any more is removed at the next build |
 | `version.json` | the app version that last used the folder (R0-9) |
 | `backups\` | copies of settings, user, pending, actions, own-content and Cleanup choices files, plus `PackageProjects\*.json*` and `CleanupMasks\*.png` in the same sub-folders, made before a different app version uses the folder; never deleted by the app |
