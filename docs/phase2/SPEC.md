@@ -67,6 +67,8 @@ VaM tile membership per G2F material group (VaM's own UV templates confirm it):
 | limbs | Feet, Fingernails, Forearms, Hands, Legs, Shoulders, Toenails |
 | genitals | the G2F genitalia mesh; layout is torso-like (open check O7) |
 
+As built T11-8a: the genitals tile's graft, inner-island, ring and opening-zone masks come from VaM's genitals UV template and VaM's `FemaleBase` maps, not from mesh data (job `genital-masks`; docs/phase2/T11-8-genitals-tile.md 3.1 "As built").
+
 **Plugin mesh dump (optional, T2-5).** A plugin action that dumps the live Person's vertex positions and UVs to the shared folder, used only to verify that a VaM UV set matches its `.dsf` (and for UV sets that exist only in VaM, if any turn up).
 
 ### 4.2 Derived UV data (desktop)

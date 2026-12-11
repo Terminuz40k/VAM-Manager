@@ -225,9 +225,11 @@ Replaced by T11-8a to T11-8e and the T11-8 user gate below. Spec: `docs/phase2/T
 Section 3.1: graft islands from `G2F GENS (defaultmat).png` (not the HIGH RES template), inner islands vs ring by comparing VaM's `FemaleBase/genitalsD` with `FemaleBase/torsoD` (read in place from the VaM install), and the opening zone. Masks at 4096 px, resampled per resolution, cached in app data, never in git.
 
 Acceptance criteria:
-- Masks built from the template and the user's `FemaleBase` maps
-- 2 inner islands found
-- Review sheet shows the opening zone covering the whole vulva and anus area and the ring's inner border
+- [x] Masks built from the template and the user's `FemaleBase` maps
+- [x] 2 inner islands found
+- [x] Review sheet shows the opening zone covering the whole vulva and anus area and the ring's inner border
+
+As built: library `GenitalMaskBuilder` (`src/VarManager.Textures/Genitals`), cache `GenitalMaskCache` (app data, keyed by the SHA-256 of the three input files, the options and the resolution), job `genital-masks` and `vmtex genitals masks --template <png> --vam <VaM folder> --out <folder>` (or `--female-base`, or `--data` for the VaM folder in settings; `--save` keeps the job with paths relative to its folder). VaM's `genitalsD.png` is the map used (the torso plus genital paint, 4096 px); `genitalsD.jpg` is white outside the graft and isn't read, nor is any `_backup` file. On the test VaM: 5 islands (2 inner: mean ΔE 23.4 and 19.7; 3 ring: the fan with the anus patch at 8.1, the two hip-crease patches at 0.8), 1 mesh hole (the ring's vulva opening). Added to the spec's steps (docs/phase2/T11-8-genitals-tile.md 3.1 "As built"): a mesh hole is told from a face by size against the cells around it, and the opening zone is kept to the ring island that holds the hole (a stray difference on a hip patch was in it otherwise).
 
 ### T11-8b Donor list (VM-267)
 

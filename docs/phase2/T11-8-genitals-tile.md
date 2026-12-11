@@ -44,6 +44,14 @@ Build three masks at 4096 px, resampled per output resolution:
 
 Write a mask review sheet: template overlaid on `FemaleBase/genitalsD`, with the three masks in distinct colours.
 
+**As built T11-8a.** `GenitalMaskBuilder` in `src/VarManager.Textures/Genitals`, job `genital-masks`, `vmtex genitals masks`.
+
+- **Which genitalsD.** VaM's `FemaleBase` folder holds `genitalsD.png` (4096 px, the torso map plus genital paint) and a smaller `genitalsD.jpg` that is white everywhere outside the graft. Only the `.png` matches the torso outside the paint, so it is the one compared; the `.jpg` and any `_backup` file are never read. Both maps are read in place from `<VaM>/Custom/Atom/Person/Textures/FemaleBase`.
+- **Graft islands.** Wire lines are opaque template pixels darker than 0.75, thickened by 1.5 px to close gaps. The cells between them are labelled (4-connected); cells reached from the border are outside. The template draws the ring's vulva opening as one large cell, so a flood fill alone would call it graft: an enclosed cell is a **mesh hole** when it touches at least 10 other cells, is at least 6× their median size and at least 2000 px² × s². The graft is everything else, eroded back by the thickening; islands under 400 px² × s² are dropped.
+- **Opening zone.** Ring pixels with ΔE > 6 (specks under 64 px² × s² dropped), plus the ring's pixels within 24 px × s of its hole and the hole itself, kept to the ring island that holds the hole (fan with the anus patch; a small difference on a hip-crease patch is not an opening); closed (8 px × s), hole-filled, dilated 24 px × s, kept off the inner islands, and feathered inward over 12 px × s, so the zone's dilated outline is where it reaches 0.
+- **Resolutions.** Built at the template's size (4096); other resolutions are area-averaged (whole factors) or bilinear, so edge texels hold fractions. Cached in app data (`TextureCache`), keyed by the SHA-256 of the three files, the options and the resolution; a hit gives the same floats as a build.
+- **Result on the test VaM:** 5 islands: 2 inner (mean ΔE 23.4 and 19.7), the fan with the anus patch (8.1, from its paint) and the two hip-crease patches (0.8); 1 mesh hole; opening zone 80,102 px at 4096. The review sheet shows the zone covering the vulva, the anus and the whole inner border.
+
 ### 3.2 Donors
 
 - **Sources:** genitals maps found by the texture-set index (T8-1) in the user's library, plus files the user adds. A donor is a VaM-layout genitals set: D required, S/G/N optional (missing ones fall back to the converted torso's maps for the ring, and to `FemaleBase` for the islands).
