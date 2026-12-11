@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
 using VarManager.Core.Data;

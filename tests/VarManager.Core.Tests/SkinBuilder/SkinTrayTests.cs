@@ -166,6 +166,50 @@ public class SkinTrayTests : IDisposable
         Assert.Equal(["skin_face_D_000001.png", "skin_torso_N_000002.png"], gathered.Items.Take(2).Select(i => Path.GetFileName(i.Path)));
     }
 
+    [Theory]
+    [InlineData("hana_torso_decal_3fa91c.png")]
+    [InlineData("hana_limbs_detail_3fa91c.png")]
+    [InlineData("hana_genitals_decal_3fa91c.png")]
+    public void A_detail_or_decal_of_another_zone_is_not_taken_for_a_face_one(string file) =>
+        Assert.Equal(SkinTrayKinds.Other, SkinTrayGather.Guess(file));
+
+    [Theory]
+    [InlineData("""{ "type": "convert", "parameters": [1, 2] }""")]
+    [InlineData("""{ "type": "convert", "parameters": "classes" }""")]
+    [InlineData("""{ "type": 7, "parameters": { "name": 3, "classes": null } }""")]
+    [InlineData("""[ "not", "an", "object" ]""")]
+    [InlineData("""{ broken""")]
+    [InlineData("")]
+    public void A_malformed_or_unrelated_job_copy_never_breaks_Add_from_a_job_folder(string jobText)
+    {
+        var folder = _temp.Combine("odd");
+        var map = Png(folder, "hana_face_D_aaaaaa.png");
+        File.WriteAllText(Path.Combine(folder, "job_bbbbbb.json"), jobText);
+        File.WriteAllText(Path.Combine(folder, "hana_merge_cccccc.json"), """{ "output": 5 }""");
+        File.WriteAllText(Path.Combine(folder, "hana_report_dddddd.json"), """{ "slots": [ "x" ] }""");
+        File.WriteAllText(Path.Combine(folder, "body-swap_report_eeeeee.json"), """{ "maps": "none" }""");
+
+        var gathered = SkinTrayGather.FromFolder(folder)!;
+
+        Assert.False(gathered.IsSet);
+        Assert.Equal("odd", gathered.Source);
+        var item = Assert.Single(gathered.Items);
+        Assert.Equal((map, "face-diffuse"), (item.Path, item.Kind));
+    }
+
+    [Fact]
+    public void A_record_that_names_its_output_by_path_is_read_by_its_file_name()
+    {
+        var folder = _temp.Combine("merge-path");
+        var map = Png(folder, "lips_detail_aaaaaa.png");
+        File.WriteAllText(Path.Combine(folder, "lips_merge_bbbbbb.json"),
+            """{ "kind": "faceDetail", "output": "C:\\elsewhere\\lips_detail_aaaaaa.png" }""");
+
+        var item = Assert.Single(SkinTrayGather.FromFolder(folder)!.Items);
+
+        Assert.Equal((map, SkinTrayKinds.FaceDetailMerged), (item.Path, item.Kind));
+    }
+
     [Fact]
     public void A_folder_without_maps_gives_nothing()
     {

@@ -1,4 +1,4 @@
-﻿using VarManager.Core.Builder;
+using VarManager.Core.Builder;
 using VarManager.Core.Data;
 using VarManager.Core.Files;
 using VarManager.Core.Logging;

@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json.Nodes;
 using VarManager.Fixtures;
 using VarManager.Textures.Cli;

@@ -90,6 +90,10 @@ public static class SkinTrayGather
         var decal = words.Any(w => w.Equals("decal", StringComparison.OrdinalIgnoreCase));
         if (detail || decal)
         {
+            // The kinds have no torso, limbs or genitals detail or decal: such a map is "Other", never a face one.
+            if (words.Select(w => ZoneWords.TryGetValue(w, out var z) ? z : null).LastOrDefault(z => z is not null) is { } named
+                && named != TextureSlots.Face)
+                return SkinTrayKinds.Other;
             if (words.Any(w => w.Equals("merge", StringComparison.OrdinalIgnoreCase) || w.Equals("merged", StringComparison.OrdinalIgnoreCase)))
                 return SkinTrayKinds.FaceDetailMerged;
             if (lips)
@@ -194,7 +198,9 @@ public static class SkinTrayGather
         var jobText = jobFile is null ? null : SafeRead(jobFile);
         var job = TryParse(jobText);
         var type = job?["type"]?.GetValueKind() == JsonValueKind.String ? job["type"]!.GetValue<string>() : null;
-        var name = job?["parameters"]?["name"]?.GetValueKind() == JsonValueKind.String ? job["parameters"]!["name"]!.GetValue<string>() : null;
+        // Read leniently: a job copy from another tool, or a hand-edited one, may hold anything ("parameters": []).
+        var name = job?["parameters"] is JsonObject parameters && parameters["name"]?.GetValueKind() == JsonValueKind.String
+            ? parameters["name"]!.GetValue<string>() : null;
         var tool = ToolOf(type);
         var source = SetName(files) ?? (string.IsNullOrWhiteSpace(name) ? System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(folder)) : name);
         var gathered = FromRun(tool, source, System.IO.Path.GetFullPath(folder), files, null, jobText);
@@ -221,7 +227,7 @@ public static class SkinTrayGather
     private static bool IsSetJob(JsonObject? job) =>
         job?["type"]?.GetValueKind() == JsonValueKind.String
         && string.Equals(job["type"]!.GetValue<string>(), "convert", StringComparison.OrdinalIgnoreCase)
-        && job["parameters"]?["classes"] is not null;
+        && job["parameters"] is JsonObject parameters && parameters["classes"] is not null;
 
     /// <summary>
     /// Kinds the run's own records give, by output file name: the set report (each make-up face, lip map
@@ -259,7 +265,7 @@ public static class SkinTrayGather
                 continue;
             var kind = json["kind"]?.GetValueKind() == JsonValueKind.String ? json["kind"]!.GetValue<string>() : "faceDetail";
             if (string.Equals(kind, "faceDetail", StringComparison.OrdinalIgnoreCase))
-                known[json["output"]!.GetValue<string>()] = SkinTrayKinds.FaceDetailMerged;
+                known[FileNameOf(json["output"]!.GetValue<string>())] = SkinTrayKinds.FaceDetailMerged;
         }
 
         // The genitals tile's report: "slots": { "genitalsDiffuseUrl": "<file>", … }.
@@ -271,7 +277,7 @@ public static class SkinTrayGather
             {
                 if (value?.GetValueKind() == JsonValueKind.String && TextureSlots.TryParseKey(key, out var zone, out var map)
                     && SkinTrayKinds.TileMapTypes.Contains(map))
-                    known[value.GetValue<string>()] = SkinTrayKinds.Tile(zone, map);
+                    known[FileNameOf(value.GetValue<string>())] = SkinTrayKinds.Tile(zone, map);
             }
         }
 
@@ -290,7 +296,7 @@ public static class SkinTrayGather
                     if (entry is JsonObject o && o["output"]?.GetValueKind() == JsonValueKind.String
                         && SkinTrayKinds.TileMapTypes.Contains(map, StringComparer.OrdinalIgnoreCase))
                     {
-                        var file = o["output"]!.GetValue<string>();
+                        var file = FileNameOf(o["output"]!.GetValue<string>());
                         finals.Add(file);
                         known[file] = SkinTrayKinds.Tile(tile.ToLowerInvariant(), map.ToLowerInvariant());
                     }
@@ -432,6 +438,13 @@ public static class SkinTrayGather
         {
             return null;
         }
+    }
+
+    /// <summary>A record's file name: records name their outputs by file name, but a path is read as its file name.</summary>
+    private static string FileNameOf(string value)
+    {
+        var name = System.IO.Path.GetFileName(value);
+        return string.IsNullOrEmpty(name) ? value : name;
     }
 
     private static string? SafeRead(string path)

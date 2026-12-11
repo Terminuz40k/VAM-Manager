@@ -1,4 +1,4 @@
-﻿using VarManager.App.Mvvm;
+using VarManager.App.Mvvm;
 using VarManager.App.Sections;
 
 namespace VarManager.App.TextureStudio;

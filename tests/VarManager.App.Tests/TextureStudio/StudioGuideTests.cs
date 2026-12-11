@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using VarManager.App.Sections;
 using VarManager.App.TextureStudio;
 using VarManager.Core.Settings;
