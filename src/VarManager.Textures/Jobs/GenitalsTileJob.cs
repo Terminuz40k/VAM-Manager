@@ -30,7 +30,7 @@ namespace VarManager.Textures.Jobs;
 /// <c>checkDonor</c> (run the T11-8b donor check first, default true: a refused donor stops the job, hair
 /// gives a warning, never a clean), and the tuning of <see cref="GenitalTileOptions"/>:
 /// <c>mucosaRedness</c>, <c>mucosaSoftness</c>, <c>featureChroma</c>, <c>featureDarkness</c>,
-/// <c>minScale</c>, <c>maxScale</c>, <c>localMatch</c>, <c>localSigma</c>, <c>innerBorder</c>, <c>fillTorsoGaps</c>, <c>gapFrom</c>, <c>gapTo</c>, <c>dither</c>, <c>padRadius</c>.</para>
+/// <c>minScale</c>, <c>maxScale</c>, <c>localMatch</c>, <c>localSigma</c>, <c>innerBorder</c>, <c>seamBand</c>, <c>fillTorsoGaps</c>, <c>gapFrom</c>, <c>gapTo</c>, <c>dither</c>, <c>padRadius</c>.</para>
 /// <para>Outputs: <c>&lt;name&gt;_D</c>, <c>_S</c>, <c>_G</c>, <c>_N</c> (lossless PNG, at the torso map's
 /// bit depth), <c>&lt;name&gt;_report</c> (.json: the donor, the file per genitals slot, the tone
 /// measurements, notes and warnings) and <c>&lt;name&gt;_review</c> (the sheet).</para>
@@ -50,7 +50,7 @@ public sealed class GenitalsTileJob : IJobHandler
     public IReadOnlyCollection<string>? ParameterNames { get; } =
     [
         "femaleBase", "cache", "donor", "maps", "donorMaps", "name", "sheet", "checkDonor",
-        "mucosaRedness", "mucosaSoftness", "featureChroma", "featureDarkness", "minScale", "maxScale", "localMatch", "localSigma", "innerBorder", "fillTorsoGaps", "gapFrom", "gapTo",
+        "mucosaRedness", "mucosaSoftness", "featureChroma", "featureDarkness", "minScale", "maxScale", "localMatch", "localSigma", "innerBorder", "seamBand", "fillTorsoGaps", "gapFrom", "gapTo",
         "dither", "padRadius",
     ];
 
@@ -118,6 +118,7 @@ public sealed class GenitalsTileJob : IJobHandler
                 LocalMatch = p.GetBool("localMatch", d.LocalMatch),
                 LocalSigma = p.GetDouble("localSigma", d.LocalSigma),
                 InnerBorder = p.GetDouble("innerBorder", d.InnerBorder),
+                SeamBand = p.GetDouble("seamBand", d.SeamBand),
                 FillTorsoGaps = p.GetBool("fillTorsoGaps", d.FillTorsoGaps),
                 GapFrom = p.GetDouble("gapFrom", d.GapFrom),
                 GapTo = p.GetDouble("gapTo", d.GapTo),
@@ -313,6 +314,9 @@ public sealed class GenitalsTileJob : IJobHandler
                 ["edgeDeltaEBefore"] = Round(toneReport.EdgeDeltaEBefore),
                 ["edgeDeltaE"] = Round(toneReport.EdgeDeltaE),
                 ["edgeTexels"] = toneReport.EdgeTexels,
+                ["seamDeltaEBefore"] = Round(toneReport.SeamDeltaEBefore),
+                ["seamDeltaE"] = Round(toneReport.SeamDeltaE),
+                ["seamTexels"] = toneReport.SeamTexels,
                 ["lScale"] = Round(toneReport.LScale, 4),
                 ["chromaRatio"] = Round(toneReport.ChromaRatio, 4),
                 ["hueShift"] = Round(toneReport.HueShift),

@@ -111,7 +111,7 @@ public class GenitalTileRealFileTests(ITestOutputHelper output) : IClassFixture<
                 var result = JobRunner.Run(job, _temp.Path);
                 var report = JsonNode.Parse(File.ReadAllText(result.Files.Single(f => Path.GetFileName(f.Path).StartsWith(name + "_report_", StringComparison.Ordinal)).Path))!;
                 var tone = report["tone"]!;
-                var line = $"{name}: ring skin dE {tone["ringSkinDeltaEBefore"]} -> {tone["ringSkinDeltaE"]}, graft edge dE {tone["edgeDeltaEBefore"]} -> {tone["edgeDeltaE"]}, "
+                var line = $"{name}: ring skin dE {tone["ringSkinDeltaEBefore"]} -> {tone["ringSkinDeltaE"]}, graft edge dE {tone["edgeDeltaEBefore"]} -> {tone["edgeDeltaE"]}, outer seam dE {tone["seamDeltaEBefore"]} -> {tone["seamDeltaE"]}, "
                     + $"L scale {tone["lScale"]}, chroma ratio {tone["chromaRatio"]}, hue {tone["hueShift"]}, mucosa {tone["mucosaTexels"]} / skin-like {tone["skinLikeTexels"]}";
                 foreach (var warning in report["warnings"]!.AsArray())
                     line += $"\n    warning: {warning}";
@@ -120,6 +120,9 @@ public class GenitalTileRealFileTests(ITestOutputHelper output) : IClassFixture<
                 output.WriteLine(line);
                 summary.Add(line);
                 Assert.True((double)tone["ringSkinDeltaE"]! < 3, line);
+                // Where the zone runs to the graft's outer border (the anus patch), the paste meets the torso there.
+                if ((long)tone["seamTexels"]! > 0)
+                    Assert.True((double)tone["seamDeltaE"]! < 1.5, line);
 
                 // Ring texels outside the zone are the torso's, bit for bit.
                 var masks = new GenitalMaskCache(cache).GetOrBuild(GenitalMaskSources.FromFiles(TemplatePath!, Path.Combine(femaleBase, FemaleBaseMaps.TorsoDiffuse), Path.Combine(femaleBase, FemaleBaseMaps.GenitalsDiffuse)),

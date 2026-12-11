@@ -58,6 +58,15 @@ public sealed record GenitalTileOptions
     public double InnerBorder { get; init; } = 24;
 
     /// <summary>
+    /// The graft's outer seam: ring texels within this many texels (× s, at 4096) of the graft's outer
+    /// border (not the vulva hole) are where the graft is welded to the body on the mesh. Where the opening
+    /// zone runs past that border into the gutter (round the anus patch and the vulva's lower sides) the
+    /// feather lies off the mesh and the paste is at full strength up to the seam, so the local match also
+    /// reads the torso there and the toned donor meets the torso's local level at the seam. 0 turns it off.
+    /// </summary>
+    public double SeamBand { get; init; } = 8;
+
+    /// <summary>
     /// Torso gaps: on the graft inside the opening zone's feather, a torso texel that isn't skin (a torso
     /// made for VaM's own layout has gutter grey and its white border line where the genitals mesh has the
     /// anus patch and the vulva's sides) is not blended in: the donor's weight there is raised towards 1 by
@@ -78,7 +87,7 @@ public sealed record GenitalTileOptions
 
     public string Signature => string.Create(CultureInfo.InvariantCulture,
         $"mucosa={MucosaRedness:R}/{MucosaSoftness:R};featureChroma={FeatureChroma:R};featureDarkness={FeatureDarkness:R};scale={MinScale:R}-{MaxScale:R};" +
-        $"local={LocalMatch}/{LocalSigma:R}/{InnerBorder:R};gaps={FillTorsoGaps}/{GapFrom:R}-{GapTo:R};dither={Dither};pad={PadRadius?.ToString(CultureInfo.InvariantCulture) ?? "auto"}");
+        $"local={LocalMatch}/{LocalSigma:R}/{InnerBorder:R}/{SeamBand:R};gaps={FillTorsoGaps}/{GapFrom:R}-{GapTo:R};dither={Dither};pad={PadRadius?.ToString(CultureInfo.InvariantCulture) ?? "auto"}");
 
     public void Validate()
     {
@@ -96,6 +105,7 @@ public sealed record GenitalTileOptions
         Check(PadRadius is null or (>= 0 and <= 64), $"padRadius {PadRadius} must be 0 to 64.");
         Check(LocalSigma is >= 2 and <= 256, $"localSigma {LocalSigma} must be 2 to 256.");
         Check(InnerBorder is >= 1 and <= 256, $"innerBorder {InnerBorder} must be 1 to 256.");
+        Check(SeamBand is >= 0 and <= 128, $"seamBand {SeamBand} must be 0 to 128.");
         Check(GapFrom is >= 1 and <= 20 && GapTo > GapFrom && GapTo <= 40, $"gapFrom {GapFrom} and gapTo {GapTo} must be 1 to 20 and up to 40, gapTo above gapFrom.");
     }
 }
@@ -118,7 +128,7 @@ public sealed class GenitalTileLayout
 
     public int Resolution { get; }
 
-    /// <summary>The donor's weight per texel: 1 on the inner islands, the opening zone's feather on the ring, else 0.</summary>
+    /// <summary>The donor's weight per texel: 1 on the inner islands, the opening zone's feather on the ring, else 0 (the gutter among it).</summary>
     public float[] Alpha { get; }
 
     /// <summary>The padding order over the graft islands and the pasted texels.</summary>
@@ -126,8 +136,7 @@ public sealed class GenitalTileLayout
 
     /// <summary>
     /// The gutter texels the padding may change: those within the pad of a pasted graft texel. Every other
-    /// gutter texel keeps what the paste left there (the donor's paint deep in the vulva opening, else the
-    /// torso's value).
+    /// gutter texel keeps the torso's value (the donor is pasted on the graft only).
     /// </summary>
     public bool[] PadKeep { get; }
 
@@ -144,12 +153,14 @@ public sealed class GenitalTileLayout
         {
             for (int i = y * n, end = i + n; i < end; i++)
             {
-                var a = masks.Inner[i] > 0.5f ? 1f : Math.Clamp(masks.Opening[i], 0f, 1f);
-                alpha[i] = a;
                 // Graft texels are never written by the padding; the rest (the vulva opening and the zone's
-                // dilation beyond the ring among them) is gutter, padded from the graft next to it.
-                island[i] = masks.Graft[i] > 0.5f ? 0 : -1;
-                pasted[i] = a > 0f && island[i] >= 0;
+                // dilation beyond the ring among them) is gutter, padded from the graft next to it. The donor
+                // is pasted on the graft only, so its own gutter paint (FemaleBase's white lines) never comes in.
+                var graft = masks.Graft[i] > 0.5f || masks.Inner[i] > 0.5f;
+                island[i] = graft ? 0 : -1;
+                var a = !graft ? 0f : masks.Inner[i] > 0.5f ? 1f : Math.Clamp(masks.Opening[i], 0f, 1f);
+                alpha[i] = a;
+                pasted[i] = a > 0f;
             }
         });
         var radius = padRadius ?? EdgePadding.RadiusFor(n);
@@ -214,6 +225,19 @@ public sealed class GenitalToneReport
     /// <summary>Texels in the feather band the edge measures use.</summary>
     public long EdgeTexels { get; init; }
 
+    /// <summary>
+    /// At the graft's outer seam inside the zone (pasted ring texels within 3 px × s of the graft's outer
+    /// border, where the graft meets the body on the mesh, and where the torso is skin): ΔE between the mean
+    /// donor and the mean torso there, before the transfer. NaN when there are no such texels.
+    /// </summary>
+    public double SeamDeltaEBefore { get; init; } = double.NaN;
+
+    /// <summary>The same for the tile as built: how well the paste meets the body at the seam.</summary>
+    public double SeamDeltaE { get; init; } = double.NaN;
+
+    /// <summary>Texels the seam measures use.</summary>
+    public long SeamTexels { get; init; }
+
     /// <summary>The donor's ring skin median a* plus the mucosa redness: where the mucosa weight reaches 0.5.</summary>
     public double MucosaThreshold { get; init; }
 
@@ -245,6 +269,7 @@ public sealed class GenitalToneReport
         yield return "toned donor ring skin: " + F(TonedSkin);
         yield return string.Create(CultureInfo.InvariantCulture, $"ring skin dE: {DeltaEBefore:0.00} before, {DeltaE:0.00} after");
         yield return string.Create(CultureInfo.InvariantCulture, $"graft edge dE (feather band, {EdgeTexels} texels): {EdgeDeltaEBefore:0.00} before, {EdgeDeltaE:0.00} after");
+        yield return string.Create(CultureInfo.InvariantCulture, $"outer seam dE (graft border in the zone, {SeamTexels} texels): {SeamDeltaEBefore:0.00} before, {SeamDeltaE:0.00} after");
         yield return string.Create(CultureInfo.InvariantCulture, $"transfer: L scale {LScale:0.000}, chroma ratio {ChromaRatio:0.000}, hue shift {HueShift:0.00} deg");
         yield return string.Create(CultureInfo.InvariantCulture, $"mucosa: a* above {MucosaThreshold:0.00}: {MucosaTexels} texels; skin-like {SkinTexels} texels");
         yield return string.Create(CultureInfo.InvariantCulture, $"torso gaps on the graft: {GapTexels} filled in the feather, {GapTexelsOutside} outside the zone (kept)");
@@ -318,6 +343,17 @@ public static class GenitalTileBuilder
         var reference = new bool[n * n];
         for (var i = 0; i < reference.Length; i++)
             reference[i] = masks.Ring[i] > 0.5f && masks.Inner[i] <= 0.5f && masks.Opening[i] < 1f;
+        var seam = SeamDistance(masks);
+        // At least the texels next to the border (and their diagonals), however small the tile.
+        var seamBand = options.SeamBand <= 0 ? 0 : Math.Max(1.5, options.SeamBand * n / GenitalMaskBuilder.ReferenceResolution);
+        if (options.LocalMatch && seamBand > 0)
+        {
+            for (var i = 0; i < reference.Length; i++)
+            {
+                if (masks.Ring[i] > 0.5f && masks.Inner[i] <= 0.5f && seam[i] <= seamBand)
+                    reference[i] = true;
+            }
+        }
         var toned = new[] { new float[n * n], new float[n * n], new float[n * n] };
         var mucosa = new float[n * n];
         float[] dr = donor[0], dg = donor[1], db = donor[2];
@@ -373,7 +409,7 @@ public static class GenitalTileBuilder
         });
         layout.PadInPlace(result);
 
-        var report = Measure(torso, donor, masks, skin, torsoStats, donorStats, full, toned, local, threshold, soft, alpha, mucosa, gaps, gapsOutside);
+        var report = Measure(torso, donor, masks, skin, torsoStats, donorStats, full, toned, local, threshold, soft, alpha, mucosa, gaps, gapsOutside, seam, result);
         return new GenitalDiffuseResult(result, report, mucosa, alpha);
     }
 
@@ -572,10 +608,7 @@ public static class GenitalTileBuilder
 
         // The inner islands meet the ring along its inner border (round the vulva opening): they take the
         // mean offset there, one value per channel, so their own colour isn't bent.
-        var ringFilled = Morphology.FillHoles(masks.Ring, n, n);
-        var hole = new bool[n * n];
-        for (var i = 0; i < hole.Length; i++)
-            hole[i] = ringFilled[i] > 0.5f && masks.Graft[i] <= 0.5f;
+        var hole = Hole(masks);
         var distance = DistanceTransform.Compute(hole, n, n).Distance;
         var border = options.InnerBorder * s;
         double[] sum = new double[3];
@@ -600,8 +633,32 @@ public static class GenitalTileBuilder
         return offset;
     }
 
+    /// <summary>The vulva opening: the mesh hole the ring encloses (gutter inside the ring).</summary>
+    private static bool[] Hole(GenitalMaskSet masks)
+    {
+        var n = masks.Resolution;
+        var ringFilled = Morphology.FillHoles(masks.Ring, n, n);
+        var hole = new bool[n * n];
+        for (var i = 0; i < hole.Length; i++)
+            hole[i] = ringFilled[i] > 0.5f && masks.Graft[i] <= 0.5f;
+        return hole;
+    }
+
+    /// <summary>
+    /// Per texel, the distance to the graft's outer border: to the nearest texel that is neither graft nor
+    /// the vulva opening. On the mesh that border is where the graft is welded to the body.
+    /// </summary>
+    private static float[] SeamDistance(GenitalMaskSet masks)
+    {
+        var hole = Hole(masks);
+        var outside = new bool[hole.Length];
+        for (var i = 0; i < outside.Length; i++)
+            outside[i] = masks.Graft[i] <= 0.5f && masks.Inner[i] <= 0.5f && !hole[i];
+        return DistanceTransform.Compute(outside, masks.Resolution, masks.Resolution).Distance;
+    }
+
     private static GenitalToneReport Measure(PlanarImage torso, PlanarImage donor, GenitalMaskSet masks, float[] skin,
-        ToneStats torsoStats, ToneStats donorStats, ToneTransform full, float[][] toned, float[][]? local, double threshold, double soft, float[] alpha, float[] mucosa, long gaps, long gapsOutside)
+        ToneStats torsoStats, ToneStats donorStats, ToneTransform full, float[][] toned, float[][]? local, double threshold, double soft, float[] alpha, float[] mucosa, long gaps, long gapsOutside, float[] seam, PlanarImage result)
     {
         var n = masks.Resolution;
         // The toned donor's ring skin (the global transfer, as the statistics were fitted), measured the way
@@ -645,6 +702,34 @@ public static class GenitalTileBuilder
             Add(donorSum, ColorSpace.SrgbToLab(donor[0][i], donor[1][i], donor[2][i]));
             Add(tonedSum, Final(toned, local, i));
         }
+        // The outer seam inside the zone: pasted ring texels next to the graft's outer border, where the
+        // paste meets the body on the mesh (the anus patch's outline, the vulva's lower sides).
+        double[] seamTorso = new double[3], seamDonor = new double[3], seamToned = new double[3];
+        long seamCount = 0;
+        var seamWidth = Math.Max(1.5f, 3f * n / GenitalMaskBuilder.ReferenceResolution);
+        double medianL = torsoStats.Median[0], limitL = ToneStatisticsOptions.DefaultOutlierSigma * torsoStats.Spread[0];
+        double meanC = torsoStats.MeanChroma, limitC = ToneStatisticsOptions.DefaultOutlierSigma * torsoStats.ChromaSpread;
+        for (var i = 0; i < n * n; i++)
+        {
+            if (!(alpha[i] > 0f) || masks.Ring[i] <= 0.5f || masks.Inner[i] > 0.5f || seam[i] > seamWidth)
+                continue;
+            // Only where the torso is skin: a torso in VaM's own layout has gutter there, with nothing to meet.
+            var t = ColorSpace.SrgbToLab(torso[0][i], torso[1][i], torso[2][i]);
+            if (Math.Abs(t.L - medianL) > limitL || Math.Abs(Math.Sqrt(t.A * t.A + t.B * t.B) - meanC) > limitC)
+                continue;
+            seamCount++;
+            Add(seamTorso, t);
+            Add(seamDonor, ColorSpace.SrgbToLab(donor[0][i], donor[1][i], donor[2][i]));
+            Add(seamToned, ColorSpace.SrgbToLab(result[0][i], result[1][i], result[2][i]));
+        }
+        double seamBefore = double.NaN, seamAfter = double.NaN;
+        if (seamCount > 0)
+        {
+            var tm = Mean(seamTorso, seamCount);
+            seamBefore = ColorSpace.DeltaE76(Mean(seamDonor, seamCount), tm);
+            seamAfter = ColorSpace.DeltaE76(Mean(seamToned, seamCount), tm);
+        }
+
         double edgeBefore = double.NaN, edgeAfter = double.NaN;
         if (edge > 0)
         {
@@ -660,6 +745,9 @@ public static class GenitalTileBuilder
             EdgeDeltaEBefore = edgeBefore,
             EdgeDeltaE = edgeAfter,
             EdgeTexels = edge,
+            SeamDeltaEBefore = seamBefore,
+            SeamDeltaE = seamAfter,
+            SeamTexels = seamCount,
             MucosaThreshold = threshold,
             MucosaTexels = mucosaCount,
             SkinTexels = skinCount,

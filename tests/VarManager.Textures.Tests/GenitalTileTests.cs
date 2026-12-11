@@ -279,6 +279,56 @@ public class GenitalTileTests : IDisposable
     }
 
     [Fact]
+    public void Where_the_zone_reaches_the_graft_border_the_paste_meets_the_torso_there_and_the_gutter_is_not_pasted()
+    {
+        // The zone runs over the ring's lower border into the gutter (as round VaM's anus patch): the feather
+        // lies off the mesh, so the paste is at full strength right up to where the graft meets the body.
+        var built = Masks();
+        var opening = (float[])built.Opening.Clone();
+        for (var y = 400; y < 480; y++)
+        {
+            for (var x = 140; x < 372; x++)
+                opening[y * N + x] = 1f;
+        }
+        var masks = new GenitalMaskSet(N, built.Graft, built.Inner, built.Ring, opening, built.Islands, built.Holes);
+        var layout = GenitalTileLayout.For(masks);
+        // A torso that gets darker towards the bottom, so its level at the seam isn't the ring skin's mean.
+        var torso = TargetTorso();
+        for (var y = 380; y < N; y++)
+        {
+            for (var x = 0; x < N; x++)
+            {
+                for (var c = 0; c < 3; c++)
+                    torso[c][y * N + x] -= 0.04f * (y - 380) / (N - 380);
+            }
+        }
+        var donor = GenitalMaskTests.Genitals();
+        var options = GenitalTileOptions.Default with { Dither = false };
+        var anchored = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options);
+        var loose = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { SeamBand = 0 });
+
+        Assert.True(anchored.Report.SeamTexels > 100, $"seam texels {anchored.Report.SeamTexels}");
+        Assert.True(anchored.Report.SeamDeltaE < 1.5, $"seam dE {anchored.Report.SeamDeltaE:0.00} with the seam band, {loose.Report.SeamDeltaE:0.00} without");
+        Assert.True(anchored.Report.SeamDeltaE + 1 < loose.Report.SeamDeltaE,
+            $"seam dE {anchored.Report.SeamDeltaE:0.00} with the seam band, {loose.Report.SeamDeltaE:0.00} without");
+
+        // Off the graft the donor isn't pasted: gutter texels beyond the pad's reach keep the torso's value.
+        long gutter = 0;
+        for (var i = 0; i < N * N; i++)
+        {
+            if (masks.Graft[i] > 0.5f || masks.Inner[i] > 0.5f)
+                continue;
+            Assert.Equal(0f, layout.Alpha[i]);
+            if (opening[i] <= 0f || layout.PadKeep[i])
+                continue;
+            gutter++;
+            for (var c = 0; c < 3; c++)
+                Assert.Equal(torso[c][i], anchored.Image[c][i]);
+        }
+        Assert.True(gutter > 100, $"gutter texels in the zone beyond the pad: {gutter}");
+    }
+
+    [Fact]
     public void Same_job_gives_the_same_bytes()
     {
         var setup = Files();
