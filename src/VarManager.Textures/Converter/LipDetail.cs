@@ -23,17 +23,22 @@ public enum LipSlot
 
 /// <summary>
 /// The settings of a lip detail map (T11-15). Distances are in texels at 4096 and scale with the tile
-/// size. Defaults per docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md (T11-15); tuning waits for the
-/// user's DAZ lip samples.
+/// size. The plan's 16 px grown + 8 px feather (docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md, T11-15)
+/// carried a visible band of the source character's skin round the lips onto other faces (review sheet
+/// on the G8 sample's lip map over the G3 and V4 faces), so after visual review the fade straddles the
+/// Lips surface's edge instead: full strength up to 4 texels inside it, 0 by 4 texels outside.
 /// </summary>
 public sealed record LipDetailOptions
 {
-    public const double DefaultDilatePx = 16, DefaultFeatherPx = 8;
-    public const double MaxDilatePx = 128, MaxFeatherPx = 128;
+    public const double DefaultDilatePx = -4, DefaultFeatherPx = 8;
+    public const double MinDilatePx = -64, MaxDilatePx = 128, MaxFeatherPx = 128;
 
     public LipAlphaSource Alpha { get; init; } = LipAlphaSource.Lips;
 
-    /// <summary>How far the alpha reaches past the Lips surface at full strength.</summary>
+    /// <summary>
+    /// How far past the Lips surface's edge the alpha stays at full strength; negative: that far inside
+    /// the edge, so the feather straddles it and little of the source's skin round the lips is carried.
+    /// </summary>
     public double DilatePx { get; init; } = DefaultDilatePx;
 
     /// <summary>How far beyond that (and inside the rectangle's edge) the alpha fades to 0.</summary>
@@ -62,8 +67,8 @@ public sealed record LipDetailOptions
     /// <summary>What is wrong with the settings, naming the job parameter, or null when they are fine.</summary>
     public string? Problem()
     {
-        if (!double.IsFinite(DilatePx) || DilatePx < 0 || DilatePx > MaxDilatePx)
-            return $"lipDilate is in texels at 4096, 0 to {MaxDilatePx}, not {DilatePx.ToString(CultureInfo.InvariantCulture)}.";
+        if (!double.IsFinite(DilatePx) || DilatePx < MinDilatePx || DilatePx > MaxDilatePx)
+            return $"lipDilate is in texels at 4096, {MinDilatePx} to {MaxDilatePx}, not {DilatePx.ToString(CultureInfo.InvariantCulture)}.";
         if (!double.IsFinite(FeatherPx) || FeatherPx < 0 || FeatherPx > MaxFeatherPx)
             return $"lipFeather is in texels at 4096, 0 to {MaxFeatherPx}, not {FeatherPx.ToString(CultureInfo.InvariantCulture)}.";
         return null;
@@ -219,6 +224,16 @@ public static class LipDetail
 
         var useLips = options.Alpha == LipAlphaSource.Lips && lips is not null && Array.IndexOf(lips, true) >= 0;
         var fromLips = useLips ? DistanceTransform.Compute(lips!, w, h).Distance : null;
+        // Inside the Lips surface: the distance to the nearest island texel that isn't lips (not the
+        // gutter, so the lips don't fade where their island ends, at the mouth's inner edge).
+        float[]? inLips = null;
+        if (useLips)
+        {
+            var skin = new bool[n];
+            for (var i = 0; i < n; i++)
+                skin[i] = known[i] && !lips![i];
+            inLips = DistanceTransform.Compute(skin, w, h).Distance;
+        }
 
         var alpha = new float[n];
         Parallel.For(0, h, y =>
@@ -232,7 +247,9 @@ public static class LipDetail
                     a = feather < 0.5f ? (inward[i] > 1f ? 1f : 0f) : Smooth((inward[i] - 1f) / feather);
                 if (fromLips is not null)
                 {
-                    var d = fromLips[i];
+                    // Signed distance from the Lips surface's edge (between the last lips texel and the
+                    // first other one): negative inside, positive outside.
+                    var d = lips![i] ? 0.5f - inLips![i] : fromLips[i] - 0.5f;
                     a *= d <= dilate ? 1f : feather < 0.5f ? 0f : 1f - Smooth((d - dilate) / feather);
                 }
                 alpha[i] = a;

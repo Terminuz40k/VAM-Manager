@@ -92,8 +92,9 @@ public static partial class Program
                      than --makeup-threshold dE, default 5; closed --makeup-close px, default 6; feathered
                      --makeup-feather px, default 12, both at 4096); --no-makeup-detail writes none. Each lip map
                      also gets a detail map (<lip>_face_detail_<hash>.png, RGBA; --lip-slot decal names it _face_decal_):
-                     alpha from VaM's Lips surface grown --lip-dilate px (default 16) and feathered --lip-feather px
-                     (default 8, both at 4096), or with --lip-alpha rectangle all of the lip map's rectangle, feathered;
+                     alpha from VaM's Lips surface, full strength to --lip-dilate px past its edge (default -4: inside
+                     it) then feathered --lip-feather px (default 8, both at 4096), or with --lip-alpha rectangle all of
+                     the lip map's rectangle, feathered;
                      it fades out before the rectangle's edge. --no-lip-detail writes none. Exit codes as vmtex convert
           vmtex clean <figure.dsf> <uvset.dsf> <image>... --roles diffuse,normal,..,fix,hair,hairArea,protect --tile <face|torso|limbs>
                       --out <folder> [--detect-only] [--disable <id>,<id>] [--seed <n>] [--param <name>=<value>]...

@@ -112,28 +112,39 @@ public class LipDetailTests : IDisposable
         Assert.True(result.UsedLipsSurface);
         Assert.Equal(4, result.Detail.Channels);
 
-        // The default feather is 8 texels at 4096: 2 at 1024. Lips texels 2 or more in from the rectangle's edge are opaque.
+        // The default feather is 8 texels at 4096, 2 at 1024, and full strength ends 4 (1 at 1024) inside the
+        // Lips surface's edge. Lips texels 2 or more in from the rectangle's edge and from the lips' edge are opaque.
+        var skin = new bool[Size * Size];
+        for (var i = 0; i < skin.Length; i++)
+            skin[i] = scene.Known[i] && !scene.Lips[i];
+        var inLips = VarManager.Textures.Filters.DistanceTransform.Compute(skin, Size, Size).Distance;
+        var opaqueChecked = 0;
         for (var y = 472; y < 558; y++)
         {
             for (var x = 402; x < 622; x++)
             {
                 var i = y * Size + x;
-                if (scene.Lips[i])
+                if (scene.Lips[i] && inLips[i] >= 2f)
+                {
                     Assert.Equal(1f, alpha[i]);
+                    opaqueChecked++;
+                }
             }
         }
+        Assert.True(opaqueChecked > 10000, $"{opaqueChecked}");
         // Outside where the rectangle lands, and on its last texel, nothing.
         for (var i = 0; i < alpha.Length; i++)
         {
             if (scene.OutsideOrOnTheEdge(i))
                 Assert.Equal(0f, alpha[i]);
         }
-        // Further from the lips than grown + feathered (4 + 2 texels), nothing; there are such texels inside the rectangle.
+        // The fade straddles the lips' edge: it ends 1 texel (4 at 4096) outside, so past 2 texels from the lips nothing
+        // of the lip map's skin is carried; there are such texels inside the rectangle.
         var fromLips = VarManager.Textures.Filters.DistanceTransform.Compute(scene.Lips, Size, Size).Distance;
         var far = 0;
         for (var i = 0; i < alpha.Length; i++)
         {
-            if (fromLips[i] < 6f)
+            if (fromLips[i] < 2f)
                 continue;
             Assert.Equal(0f, alpha[i]);
             if (scene.Landed[i])
@@ -141,6 +152,24 @@ public class LipDetailTests : IDisposable
         }
         Assert.True(far > 200, $"{far}");
         Assert.True(result.LipsCoveredPercent is > 40 and < 100, $"{result.LipsCoveredPercent}");
+    }
+
+    [Fact]
+    public void The_fade_straddles_the_lips_edge_by_default_and_a_positive_dilate_grows_past_it()
+    {
+        // A smaller ellipse whose top edge lies inside where the rectangle lands (470..560): lips where
+        // |y - 512| <= 30 at x = 512, so the lips' last texel is y = 482 and the first skin texel y = 481.
+        var small = new Scene(lipsHalfWidth: 80, lipsHalfHeight: 30);
+        var col = 512;
+        var alpha = small.Build(new LipDetailOptions()).Detail[3];
+        Assert.Equal(1f, alpha[490 * Size + col]);                  // well inside the lips
+        Assert.InRange(alpha[482 * Size + col], 0.05f, 0.95f);      // the lips' last texel: part of the fade
+        Assert.InRange(alpha[481 * Size + col], 0.0f, 0.5f);        // the first skin texel: under half
+        Assert.Equal(0f, alpha[479 * Size + col]);                  // 2 texels out (8 at 4096): nothing carried
+        // The plan's 16 px grown (4 at 1024): full strength 4 texels out.
+        var grown = small.Build(new LipDetailOptions { DilatePx = 16 }).Detail[3];
+        Assert.Equal(1f, grown[478 * Size + col]);
+        Assert.Equal(0f, grown[474 * Size + col]);
     }
 
     [Theory]
@@ -245,7 +274,8 @@ public class LipDetailTests : IDisposable
     }
 
     [Theory]
-    [InlineData(-1, 8, "lipDilate")]
+    [InlineData(-65, 8, "lipDilate")]
+    [InlineData(129, 8, "lipDilate")]
     [InlineData(16, 200, "lipFeather")]
     [InlineData(double.NaN, 8, "lipDilate")]
     public void Bad_settings_name_their_parameter(double dilate, double feather, string parameter)

@@ -88,9 +88,10 @@ namespace VarManager.Textures.Jobs;
 /// also into a layer for VaM's face Detail slot, <c>&lt;lip name&gt;_face_detail_&lt;hash&gt;.png</c> (RGBA, straight alpha),
 /// with a review sheet <c>&lt;lip name&gt;_face_detail_review</c>. Its alpha fades out inside where the lip map's
 /// rectangle (its non-black bounding box) lands, so no rectangle edge shows. <c>lipDetail</c>: false writes none (default
-/// true). <c>lipAlpha</c>: <c>lips</c> (default: VaM's Lips surface from the G2F UV data, grown by <c>lipDilate</c> and
-/// feathered by <c>lipFeather</c>) or <c>rectangle</c> (all of where the rectangle lands, feathered). <c>lipDilate</c>: in
-/// texels at 4096 (default 16; 0 to 128). <c>lipFeather</c>: in texels at 4096 (default 8; 0 to 128). <c>lipSlot</c>:
+/// true). <c>lipAlpha</c>: <c>lips</c> (default: VaM's Lips surface from the G2F UV data, full strength out to <c>lipDilate</c>
+/// past its edge, then feathered over <c>lipFeather</c>) or <c>rectangle</c> (all of where the rectangle lands, feathered).
+/// <c>lipDilate</c>: in texels at 4096, negative inside the Lips surface's edge (default −4, so the default feather straddles
+/// the edge and carries little of the source's skin; −64 to 128). <c>lipFeather</c>: in texels at 4096 (default 8; 0 to 128). <c>lipSlot</c>:
 /// <c>detail</c> (default) or <c>decal</c>, the slot it is meant for; it names the file (<c>_face_decal_</c>), the pixels
 /// are the same.</item>
 /// </list>
@@ -557,7 +558,9 @@ public sealed class ConvertJob : IJobHandler
                 leftOut.Add($"  {tile.Tile.Name}: {why}");
                 return;
             }
-            written.Add(tile);
+            // Without the correspondence: the list lives until every tile is done, and only the
+            // callback (T11-15) needs where each texel read its source.
+            written.Add(tile with { Correspondence = null, SourceOffsets = null });
             encoded.Add(($"{name}_{tile.Tile.Name}_D", ImageIO.EncodePng(tile.Image, s.BitDepth)));
             foreach (var (type, layer) in tile.Layers.OrderBy(kv => kv.Key))
                 encoded.Add(($"{name}_{tile.Tile.Name}_{SkinMaps.Suffix(type)}", ImageIO.EncodePng(layer, s.BitDepth)));
@@ -912,7 +915,7 @@ public sealed class ConvertJob : IJobHandler
         var slot = LipDetailOptions.Name(options.Slot);
         var name = $"{partName}_{lip.Tile.Name}_{slot}";
         var how = result.UsedLipsSurface
-            ? Invariant($"alpha from the Lips surface grown {options.DilatePx:0.##} px, feathered {options.FeatherPx:0.##} px (at 4096)")
+            ? Invariant($"alpha from the Lips surface, full strength to {Math.Abs(options.DilatePx):0.##} px {(options.DilatePx < 0 ? "inside" : "outside")} its edge, feathered {options.FeatherPx:0.##} px (at 4096)")
             : Invariant($"alpha from the rectangle, feathered {options.FeatherPx:0.##} px (at 4096)")
                 + (options.Alpha == LipAlphaSource.Lips ? " (the tile has no Lips surface)" : "");
         var sheet = s.Review
