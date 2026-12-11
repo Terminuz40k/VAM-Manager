@@ -427,6 +427,15 @@ public class GenitalTileTests : IDisposable
         var without = Textures(RunLook(LookJob.Create(preset, "Tester", "Tile", maps), "look-plain"));
         Assert.Equal("true", (string)without["autoBlendGenitalTextures"]!);
         Assert.StartsWith(folder + "genitalsDiffuse_", (string)without["genitalsDiffuseUrl"]!);
+
+        // T11-8d: the run's report gives the four genitals slots, in VaM's order, for the look job.
+        var slots = GenitalsTileJob.Slots(tile);
+        Assert.Equal(["genitalsDiffuseUrl", "genitalsSpecularUrl", "genitalsGlossUrl", "genitalsNormalUrl"], slots.Select(s => s.Key));
+        Assert.Equal(Output(tile, "D"), slots[0].Value);
+        Assert.Equal(Output(tile, "N"), slots[3].Value);
+        var fromSlots = Textures(RunLook(LookJob.Create(preset, "Tester", "Slots", [new("torsoDiffuseUrl", setup.Torso[TextureSlots.Diffuse]), .. slots], genitalsTile: true), "look-slots"));
+        Assert.Equal("false", (string)fromSlots["autoBlendGenitalSpecGlossNormalTextures"]!);
+        Assert.Empty(GenitalsTileJob.Slots(new JobResult(new JobFile(), _temp.Path, [])));
     }
 
     private string RunLook(JobFile job, string output)

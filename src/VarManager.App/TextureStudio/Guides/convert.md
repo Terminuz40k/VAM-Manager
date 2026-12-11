@@ -14,7 +14,8 @@ Turn a DAZ skin made for another figure into a skin VaM can use. It works for sk
 3. If you chose "G2F character UVs", also choose the character's UV set under **UV set**.
 4. Choose the **Tile size**. 4096 px is a good default. The **Output name** shows what the new skin will be called.
 5. Check the **Sources** list. When several images could be the same map, choose one there, or choose **Convert all** to make a skin from each.
-6. Press **Run** and wait. **Cancel** stops the run and keeps nothing.
+6. For the genitals tile: under **Genitals tile**, tick **Build the genitals tile after each run** and pick a donor in the list (refused donors show why and can't be picked). **Make default** makes your pick the default.
+7. Press **Run** and wait. **Cancel** stops the run and keeps nothing.
 
 ## A good result
 The **Review sheet** shows each new tile with its UV islands, and the normal map lit. The skin should fill the islands, with no stretched, blurred or missing parts and no hard edges along the seams. The **Preview** shows the new tiles up close.

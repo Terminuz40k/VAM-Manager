@@ -6,7 +6,9 @@ using VarManager.Core.Index;
 using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Fixtures;
+using VarManager.Core.Settings;
 using VarManager.Textures.Daz;
+using VarManager.Textures.Genitals;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Uv;
@@ -32,8 +34,14 @@ internal sealed class StudioFixture : IDisposable
     /// <param name="pickFolder">Stands in for the folder dialog.</param>
     /// <param name="work">Where the studio's disk work runs; inline when null.</param>
     /// <param name="lookGenitals">False builds the look without a genitals diffuse (T5-6).</param>
+    /// <param name="genitals">
+    /// True gives the studio a genitals host (T11-8d): a VaM folder with the procedural FemaleBase maps of
+    /// the T11-8 tests, the genitals UV template in the DAZ files folder, and settings of its own.
+    /// </param>
+    /// <param name="defaultDonor">The default donor in those settings (T11-8b), or null.</param>
     public StudioFixture(string? dazRoot = null, int size = Size, Func<int, byte[]>? faceDiffuse = null, JobRegistry? registry = null, int lookVersion = 1,
-        Func<string, string?, string?>? pickFile = null, Func<string?, string?>? pickFolder = null, StudioWork? work = null, bool lookGenitals = true)
+        Func<string, string?, string?>? pickFile = null, Func<string?, string?>? pickFolder = null, StudioWork? work = null, bool lookGenitals = true,
+        bool genitals = false, string? defaultDonor = null)
     {
         _lookGenitals = lookGenitals;
         Data = Directory.CreateDirectory(_temp.Combine("VarManagerData")).FullName;
@@ -67,13 +75,43 @@ internal sealed class StudioFixture : IDisposable
         DazRoot = dazRoot ?? SyntheticDaz.Write(_temp.Combine("DAZ"));
         Daz = DazLibraryScanner.Scan(DazRoot);
         Paths = TextureStudioPaths.ForDataFolder(Data);
-        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, pickFolder, work: work ?? StudioWork.Inline, registry: registry, pickFile: pickFile);
+        Vam = Path.GetDirectoryName(addon)!;
+        GenitalSettings.DefaultDonor = defaultDonor;
+        StudioGenitalsHost? host = null;
+        if (genitals)
+        {
+            // The procedural layout of the T11-8 tests (512 px): VaM's FemaleBase torso and genitals maps, and the template.
+            var femaleBase = Directory.CreateDirectory(FemaleBaseMaps.Folder(Vam)).FullName;
+            VarManager.Textures.Imaging.ImageIO.SavePng(VarManager.Textures.Tests.GenitalLayout.Torso(), Path.Combine(femaleBase, FemaleBaseMaps.TorsoDiffuse));
+            VarManager.Textures.Imaging.ImageIO.SavePng(VarManager.Textures.Tests.GenitalLayout.Genitals(), Path.Combine(femaleBase, FemaleBaseMaps.GenitalsDiffuse));
+            var templateFolder = Directory.CreateDirectory(Path.Combine(Paths.DazFilesFolder!, "UV Maps")).FullName;
+            VarManager.Textures.Imaging.ImageIO.SavePng(VarManager.Textures.Tests.GenitalLayout.Template(), Path.Combine(templateFolder, GenitalTemplate.FileName));
+            host = new StudioGenitalsHost
+            {
+                Settings = () => GenitalSettings,
+                SaveSettings = () => SettingsSaves++,
+                VamRoot = () => Vam,
+                FromLibrary = sets => GenitalDonorFinder.FromLibrary(sets, Index, null, Vam),
+                PickFile = pickFile,
+            };
+        }
+        Studio = new TextureStudioSectionViewModel(() => Sets, User, (_, _) => Task.FromResult<ImageSource?>(null), Paths, pickFolder, work: work ?? StudioWork.Inline, registry: registry, pickFile: pickFile,
+            genitals: host);
         Studio.SetDazScan(Daz);
         // Inline work: the reload and every tab refresh finish before the call returns.
         Studio.ReloadAsync().GetAwaiter().GetResult();
     }
 
     public string Data { get; }
+
+    /// <summary>The VaM folder (AddonPackages' parent); with a genitals host it holds the FemaleBase maps.</summary>
+    public string Vam { get; }
+
+    /// <summary>The genitals donor settings the genitals host reads and saves (T11-8d).</summary>
+    public GenitalDonorSettings GenitalSettings { get; } = new();
+
+    /// <summary>How often the genitals host saved its settings.</summary>
+    public int SettingsSaves { get; private set; }
 
     public PackageIndex Index { get; private set; }
 
