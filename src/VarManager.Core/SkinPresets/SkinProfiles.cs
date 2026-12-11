@@ -20,12 +20,15 @@ public sealed class SkinProfile
     public string? Note { get; set; }
 
     /// <summary>Numeric sliders of the skin storable, by VaM's field name (<c>Gloss</c>, …). Values may lie outside the slider's range.</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<float>))]
     public Dictionary<string, float> Sliders { get; set; } = [];
 
     /// <summary>Colours of the skin storable, by VaM's field name (<c>Skin Color</c>, …), as h/s/v in 0..1 the way presets store them.</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<HsvColor>))]
     public Dictionary<string, HsvColor> Colors { get; set; } = [];
 
     /// <summary>The Face and Nails choices, by <see cref="SkinChoices.Kinds"/>; "" or not listed is the character's own default (T13-4).</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<string>))]
     public Dictionary<string, string>? Choices { get; set; }
 
     /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
@@ -79,6 +82,9 @@ public sealed class SkinProfileAttachment
 
     public DateTimeOffset Added { get; set; }
 
+    /// <summary>True when the user took the profile off this set: it has none, also where another set of its name has one. <see cref="ProfileId"/> is empty.</summary>
+    public bool Detached { get; set; }
+
     /// <summary>Fields written by a newer version of the app, kept as they are.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -91,9 +97,11 @@ public sealed class SkinProfileFile : IVersionedData
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
+    [JsonConverter(typeof(LenientListConverter<SkinProfile>))]
     public List<SkinProfile> Profiles { get; set; } = [];
 
     /// <summary>Which texture set each profile is attached to, newest last (T13-4); only in the user's file.</summary>
+    [JsonConverter(typeof(LenientListConverter<SkinProfileAttachment>))]
     public List<SkinProfileAttachment> Attachments { get; set; } = [];
 
     /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
@@ -163,9 +171,12 @@ public static class SkinProfiles
             profile.Colors = Finite(profile.Colors);
         }
         file.Attachments ??= [];
-        file.Attachments.RemoveAll(a => a is null || string.IsNullOrEmpty(a.ProfileId) || string.IsNullOrEmpty(a.Map));
+        file.Attachments.RemoveAll(a => a is null || (string.IsNullOrEmpty(a.ProfileId) && !a.Detached) || string.IsNullOrEmpty(a.Map));
         foreach (var attachment in file.Attachments)
-            attachment.Source ??= "";
+        {
+            attachment.ProfileId ??= "";
+                attachment.Source ??= "";
+        }
     }
 
     internal static Dictionary<string, float> Finite(Dictionary<string, float>? sliders) =>

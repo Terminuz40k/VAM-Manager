@@ -194,6 +194,41 @@ public class SkinSlidersTests : IDisposable
         Assert.Equal("Makeup 1", keeps.Face);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Another_characters_choice_and_nails_field_dont_stay_in_the_preset(bool resets)
+    {
+        var grid = NewGrid("Kayla");
+        grid.Sliders.SetChoice(SkinPreset.FaceChoice, "Green");
+        grid.Sliders.SetChoice(SkinPreset.NailsChoice, "Red");
+        var preset = SkinPreset.Create("");
+        preset.SetUnlistedParamsToDefault = resets;
+        grid.WriteTo(preset, Url);
+        preset.SetSkin("Nail polish", "kept"); // not a field this writes
+
+        grid.File.Character = "Lexi"; // no Green face
+        grid.WriteTo(preset, Url);
+        Assert.Equal(resets ? null : "Nude", preset.Face);
+        Assert.Equal("Red", preset.Nails);
+
+        grid.File.Character = "Tara"; // her nails field is Nail
+        grid.WriteTo(preset, Url);
+        Assert.Null(preset.GetSkin("Nails"));
+        Assert.Equal("Red", preset.GetSkin("Nail"));
+
+        grid.File.Character = "Lexi";
+        grid.WriteTo(preset, Url);
+        Assert.Equal("Red", preset.GetSkin("Nails"));
+        Assert.Null(preset.GetSkin("Nail"));
+
+        grid.File.Character = "Female 1"; // no nails at all
+        grid.WriteTo(preset, Url);
+        Assert.Null(preset.GetSkin("Nails"));
+        Assert.Null(preset.GetSkin("Nail"));
+        Assert.Equal("kept", preset.GetSkin("Nail polish"));
+    }
+
     [Fact]
     public void Every_characters_choices_are_complete()
     {
@@ -352,6 +387,29 @@ public class SkinSlidersTests : IDisposable
         Assert.True(store.Detach(second));
         Assert.Null(store.AttachedTo(second));
         Assert.False(store.Detach(second));
+        Assert.Equal("kayla", store.AttachedTo(first)?.Id); // the other set keeps its own
+    }
+
+    [Fact]
+    public void Detaching_holds_for_that_set_alone_also_where_only_its_label_gave_the_profile()
+    {
+        var store = Store();
+        var (first, second, third) = (SkinSetIdentity.Of(Set("0000a"))!, SkinSetIdentity.Of(Set("0000b"))!, SkinSetIdentity.Of(Set("0000c"))!);
+        store.Attach(store.Find("kayla")!, first);
+        Assert.True(store.Detach(second)); // it had the first one's, by the label
+
+        store = Store();
+        Assert.Null(store.AttachedTo(second));
+        Assert.Equal("kayla", store.AttachedTo(first)?.Id);
+        Assert.Equal("kayla", store.AttachedTo(third)?.Id);
+        Assert.Equal(1, store.AttachedCount(store.Find("kayla")!));
+
+        // A profile attached to a set of that name later doesn't bring one back either; attaching does.
+        store.Detach(first);
+        store.Attach(store.Find("lexi")!, third);
+        Assert.Null(store.AttachedTo(first));
+        store.Attach(store.Find("kayla")!, second);
+        Assert.Equal("kayla", Store().AttachedTo(second)?.Id);
     }
 
     // ---- profiles ----
@@ -500,6 +558,52 @@ public class SkinSlidersTests : IDisposable
         Assert.Null(store.AttachedTo(new SkinSetIdentity("a_0000a2.png", "")));
         store.Rename(store.All[2], "Mine");
         Assert.Contains("\"later\": true", File.ReadAllText(store.FilePath));
+    }
+
+    [Fact]
+    public void One_bad_value_in_the_profiles_file_costs_only_that_value()
+    {
+        var text = """
+            { "schemaVersion": 1, "profiles": [
+                { "id": "a", "name": "A", "sliders": { "Gloss": null, "Specular Intensity": 3, "Specular Fresnel": "much" },
+                  "colors": { "Skin Color": { "h": null, "s": 0, "v": 1 }, "Specular Color": { "h": 0.5, "s": 0.25, "v": 1 }, "Subsurface Color": 7 }, "choices": { "Face": 5, "Nails": "Red" } },
+                { "id": "b", "name": "B", "sliders": "none", "colors": null, "choices": [] }, { "id": { }, "name": "C" }, { "id": "d", "name": "D" } ],
+              "attachments": [ { "profileId": "a", "map": "x_0000a2.png", "added": "yesterday" }, { "profileId": "b", "map": "y_0000a2.png", "source": null } ] }
+            """;
+        var path = _temp.Combine(SkinProfileStore.FileName);
+        File.WriteAllText(path, text);
+        var store = Store(load: false);
+        Assert.Equal(DataFileLoadStatus.Loaded, store.Load().Status);
+        Assert.Equal(["A", "B", "D"], store.All.Skip(2).Select(p => p.Name));
+
+        var a = store.Find("a")!;
+        Assert.Equal(6, a.Sliders[SkinPreset.Gloss]);
+        Assert.Equal(3, a.Sliders[SkinPreset.SpecularIntensity]);
+        Assert.Equal(0.8f, a.Sliders["Specular Fresnel"]);
+        Assert.Equal(SkinProfiles.VamDefault.Colors[SkinPreset.SkinColor], a.Colors[SkinPreset.SkinColor]);
+        Assert.Equal(new HsvColor(0.5f, 0.25f, 1), a.Colors[SkinPreset.SpecularColor]);
+        Assert.Equal(new Dictionary<string, string> { ["Nails"] = "Red" }, a.Choices);
+        Assert.Equal("b", store.AttachedTo(new SkinSetIdentity("y_0000a2.png", ""))?.Id);
+
+        // What couldn't be read is kept in a copy beside the file before a save drops it.
+        Assert.True(store.Repaired);
+        store.Rename(a, "A2");
+        Assert.Contains(Directory.GetFiles(_temp.Combine()), f => f != path && !f.EndsWith(".bak") && File.ReadAllText(f) == text);
+        Assert.False(Store().Repaired);
+    }
+
+    [Fact]
+    public void One_bad_slider_in_the_saved_work_costs_only_that_slider()
+    {
+        var path = _temp.Combine(SkinGridStore.FileName);
+        File.WriteAllText(path, """
+            { "schemaVersion": 1, "slots": [ { "slot": "faceDiffuseUrl", "path": "C:\\x.png" } ], "sliders": { "sliders": { "Gloss": null, "Specular Intensity": 3 }, "colors": { "Skin Color": null }, "choices": { "Face": null } } }
+            """);
+        var store = new SkinGridStore(path);
+        Assert.Equal(DataFileLoadStatus.Loaded, store.Load().Status);
+        Assert.Single(store.Grid.Filled);
+        Assert.Equal(6, store.Grid.Sliders.Number(SkinPreset.Gloss));
+        Assert.Equal(3, store.Grid.Sliders.Number(SkinPreset.SpecularIntensity));
     }
 
     [Fact]

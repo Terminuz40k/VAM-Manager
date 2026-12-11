@@ -16,13 +16,8 @@ public partial class SkinSlidersView : UserControl
     public SkinSlidersView()
     {
         InitializeComponent();
-        AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => Sliders?.BeginDrag()));
-        AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => Sliders?.EndDrag()));
-        // Leaving the tab in the middle of a drag: nothing is left unsaved.
-        Unloaded += (_, _) => Sliders?.EndDrag();
+        _ = new SkinDragSaver(this);
     }
-
-    private SkinSlidersViewModel? Sliders => DataContext as SkinSlidersViewModel;
 
     /// <summary>On the row, so it comes before the slider's own jump to the pointer.</summary>
     private void OnNumberMouseDown(object sender, MouseButtonEventArgs e)

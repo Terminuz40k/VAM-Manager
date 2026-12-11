@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using VarManager.Core.Data;
 using VarManager.Core.SkinPresets;
 
 namespace VarManager.Core.SkinBuilder;
@@ -11,12 +12,15 @@ public sealed class SkinSliderSettings
     public string ProfileId { get; set; } = SkinProfiles.VamDefaultId;
 
     /// <summary>Numeric sliders by VaM's field name. A value outside the slider's span is kept.</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<float>))]
     public Dictionary<string, float> Sliders { get; set; } = [];
 
     /// <summary>Colours by VaM's field name, as h/s/v the way presets store them.</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<HsvColor>))]
     public Dictionary<string, HsvColor> Colors { get; set; } = [];
 
     /// <summary>The Face and Nails choices (<see cref="SkinChoices.Kinds"/>); "" or not listed is the character's own default.</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<string>))]
     public Dictionary<string, string> Choices { get; set; } = [];
 
     /// <summary>Fields written by a newer version of the app, kept as they are.</summary>

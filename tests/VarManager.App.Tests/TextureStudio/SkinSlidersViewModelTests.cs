@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using VarManager.App.TextureStudio;
 using VarManager.Core.Shared;
@@ -32,9 +34,10 @@ public class SkinSlidersViewModelTests : IDisposable
         return fixture;
     }
 
-    /// <summary>The tab after a restart over the same data folder.</summary>
+    /// <summary>The tab after the app was closed and started again over the same data folder.</summary>
     private static SkinBuilderViewModel Restart(StudioFixture fixture)
     {
+        fixture.Studio.SkinBuilder.Grid.Sliders.Flush();
         var studio = new TextureStudioSectionViewModel(() => fixture.Sets, fixture.User, (_, _) => Task.FromResult<ImageSource?>(null), fixture.Paths,
             work: StudioWork.Inline, characters: () => Characters);
         studio.SelectedPage = studio.SkinBuilder;
@@ -345,6 +348,266 @@ public class SkinSlidersViewModelTests : IDisposable
         Assert.False(File.Exists(fixture.Paths.SkinGridFile));
         sliders.EndDrag();
         Assert.Equal("5.123", Number(Restart(fixture).Grid.Sliders, SkinPreset.Gloss).Text);
+    }
+
+    [Fact]
+    public void A_rename_stays_with_the_profile_it_was_started_on()
+    {
+        var fixture = Fixture();
+        var tab = fixture.Studio.SkinBuilder;
+        var sliders = tab.Grid.Sliders;
+        Send(tab, "0000a1", folder: Folder(fixture, "one", "0000a1"));
+        SaveAs(sliders, "First");
+        sliders.AttachCommand.Execute(null);
+        SaveAs(sliders, "Second");
+
+        // The set's profile loads by itself while the name is being typed.
+        sliders.RenameCommand.Execute(null);
+        tab.Groups[0].FillGridCommand.Execute(null);
+        Assert.Equal("First", sliders.SelectedProfile!.Name);
+        sliders.NameText = "Renamed";
+        sliders.SaveNameCommand.Execute(null);
+        Assert.Equal(["First", "Renamed"], sliders.Profiles.Skip(2).Select(p => p.Name));
+        Assert.Contains("Renamed", sliders.Notice);
+
+        // Picking a built-in one in between.
+        sliders.RenameCommand.Execute(null);
+        Assert.Equal("New name for First", sliders.NameLabel);
+        Pick(sliders, "Kayla");
+        sliders.NameText = "Again";
+        sliders.SaveNameCommand.Execute(null);
+        Assert.Equal(["Again", "Renamed"], sliders.Profiles.Skip(2).Select(p => p.Name));
+        Assert.Contains("Again", sliders.Notice);
+        Assert.Equal("Kayla", sliders.SelectedProfile!.Name);
+
+        // Deleting the profile closes its name field, and says what happened.
+        Pick(sliders, "Again");
+        sliders.RenameCommand.Execute(null);
+        sliders.DeleteCommand.Execute(null);
+        Assert.False(sliders.IsNaming);
+        Assert.Contains("Deleted", sliders.Notice);
+    }
+
+    [Fact]
+    public void Undo_survives_a_profile_that_loads_by_itself_and_a_rename()
+    {
+        var fixture = Fixture();
+        var tab = fixture.Studio.SkinBuilder;
+        var sliders = tab.Grid.Sliders;
+        Send(tab, "0000a1", folder: Folder(fixture, "one", "0000a1"));
+        Pick(sliders, "Kayla");
+        sliders.AttachCommand.Execute(null);
+        SaveAs(sliders, "Mine");
+        Number(sliders, SkinPreset.Gloss).Position = 3;
+        sliders.ResetAllCommand.Execute(null);
+        sliders.RenameCommand.Execute(null);
+        sliders.NameText = "Yours";
+        sliders.SaveNameCommand.Execute(null);
+        Assert.True(sliders.CanUndo);
+
+        tab.Groups[0].FillGridCommand.Execute(null);
+        Assert.Equal("Kayla", sliders.SelectedProfile!.Name);
+        Assert.True(sliders.CanUndo);
+        Assert.Contains("Undo", sliders.Notice);
+        sliders.UndoCommand.Execute(null);
+        Assert.Equal("3", Number(sliders, SkinPreset.Gloss).Text);
+        Assert.Equal("Yours", sliders.SelectedProfile!.Name);
+
+        // A new change is what ends it.
+        sliders.ResetAllCommand.Execute(null);
+        Number(sliders, SkinPreset.Gloss).Position = 4;
+        Assert.False(sliders.CanUndo);
+    }
+
+    [Fact]
+    public void The_notice_only_names_the_button_when_it_is_there()
+    {
+        var fixture = Fixture();
+        var tab = fixture.Studio.SkinBuilder;
+        var sliders = tab.Grid.Sliders;
+        // A set with a face only, Kayla attached to it.
+        var face = fixture.Combine("face.png");
+        File.WriteAllBytes(face, StudioFixture.Grey(16, 0.5f));
+        var makeup = Path.Combine(Path.GetDirectoryName(face)!, "party_face_D_0000c1.png");
+        File.Move(face, makeup);
+        tab.Send(new SkinTrayGathered(SkinTrayTools.Cleanup, "party", "", false, [new SkinTrayItem { Path = makeup, Kind = "face-diffuse" }]));
+        Pick(sliders, "Kayla");
+        sliders.AttachCommand.Execute(null);
+
+        // The slots now hold another skin's torso; only the face comes from that set.
+        tab.Grid.ClearAllCommand.Execute(null);
+        Send(tab, "0000a1", folder: Folder(fixture, "one", "0000a1"));
+        tab.Groups.First(g => g.Header.Contains("demo")).FillGridCommand.Execute(null);
+        Number(sliders, SkinPreset.Gloss).Position = 3;
+        sliders.AttachCommand.Execute(null);
+        var before = sliders.Notice;
+        tab.Groups.First(g => g.Header.Contains("party")).FillGridCommand.Execute(null);
+        Assert.Equal(2, tab.Grid.Model.Filled.Count);
+        Assert.False(sliders.CanLoadAttached);
+        Assert.Equal(before, sliders.Notice);
+        Assert.Contains("(Convert · demo)", sliders.SetText);
+
+        // The face is what the set is known by once the torso is out: notice and button agree again.
+        tab.Grid.Slots.Single(s => s is { Region: SkinRegion.Torso, Map: SkinMap.Diffuse }).ClearCommand.Execute(null);
+        tab.Groups.First(g => g.Header.Contains("party")).FillGridCommand.Execute(null);
+        Assert.Contains("press Load the set's profile", sliders.Notice);
+        Assert.True(sliders.CanLoadAttached);
+    }
+
+    [Fact]
+    public void A_map_added_to_a_skin_leaves_the_sliders_that_skin_has()
+    {
+        var fixture = Fixture();
+        var tab = fixture.Studio.SkinBuilder;
+        var sliders = tab.Grid.Sliders;
+        Send(tab, "0000a1", folder: Folder(fixture, "one", "0000a1"));
+        Pick(sliders, "Kayla");
+        sliders.AttachCommand.Execute(null);
+        Pick(sliders, "Lexi (VaM default)");
+        var makeup = fixture.Combine("party_face_D_0000c1.png");
+        File.WriteAllBytes(makeup, StudioFixture.Grey(16, 0.5f));
+        tab.Send(new SkinTrayGathered(SkinTrayTools.Cleanup, "party", "", false, [new SkinTrayItem { Path = makeup, Kind = "face-diffuse" }]));
+        tab.Groups.First(g => g.Header.Contains("party")).FillGridCommand.Execute(null);
+        Assert.Equal(2, tab.Grid.Model.Filled.Count);
+        Assert.Equal("Lexi (VaM default)", sliders.SelectedProfile!.Name);
+    }
+
+    [Fact]
+    public void Saving_over_a_profile_names_the_other_sets_that_get_it()
+    {
+        var fixture = Fixture();
+        var tab = fixture.Studio.SkinBuilder;
+        var sliders = tab.Grid.Sliders;
+        Send(tab, "0000a1", folder: Folder(fixture, "one", "0000a1"));
+        SaveAs(sliders, "Mine");
+        sliders.AttachCommand.Execute(null);
+        Number(sliders, SkinPreset.Gloss).Position = 3;
+        sliders.OverwriteCommand.Execute(null);
+        Assert.DoesNotContain("attached", sliders.Notice); // only the set in the slots
+
+        Send(tab, "0000b1", "other", Folder(fixture, "two", "0000b1", "other"));
+        Number(sliders, SkinPreset.Gloss).Position = 4;
+        sliders.OverwriteCommand.Execute(null);
+        Assert.Contains("attached to another set (Convert · demo)", sliders.Notice);
+
+        sliders.AttachCommand.Execute(null);
+        Send(tab, "0000c1", "third", Folder(fixture, "three", "0000c1", "third"));
+        Number(sliders, SkinPreset.Gloss).Position = 5;
+        sliders.OverwriteCommand.Execute(null);
+        Assert.Contains("attached to 2 other sets", sliders.Notice);
+    }
+
+    /// <summary>A timer the test runs by hand.</summary>
+    private sealed class ManualTimer
+    {
+        private Action? _elapsed;
+
+        public int Started { get; private set; }
+
+        public IDisposable Start(TimeSpan after, Action elapsed)
+        {
+            Started++;
+            _elapsed = elapsed;
+            return new Handle(() => { if (_elapsed == elapsed) _elapsed = null; });
+        }
+
+        public bool Elapse()
+        {
+            var elapsed = _elapsed;
+            _elapsed = null;
+            elapsed?.Invoke();
+            return elapsed is not null;
+        }
+
+        private sealed class Handle(Action stop) : IDisposable
+        {
+            public void Dispose() => stop();
+        }
+    }
+
+    [Fact]
+    public void Held_keys_are_saved_once_a_moment_after_the_last_change()
+    {
+        var fixture = Fixture();
+        var timer = new ManualTimer();
+        var sliders = fixture.Studio.SkinBuilder.Grid.Sliders;
+        sliders.StartTimer = timer.Start;
+        for (var i = 0; i < 20; i++)
+            Number(sliders, SkinPreset.Gloss).Position += 0.1;
+        sliders.Colors[0].Saturation = 0.5;
+        Assert.False(File.Exists(fixture.Paths.SkinGridFile));
+        Assert.True(timer.Elapse());
+        Assert.Contains("\"Gloss\": 8", File.ReadAllText(fixture.Paths.SkinGridFile));
+        Assert.False(timer.Elapse()); // nothing more to save
+
+        // Not in the middle of a drag.
+        Number(sliders, SkinPreset.Gloss).Position = 3;
+        sliders.BeginDrag();
+        timer.Elapse();
+        Assert.Contains("\"Gloss\": 8", File.ReadAllText(fixture.Paths.SkinGridFile));
+        sliders.EndDrag();
+        Assert.Contains("\"Gloss\": 3", File.ReadAllText(fixture.Paths.SkinGridFile));
+    }
+
+    [Fact]
+    public void A_waiting_change_is_saved_when_the_tab_or_the_screen_is_left_or_the_app_closes()
+    {
+        var fixture = Fixture();
+        var studio = fixture.Studio;
+        studio.IsSelected = true;
+        var sliders = studio.SkinBuilder.Grid.Sliders;
+        sliders.StartTimer = (_, _) => new System.IO.MemoryStream(); // never fires
+        void Leaves(string gloss, Action leave)
+        {
+            Number(sliders, SkinPreset.Gloss).Text = gloss;
+            Assert.False(File.Exists(fixture.Paths.SkinGridFile) && File.ReadAllText(fixture.Paths.SkinGridFile).Contains($"\"Gloss\": {gloss}"));
+            leave();
+            Assert.Contains($"\"Gloss\": {gloss}", File.ReadAllText(fixture.Paths.SkinGridFile));
+        }
+        Leaves("3.5", () => studio.SelectedPage = studio.Convert);
+        studio.SelectedPage = studio.SkinBuilder;
+        Leaves("4.5", () => studio.SelectedPage = studio.SelectedTab);
+        studio.SelectedPage = studio.SkinBuilder;
+        Leaves("5.5", () => studio.IsSelected = false);
+        Leaves("6.5", () => studio.SkinBuilder.Grid.Sliders.Flush());
+        // Also in the middle of a drag.
+        sliders.BeginDrag();
+        Leaves("7.5", () => studio.SkinBuilder.Grid.Sliders.Flush());
+    }
+
+    /// <summary>The view is taken out of the window mid-drag: WPF may clear its DataContext first.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_drag_ends_and_saves_when_the_view_goes_away(bool contextFirst)
+    {
+        var fixture = Fixture();
+        var sliders = fixture.Studio.SkinBuilder.Grid.Sliders;
+        sliders.StartTimer = (_, _) => new System.IO.MemoryStream();
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var view = new System.Windows.Controls.Grid { DataContext = sliders };
+                _ = new SkinDragSaver(view);
+                view.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                Number(sliders, SkinPreset.Gloss).Position = 3;
+                Assert.False(File.Exists(fixture.Paths.SkinGridFile));
+                if (contextFirst)
+                    view.DataContext = null;
+                view.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                Assert.Contains("\"Gloss\": 3", File.ReadAllText(fixture.Paths.SkinGridFile));
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)));
+        Assert.Null(failure);
     }
 
     [Fact]

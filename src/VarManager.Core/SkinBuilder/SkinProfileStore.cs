@@ -26,11 +26,29 @@ public sealed class SkinProfileStore(string path)
     /// <summary>The built-in profiles, then the user's by name.</summary>
     public IReadOnlyList<SkinProfile> All => [.. _builtIn, .. _file.Profiles.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
 
+    /// <summary>
+    /// True when the last <see cref="Load"/> met values it couldn't read: a bad slider or color got VaM's default, a
+    /// profile that couldn't be read at all was left out, and a copy of the file was kept beside it.
+    /// </summary>
+    public bool Repaired { get; private set; }
+
     public DataFileLoadResult<SkinProfileFile> Load()
     {
         var result = DataFile.Load(FilePath, () => new SkinProfileFile(), SkinProfileFile.CurrentSchemaVersion);
         _file = result.Value;
+        Repaired = _file.Profiles?.Contains(null!) == true || _file.Attachments?.Contains(null!) == true;
         SkinProfiles.Clean(_file);
+        var defaults = SkinProfiles.VamDefault;
+        foreach (var profile in _file.Profiles!)
+        {
+            // The app always saves every slider and color, so a missing one couldn't be read.
+            foreach (var field in SkinPreset.NumberFields)
+                Repaired |= profile.Sliders.TryAdd(field, defaults.Sliders[field]);
+            foreach (var field in SkinPreset.ColorFields)
+                Repaired |= profile.Colors.TryAdd(field, defaults.Colors[field]);
+        }
+        if (Repaired)
+            DataFile.PreserveDamaged(FilePath);
         var seen = new HashSet<string>(_builtIn.Select(p => p.Id), StringComparer.OrdinalIgnoreCase);
         foreach (var profile in _file.Profiles)
         {
@@ -105,14 +123,25 @@ public sealed class SkinProfileStore(string path)
     public int AttachedCount(SkinProfile profile) => _file.Attachments.Count(a => Same(a.ProfileId, profile.Id));
 
     /// <summary>The profile attached to a set, or null: by the set's map, else the newest attached to a set with its label.</summary>
-    public SkinProfile? AttachedTo(SkinSetIdentity? set)
+    public SkinProfile? AttachedTo(SkinSetIdentity? set) => Find(AttachmentOf(set)?.ProfileId);
+
+    /// <summary>The names of the sets a profile is attached to, without the one given (the set in the slots).</summary>
+    public IReadOnlyList<string> AttachedElsewhere(SkinProfile profile, SkinSetIdentity? except)
+    {
+        var own = AttachmentOf(except);
+        return [.. _file.Attachments.Where(a => a != own && Same(a.ProfileId, profile.Id)).Select(a => new SkinSetIdentity(a.Map, a.Source).Label)];
+    }
+
+    /// <summary>What gives a set its profile, or null when it has none or the user took it off.</summary>
+    private SkinProfileAttachment? AttachmentOf(SkinSetIdentity? set)
     {
         if (set is null)
             return null;
         // Newest last. One whose profile is gone (a damaged file) doesn't count.
-        var attachment = _file.Attachments.LastOrDefault(a => Same(a.Map, set.Map) && Find(a.ProfileId) is not null)
-            ?? _file.Attachments.LastOrDefault(a => SameLabel(a, set) && Find(a.ProfileId) is not null);
-        return Find(attachment?.ProfileId);
+        var own = _file.Attachments.LastOrDefault(a => Same(a.Map, set.Map) && (a.Detached || Find(a.ProfileId) is not null));
+        if (own is not null)
+            return own.Detached ? null : own;
+        return _file.Attachments.LastOrDefault(a => !a.Detached && SameLabel(a, set) && Find(a.ProfileId) is not null);
     }
 
     /// <summary>Attaches a profile to a set as its recommended settings, in place of the one it had. Another set with the same label keeps its own.</summary>
@@ -123,11 +152,17 @@ public sealed class SkinProfileStore(string path)
         Save();
     }
 
-    /// <summary>Takes the profile off a set, also where only its label was known; true when it had one.</summary>
+    /// <summary>
+    /// Takes the profile off this set; true when it had one. Another set with the same label keeps its own, and
+    /// this one is remembered as having none, so that other set's profile doesn't come to it by the label.
+    /// </summary>
     public bool Detach(SkinSetIdentity set)
     {
-        if (_file.Attachments.RemoveAll(a => Same(a.Map, set.Map) || SameLabel(a, set)) == 0)
+        if (AttachedTo(set) is null)
             return false;
+        _file.Attachments.RemoveAll(a => Same(a.Map, set.Map));
+        if (set.Source.Length > 0)
+            _file.Attachments.Add(new SkinProfileAttachment { Map = set.Map, Source = set.Source, Added = DateTimeOffset.Now, Detached = true });
         Save();
         return true;
     }

@@ -165,6 +165,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         {
             if (e.PropertyName == nameof(IsSelected) && !IsSelected)
                 PreviewRenderer.Cache.Clear();
+            // T13-4: a slider changed in the last moment is saved when its tab or the screen is left.
+            if ((e.PropertyName == nameof(IsSelected) && !IsSelected) || (e.PropertyName == nameof(IsSkinBuilderSelected) && !IsSkinBuilderSelected))
+                SkinBuilder?.Grid.Sliders.Flush();
         };
         // A look is the character whose face is kept: a preset or a scene's Person. A body set can be any set.
         Looks = new TextureSetPickerViewModel(() => _sets.Where(s => s.Kind != TextureSetKind.Folder).ToList(), user, loadThumbnail);

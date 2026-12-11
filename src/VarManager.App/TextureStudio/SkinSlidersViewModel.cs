@@ -24,10 +24,14 @@ public sealed record SkinFaceChoice(string Value, string Label)
 /// <summary>
 /// The Skin Builder's sliders and slider profiles (T13-4), over <see cref="SkinSliders"/> (kept in
 /// <c>skinbuilder.json</c> with the slots) and <see cref="SkinProfileStore"/> (<c>skinprofiles.json</c>). The
-/// rules are in those; this shows them and saves after each change, once at the end of a drag.
+/// rules are in those; this shows them and saves: a moment after the last change of a slider (a held key changes it
+/// many times a second), once at the end of a drag, and at once when a profile is loaded or the tab is left.
 /// </summary>
 public sealed class SkinSlidersViewModel : ObservableObject
 {
+    /// <summary>How long after the last change of a slider the file is written.</summary>
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
+
     private readonly SkinGridViewModel _grid;
     private readonly Func<Func<string, bool>?> _confirm;
     private readonly SkinProfileStore _store;
@@ -40,8 +44,9 @@ public sealed class SkinSlidersViewModel : ObservableObject
     private bool _noticeIsWarning;
     private bool _dragging;
     private bool _unsaved;
+    private IDisposable? _saveTimer;
     private bool _isNaming;
-    private bool _isRenaming;
+    private string? _renamingId;
     private string _nameText = "";
 
     /// <param name="confirm">Gives the yes/no question to ask before deleting a profile; a null question answers yes (tests).</param>
@@ -110,6 +115,8 @@ public sealed class SkinSlidersViewModel : ObservableObject
         else if (result.Status == DataFileLoadStatus.LoadedNewerVersion)
             SetNotice("Your slider profiles were written by a newer version of Var Manager. "
                 + (result.PreservedFile is null ? "Something in them may be missing here." : "A copy was kept beside the file."), warning: true);
+        else if (_store.Repaired)
+            SetNotice("Some values in your slider profiles couldn't be read, so VaM's defaults are used for them. A copy of the file as it was is kept beside it.", warning: true);
         var ranges = new SkinSliderRangeStore(_dataFolder).LoadOrBuiltIn().File;
         foreach (var number in Numbers)
             number.Range = SkinSliderRangeStore.Find(ranges, SkinPreset.SkinStorable, number.Field)
@@ -119,6 +126,12 @@ public sealed class SkinSlidersViewModel : ObservableObject
         UpdateValues();
     }
 
+    /// <summary>Starts a one-shot timer and returns a handle that stops it; a dispatcher timer by default. Tests give their own.</summary>
+    public Func<TimeSpan, Action, IDisposable> StartTimer { get; set; } = Shell.ToastViewModel.StartDispatcherTimer;
+
+    /// <summary>Saves a change still waiting for its delay or for a drag to end: when the tab or the app closes.</summary>
+    public void Flush() => EndDrag();
+
     /// <summary>A slider is being dragged: the file is written once, when it is let go.</summary>
     public void BeginDrag() => _dragging = true;
 
@@ -126,7 +139,7 @@ public sealed class SkinSlidersViewModel : ObservableObject
     {
         _dragging = false;
         if (_unsaved)
-            Save();
+            SaveNow();
     }
 
     /// <summary>The user changed a slider.</summary>
@@ -134,14 +147,27 @@ public sealed class SkinSlidersViewModel : ObservableObject
     {
         _before = null;
         UpdateState();
-        Save();
+        _unsaved = true;
+        if (_dragging)
+            return;
+        _saveTimer?.Dispose();
+        _saveTimer = StartTimer(SaveDelay, Save);
     }
 
+    /// <summary>Saves now, or at the end of the drag.</summary>
     private void Save()
     {
-        _unsaved = _dragging;
+        _unsaved = true;
         if (!_dragging)
-            _grid.Save();
+            SaveNow();
+    }
+
+    private void SaveNow()
+    {
+        _saveTimer?.Dispose();
+        _saveTimer = null;
+        // One that couldn't be written is tried again at the next change or when the tab is left.
+        _unsaved = !_grid.Save();
     }
 
     /// <summary>Runs a change of the profiles file; false when it couldn't be written (the change stays until the app closes).</summary>
@@ -278,9 +304,11 @@ public sealed class SkinSlidersViewModel : ObservableObject
     {
         if (Profile is not { } profile || !IsOwnProfile)
             return;
-        var sets = _store.AttachedCount(profile);
+        var others = _store.AttachedElsewhere(profile, Set);
         if (Try(() => _store.Overwrite(profile, Model)))
-            SetNotice($"Saved the sliders in the profile {profile.Name}." + (sets > 1 ? $" It is attached to {sets} sets, which get the new settings the next time they are loaded." : ""));
+            SetNotice($"Saved the sliders in the profile {profile.Name}." + (others.Count == 0 ? ""
+                : others.Count == 1 ? $" It is also attached to another set ({others[0]}), which gets the new settings the next time it fills the slots."
+                : $" It is also attached to {others.Count} other sets, which get the new settings the next time they fill the slots."));
         AfterProfileChange();
     }
 
@@ -293,6 +321,8 @@ public sealed class SkinSlidersViewModel : ObservableObject
                 + (sets == 0 ? "" : $" It is attached to {(sets == 1 ? "1 set" : $"{sets} sets")}, which then {(sets == 1 ? "has" : "have")} no recommended settings.")
                 + " The sliders stay as they are now."))
             return;
+        if (profile.Id == _renamingId)
+            IsNaming = false;
         if (Try(() => _store.Delete(profile)))
             SetNotice($"Deleted the profile {profile.Name}. The sliders stay as they are; Save as new keeps them in a profile again.");
         AfterProfileChange();
@@ -309,7 +339,10 @@ public sealed class SkinSlidersViewModel : ObservableObject
         }
     }
 
-    public string NameLabel => _isRenaming ? "New name" : "Profile name";
+    /// <summary>The profile being renamed, or null for a new one. The list may have moved on to another meanwhile.</summary>
+    private SkinProfile? Renaming => _store.Find(_renamingId);
+
+    public string NameLabel => Renaming is { } profile ? $"New name for {profile.Name}" : "Profile name";
 
     public string NameText
     {
@@ -322,7 +355,7 @@ public sealed class SkinSlidersViewModel : ObservableObject
     }
 
     /// <summary>Why the name can't be used; empty when it can, or while nothing is typed.</summary>
-    public string NameProblem => _nameText.Length == 0 ? "" : _store.NameProblem(_nameText, _isRenaming ? Profile : null) ?? "";
+    public string NameProblem => _nameText.Length == 0 ? "" : _store.NameProblem(_nameText, Renaming) ?? "";
 
     public ICommand SaveNameCommand { get; }
 
@@ -330,7 +363,7 @@ public sealed class SkinSlidersViewModel : ObservableObject
 
     private void StartNaming(bool rename)
     {
-        _isRenaming = rename;
+        _renamingId = rename ? Profile?.Id : null;
         // A new profile is usually for the set in the slots, so its name is the first suggestion.
         var suggestion = rename ? Profile?.Name : Set?.Source is { Length: > 0 } source ? source[(source.IndexOf('·') + 1)..].Trim() : "";
         NameText = !rename && _store.NameProblem(suggestion) is not null ? "" : suggestion ?? "";
@@ -341,15 +374,17 @@ public sealed class SkinSlidersViewModel : ObservableObject
 
     private void SaveName()
     {
-        if (_store.NameProblem(NameText, _isRenaming ? Profile : null) is { } problem)
+        var renaming = Renaming;
+        if (_store.NameProblem(NameText, renaming) is { } problem)
         {
             SetNotice(problem, warning: true);
             return;
         }
-        if (_isRenaming)
+        if (renaming is not null)
         {
-            if (Profile is { } profile && IsOwnProfile && Try(() => _store.Rename(profile, NameText)))
-                SetNotice($"The profile is called {profile.Name} now.");
+            var old = renaming.Name;
+            if (Try(() => _store.Rename(renaming, NameText)))
+                SetNotice($"The profile {old} is called {renaming.Name} now.");
         }
         else if (Try(() => _store.Add(NameText, Model)))
             SetNotice($"Saved the sliders as the profile {Profile?.Name}.");
@@ -359,7 +394,6 @@ public sealed class SkinSlidersViewModel : ObservableObject
 
     private void AfterProfileChange()
     {
-        _before = null;
         UpdateProfiles();
         // Resetting a slider goes back to its profile, whose values may be new.
         UpdateValues();
@@ -431,17 +465,20 @@ public sealed class SkinSlidersViewModel : ObservableObject
         UpdateState();
     }
 
-    /// <summary>A set's maps went into the slots: its attached profile loads, unless the sliders hold changes. Returns what happened, for the tray's line. The grid saves.</summary>
+    /// <summary>
+    /// A send's maps went into the slots: the profile attached to the set they hold now loads, unless the sliders hold
+    /// changes. That is the same set <see cref="SetText"/> and the buttons are about. Changes an earlier profile or
+    /// reset replaced can still be undone. Returns what happened, for the tray's line. The grid saves.
+    /// </summary>
     internal string OnFilled(SkinTrayGroup group)
     {
-        if (Model.LoadAttached(_store, SkinSetIdentity.Of(group)) is not { } load)
+        if (Model.LoadAttached(_store, SkinSetIdentity.Of(_grid.Model, group)) is not { } load)
             return "";
         var name = load.Profile.Name;
-        SetNotice(load.Loaded ? $"Loaded the profile {name}, which is attached to this set."
+        SetNotice(load.Loaded ? $"Loaded the profile {name}, which is attached to this set." + (CanUndo ? " Undo still puts your earlier changes back." : "")
             : $"This set has the profile {name} attached. Your own changes to the sliders were kept; press Load the set's profile to use it.", warning: !load.Loaded);
         if (load.Loaded)
         {
-            _before = null;
             UpdateValues();
             return $" The sliders were set from its profile {name}.";
         }

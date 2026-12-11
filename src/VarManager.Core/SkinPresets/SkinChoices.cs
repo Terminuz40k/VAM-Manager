@@ -58,7 +58,8 @@ public static class SkinChoices
     /// <summary>
     /// Writes a choice into a preset's skin storable for the preset's character. The character's default is
     /// written by leaving the field out when the preset resets what it doesn't list, else by name. A field that
-    /// already says the same isn't touched.
+    /// already says the same isn't touched. The other name the field has on some characters ("Nail", "Nails") is
+    /// taken out: left over from another character, it would say nothing true about this one.
     /// </summary>
     public static void Write(SkinPreset preset, string kind, string choice)
     {
@@ -66,8 +67,14 @@ public static class SkinChoices
         var field = list?.Field ?? kind;
         var value = Effective(preset.Character, kind, choice);
         var current = preset.GetSkin(field);
-        // The preset already says it, in the file's own words.
-        if (current is not null && (current == value || current == choice || (value.Length == 0 && current == list?.Default)))
+        if (For(preset.Character) is not null)
+        {
+            foreach (var other in All.Select(c => For(c.Character, kind)?.Field).OfType<string>().Distinct().Where(f => f != field))
+                if (preset.GetSkin(other) is not null)
+                    preset.RemoveField(preset.SkinStorableId!, other);
+        }
+        // The preset already says it; the character's default may be there by name.
+        if (current is not null && (current == value || (value.Length == 0 && current == list?.Default)))
             return;
         if (value.Length == 0 && preset.SetUnlistedParamsToDefault != true)
             value = list?.Default ?? "";

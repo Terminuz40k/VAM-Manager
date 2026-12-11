@@ -29,6 +29,13 @@ public sealed partial record SkinSetIdentity(string Map, string Source)
         First((region, map) => grid[region, map]) is { } entry
             ? new(Key(entry.Path), entry.Source.Contains(SkinGrid.SourceSeparator, StringComparison.Ordinal) ? entry.Source : "") : null;
 
+    /// <summary>
+    /// The set whose maps are in the grid, when the send just put in the map that set is known by; null otherwise.
+    /// A make-up face added to a skin doesn't make it another set.
+    /// </summary>
+    public static SkinSetIdentity? Of(SkinGrid grid, SkinTrayGroup filledFrom) =>
+        Of(grid) is { } set && filledFrom.Items.Any(i => string.Equals(Key(i.Path), set.Map, StringComparison.OrdinalIgnoreCase)) ? set : null;
+
     /// <summary>A short name for the user: "Convert · demo", or the map's file name.</summary>
     public string Label => Source.Length > 0 ? Source : Path.GetFileName(Map);
 
