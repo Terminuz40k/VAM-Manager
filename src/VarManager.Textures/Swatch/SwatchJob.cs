@@ -22,7 +22,7 @@ namespace VarManager.Textures.Swatch;
 /// data for the UV map and mask; doesn't change the result); <c>skinColor</c> (the base preset's Skin Color,
 /// <c>h,s,v</c> as the preset stores it or <c>#rrggbb</c>; default white); <c>contents</c> (the package's extras:
 /// an array of <c>{"kind": "lips"|"makeup"|"eyes", "variant": name}</c>); <c>textColor</c> (#rrggbb, default
-/// #FFD400, the Settings value); <c>textSize</c> (px at 512, default 56); <c>size</c> (default 512);
+/// #FFD400, the Settings value); <c>textSize</c> (px at 512, default 50); <c>size</c> (default 512);
 /// <c>quality</c> (JPEG, default 90); <c>renderer</c> (<c>flat</c>, the only one until the T13-5 preview);
 /// <c>name</c> (output stem, default <c>swatch</c>).</para>
 /// <para>Writes <c>&lt;name&gt;_&lt;hash&gt;.jpg</c> and <c>&lt;name&gt;_&lt;hash&gt;.json</c> (the region, colour

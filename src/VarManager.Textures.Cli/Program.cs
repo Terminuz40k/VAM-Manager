@@ -140,7 +140,7 @@ public static partial class Program
           vmtex swatch <face diffuse> (--figure <Genesis2Female.dsf> --uv <UV set .dsf> | --region x,y,w,h) --out <folder>
                        [--skin-color h,s,v|#rrggbb | --preset <skin .vap>] [--contents <contents.json>] [--item <kind>=<variant>]...
                        [--color #rrggbb] [--data <VarManagerData>] [--cache <folder>] [--margin 0.04] [--size 512]
-                       [--text-size 56] [--name <stem>] [--packages <folder>] [--save <job.json>]
+                       [--text-size 50] [--name <stem>] [--packages <folder>] [--save <job.json>]
                      a skin preset's thumbnail (T13-6): a square JPEG of the face around the eyes, nose and mouth
                      (found on the UV set's face tile, or --region as fractions of the tile) tinted by the Skin Color,
                      with one line per non-zero pack count bottom right (kinds lips, makeup, eyes; one count per

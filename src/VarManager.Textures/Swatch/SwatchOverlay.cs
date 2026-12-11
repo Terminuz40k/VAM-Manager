@@ -9,14 +9,20 @@ public sealed record SwatchTextStyle
     /// <summary>The swatch size the pixel values below are for.</summary>
     public const int ReferenceSize = 512;
 
-    /// <summary>Font size. 56 px at 512 is 14 px when VaM shows the thumbnail at 128.</summary>
-    public double FontSize { get; init; } = 56;
+    /// <summary>
+    /// Font size. 50 px at 512 is 12.5 px when VaM shows the thumbnail at 128. Sized so the counts' block
+    /// fits beside the mouth on the face tile's crop (Base Female layout) instead of over its corner.
+    /// </summary>
+    public double FontSize { get; init; } = 50;
+
+    /// <summary>Distance between the lines' baselines, as a share of the font's line height (ascent to descent).</summary>
+    public double LineSpacing { get; init; } = 0.80;
 
     /// <summary>Outline width around each letter.</summary>
     public double Outline { get; init; } = 5;
 
     /// <summary>Gap between the text and the swatch's right and bottom edges.</summary>
-    public double Margin { get; init; } = 14;
+    public double Margin { get; init; } = 10;
 
     public (float R, float G, float B) TextColor { get; init; } = Uv.UvWire.ParseColor(SwatchColors.DefaultTextColor)!.Value;
 
@@ -46,7 +52,7 @@ public static class SwatchOverlay
         // Full line height (ascent to descent, the same for every line) so the lines share baselines' spacing;
         // the width is cut to the ink, so the lines line up on their right edges.
         var lines = counts.Select(c => TrimRight(TextRaster.Render(c.Text, fontSize, bold: true))).ToList();
-        var pitch = (int)Math.Round(lines[0].Height * 0.86);
+        var pitch = (int)Math.Round(lines[0].Height * style.LineSpacing);
         var right = image.Width - margin - radius;
         var bottom = image.Height - margin - radius;
         for (var n = 0; n < lines.Count; n++)

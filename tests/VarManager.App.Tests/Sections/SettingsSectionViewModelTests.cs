@@ -35,7 +35,10 @@ public class SettingsSectionViewModelTests : IDisposable
         Assert.Equal("#FFD400", vm.SwatchTextColorPreview);
         Assert.Null(settings.SkinBuilder.SwatchTextColor);
 
+        var previews = new List<string>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.SwatchTextColorPreview)) previews.Add(vm.SwatchTextColorPreview); };
         vm.SwatchTextColor = "#00ff80";
+        Assert.Equal(["#00FF80"], previews); // the sample shows the new colour when it's told to update
         Assert.Equal("#00FF80", settings.SkinBuilder.SwatchTextColor);
         Assert.Equal("#00FF80", vm.SwatchTextColorPreview);
         Assert.Null(vm.SwatchTextColorError);

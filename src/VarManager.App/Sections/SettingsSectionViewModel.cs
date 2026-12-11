@@ -211,10 +211,11 @@ public sealed class SettingsSectionViewModel : SectionViewModel
             SwatchTextColorError = null;
             var normalized = value.Trim().ToUpperInvariant();
             var stored = normalized == SkinBuilderSettings.DefaultSwatchTextColor ? null : normalized;
-            OnPropertyChanged(nameof(SwatchTextColorPreview));
             if (_settings.SkinBuilder.SwatchTextColor == stored)
                 return;
             _settings.SkinBuilder.SwatchTextColor = stored;
+            // Raised after the setting changes: the sample reads the saved colour.
+            OnPropertyChanged(nameof(SwatchTextColorPreview));
             Save();
         }
     }
