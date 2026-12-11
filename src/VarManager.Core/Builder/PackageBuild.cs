@@ -40,6 +40,13 @@ public sealed class PackageBuildRecord
     public List<string> Warnings { get; set; } = [];
 
     /// <summary>
+    /// Included files and folders that were found nowhere, which the user agreed to build without (D17-6).
+    /// Null, and left out of the file, when there were none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? LeftOut { get; set; }
+
+    /// <summary>
     /// An older build whose file list, meta.json and messages were dropped to keep the project small
     /// (<see cref="PackageProject.FullBuilds"/>): only its version, date, file name, size and SHA-256 are kept.
     /// Left out of the file when false.
@@ -50,10 +57,15 @@ public sealed class PackageBuildRecord
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    /// <summary>Drops the file list, meta.json and messages; keeps version, date, file name, size and SHA-256.</summary>
-    public void Trim()
+    /// <summary>
+    /// Drops the file list, meta.json and messages; keeps version, date, file name, size, SHA-256 and
+    /// <see cref="LeftOut"/>, and the files no newer build lists (D17-6).
+    /// </summary>
+    /// <param name="newer">The paths newer builds list.</param>
+    public void Trim(IReadOnlySet<string> newer)
     {
-        Files = [];
+        // A new list: a look running in the background may still read the old one.
+        Files = Files.Where(f => !newer.Contains(f.Path)).ToList();
         MetaJson = "";
         ReferenceIssues = [];
         Warnings = [];
@@ -75,6 +87,7 @@ public sealed class PackageBuildRecord
         }
         ReferenceIssues ??= [];
         Warnings ??= [];
+        LeftOut?.RemoveAll(string.IsNullOrWhiteSpace);
     }
 }
 
@@ -165,9 +178,19 @@ public sealed class BuildRequest
     /// <summary>The user confirmed building with the problems the check found.</summary>
     public bool AllowProblems { get; init; }
 
+    /// <summary>Where cleaned-up originals are found (D17-6); without it only loose files are.</summary>
+    public LooseArchive? Archive { get; init; }
+
+    /// <summary>The missing files and folders the user agreed to build without (D17-6); any other missing one stops the build.</summary>
+    public IReadOnlyCollection<string> LeaveOut { get; init; } = [];
+
     /// <summary>For tests: runs on the written temp file before it is verified.</summary>
     public Action<string>? AfterWrite { get; init; }
 }
+
+/// <summary>An included file or folder that a build would have to leave out (D17-6).</summary>
+/// <param name="Reason">Why, in words: "not in Custom or Saves, and no copy of it is in the archive".</param>
+public sealed record MissingFile(string Path, string Reason);
 
 /// <summary>What a build did: written and verified, stopped for the user to confirm problems, or failed.</summary>
 public sealed class BuildOutcome
@@ -178,7 +201,11 @@ public sealed class BuildOutcome
     /// <summary>The check found problems (broken references, missing packages, unreadable files); nothing was written.</summary>
     public IReadOnlyList<BuildIssue> Problems { get; init; } = [];
 
+    /// <summary>The user has to decide first: about <see cref="Missing"/> when there are any, else about <see cref="Problems"/>.</summary>
     public bool NeedsConfirmation { get; init; }
+
+    /// <summary>Included files and folders found neither loose nor in the archive (D17-6); nothing was written.</summary>
+    public IReadOnlyList<MissingFile> Missing { get; init; } = [];
 
     /// <summary>The package in the output folder, verified; null when nothing was built.</summary>
     public string? OutputPath { get; init; }
@@ -239,10 +266,17 @@ public static class PackageWriter
             return BuildOutcome.Fail("The version must be 1 or higher.");
 
         var root = request.VamRoot;
-        var resolved = ProjectFiles.Resolve(project, root, cancellationToken);
+        var resolved = ProjectFiles.Resolve(project, root, request.Archive, cancellationToken);
         var files = resolved.Files.Where(IsPackaged).ToList();
+        // A .fav is never packaged, so a missing one isn't left out of anything.
+        var missing = resolved.Missing.Where(IsPackaged).ToList();
         if (files.Count == 0)
-            return BuildOutcome.Fail("The project holds no files to build.");
+            return BuildOutcome.Fail(missing.Count == 0
+                ? "The project holds no files to build."
+                : $"Nothing to build: none of the project's files were found in Custom, Saves or the archive ({string.Join(", ", missing.Take(3))}{(missing.Count > 3 ? "…" : "")}).");
+        var agreed = new HashSet<string>(request.LeaveOut, StringComparer.OrdinalIgnoreCase);
+        if (missing.Any(m => !agreed.Contains(m)))
+            return new BuildOutcome { NeedsConfirmation = true, Missing = missing.Select(m => new MissingFile(m, resolved.Reason(m))).ToList() };
 
         // The files the rewrite reads, read once: the text it rewrites is the text whose hash is recorded.
         var read = new Dictionary<string, (byte[] Bytes, long Size, DateTime Modified)>(StringComparer.Ordinal);
@@ -251,9 +285,16 @@ public static class PackageWriter
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var full = ProjectFiles.ToFull(root, file);
+                var full = resolved.FullPath(root, file);
                 var info = new FileInfo(full);
-                read[file] = (File.ReadAllBytes(full), info.Length, info.LastWriteTimeUtc);
+                var bytes = File.ReadAllBytes(full);
+                if (resolved.Archived.TryGetValue(file, out var archived)
+                    && !string.Equals(Convert.ToHexStringLower(SHA256.HashData(bytes)), archived.Recorded.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    request.Archive?.Forget(full);
+                    return BuildOutcome.Fail(ArchivedChanged(file));
+                }
+                read[file] = (bytes, info.Length, info.LastWriteTimeUtc);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -267,7 +308,7 @@ public static class PackageWriter
             PackageName = project.PackageName,
             Files = files,
             ReadText = relative => read.TryGetValue(relative, out var r) ? BuildText.Decode(r.Bytes) : null,
-            Disk = new DiskVamFiles(root),
+            Disk = new ProjectDisk(root, resolved.Kept),
             Catalogue = request.Catalogue,
             StandardOption = ReferenceOptions.Normalize(project.StandardReferenceOption, ReferenceOptions.Latest),
             ScriptOption = ReferenceOptions.Normalize(project.ScriptReferenceOption, ReferenceOptions.Exact),
@@ -298,11 +339,21 @@ public static class PackageWriter
             MetaJson = meta,
             ReferenceIssues = issues.Select(i => $"{i.Reference}: {i.Issue}").ToList(),
             Warnings = [.. warnings],
+            LeftOut = missing.Count == 0 ? null : missing,
         };
         var rewritten = check.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
         try
         {
-            WriteZip(temp, root, files, read, rewritten, meta, request.Now, record, cancellationToken);
+            WriteZip(temp, root, files, resolved, read, rewritten, meta, request.Now, record, cancellationToken);
+            // What was written from the archive is the file the project's build recorded, byte for byte.
+            foreach (var file in record.Files)
+            {
+                if (resolved.Archived.TryGetValue(file.Path, out var archived) && !string.Equals(file.Sha256, archived.Recorded.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    request.Archive?.Forget(archived.FullPath);
+                    return BuildOutcome.Fail(ArchivedChanged(file.Path));
+                }
+            }
             request.AfterWrite?.Invoke(temp);
             var expected = record.Files.ToDictionary(f => f.Path, f => f.PackagedSha256, StringComparer.Ordinal);
             if (Verify(temp, project.Creator, project.PackageName, expected) is { } problem)
@@ -326,6 +377,9 @@ public static class PackageWriter
 
         return new BuildOutcome { OutputPath = final, Record = record, Warnings = warnings, Problems = problems };
     }
+
+    private static string ArchivedChanged(string file) =>
+        $"The archived copy of {file} isn't the file the last build read, so it wasn't used. Build again to choose what to do about it.";
 
     /// <summary>The check's problems: broken references, missing packages and files that couldn't be read.</summary>
     public static IReadOnlyList<BuildIssue> Problems(BuildCheck check) =>
@@ -377,7 +431,7 @@ public static class PackageWriter
     }
 
     private static void WriteZip(
-        string temp, string root, IReadOnlyList<string> files,
+        string temp, string root, IReadOnlyList<string> files, ResolvedProject resolved,
         Dictionary<string, (byte[] Bytes, long Size, DateTime Modified)> read,
         Dictionary<string, RewrittenFile> rewritten, string meta, DateTimeOffset now,
         PackageBuildRecord record, CancellationToken cancellationToken)
@@ -394,7 +448,7 @@ public static class PackageWriter
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var full = ProjectFiles.ToFull(root, file);
+            var full = resolved.FullPath(root, file);
             var entry = zip.CreateEntry(file, IsStored(file) ? CompressionLevel.NoCompression : CompressionLevel.SmallestSize);
             var built = new BuiltFile { Path = file };
             if (read.TryGetValue(file, out var r))

@@ -2,8 +2,22 @@ namespace VarManager.Core.Builder;
 
 /// <summary>The files a project includes right now, relative to the VaM folder, and what it names that is gone.</summary>
 /// <param name="Files">Every included file, sorted, each once.</param>
-/// <param name="Missing">Included files and folders that aren't on disk any more.</param>
-public sealed record ResolvedProject(IReadOnlyList<string> Files, IReadOnlyList<string> Missing);
+/// <param name="Missing">Included files and folders found neither on disk nor in the archive.</param>
+public sealed record ResolvedProject(IReadOnlyList<string> Files, IReadOnlyList<string> Missing)
+{
+    /// <summary>The files of <see cref="Files"/> that aren't loose but kept in the archive (D17-6), by path.</summary>
+    public IReadOnlyDictionary<string, ArchivedOriginal> Archived { get; init; } = KeptOriginals.None.Files;
+
+    /// <summary>Every archived original found, also those taken out of the project since (D17-6).</summary>
+    public KeptOriginals Kept { get; init; } = KeptOriginals.None;
+
+    /// <summary>The file to read for one of <see cref="Files"/>: the loose file, or its copy in the archive.</summary>
+    public string FullPath(string vamRoot, string file) =>
+        Archived.TryGetValue(file, out var archived) ? archived.FullPath : ProjectFiles.ToFull(vamRoot, file);
+
+    /// <summary>Why one of <see cref="Missing"/> wasn't found, in words.</summary>
+    public string Reason(string missing) => Kept.Lost.GetValueOrDefault(missing) ?? "not in Custom or Saves";
+}
 
 /// <summary>
 /// Turns a project's included folders and files into the list of files it holds now (D17-2). A folder
@@ -15,8 +29,14 @@ public static class ProjectFiles
     /// <summary>The top folders of the VaM folder a package can hold files from.</summary>
     public static readonly IReadOnlyList<string> Roots = ["Custom", "Saves"];
 
-    public static ResolvedProject Resolve(PackageProject project, string vamRoot, CancellationToken cancellationToken = default)
+    public static ResolvedProject Resolve(PackageProject project, string vamRoot, CancellationToken cancellationToken = default) =>
+        Resolve(project, vamRoot, null, cancellationToken);
+
+    /// <param name="archive">Where originals cleaned up after a build are found (D17-6): they are still part of the project. Loose files win.</param>
+    public static ResolvedProject Resolve(PackageProject project, string vamRoot, LooseArchive? archive, CancellationToken cancellationToken = default)
     {
+        var kept = archive?.Look(project, vamRoot, cancellationToken) ?? KeptOriginals.None;
+        var archived = new Dictionary<string, ArchivedOriginal>(StringComparer.OrdinalIgnoreCase);
         var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var missing = new List<string>();
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
@@ -26,7 +46,9 @@ public static class ProjectFiles
             var full = ToFull(vamRoot, folder);
             if (!Directory.Exists(full))
             {
-                missing.Add(folder);
+                // Its cleaned-up files stand for it, or each lost one is named below.
+                if (!kept.Files.Keys.Concat(kept.Lost.Keys).Any(f => IsUnder(f, folder) && IsIncluded(project, f)))
+                    missing.Add(folder);
                 continue;
             }
             foreach (var file in Directory.EnumerateFiles(full, "*", options))
@@ -40,11 +62,20 @@ public static class ProjectFiles
         {
             if (File.Exists(ToFull(vamRoot, file)))
                 files.Add(file);
-            else
+            else if (!kept.Files.ContainsKey(file) && !kept.Lost.ContainsKey(file))
                 missing.Add(file);
         }
 
-        return new ResolvedProject(files.Where(f => IsIncluded(project, f)).ToList(), missing);
+        // A file a build held that isn't loose any more: its archived copy, else it is missing. One taken out of
+        // the project stays out.
+        foreach (var (path, original) in kept.Files)
+        {
+            if (IsIncluded(project, path) && files.Add(path))
+                archived[path] = original;
+        }
+        missing.AddRange(kept.Lost.Keys.Where(p => IsIncluded(project, p)).Order(StringComparer.OrdinalIgnoreCase));
+
+        return new ResolvedProject(files.Where(f => IsIncluded(project, f)).ToList(), missing) { Archived = archived, Kept = kept };
     }
 
     /// <summary>

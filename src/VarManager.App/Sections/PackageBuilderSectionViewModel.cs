@@ -29,6 +29,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     private bool _loaded;
     private int _statusRun;
     private bool _confirmingDelete;
+    /// <summary>Projects deleted this session: a change of theirs still waiting to be saved must not write them back (D17-6).</summary>
+    private readonly HashSet<string> _deleted = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="store">Where projects are saved.</param>
     /// <param name="vamRoot">The VaM folder from Settings, read each time it is needed; null when not set.</param>
@@ -206,6 +208,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
             ShowNotice($"The project couldn't be sent to the Recycle Bin: {ex.Message}", isError: true);
             return;
         }
+        // Before the selection changes: that flushes the open editor, whose typed change would bring the project back.
+        _deleted.Add(item.Project.Id);
         var at = Projects.IndexOf(item);
         Projects.Remove(item);
         OnPropertyChanged(nameof(HasProjects));
@@ -216,6 +220,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     /// <summary>Saves a project as it changes; a failed save shows a notice and keeps the change in memory.</summary>
     private bool Save(PackageProject project)
     {
+        if (_deleted.Contains(project.Id))
+            return false;
         try
         {
             _store.Save(project, _now());

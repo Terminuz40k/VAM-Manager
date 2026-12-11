@@ -407,12 +407,18 @@ public sealed class PendingQueue
 
     /// <summary>
     /// Whether Apply needs VaM closed: a step in AddonPackages, or one that takes away or changes a loose file in
-    /// the VaM folder's Custom or Saves (D17-4). A copy, or a file written new there, doesn't.
+    /// the VaM folder's Custom or Saves (D17-4), or puts one back out of the archive (D17-6). Another copy, or a file
+    /// written new there, doesn't.
     /// </summary>
     private static bool NeedsVamClosed(IEnumerable<PendingEntry> entries, QueueLocations locations) =>
         entries.SelectMany(e => e.Steps).Any(s => PathRules.NeedsVamClosed(
             new[] { s.Source, s.Destination }.OfType<string>(),
-            s.Kind is PendingStepKind.Copy or PendingStepKind.Extract ? null : s.Source,
+            s.Kind switch
+            {
+                PendingStepKind.Copy => PathRules.PutBack(s.Source, s.Destination, locations.ArchiveRoot),
+                PendingStepKind.Extract => null,
+                _ => s.Source,
+            },
             locations.AddonPackages, locations.VamRoot));
 
     private static SpaceChange SpaceFor(IEnumerable<EntryRunResult> results, QueueLocations locations)

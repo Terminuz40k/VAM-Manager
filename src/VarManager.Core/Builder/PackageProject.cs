@@ -76,12 +76,39 @@ public sealed class PackageProject : IVersionedData
     /// <summary>How many of the newest builds keep their full file list; older ones keep version, date and SHA-256 only.</summary>
     public const int FullBuilds = 3;
 
-    /// <summary>Trims every build but the newest <see cref="FullBuilds"/> (<see cref="PackageBuildRecord.Trim"/>).</summary>
+    /// <summary>
+    /// Trims every build but the newest <see cref="FullBuilds"/> (<see cref="PackageBuildRecord.Trim"/>). A trimmed
+    /// build keeps the lines of files no newer build lists (D17-6): they are all that says which archived copy is
+    /// the real one, so a file left out for a few versions can still come back.
+    /// </summary>
     public void TrimBuilds()
     {
-        for (var i = 0; i < Builds.Count - FullBuilds; i++)
-            if (!Builds[i].Trimmed)
-                Builds[i].Trim();
+        var newer = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = Builds.Count - 1; i >= 0; i--)
+        {
+            if (i < Builds.Count - FullBuilds && (!Builds[i].Trimmed || Builds[i].Files.Count > 0))
+                Builds[i].Trim(newer);
+            newer.UnionWith(Builds[i].Files.Select(f => f.Path));
+        }
+    }
+
+    /// <summary>
+    /// Every file the project's builds held (D17-6), each as the newest build that holds it recorded it, and whether
+    /// a newer build was made without it after asking (<see cref="PackageBuildRecord.LeftOut"/>).
+    /// </summary>
+    public IReadOnlyList<(BuiltFile File, bool LeftOut)> RecordedFiles()
+    {
+        var files = new List<(BuiltFile, bool)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var leftOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = Builds.Count - 1; i >= 0; i--)
+        {
+            foreach (var file in Builds[i].Files)
+                if (seen.Add(file.Path))
+                    files.Add((file, leftOut.Contains(file.Path)));
+            leftOut.UnionWith(Builds[i].LeftOut ?? []);
+        }
+        return files;
     }
 
     /// <summary>The newest build, or null before the first one.</summary>

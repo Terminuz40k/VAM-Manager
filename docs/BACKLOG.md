@@ -1329,6 +1329,20 @@ Acceptance criteria:
 - [ ] An updated version of one of them loads too
 - [ ] Problems logged as new items
 
+#### D17-6 Change a built project and build the next version
+
+After a build and a cleanup of the loose originals, the project's files are in the archive, not in Custom and Saves. The next version left them out, and links to them were reported as broken. After D17-4.
+
+Acceptance criteria:
+- [x] After a build it is clear how to change the project and build the next version
+- [x] Files cleaned up after a build are still part of the project: the next version contains them without copying anything back by hand
+- [x] A build never leaves out an included file without asking
+- [x] The cleaned-up files can be put back in Custom and Saves through Pending, to edit them in VaM
+- [x] The Files, Check before building and Build tabs are easy to spot, and it is clear which one is open
+- [x] After a cleanup, links to files kept in the archive are not reported as broken: not for files already in the project and not for files added later
+
+As built (D17-6): **Cause of the broken links:** the project's file list and the reference rewriter only looked in Custom and Saves, so after a cleanup a version 1 file was neither included nor found, and every link to it became "file is missing". Now one resolver (`Core/Builder/LooseArchive.cs`: `ProjectDisk`, `LooseArchive`) says where a project file is, and the file list, picker, search, local-file offers, Check, changes, build and cleanup all use it: the loose file first, then the copy under `_loose` in the archive, only when its size and SHA-256 match what a build of this project read (SPEC 12, "As built (D17-6)"). A copy that differs is never used. **No fallback to the package's own copy** (decision): a scene inside the package has rewritten references, so it isn't the original, and a file the user deleted from a ticked folder would come back unseen. Such a file is listed as not found and the build asks: **Build without them** or **Cancel**. The answer is kept in the build record (additive `leftOut`), so a ticked folder's file isn't asked about at every build; a file ticked itself is asked about until it is taken out. With the archive out of reach, every build asks. Trimmed build records now keep the lines of files no newer build lists, or their archived copies couldn't be checked any more. **Screen:** the Build button names the version ("Build version 2"), the Build tab says how to change the project, with **Change files**; cleaned-up files are listed as kept in the archive and can be taken out or added; **Put the files back** stages verified copies out of the archive. A link to an archived file taken out of the project says so, with **Add it**. The tabs use a new shared style (`SectionTabControl` in `Themes/Shell.xaml`, sizes in `Theme.xaml`); the Texture Studio's tabs are unchanged. A cleanup deletes a loose file against an identical copy from any earlier version, so nothing is stored twice. A copy out of the archive into Custom or Saves now needs VaM closed (put back, and the undo of a cleanup). Also fixed: deleting a project with an unsaved edit could write it back.
+
 ### D18: Library health and safety
 
 #### D18-1 Undo the last Apply

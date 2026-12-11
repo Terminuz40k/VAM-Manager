@@ -18,6 +18,8 @@ public sealed partial class PackageProjectEditorViewModel
     /// <summary>The tabs of the files card: Files, Check before building, Build.</summary>
     public const int BuildTab = 2;
 
+    public const int FilesTab = 0;
+
     private readonly PackageBuildService? _builds;
     private readonly Func<IEnumerable<IndexRecord>> _records;
     private bool _isBuilding;
@@ -36,6 +38,13 @@ public sealed partial class PackageProjectEditorViewModel
     private int _changesRun;
     /// <summary>The message says a build waits in Pending; cleared once it doesn't.</summary>
     private bool _messageIsStagedBuild;
+    /// <summary>The message says files were put in Pending; out of date once the library was read again after Apply.</summary>
+    private bool _messageIsStagedFiles;
+    private bool _confirmingMissing;
+    /// <summary>The missing files the user was asked about; building without them passes them on (D17-6).</summary>
+    private IReadOnlyList<string> _leaveOut = [];
+    /// <summary>The project changed after the last comparison; it is made again when the Build tab opens (D17-6).</summary>
+    private bool _changesStale;
 
     /// <summary>Builds the next version and stages it into AddonPackages through Pending.</summary>
     public ICommand BuildCommand { get; private set; } = null!;
@@ -51,11 +60,24 @@ public sealed partial class PackageProjectEditorViewModel
     /// <summary>Works out which loose originals the installed package holds, for the cleanup card.</summary>
     public ICommand CleanUpCommand { get; private set; } = null!;
 
+    /// <summary>Builds the next version without the files that can't be found (D17-6).</summary>
+    public ICommand BuildWithoutMissingCommand { get; private set; } = null!;
+
+    /// <summary>Opens the Files tab, to change a project that was built (D17-6).</summary>
+    public ICommand ChangeFilesCommand { get; private set; } = null!;
+
+    /// <summary>Stages copying the cleaned-up files back into Custom and Saves (D17-6).</summary>
+    public ICommand PutBackCommand { get; private set; } = null!;
+
     /// <summary>The files card's tab; Build switches to <see cref="BuildTab"/> to show what happened.</summary>
     public int SelectedTab
     {
         get => _selectedTab;
-        set => SetProperty(ref _selectedTab, value);
+        set
+        {
+            if (SetProperty(ref _selectedTab, value) && value == BuildTab && _changesStale && !_isBuilding)
+                LastWork = ChangesAsync();
+        }
     }
 
     public bool HasBuilder => _builds is not null;
@@ -85,6 +107,12 @@ public sealed partial class PackageProjectEditorViewModel
         : _project.License == "PC EA" ? "PC EA needs an end date and a following licence, which the builder doesn't offer yet. Choose another licence to build."
         : null;
 
+    /// <summary>The Build button: "Build version 2", or "Build" until the names are filled in (D17-6).</summary>
+    public string BuildText => NamesAreValid ? $"Build version {NextVersion}" : "Build";
+
+    /// <summary>After a build: how the next version is made (D17-6).</summary>
+    public string NextVersionText => $"To change it, add or remove files on the Files tab. Then press {BuildText}.";
+
     public string BuildToolTip => BuildHint ?? $"Build {_project.Creator}.{_project.PackageName}.{NextVersion}.var and put it in Pending. Apply there puts it in AddonPackages; nothing is overwritten.";
 
     /// <summary>The check found problems: the card asks "Build anyway?".</summary>
@@ -104,6 +132,37 @@ public sealed partial class PackageProjectEditorViewModel
     public string ConfirmBuildText => BuildProblems.Count == 1
         ? "The check found 1 problem. Build anyway? It is written to the package's meta.json, as VaM does."
         : $"The check found {BuildProblems.Count:N0} problems. Build anyway? They are written to the package's meta.json, as VaM does.";
+
+    /// <summary>Included files were found neither loose nor in the archive: the card asks whether to build without them (D17-6).</summary>
+    public bool ConfirmingMissing
+    {
+        get => _confirmingMissing;
+        private set
+        {
+            if (SetProperty(ref _confirmingMissing, value))
+                RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>The files (and folders) that can't be found, each with why.</summary>
+    public ObservableCollection<MissingFile> MissingFiles { get; } = [];
+
+    public string ConfirmMissingText => MissingFiles.Count == 1
+        ? $"1 file of this project can't be found. {BuildText} without it?"
+        : $"{MissingFiles.Count:N0} files of this project can't be found. {BuildText} without them?";
+
+    public string BuildWithoutText => MissingFiles.Count == 1 ? "Build without it" : "Build without them";
+
+    /// <summary>Files of the project are kept in the archive after a cleanup (D17-6).</summary>
+    public bool HasArchived => _builds is not null && _resolved.Archived.Count > 0;
+
+    /// <summary>None of the project's files is loose any more: there is nothing to clean up.</summary>
+    public bool AllArchived => HasArchived && _resolved.Archived.Count == _resolved.Files.Count;
+
+    /// <summary>"3 files were cleaned up and are kept in the archive. Version 2 still contains them."</summary>
+    public string ArchivedText => _resolved.Archived.Count == 1
+        ? $"1 file of this project was cleaned up and is kept in the archive. Version {NextVersion} still contains it."
+        : $"{_resolved.Archived.Count:N0} files of this project were cleaned up and are kept in the archive. Version {NextVersion} still contains them.";
 
     /// <summary>What the last Build, cleanup or plan did, or why it couldn't.</summary>
     public string BuildMessage
@@ -193,16 +252,21 @@ public sealed partial class PackageProjectEditorViewModel
     private void CancelBuild()
     {
         ConfirmingBuild = false;
+        ConfirmingMissing = false;
         BuildProblems.Clear();
+        MissingFiles.Clear();
         ShowBuildMessage("Not built.", isError: false);
     }
 
-    private async Task BuildAsync(bool allowProblems)
+    /// <param name="leaveOut">The files that can't be found which the user agreed to build without.</param>
+    private async Task BuildAsync(bool allowProblems, IReadOnlyList<string> leaveOut)
     {
-        if (_builds is null || VamRoot is not { } root || (!allowProblems && !CanBuild) || (allowProblems && (BuildHint is not null || _isBuilding)))
+        if (_builds is null || VamRoot is not { } root || !CanBuild)
             return;
         Flush();
         ConfirmingBuild = false;
+        ConfirmingMissing = false;
+        _leaveOut = leaveOut;
         SelectedTab = BuildTab;
         BuildCatalogue catalogue;
         BuildContext context;
@@ -222,7 +286,7 @@ public sealed partial class PackageProjectEditorViewModel
         BuildOutcome outcome;
         try
         {
-            outcome = await Task.Run(() => _builds.Build(snapshot, root, catalogue, context, allowProblems));
+            outcome = await Task.Run(() => _builds.Build(snapshot, root, catalogue, context, allowProblems, leaveOut: leaveOut));
         }
         catch (Exception ex)
         {
@@ -234,6 +298,18 @@ public sealed partial class PackageProjectEditorViewModel
             IsBuilding = false;
         }
 
+        if (outcome.Missing.Count > 0)
+        {
+            MissingFiles.Clear();
+            foreach (var missing in outcome.Missing)
+                MissingFiles.Add(missing);
+            _leaveOut = outcome.Missing.Select(m => m.Path).ToList();
+            OnPropertyChanged(nameof(ConfirmMissingText));
+            OnPropertyChanged(nameof(BuildWithoutText));
+            ShowBuildMessage("", isError: false);
+            ConfirmingMissing = true;
+            return;
+        }
         if (outcome.NeedsConfirmation)
         {
             BuildProblems.Clear();
@@ -349,9 +425,7 @@ public sealed partial class PackageProjectEditorViewModel
             if (run != _infoRun)
                 return;
             _nextVersion = next;
-            OnPropertyChanged(nameof(NextVersion));
-            OnPropertyChanged(nameof(FullNameText));
-            OnPropertyChanged(nameof(BuildToolTip));
+            NextVersionChanged();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -368,6 +442,7 @@ public sealed partial class PackageProjectEditorViewModel
     private async Task ChangesAsync()
     {
         var run = ++_changesRun;
+        _changesStale = false;
         if (_builds is not { } builds || VamRoot is not { } root || _project.LastBuild is not { } last)
         {
             Changes.Clear();
@@ -439,6 +514,7 @@ public sealed partial class PackageProjectEditorViewModel
         Part(BuildChangeKinds.Changed, "changed");
         Part(BuildChangeKinds.Added, "added");
         Part(BuildChangeKinds.Removed, "removed");
+        Part(BuildChangeKinds.Missing, "not found");
         return string.Join(", ", parts);
     }
 
@@ -483,13 +559,47 @@ public sealed partial class PackageProjectEditorViewModel
         ShowBuildMessage(staged == 0
             ? "Nothing new was put in Pending: those files are queued already."
             : $"{Files(staged)} put in Pending to move to the archive. Nothing moves until you Apply there.", isError: false);
+        _messageIsStagedFiles = true;
     }
 
     internal void CancelCleanup() => Cleanup = null;
 
+    /// <summary>Stages copying the project's archived files back to where they were in Custom and Saves (D17-6).</summary>
+    private void PutBack()
+    {
+        if (_builds is null || VamRoot is not { } root || !HasArchived)
+            return;
+        var staged = _builds.StagePutBack(_project, _resolved.Archived.Values, root);
+        ShowBuildMessage(staged == 0
+            ? "Nothing new was put in Pending: those files are queued already."
+            : $"{Files(staged)} put in Pending to copy back to Custom and Saves. Nothing is copied until you Apply there.", isError: false);
+        _messageIsStagedFiles = true;
+    }
+
+    /// <summary>The files kept in the archive changed (D17-6).</summary>
+    private void ArchivedChanged()
+    {
+        OnPropertyChanged(nameof(HasArchived));
+        OnPropertyChanged(nameof(AllArchived));
+        OnPropertyChanged(nameof(ArchivedText));
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    private void NextVersionChanged()
+    {
+        OnPropertyChanged(nameof(NextVersion));
+        OnPropertyChanged(nameof(FullNameText));
+        OnPropertyChanged(nameof(BuildText));
+        OnPropertyChanged(nameof(NextVersionText));
+        OnPropertyChanged(nameof(ArchivedText));
+        OnPropertyChanged(nameof(ConfirmMissingText));
+        OnPropertyChanged(nameof(BuildToolTip));
+    }
+
     private void ShowBuildMessage(string message, bool isError)
     {
         _messageIsStagedBuild = false;
+        _messageIsStagedFiles = false;
         BuildMessageIsError = isError;
         BuildMessage = message;
     }
@@ -498,7 +608,7 @@ public sealed partial class PackageProjectEditorViewModel
     private void NamesChanged()
     {
         _nextVersion = null;
-        OnPropertyChanged(nameof(NextVersion));
+        NextVersionChanged();
         BuildStateChanged();
         LastWork = RefreshBuildInfoAsync();
     }
@@ -530,11 +640,12 @@ public sealed class BuildChangeViewModel(BuildFileChange change)
 
     public string Kind { get; } = change.Kind;
 
-    /// <summary>"Changed", "Added" or "Removed".</summary>
+    /// <summary>"Changed", "Added", "Removed" or "Not found".</summary>
     public string KindText => Kind switch
     {
         BuildChangeKinds.Changed => "Changed",
         BuildChangeKinds.Added => "Added",
+        BuildChangeKinds.Missing => "Not found",
         _ => "Removed",
     };
 
@@ -608,11 +719,12 @@ public sealed class LooseCleanupViewModel : ObservableObject
     {
         get
         {
-            var first = Plan.Items.FirstOrDefault(i => i.Destination is not null);
+            // Not one that goes against a copy an earlier version's cleanup left in the archive: that has its own folder.
+            var first = Plan.Items.FirstOrDefault(i => i.Destination is not null && !i.AlreadyArchived);
             if (first?.Destination is not { } destination)
                 return "";
             var folder = destination[..^(first.Path.Length + 1)];
-            return $"They move to {folder}, keeping their paths. To update the package later, copy them back from there first.";
+            return $"They move to {folder}, keeping their paths. They stay part of this project: the next version still contains them.";
         }
     }
 

@@ -128,6 +128,26 @@ public abstract class CompatibilitySince0913Tests(string version) : Compatibilit
         Assert.Equal(["Licence: CC BY"], last.Warnings);
     }
 
+    /// <summary>D17-6 adds <c>leftOut</c> to a build record and reads the records to find cleaned-up files.</summary>
+    [Fact]
+    public void A_0_9_13_project_is_not_asked_about_left_out_files_and_is_saved_without_the_new_field()
+    {
+        var folder = CopySaved();
+        var store = new PackageProjectStore(folder);
+        var project = Assert.Single(store.LoadAll().Projects);
+        Assert.All(project.Builds, b => Assert.Null(b.LeftOut));
+        var (file, leftOut) = Assert.Single(project.RecordedFiles());
+        Assert.Equal(("Custom/Atom/Person/Textures/Kestrel/Sand_D.png", HashB, false), (file.Path, file.Sha256, leftOut));
+
+        store.Save(project, Saved);
+        Assert.DoesNotContain("leftOut", File.ReadAllText(store.PathOf(project.Id)));
+        project.LastBuild!.LeftOut = ["Saves/scene/Kestrel/Beach/gone.json"];
+        store.Save(project, Saved);
+        var again = Assert.Single(new PackageProjectStore(folder).LoadAll().Projects);
+        Assert.Equal(["Saves/scene/Kestrel/Beach/gone.json"], again.LastBuild!.LeftOut);
+        Assert.Equal(project.Builds.Select(b => b.Version), again.Builds.Select(b => b.Version));
+    }
+
     [Fact]
     public void The_cleanup_sensitivity_mask_off_and_removed_spot_from_0_9_13_load()
     {
