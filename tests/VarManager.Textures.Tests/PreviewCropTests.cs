@@ -202,6 +202,23 @@ public class PreviewCropTests
     }
 
     [Fact]
+    public void A_render_still_running_when_the_cache_is_cleared_puts_nothing_back()
+    {
+        var cache = new PreviewImageCache();
+        using (var late = cache.Use())
+        {
+            late.Image("before", () => Albedo(32));
+            cache.Clear();
+            Assert.Equal(32, late.Image("after", () => Albedo(32)).Width);
+            Assert.Equal((0, 0L), (cache.Count, cache.Bytes));
+        }
+        Assert.Equal((0, 0L), (cache.Count, cache.Bytes));
+
+        cache.Image("next", () => Albedo(32));
+        Assert.Equal(1, cache.Count);
+    }
+
+    [Fact]
     public void Cache_drops_alpha()
     {
         var cache = new PreviewImageCache();
