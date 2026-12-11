@@ -32,9 +32,25 @@ public sealed class VamTileTable
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    private VamTileTable(IReadOnlyList<VamTile> tiles) => Tiles = tiles;
+    private VamTileTable(IReadOnlyList<VamTile> tiles, VamTile? eyes, IReadOnlyList<string> irisGroups)
+    {
+        Tiles = tiles;
+        Eyes = eyes;
+        IrisGroups = irisGroups;
+    }
 
+    /// <summary>The skin tiles (face, torso, limbs, genitals).</summary>
     public IReadOnlyList<VamTile> Tiles { get; }
+
+    /// <summary>
+    /// The eye map (T11-11): VaM's eye texture in G2F's base eye layout (iris discs in the bottom
+    /// half, sclera discs in the top half). Not one of <see cref="Tiles"/>, so nothing that walks the
+    /// skin tiles (the skin conversion, the seam table, masks) ever sees it. Null in a table without one.
+    /// </summary>
+    public VamTile? Eyes { get; }
+
+    /// <summary>The eye map's surfaces that make its iris half (kept when the sclera isn't converted).</summary>
+    public IReadOnlyList<string> IrisGroups { get; }
 
     /// <summary>The tile named <paramref name="name"/> (case-insensitive); throws for an unknown name.</summary>
     public VamTile this[string name] =>
@@ -74,7 +90,26 @@ public sealed class VamTileTable
             }
             if (tiles.Count == 0)
                 throw new FormatException("no tiles");
-            return new VamTileTable(tiles);
+            VamTile? eyes = null;
+            IReadOnlyList<string> irisGroups = [];
+            if (document.RootElement.TryGetProperty("eyes", out var e))
+            {
+                var eyeName = e.GetProperty("name").GetString() ?? throw new FormatException("the eye tile has no name");
+                var eyeGroups = e.GetProperty("materialGroups").EnumerateArray()
+                    .Select(x => x.GetString() ?? throw new FormatException("eye tile: a group name is not a string")).ToArray();
+                if (eyeGroups.Length == 0)
+                    throw new FormatException("the eye tile names no material groups");
+                eyes = new VamTile(eyeName, e.TryGetProperty("mesh", out var em) ? em.GetString() ?? VamTile.FigureMesh : VamTile.FigureMesh, eyeGroups);
+                irisGroups = e.TryGetProperty("irisGroups", out var ig)
+                    ? ig.EnumerateArray().Select(x => x.GetString() ?? throw new FormatException("eye tile: an iris group is not a string")).ToArray()
+                    : [];
+                var stray = irisGroups.FirstOrDefault(g => !eyeGroups.Contains(g, StringComparer.OrdinalIgnoreCase));
+                if (stray is not null)
+                    throw new FormatException($"eye tile: iris group {stray} is not one of its material groups");
+                if (tiles.Any(t => string.Equals(t.Name, eyeName, StringComparison.OrdinalIgnoreCase)))
+                    throw new FormatException($"the eye tile's name {eyeName} is a skin tile's too");
+            }
+            return new VamTileTable(tiles, eyes, irisGroups);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

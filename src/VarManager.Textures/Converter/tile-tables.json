@@ -9,7 +9,12 @@
         { "map": "face", "figureGroups": [ "Face", "Lips", "Nostrils" ] },
         { "map": "torso", "figureGroups": [ "Ears", "Head", "Hips", "Neck", "Nipples", "Torso" ] },
         { "map": "limbs", "figureGroups": [ "Feet", "Fingernails", "Forearms", "Hands", "Legs", "Shoulders", "Toenails" ] }
-      ]
+      ],
+      "eyes": {
+        "comment": "ASSUMED like the skin maps: a G2F character UV set lays out the eye surfaces as G2F's own eye map.",
+        "maps": [ { "map": "eyes", "figureGroups": [ "Irises", "Pupils", "Sclera", "Cornea", "Lacrimals" ] } ],
+        "imageMaps": [ "eyes" ]
+      }
     },
     {
       "id": "v4",
@@ -18,7 +23,12 @@
         { "map": "face", "figureGroups": [ "Face", "Lips", "Nostrils" ] },
         { "map": "torso", "figureGroups": [ "Ears", "Head", "Hips", "Neck", "Nipples", "Torso" ] },
         { "map": "limbs", "figureGroups": [ "Feet", "Fingernails", "Forearms", "Hands", "Legs", "Shoulders", "Toenails" ] }
-      ]
+      ],
+      "eyes": {
+        "comment": "V4's eye map: its eye layout is close to G2F's own (iris discs bottom half, sclera top half, lacrimals between).",
+        "maps": [ { "map": "eyes", "figureGroups": [ "Irises", "Pupils", "Sclera", "Cornea", "Lacrimals" ] } ],
+        "imageMaps": [ "eyes" ]
+      }
     },
     {
       "id": "g3",
@@ -35,7 +45,23 @@
         { "tile": 1003, "map": "legs" },
         { "tile": 1004, "map": "arms" }
       ],
-      "udimComment": "G8 base UDIM: 1001 head (Face, Lips, Ears, EyeSocket), 1002 torso, 1003 legs (+ toenails), 1004 arms (+ fingernails)."
+      "udimComment": "G8 base UDIM: 1001 head (Face, Lips, Ears, EyeSocket), 1002 torso, 1003 legs (+ toenails), 1004 arms (+ fingernails).",
+      "eyes": {
+        "comment": "The G3 kit lays G2F's eye surfaces onto the G3/G8 eye map (iris discs bottom half, sclera discs top half); the cornea sits in the sclera discs' centre there, which is G8 UDIM 1007's place for it, so it is a map of its own for hop B. G2F's lacrimals land on G3/G8's eye socket, painted on the head map. The grafts hide no eye surface.",
+        "maps": [
+          { "map": "eyes", "figureGroups": [ "Irises", "Pupils", "Sclera" ] },
+          { "map": "cornea", "figureGroups": [ "Cornea" ] },
+          { "map": "head", "figureGroups": [ "Lacrimals" ] }
+        ],
+        "udim": [
+          { "tile": 1006, "map": "eyes" },
+          { "tile": 1007, "map": "cornea" },
+          { "tile": 1001, "map": "head" }
+        ],
+        "udimComment": "G8 base UDIM: 1006 irises, pupils and sclera; 1007 cornea (and eye moisture); 1001 head with the eye socket.",
+        "ignoredGraftGroups": [ "Face", "Torso", "Arms", "Legs" ],
+        "imageMaps": [ "eyes", "cornea" ]
+      }
     },
     {
       "id": "g81",
@@ -49,7 +75,17 @@
         { "tile": 1005, "map": "arms" }
       ],
       "ignoredUdim": [ 1006, 1007 ],
-      "udimComment": "1002 is the scalp and back of the head, new in 8.1. 1006 is the mouth and 1007 the eyes."
+      "udimComment": "1002 is the scalp and back of the head, new in 8.1. 1006 is the mouth and 1007 the eyes.",
+      "eyes": {
+        "comment": "G8.1's eye map is UDIM 1007 (one disc per eye); the eye socket (G2F's lacrimals) is on the face map, 1001.",
+        "maps": [],
+        "udim": [
+          { "tile": 1007, "map": "eyes" },
+          { "tile": 1001, "map": "face" }
+        ],
+        "ignoredUdim": [ 1002, 1003, 1004, 1005, 1006 ],
+        "imageMaps": [ "eyes" ]
+      }
     },
     {
       "id": "g9",
@@ -60,7 +96,16 @@
         { "map": "arms", "figureGroups": [ "Arms", "Fingernails" ], "graftGroups": [ "Arms" ] },
         { "map": "legs", "figureGroups": [ "Legs", "Toenails" ], "graftGroups": [] }
       ],
-      "ignoredGraftGroups": [ "Mouth Cavity" ]
+      "ignoredGraftGroups": [ "Mouth Cavity" ],
+      "eyes": {
+        "comment": "The G9 kit lays G8's eye surfaces (G8 UDIM 1006 irises, pupils, sclera; 1007 cornea) onto G9's eye map, one disc per eye; the eye socket (G2F's lacrimals) is on the head map.",
+        "maps": [
+          { "map": "eyes", "figureGroups": [ "Irises", "Pupils", "Sclera", "Cornea" ] },
+          { "map": "head", "figureGroups": [ "EyeSocket" ], "graftGroups": [ "Head" ] }
+        ],
+        "ignoredGraftGroups": [ "Mouth Cavity", "Body", "Arms" ],
+        "imageMaps": [ "eyes" ]
+      }
     }
   ]
 }

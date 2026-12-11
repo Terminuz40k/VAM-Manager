@@ -35,6 +35,27 @@ public sealed record TileTable(
     /// <summary>Every source map name of the route: the surface maps, then UDIM maps not among them.</summary>
     public IReadOnlyList<string> MapNames =>
         Maps.Select(m => m.Map).Concat(Udim.Select(u => u.Map)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>
+    /// Where the route's source layout puts the eye surfaces (T11-11), or null when the table has no
+    /// eye section. Kept apart from <see cref="Maps"/>, so the skin conversion never sees it.
+    /// </summary>
+    public EyeSurfaces? Eyes { get; init; }
+}
+
+/// <summary>
+/// The eye surfaces of one route (T11-11): a tile table of its own (the same shape as the skin's,
+/// on the same route id) and which of its maps read the source's eye image. The others are the
+/// skin's own maps (the eye socket, which takes G2F's lacrimals, is painted on the head or face map
+/// of G3, G8, G8.1 and G9 skins).
+/// </summary>
+public sealed record EyeSurfaces(TileTable Table, IReadOnlyList<string> ImageMaps)
+{
+    /// <summary>True when <paramref name="map"/> reads the eye image (not a skin map).</summary>
+    public bool ReadsEyeImage(string map) => ImageMaps.Contains(map, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The skin maps the eye surfaces read besides the eye image (head, face), in table order.</summary>
+    public IReadOnlyList<string> SkinMaps => Table.MapNames.Where(m => !ReadsEyeImage(m)).ToList();
 }
 
 /// <summary>A converter route: what it needs, whether this library has it, and its tile table.</summary>
@@ -107,22 +128,25 @@ public static class RouteRegistry
                 foreach (var route in Required(root, "routes").EnumerateArray())
                 {
                     where = "tile-tables.json";
-                    CheckProperties(route, "id", "maps", "udim", "ignoredUdim", "ignoredGraftGroups");
+                    CheckProperties(route, "id", "maps", "udim", "ignoredUdim", "ignoredGraftGroups", "eyes");
                     var id = Name(Required(route, "id"), "route id");
                     where = $"tile-tables.json, route {id}";
-                    var maps = Array(route, "maps").Select(m =>
+                    var table = Table(route, id);
+                    if (route.TryGetProperty("eyes", out var eyes))
                     {
-                        CheckProperties(m, "map", "figureGroups", "graftGroups");
-                        return new SourceMap(Name(Required(m, "map"), "map name"), Strings(m, "figureGroups"), Strings(m, "graftGroups"));
-                    }).ToList();
-                    var udim = Array(route, "udim").Select(u =>
-                    {
-                        CheckProperties(u, "tile", "map");
-                        return new UdimTile(Required(u, "tile").GetInt32(), Name(Required(u, "map"), "UDIM map name"));
-                    }).ToList();
-                    var ignoredUdim = Array(route, "ignoredUdim").Select(e => e.GetInt32()).ToList();
-                    var table = new TileTable(id, maps, udim, ignoredUdim, Strings(route, "ignoredGraftGroups"));
-                    CheckConsistent(table);
+                        where = $"tile-tables.json, route {id}, eyes";
+                        CheckProperties(eyes, "maps", "udim", "ignoredUdim", "ignoredGraftGroups", "imageMaps");
+                        var eyeTable = Table(eyes, id);
+                        if (eyeTable.Maps.Count == 0 && eyeTable.Udim.Count == 0)
+                            throw new InvalidDataException("the eye section names no map");
+                        var imageMaps = Strings(eyes, "imageMaps");
+                        if (imageMaps.Count == 0)
+                            throw new InvalidDataException("\"imageMaps\" names no map that reads the eye image");
+                        var stray = imageMaps.FirstOrDefault(m => !eyeTable.MapNames.Contains(m, StringComparer.OrdinalIgnoreCase));
+                        if (stray is not null)
+                            throw new InvalidDataException($"image map {stray} is not one of the eye section's maps");
+                        table = table with { Eyes = new EyeSurfaces(eyeTable, imageMaps) };
+                    }
                     if (tables.Any(t => string.Equals(t.RouteId, id, StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidDataException("the route is listed twice");
                     tables.Add(table);
@@ -134,6 +158,25 @@ public static class RouteRegistry
                 throw new InvalidDataException($"{where}: {ex.Message}", ex);
             }
         }
+    }
+
+    /// <summary>One table (a route's skin maps, or its eye section): maps, UDIM tiles and what it ignores, checked.</summary>
+    private static TileTable Table(JsonElement e, string id)
+    {
+        var maps = Array(e, "maps").Select(m =>
+        {
+            CheckProperties(m, "map", "figureGroups", "graftGroups");
+            return new SourceMap(Name(Required(m, "map"), "map name"), Strings(m, "figureGroups"), Strings(m, "graftGroups"));
+        }).ToList();
+        var udim = Array(e, "udim").Select(u =>
+        {
+            CheckProperties(u, "tile", "map");
+            return new UdimTile(Required(u, "tile").GetInt32(), Name(Required(u, "map"), "UDIM map name"));
+        }).ToList();
+        var ignoredUdim = Array(e, "ignoredUdim").Select(x => x.GetInt32()).ToList();
+        var table = new TileTable(id, maps, udim, ignoredUdim, Strings(e, "ignoredGraftGroups"));
+        CheckConsistent(table);
+        return table;
     }
 
     private static JsonElement Required(JsonElement e, string name) =>

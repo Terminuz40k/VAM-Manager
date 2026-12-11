@@ -58,6 +58,9 @@ public sealed class HopBSource
     private DsfUvSet? _targetUvSet;
     private HopBLookup? _lookup;
 
+    /// <summary>The source this one shares its files with (<see cref="WithTiles"/>), or null.</summary>
+    private readonly HopBSource? _shared;
+
     public HopBSource(HopASource hopA, TileTable tiles, string figurePath, string baseUvSetPath, string targetUvSetPath,
         IReadOnlyList<LayoutGraftFiles>? grafts = null)
     {
@@ -72,6 +75,60 @@ public sealed class HopBSource
         TargetUvSetPath = Path.GetFullPath(targetUvSetPath);
         Grafts = grafts ?? [];
     }
+
+    private HopBSource(HopBSource shared, TileTable tiles, HopASource hopA)
+        : this(hopA, tiles, shared.FigurePath, shared.BaseUvSetPath, shared.TargetUvSetPath, shared.Grafts)
+    {
+        if (!string.Equals(tiles.RouteId, shared.RouteId, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"A table of route {tiles.RouteId} on route {shared.RouteId}'s files.", nameof(tiles));
+        _shared = shared._shared ?? shared;
+    }
+
+    /// <summary>
+    /// The same files with other tables (the route's eye surfaces and hop A's, T11-11): parsed files
+    /// are shared; the lookup, correspondence and islands are the tables' own.
+    /// </summary>
+    /// <param name="reachUv">The hop B reach past a triangle's edge for points it misses (<see cref="ReachUv"/>).</param>
+    /// <param name="registerEyeDiscs">Register hop A's eye discs onto the base layout's (<see cref="RegisterEyeDiscs"/>).</param>
+    public HopBSource WithTiles(TileTable tiles, HopASource hopA, double reachUv = 0, bool registerEyeDiscs = false) =>
+        new(this, tiles, hopA) { ReachUv = reachUv, RegisterEyeDiscs = registerEyeDiscs };
+
+    /// <summary>
+    /// True for the eye surfaces (T11-11): hop A's eye points are moved disc by disc from the G3 eye
+    /// layout onto the G8 base layout's discs before the lookup (<see cref="EyeDiscs"/>).
+    /// </summary>
+    public bool RegisterEyeDiscs { get; private init; }
+
+    private EyeDiscRegistration? _eyeDiscs;
+    private bool _eyeDiscsMeasured;
+
+    /// <summary>
+    /// The eye registration (<see cref="RegisterEyeDiscs"/>), measured from hop A's source UV set on
+    /// its mesh and the base UV set on the G8 mesh; null when it's off or either side has no discs.
+    /// </summary>
+    public EyeDiscRegistration? EyeDiscs(Action<string>? log = null)
+    {
+        if (!RegisterEyeDiscs || _eyeDiscsMeasured)
+            return _eyeDiscs;
+        _eyeDiscsMeasured = true;
+        var map = HopA.Tiles.MapForFigureGroup("Irises");
+        var from = EyeDiscRegistration.Measure(HopA.Figure, HopA.SourceUvSet);
+        var to = EyeDiscRegistration.Measure(Figure, BaseUvSet);
+        if (map is null || from is null || to is null || from.Count != to.Count)
+        {
+            log?.Invoke($"hop B {RouteId}: eye discs not registered (hop A {from?.Count ?? 0} disc(s), base layout {to?.Count ?? 0}).");
+            return null;
+        }
+        _eyeDiscs = new EyeDiscRegistration(map, from, to);
+        log?.Invoke($"hop B {RouteId}: eye discs registered: {_eyeDiscs.Signature}");
+        return _eyeDiscs;
+    }
+
+    /// <summary>
+    /// Above 0 (the eye surfaces, T11-11): a point hop B misses takes the closest point of the nearest
+    /// painted triangle within this reach (<see cref="HopBLookup.Reach"/>). 0 for the skin.
+    /// </summary>
+    public double ReachUv { get; private init; }
 
     public string RouteId => Tiles.RouteId;
 
@@ -91,17 +148,17 @@ public sealed class HopBSource
 
     public IReadOnlyList<LayoutGraftFiles> Grafts { get; }
 
-    public DsfGeometry Figure => _figure ??= DsfReader.LoadGeometry(FigurePath);
+    public DsfGeometry Figure => _shared?.Figure ?? (_figure ??= DsfReader.LoadGeometry(FigurePath));
 
-    public DsfUvSet BaseUvSet => _baseUvSet ??= DsfReader.LoadUvSet(BaseUvSetPath);
+    public DsfUvSet BaseUvSet => _shared?.BaseUvSet ?? (_baseUvSet ??= DsfReader.LoadUvSet(BaseUvSetPath));
 
-    public DsfUvSet TargetUvSet => _targetUvSet ??= DsfReader.LoadUvSet(TargetUvSetPath);
+    public DsfUvSet TargetUvSet => _shared?.TargetUvSet ?? (_targetUvSet ??= DsfReader.LoadUvSet(TargetUvSetPath));
 
     /// <summary>The inverse lookup, built on first use and shared by every tile of this source.</summary>
     public HopBLookup Lookup(Action<string>? log = null) => _lookup ??= Converter.HopB.BuildLookup(this, log);
 
     /// <summary>True once any file of either hop has been parsed (tests use it to prove a cache hit read no .dsf).</summary>
-    internal bool AnyLoaded => HopA.AnyLoaded || _figure is not null || _baseUvSet is not null || _targetUvSet is not null || Grafts.Any(g => g.AnyLoaded);
+    internal bool AnyLoaded => HopA.AnyLoaded || (_shared?.AnyLoaded ?? (_figure is not null || _baseUvSet is not null || _targetUvSet is not null || Grafts.Any(g => g.AnyLoaded)));
 
     /// <summary>Path + size + last write time of every hop B file, in a fixed order (hop A has its own).</summary>
     internal string Identity => string.Join("|", OwnPaths.Select(FileIdentity));

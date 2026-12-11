@@ -45,6 +45,9 @@ public sealed class HopASource
 
     private DsfUvSet? _sourceUvSet;
 
+    /// <summary>The source this one shares its files with (<see cref="WithTiles"/>), or null.</summary>
+    private readonly HopASource? _shared;
+
     public HopASource(TileTable tiles, string figurePath, string baseUvSetPath, string sourceUvSetPath, IReadOnlyList<GraftFiles>? grafts = null)
     {
         if (tiles.Maps.Count == 0)
@@ -54,6 +57,25 @@ public sealed class HopASource
         SourceUvSetPath = Path.GetFullPath(sourceUvSetPath);
         Grafts = grafts ?? [];
     }
+
+    private HopASource(HopASource shared, TileTable tiles)
+    {
+        if (tiles.Maps.Count == 0)
+            throw new ArgumentException($"Route {tiles.RouteId}'s table has no figure groups; it is not a hop A table.", nameof(tiles));
+        if (!string.Equals(tiles.RouteId, shared.RouteId, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"A table of route {tiles.RouteId} on route {shared.RouteId}'s files.", nameof(tiles));
+        _shared = shared._shared ?? shared;
+        Tiles = tiles;
+        Target = shared.Target;
+        SourceUvSetPath = shared.SourceUvSetPath;
+        Grafts = shared.Grafts;
+    }
+
+    /// <summary>
+    /// The same files with another table of the route (its eye surfaces, T11-11): parsed files are
+    /// shared, the correspondence and islands are the table's own.
+    /// </summary>
+    public HopASource WithTiles(TileTable tiles) => new(this, tiles);
 
     public string RouteId => Tiles.RouteId;
 
@@ -70,10 +92,10 @@ public sealed class HopASource
     public DsfGeometry Figure => Target.Geometry;
 
     /// <summary>The route's source layout on the G2F mesh (a character set, Victoria 4, or the G3 kit's set).</summary>
-    public DsfUvSet SourceUvSet => _sourceUvSet ??= DsfReader.LoadUvSet(SourceUvSetPath);
+    public DsfUvSet SourceUvSet => _shared?.SourceUvSet ?? (_sourceUvSet ??= DsfReader.LoadUvSet(SourceUvSetPath));
 
     /// <summary>True once any file has been parsed (tests use it to prove a cache hit read no .dsf).</summary>
-    internal bool AnyLoaded => Target.AnyLoaded || _sourceUvSet is not null || Grafts.Any(g => g.AnyLoaded);
+    internal bool AnyLoaded => _shared?.AnyLoaded ?? (Target.AnyLoaded || _sourceUvSet is not null || Grafts.Any(g => g.AnyLoaded));
 
     /// <summary>
     /// Path + size + last write time of every file, in a fixed order: a changed, replaced or extra

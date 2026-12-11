@@ -58,8 +58,12 @@ public class SetClassifierRealFileTests(ITestOutputHelper output) : IClassFixtur
             Assert.False(c.Image.Stats!.LooksLikeLipMap, c.Image.Name);
             Assert.False(c.Image.Stats.LooksLikeEyeMap, c.Image.Name);
         }
-        // Every sample has an eye map, classed eyes by its name.
-        Assert.Contains(classes, c => c.Class.Kind == SetKind.Eyes);
+        // Every sample has an eye map, classed eyes by its name; the V4 sample's is an eye bump map,
+        // which is left out (eye maps convert diffuse only, T11-11).
+        if (folder == "Victoria4")
+            Assert.Contains(classes, c => c.Class.Kind == SetKind.Skip && c.Reason.Contains("an eye bump map isn't converted", StringComparison.Ordinal));
+        else
+            Assert.Contains(classes, c => c.Class.Kind == SetKind.Eyes);
     }
 
     [SamplesFact]
