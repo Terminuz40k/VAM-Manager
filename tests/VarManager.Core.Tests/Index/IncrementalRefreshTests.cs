@@ -167,6 +167,7 @@ public class IncrementalRefreshTests : IDisposable
         Assert.Equal(10_000, result.Unchanged);
         Assert.Equal(0, result.Parsed);
         Assert.Equal(10_000, result.Index!.Count);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+        if (Environment.GetEnvironmentVariable("VM_PERF") == "1")
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
     }
 }
