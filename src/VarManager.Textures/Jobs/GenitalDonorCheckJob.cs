@@ -15,7 +15,7 @@ namespace VarManager.Textures.Jobs;
 /// parameter <c>maps</c> names them (default <c>specular,gloss,normal</c>). Parameters: <c>femaleBase</c>
 /// (VaM's FemaleBase folder, required; read in place), <c>cache</c> (a folder in app data for the
 /// masks), and the tuning of <see cref="GenitalDonorCheckOptions"/>: <c>workResolution</c>,
-/// <c>minResolution</c>, <c>bandInner</c>, <c>bandOuter</c>, <c>minInnerContrast</c>, <c>minRingSkinShare</c>,
+/// <c>minResolution</c>, <c>bandInner</c>, <c>bandOuter</c>, <c>minBandSkinShare</c>, <c>minBandSpread</c>, <c>minInnerContrast</c>, <c>minRingSkinShare</c>,
 /// <c>mucosaRedness</c>, <c>hairEdgeMargin</c>, <c>hairWarnShare</c>, <c>thumbnailSize</c>. A rejected donor is a result, not a failure: the report
 /// says why.
 /// </remarks>
@@ -28,7 +28,7 @@ public sealed class GenitalDonorCheckJob : IJobHandler
     public IReadOnlyCollection<string>? ParameterNames { get; } =
     [
         "femaleBase", "cache", "maps",
-        "workResolution", "minResolution", "bandInner", "bandOuter", "minInnerContrast", "minRingSkinShare", "mucosaRedness", "hairEdgeMargin", "hairWarnShare",
+        "workResolution", "minResolution", "bandInner", "bandOuter", "minBandSkinShare", "minBandSpread", "minInnerContrast", "minRingSkinShare", "mucosaRedness", "hairEdgeMargin", "hairWarnShare",
         "thumbnailSize",
     ];
 
@@ -42,6 +42,8 @@ public sealed class GenitalDonorCheckJob : IJobHandler
             MinResolution = p.GetInt("minResolution", d.MinResolution),
             BandInner = p.GetDouble("bandInner", d.BandInner),
             BandOuter = p.GetDouble("bandOuter", d.BandOuter),
+            MinBandSkinShare = p.GetDouble("minBandSkinShare", d.MinBandSkinShare),
+            MinBandSpread = p.GetDouble("minBandSpread", d.MinBandSpread),
             MinInnerContrast = p.GetDouble("minInnerContrast", d.MinInnerContrast),
             MinRingSkinShare = p.GetDouble("minRingSkinShare", d.MinRingSkinShare),
             MucosaRedness = p.GetDouble("mucosaRedness", d.MucosaRedness),
@@ -50,7 +52,7 @@ public sealed class GenitalDonorCheckJob : IJobHandler
             ThumbnailSize = p.GetInt("thumbnailSize", d.ThumbnailSize),
         };
         if (options.WorkResolution is < 64 or > 8192 || options.MinResolution < 16 || options.ThumbnailSize is < 16 or > 1024
-            || options.BandInner < 0 || options.MucosaRedness < 0 || options.HairEdgeMargin < 0 || options.BandOuter <= options.BandInner || options.MinRingSkinShare is < 0 or > 1 || options.HairWarnShare is < 0 or > 1)
+            || options.BandInner < 0 || options.MucosaRedness < 0 || options.HairEdgeMargin < 0 || options.BandOuter <= options.BandInner || options.MinRingSkinShare is < 0 or > 1 || options.MinBandSkinShare is < 0 or > 1 || options.MinBandSpread < 0 || options.HairWarnShare is < 0 or > 1)
             throw new JobException($"{TypeName}: a tuning parameter is out of range (workResolution 64 to 8192, thumbnailSize 16 to 1024, bandOuter above bandInner, shares 0 to 1).");
 
         var inputs = context.Inputs;

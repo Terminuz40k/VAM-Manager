@@ -29,6 +29,18 @@ public sealed record GenitalDonorCheckOptions
     /// </summary>
     public double MinInnerContrast { get; init; } = 6;
 
+    /// <summary>
+    /// The band outside the graft is the contrast's reference only when at least this share of it looks
+    /// like skin…
+    /// </summary>
+    public double MinBandSkinShare { get; init; } = 0.9;
+
+    /// <summary>
+    /// …and its lightness varies by at least this much (standard deviation of L*): flat paint round the
+    /// graft isn't skin to compare with. Otherwise the donor's own ring skin is the reference.
+    /// </summary>
+    public double MinBandSpread { get; init; } = 0.2;
+
     /// <summary>At least this share of the ring outside the opening zone must look like skin.</summary>
     public double MinRingSkinShare { get; init; } = 0.6;
 
@@ -49,7 +61,7 @@ public sealed record GenitalDonorCheckOptions
     public int ThumbnailSize { get; init; } = 192;
 
     public string Signature => string.Create(CultureInfo.InvariantCulture,
-        $"work={WorkResolution};min={MinResolution};band={BandInner:R}-{BandOuter:R};contrast={MinInnerContrast:R};skin={MinRingSkinShare:R};mucosa={MucosaRedness:R};edge={HairEdgeMargin:R};hair={HairWarnShare:R};thumb={ThumbnailSize}");
+        $"work={WorkResolution};min={MinResolution};band={BandInner:R}-{BandOuter:R};bandskin={MinBandSkinShare:R};bandspread={MinBandSpread:R};contrast={MinInnerContrast:R};skin={MinRingSkinShare:R};mucosa={MucosaRedness:R};edge={HairEdgeMargin:R};hair={HairWarnShare:R};thumb={ThumbnailSize}");
 }
 
 /// <summary>What <see cref="GenitalDonorCheck"/> found about one donor.</summary>
@@ -71,6 +83,18 @@ public sealed class GenitalDonorCheckResult
 
     /// <summary>The inner islands' contrast against the skin around them (ΔE); NaN when not measured.</summary>
     public double InnerContrast { get; init; } = double.NaN;
+
+    /// <summary>
+    /// True when the contrast was measured against the donor's own ring skin, because the band outside
+    /// the graft isn't skin (black or flat paint).
+    /// </summary>
+    public bool ContrastAgainstRing { get; init; }
+
+    /// <summary>The share of the band outside the graft that looks like skin; NaN when not measured.</summary>
+    public double BandSkinShare { get; init; } = double.NaN;
+
+    /// <summary>The band's lightness spread (standard deviation of L*); NaN when not measured.</summary>
+    public double BandSpread { get; init; } = double.NaN;
 
     /// <summary>The share of the ring outside the opening zone that looks like skin; NaN when not measured.</summary>
     public double RingSkinShare { get; init; } = double.NaN;
@@ -94,7 +118,8 @@ public sealed class GenitalDonorCheckResult
         {
             $"status: {(Valid ? "usable" : "rejected")}",
             $"diffuse: {Width}x{Height}",
-            string.Create(CultureInfo.InvariantCulture, $"inner island contrast: {InnerContrast:0.0} (ΔE)"),
+            string.Create(CultureInfo.InvariantCulture, $"inner island contrast: {InnerContrast:0.0} (ΔE, against {(ContrastAgainstRing ? "the ring skin" : "the skin outside the graft")})"),
+            string.Create(CultureInfo.InvariantCulture, $"band outside the graft: skin share {BandSkinShare:0.000}, L spread {BandSpread:0.0}"),
             string.Create(CultureInfo.InvariantCulture, $"ring skin share: {RingSkinShare:0.000}"),
             string.Create(CultureInfo.InvariantCulture, $"hair share: {HairShare:0.0000}"),
         };
@@ -109,7 +134,8 @@ public sealed class GenitalDonorCheckResult
 /// <list type="bullet">
 /// <item>its inner islands must differ from its own skin around them (a torso map, or a map in another
 /// layout, has plain skin there), measured as the islands' mean ΔE from the surrounding band's mean colour
-/// less the band's own spread;</item>
+/// less the band's own spread; when that band isn't skin (black or flat paint round the graft, as many
+/// genitals maps have), the donor's own ring skin is the reference instead;</item>
 /// <item>its ring outside the opening zone must look like skin (lightness, chroma and hue in skin's
 /// range for most texels);</item>
 /// <item>the hair detector (T7-3) runs over the inner islands and the opening zone: hair there gives a
@@ -162,7 +188,8 @@ public static class GenitalDonorCheck
         var lab = ColorSpace.SrgbToLab(image);
         var s = n / (double)GenitalMaskBuilder.ReferenceResolution;
 
-        var contrast = InnerContrast(lab, masks, n, s, options);
+        var measure = InnerContrast(lab, masks, n, s, options);
+        var contrast = measure.Contrast;
         if (double.IsNaN(contrast))
             problems.Add("The masks have no inner islands to compare, so the donor can't be checked. Rebuild the genital masks.");
         else if (contrast < options.MinInnerContrast)
@@ -187,6 +214,9 @@ public static class GenitalDonorCheck
             Width = w,
             Height = h,
             InnerContrast = contrast,
+            ContrastAgainstRing = measure.RingReference,
+            BandSkinShare = measure.BandSkinShare,
+            BandSpread = measure.BandSpread,
             RingSkinShare = skin,
             HairShare = hairShare,
             Hair = hair && hairShare > options.HairWarnShare,
@@ -207,8 +237,18 @@ public static class GenitalDonorCheck
         return PlanarImage.FromPlanes(n, n, planes);
     }
 
-    /// <summary>Mean ΔE of the inner islands from the band's mean colour, less the band's own mean ΔE from it.</summary>
-    private static double InnerContrast(PlanarImage lab, GenitalMaskSet masks, int n, double s, GenitalDonorCheckOptions options)
+    /// <summary>How the inner islands' contrast was measured (<see cref="InnerContrast"/>).</summary>
+    private readonly record struct ContrastMeasure(double Contrast, bool RingReference, double BandSkinShare, double BandSpread);
+
+    /// <summary>
+    /// Mean ΔE of the inner islands from a skin reference's mean colour, less the reference's own mean ΔE
+    /// from it. The reference is the band 8 to 64 px × s outside the graft; when that band isn't skin
+    /// (black or flat paint round the graft, as many genitals maps have: under
+    /// <see cref="GenitalDonorCheckOptions.MinBandSkinShare"/> skin-coloured, or its lightness spread under
+    /// <see cref="GenitalDonorCheckOptions.MinBandSpread"/>), it is the donor's own ring skin instead:
+    /// ring texels outside the opening zone and away from the islands' edges.
+    /// </summary>
+    private static ContrastMeasure InnerContrast(PlanarImage lab, GenitalMaskSet masks, int n, double s, GenitalDonorCheckOptions options)
     {
         var inner = new bool[n * n];
         var any = false;
@@ -218,25 +258,45 @@ public static class GenitalDonorCheck
             any |= inner[i];
         }
         if (!any)
-            return double.NaN;
+            return new ContrastMeasure(double.NaN, false, double.NaN, double.NaN);
         var distance = DistanceTransform.Compute(inner, n, n).Distance;
         double lo = options.BandInner * s, hi = options.BandOuter * s;
         var band = new bool[n * n];
-        var count = 0;
-        double sl = 0, sa = 0, sb = 0;
+        long bandCount = 0, bandSkin = 0;
         for (var i = 0; i < band.Length; i++)
         {
             if (distance[i] < lo || distance[i] > hi || masks.Graft[i] > 0f)
                 continue;
             band[i] = true;
-            count++;
-            sl += lab[0][i];
-            sa += lab[1][i];
-            sb += lab[2][i];
+            bandCount++;
+            if (IsSkin(lab[0][i], lab[1][i], lab[2][i]))
+                bandSkin++;
         }
-        if (count == 0)
-            return double.NaN;
-        var mean = new Lab(sl / count, sa / count, sb / count);
+        var bandSkinShare = bandCount == 0 ? double.NaN : bandSkin / (double)bandCount;
+        var bandSpread = bandCount == 0 ? double.NaN : LightnessSpread(lab, band);
+        var useBand = bandCount > 0 && bandSkinShare >= options.MinBandSkinShare && bandSpread >= options.MinBandSpread;
+
+        var reference = band;
+        if (!useBand)
+        {
+            var gutter = new bool[n * n];
+            for (var i = 0; i < gutter.Length; i++)
+                gutter[i] = masks.Graft[i] <= 0.5f;
+            var edge = DistanceTransform.Compute(gutter, n, n).Distance;
+            var margin = options.HairEdgeMargin * s;
+            reference = new bool[n * n];
+            var count = 0;
+            for (var i = 0; i < reference.Length; i++)
+            {
+                reference[i] = masks.Ring[i] > 0.5f && masks.Opening[i] <= 0f && edge[i] >= margin;
+                if (reference[i])
+                    count++;
+            }
+            if (count == 0)
+                return new ContrastMeasure(double.NaN, true, bandSkinShare, bandSpread);
+        }
+
+        var mean = MeanLab(lab, reference);
         double MeanDe(bool[] where)
         {
             double sum = 0;
@@ -250,7 +310,43 @@ public static class GenitalDonorCheck
             }
             return k == 0 ? 0 : sum / k;
         }
-        return MeanDe(inner) - MeanDe(band);
+        return new ContrastMeasure(MeanDe(inner) - MeanDe(reference), !useBand, bandSkinShare, bandSpread);
+    }
+
+    private static Lab MeanLab(PlanarImage lab, bool[] where)
+    {
+        double sl = 0, sa = 0, sb = 0;
+        long count = 0;
+        for (var i = 0; i < where.Length; i++)
+        {
+            if (!where[i])
+                continue;
+            count++;
+            sl += lab[0][i];
+            sa += lab[1][i];
+            sb += lab[2][i];
+        }
+        return count == 0 ? default : new Lab(sl / count, sa / count, sb / count);
+    }
+
+    /// <summary>The standard deviation of L* over the texels (0 for flat paint or black).</summary>
+    private static double LightnessSpread(PlanarImage lab, bool[] where)
+    {
+        double sum = 0, squares = 0;
+        long count = 0;
+        for (var i = 0; i < where.Length; i++)
+        {
+            if (!where[i])
+                continue;
+            double l = lab[0][i];
+            sum += l;
+            squares += l * l;
+            count++;
+        }
+        if (count == 0)
+            return double.NaN;
+        var mean = sum / count;
+        return Math.Sqrt(Math.Max(0, squares / count - mean * mean));
     }
 
     /// <summary>The share of ring texels outside the opening zone whose colour is in skin's range.</summary>
