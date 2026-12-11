@@ -369,6 +369,8 @@ Acceptance criteria:
 - The merged PNG equals compositing the inputs in order (pixel test)
 - The result is listed in the Skin Builder tray
 
+Note (T13-2): the tray lists a merge's result: **Add from a job folder…** on the Skin Builder tab reads the folder's `_merge_*.json` (`kind: faceDetail`, `output`) and lists the map as "Face detail, merged". Read generically (any `_merge_*.json` with an `output`), so it works with the merge job as PR #237 writes it; tick the criterion above when that PR merges.
+
 ### T11-17 Eye presets (VM-277) — **blocked on samples**
 
 Blocked until a sample VaM eye preset is in `samples\skin-presets\`. One eye preset per converted eye map, pointing at it; sclera included when converted.
@@ -854,8 +856,10 @@ As built (ranges, after the user added the samples): the samples are `samples\Sk
 ### T13-2 Tray and Send buttons (VM-280)
 
 Acceptance criteria:
-- Every listed tool (Convert, Body swap, Cleanup, Brows, Genitals, Merge layers, the bulk set job) can send to the tray
-- Tray contents survive a restart
+- [x] Every listed tool (Convert, Body swap, Cleanup, Brows, Genitals, Merge layers, the bulk set job) can send to the tray
+- [x] Tray contents survive a restart
+
+As built: a fifth Texture Studio tab, **Skin Builder** (`SkinBuilderViewModel`; the look pickers are hidden on it, its guide is `Guides/skin-builder.md`), for now the tray with a marked place below it for the slot grid, character and sliders. **Send to Skin Builder** on Convert, Body swap, Cleanup and Brows (the last run's maps: own job, follow-up and genitals tile), on every History entry (that run), and on the genitals tile card (the newest torso's tile). Merge layers and the set job have no tab: the tray's **Add from a job folder…** reads a job output folder (studio staging or any `vmtex` `--out` folder) and its job copy (`job_<hash>.json`): a convert job with `classes` is a set job and arrives as one group marked Set; a merge-layers folder's `_merge_*.json` (`kind: faceDetail`, `output`) marks its map as a merged face detail. Which outputs are maps and what each is (`VarManager.Core/SkinBuilder/SkinTrayGather`): review sheets, overlays, masks and reports are left out by name; the kind comes from the run's own records (the set report's class per variant part: make-up face, make-up detail, lip map, lip detail or decal, eye; the merge record; the genitals tile's `slots`; a body swap's report, whose final maps replace the tone step's), then the tool's inputs (an output named after an input is that input's zone and map), then the words in the name; the user can change it per map. Entries reference files and are never copied; a file that is gone shows as missing, **Remove missing** clears them; a run sent twice isn't added twice. Stored in `VarManagerData\skinbuildertray.json` (`SkinTrayStore`: schemaVersion 1, atomic save with .bak, lenient load, a corrupt file falls back to the .bak or an empty tray with a notice and is kept aside); precious, so `UpgradeBackup` and the D18-4 backup include it. Kinds carry the slot they go in for T13-3 (`SkinTrayKinds.Slot`: detail maps to face Detail, decals to face Decal, make-up face to face Diffuse, eye maps none). Tests: `SkinTrayTests` (Core), `SkinBuilderTrayTests` (App: each tool sends, history send, genitals card, set as one group, merge, restart, missing file, corrupt file, the tab), `ConvertSetTests` (a real set job's folder reaches the tray with its kinds), the compatibility tests (a folder without the file loads an empty tray). Review: `out/review/T13-2/` (`SkinBuilderReview`, `VM_REVIEW=1`).
 
 ### T13-3 Slot grid and character (VM-281)
 
