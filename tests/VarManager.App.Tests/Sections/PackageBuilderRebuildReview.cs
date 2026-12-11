@@ -100,8 +100,13 @@ public class PackageBuilderRebuildReview
 
         var vamProcess = new NoVam();
         var fileOps = new LoggingFileOps(new FileOps(() => new FileOpsLocations(addon, archive, vam), vamProcess, new NoBin()), new ActionLog(data));
+        Action<string>? hashing = null;
         var queue = new PendingQueue(data, fileOps, vamProcess, () => new QueueLocations(addon, archive, null, VamRoot: vam));
-        var builds = new PackageBuildService(data, queue, () => new BuildLocations(addon, archive));
+        var builds = new PackageBuildService(data, queue, () => new BuildLocations(addon, archive), hash: path =>
+        {
+            hashing?.Invoke(path);
+            return FileHash.Sha256(path);
+        });
         var section = new PackageBuilderSectionViewModel(new PackageProjectStore(data), () => vam, catalogue: () => BuildCatalogue.Empty, builds: builds, records: () => []);
         section.OnActivated();
         section.NewProjectCommand.Execute(null);
@@ -153,7 +158,7 @@ public class PackageBuilderRebuildReview
         Wait(editor.LastWork);
         Shot("2_built");
 
-        queue.Apply(allowWhileVamRunning: false);
+        section.Applied(queue.Apply(allowWhileVamRunning: false));
         editor.LibraryChanged();
         Wait(editor.LastWork);
         editor.CleanUpCommand.Execute(null);
@@ -161,7 +166,7 @@ public class PackageBuilderRebuildReview
         editor.Cleanup!.IncludeRewritten = true;
         Shot("3_cleanup_card");
         editor.Cleanup.StageCommand.Execute(null);
-        queue.Apply(allowWhileVamRunning: false);
+        section.Applied(queue.Apply(allowWhileVamRunning: false));
         editor.LibraryChanged();
         Wait(editor.LastWork);
         Shot("4_cleaned_up_build_tab");
@@ -178,6 +183,51 @@ public class PackageBuilderRebuildReview
         Shot("5_cleaned_up_files_tab");
         Shot("5_cleaned_up_files_tab_narrow", 1100, 800);
 
+        // The archive's files are checked again (other dates): how far it is, with Cancel.
+        var day = 0;
+        foreach (var copy in Directory.EnumerateFiles(archive, "*", SearchOption.AllDirectories))
+            File.SetLastWriteTimeUtc(copy, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(++day));
+        using (var go = new ManualResetEventSlim())
+        {
+            hashing = path =>
+            {
+                if (path.EndsWith("faceD.png", StringComparison.Ordinal))
+                    go.Wait();
+            };
+            editor.CheckCommand.Execute(null);
+            Wait(Task.Delay(500));
+            Shot("9_checking_archived_files");
+            Shot("9_checking_archived_files_narrow", 1100, 800);
+            go.Set();
+            Wait(editor.LastWork);
+            hashing = null;
+        }
+
+        // Put back, then one renamed: shown, and the build asks. Undone by putting everything back as it was.
+        editor.PutBackCommand.Execute(null);
+        section.Applied(queue.Apply(allowWhileVamRunning: false));
+        File.Move(Full("Saves/scene/Alice/Beach.jpg"), Full("Saves/scene/Alice/Beach at night.jpg"));
+        editor.LibraryChanged();
+        Wait(editor.LastWork);
+        editor.SelectedTab = PackageProjectEditorViewModel.FilesTab;
+        Shot("10_renamed_after_put_back_files_tab");
+        editor.BuildCommand.Execute(null);
+        Wait(editor.LastWork);
+        Shot("11_renamed_after_put_back_asks");
+        Shot("11_renamed_after_put_back_asks_150", 1280, 1000, 1.5);
+        Shot("11_renamed_after_put_back_asks_narrow", 1100, 1000);
+        editor.CancelBuildCommand.Execute(null);
+        File.Move(Full("Saves/scene/Alice/Beach at night.jpg"), Full("Saves/scene/Alice/Beach.jpg"));
+        editor.LibraryChanged();
+        Wait(editor.LastWork);
+        editor.CleanUpCommand.Execute(null);
+        Wait(editor.LastWork);
+        editor.Cleanup!.IncludeRewritten = true;
+        editor.Cleanup.StageCommand.Execute(null);
+        section.Applied(queue.Apply(allowWhileVamRunning: false));
+        editor.LibraryChanged();
+        Wait(editor.LastWork);
+
         // A new scene names a texture that was taken out of the project: said as it is, with Add it.
         Write("Saves/scene/Alice/Second.json", "{ \r\n   \"faceDiffuseUrl\" : \"" + skin + "\", \r\n   \"torsoDiffuseUrl\" : \"" + torso + "\"\r\n}");
         editor.SetIncluded(torso, isFolder: false, include: false);
@@ -186,6 +236,10 @@ public class PackageBuilderRebuildReview
         Wait(editor.LastWork);
         editor.SelectedTab = 1;
         Shot("6_check_taken_out_file");
+        File.Delete(Full("Saves/scene/Alice/Second.json"));
+        editor.BuildCommand.Execute(null);
+        Wait(editor.LastWork);
+        Shot("12_built_with_link_to_taken_out_file");
 
         // The archived copy of the skin is something else now: found nowhere, so the build asks.
         var archivedSkin = Path.Combine(archive, "Alice", "_loose", "Alice.Beach.1", skin.Replace('/', Path.DirectorySeparatorChar));

@@ -30,6 +30,9 @@ public sealed class PackageRebuildTests : IDisposable
     private readonly PendingQueue _queue;
     private readonly PackageBuildService _service;
     private string _archive;
+    /// <summary>The project an Apply is reported to, as the app does.</summary>
+    private PackageProject? _project;
+    private Action<string>? _hashing;
 
     public PackageRebuildTests()
     {
@@ -42,7 +45,11 @@ public sealed class PackageRebuildTests : IDisposable
         _log = new ActionLog(_data);
         var fileOps = new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, _archive, _vam), _vamProcess, new FakeRecycleBin()), _log);
         _queue = new PendingQueue(_data, fileOps, _vamProcess, Locations);
-        _service = new PackageBuildService(_data, _queue, () => new BuildLocations(_addon, _archive));
+        _service = new PackageBuildService(_data, _queue, () => new BuildLocations(_addon, _archive), hash: path =>
+        {
+            _hashing?.Invoke(path);
+            return FileHash.Sha256(path);
+        });
     }
 
     public void Dispose() => _temp.Dispose();
@@ -69,13 +76,18 @@ public sealed class PackageRebuildTests : IDisposable
         Write(Thumb, "jpg");
         Write(Skin, "skin");
         Write(Torso, "torso");
-        return new PackageProject { Id = "p1", Creator = "Alice", PackageName = "Beach", Folders = ["Saves/scene/Alice"], Files = [Skin, Torso] };
+        return _project = new PackageProject { Id = "p1", Creator = "Alice", PackageName = "Beach", Folders = ["Saves/scene/Alice"], Files = [Skin, Torso] };
     }
 
     private BuildOutcome Build(PackageProject project, params string[] leaveOut) =>
         _service.Build(project, _vam, BuildCatalogue.Empty, _service.Context([]), allowProblems: true, leaveOut: leaveOut);
 
-    private void Apply() => Assert.All(_queue.Apply(allowWhileVamRunning: false).Entries, e => Assert.True(e.Status == EntryRunStatus.Done, e.Reason));
+    private void Apply()
+    {
+        var report = _queue.Apply(allowWhileVamRunning: false);
+        Assert.All(report.Entries, e => Assert.True(e.Status == EntryRunStatus.Done, e.Reason));
+        _service.Applied(_project is null ? [] : [_project], report, _vam);
+    }
 
     private PackageBuildRecord BuildAndApply(PackageProject project, params string[] leaveOut)
     {
@@ -170,7 +182,7 @@ public sealed class PackageRebuildTests : IDisposable
         Assert.True(project.Builds[0].Trimmed);
         var store = new PackageProjectStore(_data);
         store.Save(project, DateTimeOffset.Now);
-        var reopened = Assert.Single(store.LoadAll().Projects);
+        var reopened = _project = Assert.Single(store.LoadAll().Projects);
         var resolved = Resolve(reopened);
         Assert.Empty(resolved.Missing);
         Assert.Equal(8, resolved.Files.Count);
@@ -442,6 +454,314 @@ public sealed class PackageRebuildTests : IDisposable
         Assert.Equal([Skin, Torso, Thumb], LocalFiles.Find(_vam, Scene, kept: kept).Select(u => u.Path)); // an archived scene reads too
         Assert.Equal([Scene, Thumb], BuildChecker.WithCompanions(_vam, Scene, kept));
         Assert.Empty(LocalFiles.Find(_vam, Extra));
+    }
+
+    /// <summary>Version 1 built, cleaned up and put back.</summary>
+    private PackageProject PutBack()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        CleanUp(project);
+        _service.StagePutBack(project, Resolve(project).Archived.Values, _vam);
+        Apply();
+        Assert.Equal(4, project.PutBack!.Count);
+        return project;
+    }
+
+    [Fact]
+    public void A_file_renamed_after_it_was_put_back_is_asked_about_and_left_out_for_good_when_the_user_says_so()
+    {
+        var project = PutBack();
+        File.Move(Full(Thumb), Full("Saves/scene/Alice/Renamed.jpg"));
+
+        var resolved = Resolve(project);
+        Assert.Empty(resolved.Archived);
+        Assert.Equal([Thumb], resolved.Removed.Keys);
+        Assert.Contains("the archive still has its copy", resolved.Reason(Thumb));
+        Assert.Equal([("Saves/scene/Alice/Renamed.jpg", BuildChangeKinds.Added), (Thumb, BuildChangeKinds.RemovedAfterPutBack)],
+            _service.Changes(project, _vam).Select(c => (c.Path, c.Kind)));
+        var asked = Assert.Single(Build(project).Missing);
+        Assert.Equal((Thumb, true), (asked.Path, asked.InArchive));
+
+        BuildAndApply(project, Thumb);
+        Assert.DoesNotContain(Thumb, Package(2).Keys);
+        Assert.Contains("Saves/scene/Alice/Renamed.jpg", Package(2).Keys);
+        Assert.Empty(Build(project).Missing); // answered
+        Assert.DoesNotContain(Thumb, Resolve(project).Files);
+        // Ticked by name, it is wanted again.
+        ProjectFiles.Include(project, Thumb, isFolder: false);
+        Assert.Equal([Thumb], Resolve(project).Archived.Keys);
+    }
+
+    [Fact]
+    public void The_archived_copy_of_a_file_removed_after_it_was_put_back_is_used_when_the_user_chooses_it()
+    {
+        var project = PutBack();
+        File.Delete(Full(Skin)); // listed on its own
+        File.Delete(Full(Thumb)); // in the ticked folder
+        Assert.Equal([Skin, Thumb], Build(project).Missing.Select(m => m.Path));
+        BuildOutcome Use() => _service.Build(project, _vam, BuildCatalogue.Empty, _service.Context([]), allowProblems: true, useArchived: [Skin, Thumb]);
+
+        var discarded = Use();
+        Assert.Null(_service.Stage(project, discarded));
+        _queue.Clear();
+        Assert.Equal(2, Build(project).Missing.Count); // that version never reached AddonPackages
+
+        var outcome = Use();
+        Assert.Null(_service.Stage(project, outcome));
+        Assert.Equal([Skin, Thumb], outcome.Record!.FromArchive);
+        Apply();
+        Assert.Equal("skin", Package(outcome.Record.Version)[Skin]);
+        Assert.Empty(Build(project).Missing);
+        Assert.Equal([Skin, Thumb], Resolve(project).Archived.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void The_put_back_mark_is_saved_set_by_an_undone_cleanup_and_gone_after_the_next_cleanup()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        CleanUp(project);
+        Assert.Null(project.PutBack);
+        Assert.Equal(4, UndoPlanner.Stage(_queue, new UndoPlanner(Locations).Plan(ApplyHistory.From(_log.ReadAll().Entries)[0])));
+        Apply();
+        Assert.Equal(4, project.PutBack!.Count);
+
+        var store = new PackageProjectStore(_data);
+        store.Save(project, DateTimeOffset.Now);
+        Assert.Equal(project.PutBack, Assert.Single(store.LoadAll().Projects).PutBack);
+        File.Delete(Full(Skin));
+        Assert.Equal([Skin], Resolve(project).Missing);
+
+        File.Copy(Archived(1, Skin), Full(Skin));
+        CleanUp(project);
+        Assert.Null(project.PutBack);
+        Assert.Equal(4, Resolve(project).Archived.Count);
+        store.Save(project, DateTimeOffset.Now);
+        Assert.DoesNotContain("\"putBack\"", File.ReadAllText(store.PathOf(project.Id)));
+    }
+
+    [Fact]
+    public void Undoing_put_the_files_back_is_not_a_removal_by_the_user()
+    {
+        var project = PutBack();
+        UndoPlanner.Stage(_queue, new UndoPlanner(Locations).Plan(ApplyHistory.From(_log.ReadAll().Entries)[0]));
+        Apply();
+
+        Assert.Null(project.PutBack);
+        Assert.Equal(4, Resolve(project).Archived.Count);
+    }
+
+    [Fact]
+    public void A_cleanup_applied_while_the_files_are_listed_leaves_none_out()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        CleanUp(project);
+        File.Copy(Archived(1, Thumb), Full(Thumb));
+        // The thumbnail is loose when the builds' files are looked up, and moved to the archive before the folder is read.
+        _hashing = path =>
+        {
+            if (path == Archived(1, Skin))
+                File.Delete(Full(Thumb));
+        };
+        new FileInfo(Archived(1, Skin)).LastWriteTimeUtc = DateTime.UtcNow.AddHours(-1); // hashed again
+
+        var resolved = Resolve(project);
+
+        Assert.Equal(4, resolved.Files.Count);
+        Assert.Contains(Thumb, resolved.Archived.Keys);
+        Assert.Empty(resolved.Missing);
+    }
+
+    [Fact]
+    public void A_recorded_file_that_is_there_but_is_not_listed_is_asked_about()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        File.SetAttributes(Full(Thumb), FileAttributes.Hidden); // the folder's listing skips hidden files
+
+        var missing = Assert.Single(Build(project).Missing);
+
+        Assert.Equal(Thumb, missing.Path);
+        Assert.Contains("hidden", missing.Reason);
+        File.SetAttributes(Full(Thumb), FileAttributes.Normal);
+    }
+
+    [Fact]
+    public async Task Build_and_Apply_never_run_together()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        using (_queue.TryHold())
+        {
+            Assert.Contains("Pending is applying changes", Build(project).Error);
+            using var cancel = new CancellationTokenSource();
+            _queue.Stage("Test", "Copy", [PendingStep.Copy(Full(Skin), Full("Custom/copy.png"))]);
+            var apply = Task.Run(() => _queue.Apply(allowWhileVamRunning: false, cancellationToken: cancel.Token));
+            Assert.False(File.Exists(Full("Custom/copy.png")));
+            cancel.Cancel();
+            Assert.Equal(EntryRunStatus.NotStarted, Assert.Single((await apply).Entries).Status);
+        }
+        Assert.True(Build(project).Built);
+        Apply(); // the cancelled wait gave nothing up that it didn't hold
+        Assert.NotNull(_queue.TryHold());
+    }
+
+    [Fact]
+    public void After_a_creator_rename_a_cleanup_finds_the_copy_under_the_old_creator()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        CleanUp(project);
+        _service.StagePutBack(project, Resolve(project).Archived.Values, _vam);
+        Apply();
+        project.Creator = "Carol";
+        BuildAndApply(project);
+
+        var plan = CleanUp(project);
+
+        Assert.Equal("Carol.Beach.2", plan.PackageName);
+        Assert.All(plan.Items, i => Assert.True(i.AlreadyArchived, i.Path));
+        Assert.False(Directory.Exists(Path.Combine(_archive, "Carol")));
+        Assert.Equal(4, Resolve(project).Archived.Count);
+    }
+
+    [Fact]
+    public void A_gone_folder_is_not_asked_about_again_once_the_user_built_without_it()
+    {
+        var project = Project();
+        project.Folders.Add("Custom/Hair/Alice"); // never there
+        Assert.Equal(["Custom/Hair/Alice"], Build(project).Missing.Select(m => m.Path));
+        BuildAndApply(project, "Custom/Hair/Alice");
+        Assert.Empty(Build(project).Missing);
+
+        Directory.Delete(Full("Saves/scene/Alice"), recursive: true); // its files were built
+        Assert.Equal([Thumb, Scene], Build(project).Missing.Select(m => m.Path));
+        BuildAndApply(project, Thumb, Scene);
+        Assert.Empty(Build(project).Missing);
+        Write(Scene, "{}");
+        Assert.Contains(Scene, Resolve(project).Files);
+    }
+
+    [Fact]
+    public void Built_without_it_counts_only_once_that_version_is_applied()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        File.Delete(Full(Thumb));
+        var outcome = Build(project, Thumb);
+        Assert.Null(_service.Stage(project, outcome));
+        Assert.Equal([Thumb], Build(project).Missing.Select(m => m.Path)); // only waiting in Pending
+
+        _queue.Clear();
+        Assert.Equal([Thumb], Build(project).Missing.Select(m => m.Path));
+
+        BuildAndApply(project, Thumb);
+        Assert.Empty(Build(project).Missing);
+    }
+
+    [Fact]
+    public void Files_cleaned_up_after_a_build_0_9_13_trimmed_are_named_and_asked_about()
+    {
+        var project = Project();
+        for (var i = 0; i < 4; i++)
+            BuildAndApply(project);
+        // As 0.9.13 writes it: version 1 trimmed to nothing, and the files cleaned up after it in no newer build.
+        foreach (var path in new[] { Skin, Thumb })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Archived(1, path))!);
+            File.Move(Full(path), Archived(1, path));
+        }
+        static string Files(int version) => version == 1 ? "" : """{ "path": "Saves/scene/Alice/Beach.json", "size": 1, "modifiedUtc": "2026-12-01T10:00:00Z", "sha256": "aa", "packagedSha256": "bb" }""";
+        static string Version(int version) => $$"""
+            { "version": {{version}}, "built": "2026-12-0{{version}}T10:00:00+01:00", "fileName": "Alice.Beach.{{version}}.var", "sha256": "cc", "size": 9,
+              "metaJson": "", "files": [{{Files(version)}}], "referenceIssues": [], "warnings": []{{(version == 1 ? ", \"trimmed\": true" : "")}} }
+            """;
+        var store = new PackageProjectStore(_data);
+        Directory.CreateDirectory(store.Folder);
+        File.WriteAllText(store.PathOf("old"), $$"""
+            { "schemaVersion": 1, "id": "old", "creator": "Alice", "packageName": "Beach", "license": "FC", "description": "", "credits": "", "instructions": "",
+              "promotionalLink": "", "folders": ["Saves/scene/Alice"], "files": ["{{Skin}}"], "excluded": [], "standardReferenceOption": "Latest",
+              "scriptReferenceOption": "Exact", "referenceFixes": {}, "lastBuildVersion": 4, "lastBuilt": "2026-12-04T10:00:00+01:00",
+              "builds": [{{string.Join(", ", Enumerable.Range(1, 4).Select(Version))}}], "created": "2026-12-01T09:00:00+01:00", "modified": "2026-12-04T10:00:00+01:00" }
+            """);
+        var old = _project = Assert.Single(store.LoadAll().Projects);
+
+        var missing = Build(old).Missing;
+
+        Assert.Equal([Skin, Thumb], missing.Select(m => m.Path));
+        Assert.All(missing, m => Assert.Contains("copy it back from", m.Reason));
+        Assert.All(missing, m => Assert.False(m.InArchive)); // it can't be checked, so it isn't offered
+        BuildAndApply(old, Skin, Thumb);
+        Assert.Equal([Skin], Build(old).Missing.Select(m => m.Path)); // listed on its own: asked until taken out
+        File.Copy(Archived(1, Skin), Full(Skin));
+        Assert.Empty(Build(old).Missing);
+    }
+
+    [Fact]
+    public void Archived_files_are_hashed_once_with_progress_and_Cancel()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        CleanUp(project);
+        var hashed = new List<string>();
+        var reported = new List<ArchiveProgress>();
+        using var cancel = new CancellationTokenSource();
+        _hashing = path =>
+        {
+            hashed.Add(path);
+            if (hashed.Count == 2)
+                cancel.Cancel();
+        };
+
+        Assert.Throws<OperationCanceledException>(() => ProjectFiles.Resolve(project, _vam, _service.Archive, cancel.Token, progress: new Listener(reported)));
+        Assert.Equal([new ArchiveProgress(0, 4), new ArchiveProgress(1, 4)], reported);
+
+        Resolve(project); // what was hashed before the cancel isn't hashed again
+        Assert.Equal(4, hashed.Distinct().Count());
+        Assert.Equal(4, hashed.Count);
+        Resolve(project);
+        Assert.Empty(Build(project).Missing);
+        Assert.Equal(4, hashed.Count(h => h.StartsWith(_archive, StringComparison.OrdinalIgnoreCase)));
+        File.SetLastWriteTimeUtc(Archived(1, Skin), DateTime.UtcNow.AddHours(-1));
+        Resolve(project);
+        Assert.Equal(5, hashed.Count(h => h.StartsWith(_archive, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public void A_loose_file_with_another_date_is_hashed_once_for_the_changes()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        File.SetLastWriteTimeUtc(Full(Skin), DateTime.UtcNow.AddHours(-1));
+        var hashed = new List<string>();
+        _hashing = hashed.Add;
+
+        Assert.Empty(_service.Changes(project, _vam));
+        Assert.Empty(_service.Changes(project, _vam));
+
+        Assert.Equal([Full(Skin)], hashed);
+    }
+
+    [Fact]
+    public void A_build_names_links_to_archived_files_taken_out_of_the_project()
+    {
+        var project = Project();
+        BuildAndApply(project);
+        CleanUp(project);
+        Assert.Empty(Build(project).Notes);
+        ProjectFiles.Exclude(project, Torso, isFolder: false);
+
+        var outcome = Build(project);
+
+        Assert.True(outcome.Built, outcome.Error);
+        Assert.Contains($"{Torso}, which is kept in the archive but isn't in this project", Assert.Single(outcome.Notes));
+    }
+
+    private sealed class Listener(List<ArchiveProgress> reported) : IProgress<ArchiveProgress>
+    {
+        public void Report(ArchiveProgress value) => reported.Add(value);
     }
 
     private sealed class FakeVam : IVamProcessDetector

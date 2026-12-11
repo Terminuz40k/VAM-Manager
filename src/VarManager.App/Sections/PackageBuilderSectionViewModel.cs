@@ -114,6 +114,19 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
         StatusWork = RefreshStatusesAsync();
     }
 
+    /// <summary>
+    /// An Apply ran (D17-6): builds that reached AddonPackages, and files put back out of the archive or cleaned up, are
+    /// noted with the projects they belong to, also when this screen hasn't been opened yet.
+    /// </summary>
+    public void Applied(Core.Pending.QueueRunReport report)
+    {
+        if (_builds is null)
+            return;
+        var projects = _loaded ? Projects.Select(p => p.Project).ToList() : _store.LoadAll().Projects;
+        foreach (var project in _builds.Applied(projects, report, _vamRoot()))
+            Save(project);
+    }
+
     /// <summary>Pending changed (an entry removed, or Apply ran): where the open project's last build is may have changed (D17-4).</summary>
     public void QueueChanged()
     {

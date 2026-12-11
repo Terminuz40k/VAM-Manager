@@ -15,9 +15,33 @@ public sealed record ArchivedOriginal(string Path, string FullPath, BuiltFile Re
 /// <param name="Lost">Those found nowhere, by path, with the reason in words. Files the user already agreed to leave out aren't in it.</param>
 public sealed record KeptOriginals(IReadOnlyDictionary<string, ArchivedOriginal> Files, IReadOnlyDictionary<string, string> Lost)
 {
+    /// <summary>
+    /// Those put back and then removed or renamed by the user, with a verified copy in the archive: not used unless
+    /// the user says so.
+    /// </summary>
+    public IReadOnlyDictionary<string, ArchivedOriginal> Removed { get; init; } = new Dictionary<string, ArchivedOriginal>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Those an applied build was made without, after asking: not asked about again.</summary>
+    public IReadOnlySet<string> Answered { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Those that were in Custom or Saves at this look.</summary>
+    public IReadOnlySet<string> Loose { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Every path that isn't loose and is accounted for.</summary>
+    internal IEnumerable<string> Known => Files.Keys.Concat(Lost.Keys).Concat(Removed.Keys).Concat(Answered);
+
+    /// <summary>Every path with a verified copy in the archive.</summary>
+    public IEnumerable<string> CopyPaths => Files.Keys.Concat(Removed.Keys);
+
+    /// <summary>The archived copy of a file, also of one put back and then removed; null when there is none.</summary>
+    public ArchivedOriginal? Copy(string path) => Files.GetValueOrDefault(path) ?? Removed.GetValueOrDefault(path);
+
     public static KeptOriginals None { get; } = new(
         new Dictionary<string, ArchivedOriginal>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 }
+
+/// <summary>How far a look in the archive is: files compared with what the builds recorded.</summary>
+public sealed record ArchiveProgress(int Done, int Total);
 
 /// <summary>
 /// The Package Builder's one view of "which files are there" (D17-6): the loose file in the VaM folder first,
@@ -29,15 +53,15 @@ public sealed class ProjectDisk(string vamRoot, KeptOriginals? kept = null) : IV
     private readonly DiskVamFiles _disk = new(vamRoot);
     private readonly KeptOriginals _kept = kept ?? KeptOriginals.None;
 
-    public string? Find(string relative) => _disk.Find(relative) ?? _kept.Files.GetValueOrDefault(ProjectFiles.Normalize(relative))?.Path;
+    public string? Find(string relative) => _disk.Find(relative) ?? _kept.Copy(ProjectFiles.Normalize(relative))?.Path;
 
-    public bool IsArchived(string relative) => _kept.Files.ContainsKey(ProjectFiles.Normalize(relative)) && _disk.Find(relative) is null;
+    public bool IsArchived(string relative) => _kept.Copy(ProjectFiles.Normalize(relative)) is not null && _disk.Find(relative) is null;
 
     /// <summary>The file to read for a path: the loose one, else the archived copy; null when there is neither.</summary>
     public string? Locate(string relative)
     {
         var full = ProjectFiles.ToFull(vamRoot, relative);
-        return File.Exists(full) ? full : _kept.Files.GetValueOrDefault(ProjectFiles.Normalize(relative))?.FullPath;
+        return File.Exists(full) ? full : _kept.Copy(ProjectFiles.Normalize(relative))?.FullPath;
     }
 }
 
@@ -58,39 +82,105 @@ public sealed class LooseArchive(Func<string?> root, HashCache hashes)
     private readonly Lock _gate = new();
 
     /// <summary>Looks up every file the project's builds recorded that isn't loose now. Off the UI thread: it may hash.</summary>
-    public KeptOriginals Look(PackageProject project, string vamRoot, CancellationToken cancellationToken = default)
+    /// <param name="progress">Told before each file that has to be hashed; nothing is reported when every hash is remembered.</param>
+    public KeptOriginals Look(PackageProject project, string vamRoot, CancellationToken cancellationToken = default, IProgress<ArchiveProgress>? progress = null)
     {
+        if (project.Builds.Count == 0)
+            return KeptOriginals.None;
+        var recorded = project.RecordedFiles();
         var files = new Dictionary<string, ArchivedOriginal>(StringComparer.OrdinalIgnoreCase);
+        var removed = new Dictionary<string, ArchivedOriginal>(StringComparer.OrdinalIgnoreCase);
         var lost = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var answered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var loose = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var archive = root();
         var unreachable = !string.IsNullOrEmpty(archive) && !Directory.Exists(archive);
-        List<string>? folders = null;
-        foreach (var (recorded, leftOut) in project.RecordedFiles())
+        var putBack = (project.PutBack ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A file the project lists on its own is asked about until it is taken out, whatever was answered before.
+        var alone = project.Files.OfType<string>().Select(ProjectFiles.Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var gone = new List<(BuiltFile File, bool LeftOut)>();
+        foreach (var (file, leftOut) in recorded)
+        {
+            if (!PackageWriter.IsPackaged(file.Path) || ProjectFiles.Normalize(file.Path) != file.Path)
+                continue;
+            if (File.Exists(ProjectFiles.ToFull(vamRoot, file.Path)))
+                loose.Add(file.Path);
+            else
+                gone.Add((file, leftOut && !alone.Contains(file.Path)));
+        }
+        var trimmed = project.Builds.Where(b => b.Trimmed).ToList();
+        var folders = gone.Count > 0 || trimmed.Count > 0 ? Folders(archive, Creators(project)) : [];
+        for (var i = 0; i < gone.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var path = recorded.Path;
-            if (!PackageWriter.IsPackaged(path) || ProjectFiles.Normalize(path) != path || File.Exists(ProjectFiles.ToFull(vamRoot, path)))
-                continue;
-            folders ??= Folders(archive, Creators(project));
-            if (Find(folders, path, recorded.Size, recorded.Sha256, out var mismatch) is { } copy)
-                files[path] = new ArchivedOriginal(path, copy, recorded);
-            else if (unreachable || !leftOut)
+            var (file, leftOut) = gone[i];
+            var path = file.Path;
+            var done = new ArchiveProgress(i, gone.Count);
+            var wasPutBack = putBack.Contains(path);
+            if (Find(folders, path, file.Size, file.Sha256, out var mismatch, () => progress?.Report(done)) is { } copy)
+            {
+                (wasPutBack ? removed : files)[path] = new ArchivedOriginal(path, copy, file);
+                if (wasPutBack && leftOut)
+                    answered.Add(path);
+            }
+            else if (leftOut && (wasPutBack || !unreachable))
+            {
+                answered.Add(path);
+            }
+            else
+            {
                 lost[path] = unreachable ? Unreachable : mismatch ? Mismatch : NotFound;
+            }
         }
-        return files.Count == 0 && lost.Count == 0 ? KeptOriginals.None : new KeptOriginals(files, lost);
+
+        // Version 0.9.13 dropped the whole file list of builds older than the newest three, so for a file cleaned up
+        // after one of them nothing says which content is right. It isn't used, but it is named: a build asks.
+        var seen = recorded.Select(r => r.File.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var build in Enumerable.Reverse(trimmed))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var name = Path.GetFileNameWithoutExtension(build.FileName);
+            var leftOut = project.LeftOutSince(build);
+            foreach (var (path, folder) in folders.Where(f => string.Equals(Path.GetFileName(f), name, StringComparison.OrdinalIgnoreCase)).SelectMany(FilesIn))
+            {
+                if (!PackageWriter.IsPackaged(path) || !seen.Add(path) || File.Exists(ProjectFiles.ToFull(vamRoot, path)))
+                    continue;
+                if (leftOut.Contains(path) && !alone.Contains(path))
+                    answered.Add(path);
+                else
+                    lost[path] = $"a copy from version {build.Version} is in the archive, but an older Var Manager didn't keep what is needed to check it. If it is the right file, copy it back from {folder}";
+            }
+        }
+        return new KeptOriginals(files, lost) { Removed = removed, Answered = answered, Loose = loose };
+    }
+
+    /// <summary>The files in a <c>_loose\&lt;package&gt;</c> folder, by the path they had in the VaM folder.</summary>
+    private static List<(string Path, string Folder)> FilesIn(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                .Select(f => (ProjectFiles.ToRelative(folder, f), folder)).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     /// <summary>
-    /// A copy of the loose file <paramref name="path"/> the creator's archive already holds, with this size and
+    /// A copy of the loose file <paramref name="path"/> the archive already holds for the project, under any creator
+    /// its packages were built as (the project may have been renamed since), with this size and
     /// SHA-256: the archive never stores an identical file twice (hard rule 1). Null when there is none.
     /// </summary>
-    public string? FindCopy(string creator, string path, long size, string sha256) =>
-        Find(Folders(root(), [creator]), path, size, sha256, out _);
+    public string? FindCopy(PackageProject project, string path, long size, string sha256) =>
+        Find(Folders(root(), Creators(project)), path, size, sha256, out _);
 
     /// <summary>Drops a remembered hash, after the file turned out to hold something else.</summary>
     public void Forget(string path) => hashes.Forget(path);
 
-    private string? Find(IEnumerable<string> folders, string path, long size, string sha256, out bool mismatch)
+    private string? Find(IEnumerable<string> folders, string path, long size, string sha256, out bool mismatch, Action? hashing = null)
     {
         mismatch = false;
         if (string.IsNullOrEmpty(sha256))
@@ -107,6 +197,8 @@ public sealed class LooseArchive(Func<string?> root, HashCache hashes)
                 {
                     lock (_gate)
                     {
+                        if (hashes.TryGetCached(copy) is null)
+                            hashing?.Invoke();
                         if (string.Equals(hashes.GetSha256(copy), sha256, StringComparison.OrdinalIgnoreCase))
                             return copy;
                     }

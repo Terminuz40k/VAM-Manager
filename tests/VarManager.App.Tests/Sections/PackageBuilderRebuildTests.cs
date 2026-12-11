@@ -26,19 +26,25 @@ public sealed class PackageBuilderRebuildTests : IDisposable
     private readonly string _archive;
     private readonly PendingQueue _queue;
     private readonly PackageBuildService _service;
+    private readonly string _data;
+    private Action<string>? _hashing;
 
     public PackageBuilderRebuildTests()
     {
         _vam = _temp.Combine("VaM");
         _addon = Path.Combine(_vam, "AddonPackages");
         _archive = _temp.Combine("Archive");
-        var data = _temp.Combine("Data");
+        var data = _data = _temp.Combine("Data");
         foreach (var folder in new[] { _vam, _addon, _archive, data })
             Directory.CreateDirectory(folder);
         var vam = new NoVam();
         var fileOps = new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, _archive, _vam), vam, new NoRecycleBin()), new ActionLog(data));
         _queue = new PendingQueue(data, fileOps, vam, () => new QueueLocations(_addon, _archive, null, VamRoot: _vam));
-        _service = new PackageBuildService(data, _queue, () => new BuildLocations(_addon, _archive));
+        _service = new PackageBuildService(data, _queue, () => new BuildLocations(_addon, _archive), hash: path =>
+        {
+            _hashing?.Invoke(path);
+            return FileHash.Sha256(path);
+        });
         Write(Scene, "{ \r\n   \"faceDiffuseUrl\" : \"" + Skin + "\"\r\n}");
         Write(Thumb, "jpg");
         Write(Skin, "png");
@@ -66,7 +72,9 @@ public sealed class PackageBuilderRebuildTests : IDisposable
 
     private async Task Apply(PackageProjectEditorViewModel editor)
     {
-        Assert.All(_queue.Apply(allowWhileVamRunning: false).Entries, e => Assert.Equal(EntryRunStatus.Done, e.Status));
+        var report = _queue.Apply(allowWhileVamRunning: false);
+        Assert.All(report.Entries, e => Assert.Equal(EntryRunStatus.Done, e.Status));
+        _service.Applied([editor.Project], report, _vam);
         editor.LibraryChanged();
         await editor.LastWork;
     }
@@ -268,6 +276,136 @@ public sealed class PackageBuilderRebuildTests : IDisposable
         Assert.False(editor.HasBuildMessage);
         Assert.Equal("3", editor.FilesBadge);
         Assert.False(editor.HasChanges);
+    }
+
+    [Fact]
+    public async Task A_file_deleted_after_it_was_put_back_is_shown_and_the_build_offers_its_archived_copy()
+    {
+        var editor = await BuiltAndCleanedUp(Project());
+        editor.PutBackCommand.Execute(null);
+        await editor.LastWork;
+        await Apply(editor);
+        File.Delete(Full(Thumb));
+        editor.LibraryChanged();
+        await editor.LastWork;
+
+        Assert.Contains("1 removed after being put back", editor.IncludedSummary);
+        Assert.DoesNotContain("missing", editor.IncludedSummary);
+        var item = editor.Included.Single(i => i.Path == Thumb);
+        Assert.Equal((IncludedItemViewModel.Removed, true), (item.State, item.IsMissing));
+        Assert.StartsWith("Put back, then removed", item.Detail);
+        var change = Assert.Single(editor.Changes);
+        Assert.Equal((Thumb, "Removed"), (change.Path, change.KindText));
+        Assert.StartsWith("After it was put back", change.Detail);
+
+        editor.BuildCommand.Execute(null);
+        await editor.LastWork;
+        Assert.True(editor.ConfirmingMissing);
+        Assert.Equal("1 file was put back from the archive and is gone again. Build version 2 with the archived copy, or without it?", editor.ConfirmMissingText);
+        Assert.Equal((true, "Use the archived copy", "Build without it"), (editor.CanUseArchived, editor.UseArchivedText, editor.BuildWithoutText));
+
+        editor.UseArchivedCommand.Execute(null);
+        await editor.LastWork;
+        Assert.False(editor.ConfirmingMissing);
+        await Apply(editor);
+        Assert.Equal("jpg", Package(2)[Thumb]);
+        Assert.Equal(IncludedItemViewModel.Archived, editor.Included.Single(i => i.Path == Thumb).State); // the answer is remembered
+    }
+
+    [Fact]
+    public async Task The_build_message_names_a_link_to_an_archived_file_taken_out()
+    {
+        var editor = await BuiltAndCleanedUp(Project());
+        editor.RemoveIncludedCommand.Execute(editor.Included.Single(i => i.Path == Skin));
+        await editor.LastWork;
+        editor.BuildCommand.Execute(null);
+        await editor.LastWork;
+
+        Assert.Contains($"\nIt links to {Skin}, which is kept in the archive but isn't in this project.", editor.BuildMessage);
+        Assert.False(editor.BuildMessageIsError);
+    }
+
+    [Fact]
+    public async Task Checking_archived_files_shows_how_far_it_is_and_can_be_cancelled()
+    {
+        var editor = await BuiltAndCleanedUp(Project());
+        var saves = editor.Roots.Single(r => r.Name == "Saves");
+        var runs = new (Action Start, Func<string> Says)[]
+        {
+            (() => editor.CheckCommand.Execute(null), () => editor.CheckSummary),
+            (() => editor.BuildCommand.Execute(null), () => editor.BuildMessage),
+            (() => editor.LookForChangesCommand.Execute(null), () => editor.ChangesSummary),
+            (() => saves.IsExpanded = true, () => saves.IsExpanded ? "" : "Stopped"),
+        };
+        var day = 0;
+        foreach (var (start, says) in runs)
+        {
+            foreach (var copy in Directory.EnumerateFiles(_archive, "*", SearchOption.AllDirectories)) // another date: hashed again
+                File.SetLastWriteTimeUtc(copy, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(++day));
+            using var reached = new ManualResetEventSlim();
+            using var go = new ManualResetEventSlim();
+            _hashing = _ =>
+            {
+                reached.Set();
+                go.Wait();
+            };
+            start();
+            await Task.Run(reached.Wait);
+            await Task.Run(() => SpinWait.SpinUntil(() => editor.WorkText.StartsWith("Checking the files kept in the archive: 1 of 3", StringComparison.Ordinal)));
+            Assert.True(editor.IsWorking);
+
+            editor.CancelWorkCommand.Execute(null);
+            go.Set();
+            await editor.LastWork;
+
+            Assert.Contains("topped", says());
+            Assert.Empty(_queue.Entries);
+            _hashing = null;
+        }
+        Assert.False(editor.IsChecking);
+        Assert.False(editor.IsBuilding);
+        saves.IsExpanded = true; // opening it again reads it
+        await editor.LastWork;
+        Assert.Equal("scene", Assert.Single(saves.Children).Name);
+        editor.CheckCommand.Execute(null);
+        await editor.LastWork;
+        Assert.Empty(editor.CheckIssues);
+    }
+
+    [Fact]
+    public async Task An_Apply_is_noted_with_its_project_also_before_the_screen_was_opened()
+    {
+        var project = Project();
+        var editor = await BuiltAndCleanedUp(project);
+        var store = new PackageProjectStore(_data);
+        store.Save(project, DateTimeOffset.Now);
+        editor.PutBackCommand.Execute(null);
+        var section = new PackageBuilderSectionViewModel(store, () => _vam, builds: _service, records: () => []);
+
+        section.Applied(_queue.Apply(allowWhileVamRunning: false));
+
+        Assert.Empty(section.Projects);
+        Assert.Equal(new[] { Scene, Thumb, Skin }.Order(), Assert.Single(store.LoadAll().Projects).PutBack!.Order());
+    }
+
+    [Fact]
+    public async Task A_build_found_in_AddonPackages_counts_as_applied_when_the_Apply_was_not_noted()
+    {
+        var saves = 0;
+        var project = Project();
+        var editor = new PackageProjectEditorViewModel(project, _vam, _ => { saves++; return true; }, catalogue: () => BuildCatalogue.Empty, builds: _service, records: () => []);
+        await editor.LastWork;
+        editor.BuildCommand.Execute(null);
+        await editor.LastWork;
+        Assert.False(project.LastBuild!.Applied);
+        _queue.Apply(allowWhileVamRunning: false);
+        saves = 0;
+
+        editor.RefreshBuildStatus();
+        await editor.LastWork;
+
+        Assert.True(project.LastBuild!.Applied);
+        Assert.Equal(1, saves);
     }
 
     private sealed class NoVam : IVamProcessDetector

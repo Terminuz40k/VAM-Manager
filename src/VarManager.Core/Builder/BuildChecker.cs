@@ -17,9 +17,10 @@ public static class BuildChecker
         [".vmi"] = [".vmb"],
     };
 
-    public static BuildCheck Run(PackageProject project, string vamRoot, BuildCatalogue catalogue, CancellationToken cancellationToken = default, LooseArchive? archive = null)
+    public static BuildCheck Run(PackageProject project, string vamRoot, BuildCatalogue catalogue, CancellationToken cancellationToken = default, LooseArchive? archive = null,
+        IProgress<ArchiveProgress>? progress = null)
     {
-        var resolved = ProjectFiles.Resolve(project, vamRoot, archive, cancellationToken);
+        var resolved = ProjectFiles.Resolve(project, vamRoot, archive, cancellationToken, progress: progress);
         return BuildRewriter.Check(new BuildInput
         {
             Creator = project.Creator,

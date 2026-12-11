@@ -45,6 +45,8 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
     private readonly Action<string>? _showError;
     /// <summary>The project as last resolved (D17-6): its archived and missing files, for the list, the picker and the Build tab.</summary>
     private ResolvedProject _resolved = new([], []);
+    /// <summary>The user stopped the last count; it runs again when the Files tab opens (D17-6).</summary>
+    private bool _countStopped;
 
     /// <summary>How long after the last keystroke a typed field is saved.</summary>
     public static TimeSpan SaveDelay { get; set; } = TimeSpan.FromMilliseconds(600);
@@ -83,11 +85,15 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         RemoveIncludedCommand = new RelayCommand(p => { if (p is IncludedItemViewModel item) RemoveIncluded(item); });
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         RebuildIncluded();
-        BuildCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: false, []), () => CanBuild);
-        BuildAnywayCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: true, _leaveOut), () => ConfirmingBuild && !IsBuilding);
+        BuildCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: false, [], []), () => CanBuild);
+        BuildAnywayCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: true, _leaveOut, _useArchived), () => ConfirmingBuild && !IsBuilding);
         CancelBuildCommand = new RelayCommand(CancelBuild, () => ConfirmingBuild || ConfirmingMissing);
         LookForChangesCommand = new RelayCommand(() => LastWork = ChangesAsync(), () => _builds is not null && VamRoot is not null && _project.LastBuild is not null && !IsLookingForChanges);
-        BuildWithoutMissingCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: false, _leaveOut), () => ConfirmingMissing && !IsBuilding);
+        BuildWithoutMissingCommand = new RelayCommand(() => LastWork = BuildAsync(allowProblems: false, _leaveOut, _useArchived), () => ConfirmingMissing && !IsBuilding);
+        UseArchivedCommand = new RelayCommand(
+            () => LastWork = BuildAsync(allowProblems: false, [], [.. _useArchived, .. MissingFiles.Where(m => m.InArchive).Select(m => m.Path)]),
+            () => ConfirmingMissing && CanUseArchived && !IsBuilding);
+        CancelWorkCommand = new RelayCommand(CancelWork, () => IsWorking);
         ChangeFilesCommand = new RelayCommand(() => SelectedTab = FilesTab);
         PutBackCommand = new RelayCommand(PutBack, () => HasArchived && !IsBuilding);
         CleanUpCommand = new RelayCommand(() => LastWork = PlanCleanupAsync(), () => CanCleanUp);
@@ -245,7 +251,7 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
     {
         if (VamRoot is not { } root || issue.Issue.File is not { } file || !issue.CanAdd)
             return;
-        foreach (var path in BuildChecker.WithCompanions(root, file, _resolved.Kept).Where(p => ProjectFiles.IsAllowed(p) && !IsIncluded(p)))
+        foreach (var path in BuildChecker.WithCompanions(root, file, _resolved.Kept).Where(p => ProjectFiles.IsAllowed(p) && (!IsIncluded(p) || _resolved.Kept.Removed.ContainsKey(p))))
             ProjectFiles.Include(_project, path, isFolder: false);
         Changed();
         LastWork = CheckAsync();
@@ -324,7 +330,7 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         var snapshot = Snapshot();
         try
         {
-            var check = await Task.Run(() => BuildChecker.Run(snapshot, root, catalogue, cancel.Token, _builds?.Archive), cancel.Token);
+            var check = await WorkAsync((progress, token) => BuildChecker.Run(snapshot, root, catalogue, token, _builds?.Archive, progress), also: cancel.Token);
             if (run != _checkRun)
                 return; // a later check replaced this one
 
@@ -347,6 +353,11 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             // Replaced by a later check.
+        }
+        catch (OperationCanceledException)
+        {
+            if (run == _checkRun)
+                CheckSummary = "The check was stopped. Press Check to run it again.";
         }
         catch (Exception ex)
         {
@@ -557,7 +568,11 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         try
         {
             var snapshot = Snapshot();
-            uses = await Task.Run(() => LocalFiles.Find(root, path, kept: _builds?.Archive.Look(snapshot, root)));
+            uses = await WorkAsync((progress, token) => LocalFiles.Find(root, path, token, _builds?.Archive.Look(snapshot, root, token, progress)));
+        }
+        catch (OperationCanceledException)
+        {
+            return; // stopped by the user: the file is added without an offer, and the check still names what it uses
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -600,7 +615,7 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         if (cancel.IsCancellationRequested)
             return;
         foreach (var (path, isFolder) in found)
-            SearchResults.Add(new PickerNodeViewModel(this, path, path, isFolder, lazy: false) { IsArchived = kept.Files.ContainsKey(path) });
+            SearchResults.Add(new PickerNodeViewModel(this, path, path, isFolder, lazy: false) { IsArchived = kept.Copy(path) is not null });
         SearchStatus = found.Count == 0 ? "Nothing found" : more ? $"Showing the first {SearchLimit:N0}" : $"{found.Count:N0} found";
         IsSearching = false;
     }
@@ -625,7 +640,7 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
             }
         }
         // Cleaned-up files are still pickable (D17-6).
-        foreach (var path in kept.Files.Keys.Order(StringComparer.OrdinalIgnoreCase))
+        foreach (var path in kept.CopyPaths.Order(StringComparer.OrdinalIgnoreCase))
         {
             if (!path[(path.LastIndexOf('/') + 1)..].Contains(query, StringComparison.OrdinalIgnoreCase) || File.Exists(ProjectFiles.ToFull(root, path)))
                 continue;
@@ -649,13 +664,13 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         var kept = KeptOriginals.None;
         try
         {
-            (entries, kept) = await Task.Run(() =>
+            (entries, kept) = await WorkAsync((progress, token) =>
             {
                 var info = new DirectoryInfo(ProjectFiles.ToFull(root, node.Path));
                 var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
-                var archived = _builds?.Archive.Look(snapshot, root) ?? KeptOriginals.None;
+                var archived = _builds?.Archive.Look(snapshot, root, token, progress) ?? KeptOriginals.None;
                 // "Saves/scene/Me/Beach.json" under "Saves": the folder "scene"; under "Saves/scene/Me": the file.
-                var below = archived.Files.Keys.Where(p => ProjectFiles.IsUnder(p, node.Path)).Select(p => p[(node.Path.Length + 1)..])
+                var below = archived.CopyPaths.Where(p => ProjectFiles.IsUnder(p, node.Path)).Select(p => p[(node.Path.Length + 1)..])
                     .Select(p => p.IndexOf('/') is var slash and > 0 ? (Name: p[..slash], IsFolder: true) : (Name: p, IsFolder: false)).ToList();
                 var folders = info.Exists ? info.EnumerateDirectories("*", options).Select(d => (d.Name, true)) : [];
                 var files = info.Exists ? info.EnumerateFiles("*", options).Select(f => (f.Name, false)) : [];
@@ -664,13 +679,18 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
                     .ToList(), archived);
             });
         }
+        catch (OperationCanceledException)
+        {
+            node.Unload(); // stopped by the user: opening the folder again reads it again
+            return;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             entries = [];
         }
         node.Children.Clear();
         foreach (var (name, isFolder) in entries)
-            node.Children.Add(Track(new PickerNodeViewModel(this, name, node.Path + "/" + name, isFolder) { IsArchived = !isFolder && kept.Files.ContainsKey(node.Path + "/" + name) }));
+            node.Children.Add(Track(new PickerNodeViewModel(this, name, node.Path + "/" + name, isFolder) { IsArchived = !isFolder && kept.Copy(node.Path + "/" + name) is not null }));
     }
 
     /// <summary>Opens a folder in the tree; for tests and the view's expander.</summary>
@@ -757,12 +777,13 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         Included.Clear();
         // D17-6: what was found where when the project was last resolved; what was unticked since is gone already.
         var missing = _resolved.Missing.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string StateOf(string path) => missing.Contains(path) ? IncludedItemViewModel.Missing
+        string StateOf(string path) => _resolved.Removed.ContainsKey(path) ? IncludedItemViewModel.Removed
+            : missing.Contains(path) ? IncludedItemViewModel.Missing
             : _resolved.Archived.ContainsKey(path) ? IncludedItemViewModel.Archived : IncludedItemViewModel.Loose;
         var listed = _project.Folders.Concat(_project.Files).Select(ProjectFiles.Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Files of an included folder that can't be found, first: they need a decision.
         foreach (var lost in _resolved.Missing.Where(p => !listed.Contains(p) && IsIncluded(p)))
-            Included.Add(new IncludedItemViewModel(lost, IncludedItemViewModel.Inside, IncludedItemViewModel.Missing));
+            Included.Add(new IncludedItemViewModel(lost, IncludedItemViewModel.Inside, StateOf(lost)));
         foreach (var folder in _project.Folders.Order(StringComparer.OrdinalIgnoreCase))
             Included.Add(new IncludedItemViewModel(folder, IncludedItemViewModel.Folder, StateOf(ProjectFiles.Normalize(folder))));
         foreach (var file in _project.Files.Order(StringComparer.OrdinalIgnoreCase))
@@ -788,15 +809,21 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
             IncludedSummary = "Nothing included yet.";
             return;
         }
+        _countStopped = false;
         var cancel = _countCancel = new CancellationTokenSource();
         var snapshot = Snapshot();
         ResolvedProject resolved;
         try
         {
-            resolved = await Task.Run(() => ProjectFiles.Resolve(snapshot, root, _builds?.Archive, cancel.Token), cancel.Token);
+            resolved = await WorkAsync((progress, token) => ProjectFiles.Resolve(snapshot, root, _builds?.Archive, token, progress: progress), also: cancel.Token);
         }
         catch (OperationCanceledException)
         {
+            if (!cancel.IsCancellationRequested)
+            {
+                _countStopped = true;
+                IncludedSummary = "Stopped before every file was checked. This list can be out of date until you open this tab again.";
+            }
             return;
         }
         if (cancel.IsCancellationRequested)
@@ -810,8 +837,11 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         var text = resolved.Files.Count == 1 ? "1 file in the package now" : $"{resolved.Files.Count:N0} files in the package now";
         if (resolved.Archived.Count > 0)
             text += $" · {resolved.Archived.Count:N0} kept in the archive";
-        if (resolved.Missing.Count > 0)
-            text += $" · {resolved.Missing.Count:N0} missing: {string.Join(", ", resolved.Missing.Take(3))}{(resolved.Missing.Count > 3 ? "…" : "")}";
+        if (resolved.Removed.Count > 0)
+            text += $" · {resolved.Removed.Count:N0} removed after being put back";
+        var missing = resolved.Missing.Where(m => !resolved.Removed.ContainsKey(m)).ToList();
+        if (missing.Count > 0)
+            text += $" · {missing.Count:N0} missing: {string.Join(", ", missing.Take(3))}{(missing.Count > 3 ? "…" : "")}";
         IncludedSummary = text;
     }
 
@@ -825,12 +855,13 @@ public sealed partial class PackageProjectEditorViewModel : ObservableObject
         // Only when something moved: rebuilding the list loses its scroll position.
         var same = before.Missing.SequenceEqual(resolved.Missing, StringComparer.OrdinalIgnoreCase)
             && before.Archived.Count == resolved.Archived.Count && before.Archived.Keys.All(resolved.Archived.ContainsKey)
-            && before.Kept.Files.Count == resolved.Kept.Files.Count && before.Kept.Files.Keys.All(resolved.Kept.Files.ContainsKey);
+            && before.Removed.Count == resolved.Removed.Count && before.Removed.Keys.All(resolved.Removed.ContainsKey)
+            && before.Kept.CopyPaths.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(resolved.Kept.CopyPaths);
         if (same)
             return;
         RebuildIncluded();
         foreach (var node in _loadedNodes.Concat(SearchResults).Where(n => !n.IsFolder))
-            node.IsArchived = resolved.Kept.Files.ContainsKey(node.Path);
+            node.IsArchived = resolved.Kept.Copy(node.Path) is not null;
         ArchivedChanged();
     }
 
@@ -950,6 +981,16 @@ public sealed class PickerNodeViewModel : ObservableObject
         }
     }
 
+    /// <summary>Closed and not read yet, as before it was opened: reading it was stopped (D17-6).</summary>
+    internal void Unload()
+    {
+        Children.Clear();
+        Children.Add(Placeholder);
+        _loadStarted = false;
+        _isExpanded = false;
+        OnPropertyChanged(nameof(IsExpanded));
+    }
+
     internal void RefreshChecked()
     {
         OnPropertyChanged(nameof(IsChecked));
@@ -975,10 +1016,14 @@ public sealed class IncludedItemViewModel(string path, string role, string state
     /// <summary>Found neither loose nor in the archive; a build asks about it.</summary>
     public const string Missing = "Missing";
 
-    /// <summary><see cref="Loose"/>, <see cref="Archived"/> or <see cref="Missing"/>.</summary>
+    /// <summary>Put back out of the archive, then removed or renamed; a build asks whether to use the archived copy.</summary>
+    public const string Removed = "Removed";
+
+    /// <summary><see cref="Loose"/>, <see cref="Archived"/>, <see cref="Missing"/> or <see cref="Removed"/>.</summary>
     public string State { get; } = state;
 
-    public bool IsMissing => State == Missing;
+    /// <summary>It needs a decision: a build asks about it.</summary>
+    public bool IsMissing => State is Missing or Removed;
 
     public const string Folder = "Folder";
     public const string File = "File";
@@ -993,7 +1038,7 @@ public sealed class IncludedItemViewModel(string path, string role, string state
     {
         Folder => IsMissing ? "Folder, not found" : "Folder, with files added later",
         Excluded => "Left out",
-        _ => State switch { Archived => "Kept in the archive", Missing => "Not found", _ => "File" },
+        _ => State switch { Archived => "Kept in the archive", Missing => "Not found", Removed => "Put back, then removed", _ => "File" },
     };
 
     public string Glyph => Role switch

@@ -61,6 +61,14 @@ public sealed class PackageProject : IVersionedData
     /// </summary>
     public Dictionary<string, string> ReferenceFixes { get; set; } = [];
 
+    /// <summary>
+    /// Files copied back out of the archive ("Put the files back", or the undo of a cleanup) and not cleaned up since
+    /// (D17-6). When one of them is gone from Custom and Saves, the user removed or renamed it, so its archived copy
+    /// isn't used without asking. Null, and left out of the file, when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? PutBack { get; set; }
+
     /// <summary>The version the last build wrote (D17-4); null until the first build.</summary>
     public int? LastBuildVersion { get; set; }
 
@@ -94,7 +102,8 @@ public sealed class PackageProject : IVersionedData
 
     /// <summary>
     /// Every file the project's builds held (D17-6), each as the newest build that holds it recorded it, and whether
-    /// a newer build was made without it after asking (<see cref="PackageBuildRecord.LeftOut"/>).
+    /// a newer build was made without it after asking (<see cref="PackageBuildRecord.LeftOut"/>). The answer counts
+    /// once that build was applied: one discarded in Pending answered nothing.
     /// </summary>
     public IReadOnlyList<(BuiltFile File, bool LeftOut)> RecordedFiles()
     {
@@ -106,9 +115,20 @@ public sealed class PackageProject : IVersionedData
             foreach (var file in Builds[i].Files)
                 if (seen.Add(file.Path))
                     files.Add((file, leftOut.Contains(file.Path)));
-            leftOut.UnionWith(Builds[i].LeftOut ?? []);
+            if (Builds[i].Applied)
+                leftOut.UnionWith(Builds[i].LeftOut ?? []);
         }
         return files;
+    }
+
+    /// <summary>What the user agreed to leave out of an applied build newer than <paramref name="build"/> (of any applied build when null).</summary>
+    public IReadOnlySet<string> LeftOutSince(PackageBuildRecord? build = null)
+    {
+        var leftOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = Builds.Count - 1; i >= 0 && !ReferenceEquals(Builds[i], build); i--)
+            if (Builds[i].Applied)
+                leftOut.UnionWith(Builds[i].LeftOut ?? []);
+        return leftOut;
     }
 
     /// <summary>The newest build, or null before the first one.</summary>

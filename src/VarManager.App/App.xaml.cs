@@ -939,6 +939,7 @@ public partial class App : Application
                 MessageBox.Show($"The strip log couldn't be saved to user.json: {ex.Message}",
                     "Var Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+            packageBuilderSection.Applied(report); // D17-6: before the refresh, which shows the projects again
             if (!settingsSection.CanScan)
                 return null;
             await _scan.RefreshAsync();

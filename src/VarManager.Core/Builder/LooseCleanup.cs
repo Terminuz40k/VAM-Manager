@@ -85,8 +85,9 @@ public static class LooseCleanup
     /// Finds an identical copy an earlier version's cleanup left in the archive (D17-6): the loose file then goes
     /// against that copy, so the archive doesn't store it twice.
     /// </param>
+    /// <param name="project">The project: the creators its packages were built as say where that copy can be.</param>
     public static LooseCleanupPlan Plan(PackageBuildRecord record, string creator, string packagePath, string vamRoot, string archiveRoot, Func<string, string> hash,
-        CancellationToken cancellationToken = default, LooseArchive? archive = null)
+        CancellationToken cancellationToken = default, LooseArchive? archive = null, PackageProject? project = null)
     {
         var name = Path.GetFileNameWithoutExtension(record.FileName);
         var folder = DestinationFolder(archiveRoot, creator, name);
@@ -115,7 +116,7 @@ public static class LooseCleanup
                 var (kind, looseHash) = Compare(entry, full, source, hash);
                 var uses = LocalFiles.Uses(vamRoot, path);
                 if (kind is LooseCleanupKinds.Identical or LooseCleanupKinds.Rewritten
-                    && archive?.FindCopy(creator, path, new FileInfo(full).Length, looseHash!) is { } copy)
+                    && project is not null && archive?.FindCopy(project, path, new FileInfo(full).Length, looseHash!) is { } copy)
                 {
                     items.Add(new LooseCleanupItem(path, full, kind, copy, AlreadyArchived: true, Sha256: looseHash, Uses: uses));
                     continue;

@@ -47,6 +47,20 @@ public sealed class PackageBuildRecord
     public List<string>? LeftOut { get; set; }
 
     /// <summary>
+    /// Files put back and then removed whose archived copy the user chose to build with (D17-6). Once the build is
+    /// applied they count as kept in the archive again (<see cref="PackageProject.PutBack"/>). Null when there were none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? FromArchive { get; set; }
+
+    /// <summary>
+    /// The package reached AddonPackages (D17-6): only then do the answers above count for later builds. Left out of
+    /// the file when false, as in builds recorded before D17-6, which hold no answers.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Applied { get; set; }
+
+    /// <summary>
     /// An older build whose file list, meta.json and messages were dropped to keep the project small
     /// (<see cref="PackageProject.FullBuilds"/>): only its version, date, file name, size and SHA-256 are kept.
     /// Left out of the file when false.
@@ -88,6 +102,7 @@ public sealed class PackageBuildRecord
         ReferenceIssues ??= [];
         Warnings ??= [];
         LeftOut?.RemoveAll(string.IsNullOrWhiteSpace);
+        FromArchive?.RemoveAll(string.IsNullOrWhiteSpace);
     }
 }
 
@@ -184,13 +199,20 @@ public sealed class BuildRequest
     /// <summary>The missing files and folders the user agreed to build without (D17-6); any other missing one stops the build.</summary>
     public IReadOnlyCollection<string> LeaveOut { get; init; } = [];
 
+    /// <summary>The files put back and then removed whose archived copy the user chose to use (D17-6).</summary>
+    public IReadOnlyCollection<string> UseArchived { get; init; } = [];
+
+    /// <summary>Told how far checking the archived files is (D17-6), only while files are hashed.</summary>
+    public IProgress<ArchiveProgress>? Progress { get; init; }
+
     /// <summary>For tests: runs on the written temp file before it is verified.</summary>
     public Action<string>? AfterWrite { get; init; }
 }
 
 /// <summary>An included file or folder that a build would have to leave out (D17-6).</summary>
 /// <param name="Reason">Why, in words: "not in Custom or Saves, and no copy of it is in the archive".</param>
-public sealed record MissingFile(string Path, string Reason);
+/// <param name="InArchive">It was put back and then removed, and the archive holds its verified copy: the build can use that.</param>
+public sealed record MissingFile(string Path, string Reason, bool InArchive = false);
 
 /// <summary>What a build did: written and verified, stopped for the user to confirm problems, or failed.</summary>
 public sealed class BuildOutcome
@@ -214,6 +236,9 @@ public sealed class BuildOutcome
 
     /// <summary>Licence warnings, as VaM gives them before it zips; they don't stop a build.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>What to know about the package, not a problem to confirm: links to archived files taken out of the project (D17-6).</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
 
     public bool Built => OutputPath is not null && Record is not null;
 
@@ -266,17 +291,18 @@ public static class PackageWriter
             return BuildOutcome.Fail("The version must be 1 or higher.");
 
         var root = request.VamRoot;
-        var resolved = ProjectFiles.Resolve(project, root, request.Archive, cancellationToken);
+        var resolved = ProjectFiles.Resolve(project, root, request.Archive, cancellationToken, request.UseArchived, request.Progress);
         var files = resolved.Files.Where(IsPackaged).ToList();
         // A .fav is never packaged, so a missing one isn't left out of anything.
         var missing = resolved.Missing.Where(IsPackaged).ToList();
-        if (files.Count == 0)
+        var agreed = new HashSet<string>(request.LeaveOut, StringComparer.OrdinalIgnoreCase);
+        // With no file left there is nothing to ask, unless an archived copy can still be chosen.
+        if (files.Count == 0 && !missing.Any(m => resolved.Removed.ContainsKey(m) && !agreed.Contains(m)))
             return BuildOutcome.Fail(missing.Count == 0
                 ? "The project holds no files to build."
                 : $"Nothing to build: none of the project's files were found in Custom, Saves or the archive ({string.Join(", ", missing.Take(3))}{(missing.Count > 3 ? "…" : "")}).");
-        var agreed = new HashSet<string>(request.LeaveOut, StringComparer.OrdinalIgnoreCase);
         if (missing.Any(m => !agreed.Contains(m)))
-            return new BuildOutcome { NeedsConfirmation = true, Missing = missing.Select(m => new MissingFile(m, resolved.Reason(m))).ToList() };
+            return new BuildOutcome { NeedsConfirmation = true, Missing = missing.Select(m => new MissingFile(m, resolved.Reason(m), resolved.Removed.ContainsKey(m))).ToList() };
 
         // The files the rewrite reads, read once: the text it rewrites is the text whose hash is recorded.
         var read = new Dictionary<string, (byte[] Bytes, long Size, DateTime Modified)>(StringComparer.Ordinal);
@@ -341,6 +367,8 @@ public static class PackageWriter
             Warnings = [.. warnings],
             LeftOut = missing.Count == 0 ? null : missing,
         };
+        var chosen = request.UseArchived.Where(resolved.Archived.ContainsKey).ToList();
+        record.FromArchive = chosen.Count == 0 ? null : chosen;
         var rewritten = check.Files.ToDictionary(f => f.Path, StringComparer.Ordinal);
         try
         {
@@ -375,7 +403,20 @@ public static class PackageWriter
             TryDelete(temp);
         }
 
-        return new BuildOutcome { OutputPath = final, Record = record, Warnings = warnings, Problems = problems };
+        return new BuildOutcome { OutputPath = final, Record = record, Warnings = warnings, Problems = problems, Notes = Notes(check) };
+    }
+
+    /// <summary>Links to files a cleanup archived that aren't in the project any more: the package doesn't hold them.</summary>
+    private static IReadOnlyList<string> Notes(BuildCheck check)
+    {
+        var files = check.Issues.Where(i => i is { Kind: BuildIssueKinds.NotIncluded, IsArchived: true, File: not null })
+            .Select(i => i.File!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return files.Count switch
+        {
+            0 => [],
+            1 => [$"It links to {files[0]}, which is kept in the archive but isn't in this project. Check before building can add it."],
+            _ => [$"It links to {files.Count:N0} files that are kept in the archive but aren't in this project ({string.Join(", ", files.Take(3))}{(files.Count > 3 ? "…" : "")}). Check before building can add them."],
+        };
     }
 
     private static string ArchivedChanged(string file) =>

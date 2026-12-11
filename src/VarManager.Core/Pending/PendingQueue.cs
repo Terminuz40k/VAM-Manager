@@ -26,6 +26,8 @@ public sealed class PendingQueue
     private readonly Func<DateTimeOffset> _clock;
     private readonly List<PendingEntry> _entries;
     private Dictionary<Guid, string> _conflicts = [];
+    /// <summary>Held by an Apply, and by work that reads the files an Apply moves (a Package Builder build, D17-6).</summary>
+    private readonly SemaphoreSlim _work = new(1, 1);
 
     public PendingQueue(
         string dataDirectory,
@@ -139,8 +141,41 @@ public sealed class PendingQueue
     /// AddonPackages, unless <paramref name="allowWhileVamRunning"/>. Applied entries leave the
     /// queue; skipped and failed ones stay, so they can be reviewed or removed.
     /// </summary>
-    public QueueRunReport Apply(bool allowWhileVamRunning, IProgress<QueueProgress>? progress = null, CancellationToken cancellationToken = default) =>
-        Run(dryRun: false, allowWhileVamRunning, progress, cancellationToken);
+    public QueueRunReport Apply(bool allowWhileVamRunning, IProgress<QueueProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var held = false;
+        try
+        {
+            try
+            {
+                _work.Wait(cancellationToken);
+                held = true;
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled while waiting: the run reports every entry as not started.
+            }
+            return Run(dryRun: false, allowWhileVamRunning, progress, cancellationToken);
+        }
+        finally
+        {
+            if (held)
+                _work.Release();
+        }
+    }
+
+    /// <summary>
+    /// Keeps an Apply waiting until the result is disposed, for work that reads the files an Apply moves (D17-6). Null
+    /// when an Apply, or other such work, is running now.
+    /// </summary>
+    public IDisposable? TryHold() => _work.Wait(0) ? new Hold(_work) : null;
+
+    private sealed class Hold(SemaphoreSlim work) : IDisposable
+    {
+        private SemaphoreSlim? _held = work;
+
+        public void Dispose() => Interlocked.Exchange(ref _held, null)?.Release();
+    }
 
     private QueueRunReport Run(bool dryRun, bool allowWhileVamRunning, IProgress<QueueProgress>? progress, CancellationToken cancellationToken)
     {

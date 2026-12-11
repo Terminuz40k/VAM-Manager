@@ -135,12 +135,14 @@ public abstract class CompatibilitySince0913Tests(string version) : Compatibilit
         var folder = CopySaved();
         var store = new PackageProjectStore(folder);
         var project = Assert.Single(store.LoadAll().Projects);
-        Assert.All(project.Builds, b => Assert.Null(b.LeftOut));
+        Assert.All(project.Builds, b => Assert.True(b is { LeftOut: null, FromArchive: null, Applied: false }));
+        Assert.Null(project.PutBack);
         var (file, leftOut) = Assert.Single(project.RecordedFiles());
         Assert.Equal(("Custom/Atom/Person/Textures/Kestrel/Sand_D.png", HashB, false), (file.Path, file.Sha256, leftOut));
 
         store.Save(project, Saved);
-        Assert.DoesNotContain("leftOut", File.ReadAllText(store.PathOf(project.Id)));
+        foreach (var field in new[] { "leftOut", "fromArchive", "applied", "putBack" })
+            Assert.DoesNotContain($"\"{field}\"", File.ReadAllText(store.PathOf(project.Id)));
         project.LastBuild!.LeftOut = ["Saves/scene/Kestrel/Beach/gone.json"];
         store.Save(project, Saved);
         var again = Assert.Single(new PackageProjectStore(folder).LoadAll().Projects);

@@ -46,6 +46,9 @@ public static class BuildChangeKinds
     /// <summary>In the last build, not included now (taken out of the project).</summary>
     public const string Removed = "Removed";
 
+    /// <summary>Put back out of the archive, then removed or renamed by the user, and still included (D17-6): the build asks.</summary>
+    public const string RemovedAfterPutBack = "RemovedAfterPutBack";
+
     /// <summary>In the last build and still included, but found neither loose nor in the archive (D17-6): the build asks.</summary>
     public const string Missing = "Missing";
 }
@@ -136,10 +139,14 @@ public sealed class PackageBuildService
     /// <paramref name="leaveOut"/> (D17-6). Off the UI thread; <see cref="Stage"/> then queues the move.
     /// </summary>
     public BuildOutcome Build(PackageProject project, string vamRoot, BuildCatalogue catalogue, BuildContext context, bool allowProblems, CancellationToken cancellationToken = default,
-        IReadOnlyCollection<string>? leaveOut = null)
+        IReadOnlyCollection<string>? leaveOut = null, IReadOnlyCollection<string>? useArchived = null, IProgress<ArchiveProgress>? progress = null)
     {
         if (string.IsNullOrEmpty(_locations().AddonPackages))
             return BuildOutcome.Fail("Set the VaM folder in Settings first: the package goes into its AddonPackages.");
+        // Apply moves the files a build reads, so the two never run together (D17-6): an Apply waits for the build.
+        using var hold = _queue.TryHold();
+        if (hold is null)
+            return BuildOutcome.Fail("Pending is applying changes, or another build is running. Build again when it's done.");
         SweepStaging(context);
         var version = NextVersion(project, context);
         return PackageWriter.Build(new BuildRequest
@@ -153,6 +160,8 @@ public sealed class PackageBuildService
             AllowProblems = allowProblems,
             Archive = Archive,
             LeaveOut = leaveOut ?? [],
+            UseArchived = useArchived ?? [],
+            Progress = progress,
         }, cancellationToken);
     }
 
@@ -190,6 +199,72 @@ public sealed class PackageBuildService
         project.LastBuildVersion = record.Version;
         project.LastBuilt = record.Built;
         return null;
+    }
+
+    /// <summary>
+    /// Takes over what an Apply did for the projects (D17-6): a build that reached AddonPackages makes its answers
+    /// count, a file copied back out of the archive (put back, or the undo of a cleanup) is marked as put back, and one
+    /// that went into the archive again loses the mark. Returns the projects that changed, for the caller to save.
+    /// </summary>
+    public IReadOnlyList<PackageProject> Applied(IEnumerable<PackageProject> projects, QueueRunReport report, string? vamRoot)
+    {
+        if (report.DryRun)
+            return [];
+        var archive = _locations().ArchiveRoot;
+        bool InArchive(string? path) => path is not null && !string.IsNullOrEmpty(archive) && PathRules.IsSameOrInside(path, archive);
+        var steps = report.Entries.SelectMany(e => e.Entry.Steps.Zip(e.Steps)).Where(s => s.Second.Outcome == FileOpOutcome.Done).Select(s => s.First).ToList();
+        var changed = new List<PackageProject>();
+        foreach (var project in projects)
+        {
+            var any = false;
+            HashSet<string>? recorded = null;
+            foreach (var step in steps)
+            {
+                if (step.Kind == PendingStepKind.Move && PathRules.IsSameOrInside(step.Source, StagingFolder))
+                {
+                    var name = Path.GetFileName(step.Source);
+                    foreach (var build in project.Builds.Where(b => string.Equals(b.FileName, name, StringComparison.OrdinalIgnoreCase)))
+                        any |= MarkApplied(project, build);
+                }
+                else if (step.Kind == PendingStepKind.Copy && InArchive(step.Source) && LoosePath(step.Destination, vamRoot) is { } back)
+                {
+                    recorded ??= project.RecordedFiles().Select(f => f.File.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (recorded.TryGetValue(back, out var path))
+                        any |= ProjectFiles.SetPutBack(project, path, true);
+                }
+                else if ((step.Kind == PendingStepKind.Move && InArchive(step.Destination) || step.Kind == PendingStepKind.Delete && InArchive(step.ArchiveCopy))
+                    && LoosePath(step.Source, vamRoot) is { } archived)
+                {
+                    any |= ProjectFiles.SetPutBack(project, archived, false);
+                }
+            }
+            if (any)
+                changed.Add(project);
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// The build is in AddonPackages: what the user answered when it was built counts from now on. False when that was
+    /// known already.
+    /// </summary>
+    public static bool MarkApplied(PackageProject project, PackageBuildRecord build)
+    {
+        if (build.Applied)
+            return false;
+        build.Applied = true;
+        foreach (var path in build.FromArchive ?? [])
+            ProjectFiles.SetPutBack(project, path, false);
+        return true;
+    }
+
+    /// <summary>The path relative to the VaM folder when it is under Custom or Saves; else null.</summary>
+    private static string? LoosePath(string? full, string? vamRoot)
+    {
+        if (full is null || string.IsNullOrEmpty(vamRoot) || !PathRules.IsSameOrInside(full, vamRoot))
+            return null;
+        var relative = ProjectFiles.ToRelative(vamRoot, full);
+        return ProjectFiles.IsAllowed(relative) ? relative : null;
     }
 
     /// <summary>
@@ -253,17 +328,18 @@ public sealed class PackageBuildService
     /// compared with the SHA-256 recorded at build time. Reads the disk; off the UI thread.
     /// </summary>
     public IReadOnlyList<BuildFileChange> Changes(PackageProject project, string vamRoot, CancellationToken cancellationToken = default) =>
-        project.LastBuild is { } last ? Compare(last, project, vamRoot, _hash, cancellationToken, Archive) : [];
+        project.LastBuild is { } last ? Changes(project, last, vamRoot, cancellationToken) : [];
 
     /// <summary>The included files that differ from <paramref name="baseline"/> (see <see cref="Baseline"/>).</summary>
-    public IReadOnlyList<BuildFileChange> Changes(PackageProject project, PackageBuildRecord baseline, string vamRoot, CancellationToken cancellationToken = default) =>
-        Compare(baseline, project, vamRoot, _hash, cancellationToken, Archive);
+    public IReadOnlyList<BuildFileChange> Changes(PackageProject project, PackageBuildRecord baseline, string vamRoot, CancellationToken cancellationToken = default,
+        IProgress<ArchiveProgress>? progress = null) =>
+        Compare(baseline, project, vamRoot, _hashes.GetSha256, cancellationToken, Archive, progress);
 
     /// <inheritdoc cref="Changes"/>
     public static IReadOnlyList<BuildFileChange> Compare(PackageBuildRecord last, PackageProject project, string vamRoot, Func<string, string> hash, CancellationToken cancellationToken = default,
-        LooseArchive? archive = null)
+        LooseArchive? archive = null, IProgress<ArchiveProgress>? progress = null)
     {
-        var resolved = ProjectFiles.Resolve(project, vamRoot, archive, cancellationToken);
+        var resolved = ProjectFiles.Resolve(project, vamRoot, archive, cancellationToken, progress: progress);
         var now = resolved.Files.Where(PackageWriter.IsPackaged).ToList();
         var built = new Dictionary<string, BuiltFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in last.Files)
@@ -299,7 +375,8 @@ public sealed class PackageBuildService
         }
         var missing = resolved.Missing.ToHashSet(StringComparer.OrdinalIgnoreCase);
         changes.AddRange(built.Keys.Order(StringComparer.OrdinalIgnoreCase)
-            .Select(p => new BuildFileChange(p, missing.Contains(p) ? BuildChangeKinds.Missing : BuildChangeKinds.Removed)));
+            .Select(p => new BuildFileChange(p, resolved.Removed.ContainsKey(p) ? BuildChangeKinds.RemovedAfterPutBack
+                : missing.Contains(p) ? BuildChangeKinds.Missing : BuildChangeKinds.Removed)));
         return changes;
     }
 
@@ -309,7 +386,7 @@ public sealed class PackageBuildService
         var archive = _locations().ArchiveRoot;
         if (string.IsNullOrEmpty(archive))
             return LooseCleanupPlan.Fail(record.FileName, "Choose an archive folder in Settings first: the loose originals are moved there.");
-        return LooseCleanup.Plan(record, LooseCleanup.CreatorOf(record) ?? project.Creator, packagePath, vamRoot, archive, _hash, cancellationToken, Archive);
+        return LooseCleanup.Plan(record, LooseCleanup.CreatorOf(record) ?? project.Creator, packagePath, vamRoot, archive, _hashes.GetSha256, cancellationToken, Archive, project);
     }
 
     /// <summary>Stages the cleanup (<see cref="LooseCleanup.Stage"/>); on the UI thread.</summary>
