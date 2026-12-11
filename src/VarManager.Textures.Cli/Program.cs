@@ -107,6 +107,10 @@ public static partial class Program
                      and VaM's FemaleBase torsoD.jpg and genitalsD.png (read in place), plus a report and the
                      mask review sheet; the cache defaults to <data>\TextureCache; --save keeps the job with
                      paths relative to its folder
+          vmtex genitals donors --template <G2F GENS (defaultmat).png> [--vam <VaM folder>] [--data <VarManagerData>]
+                        [--add <file or folder>]... [--default <donor key>] [--cache <folder>] [--out <folder>]
+                     list and check the genitals donors (T11-8b): VaM's FemaleBase, the texture-set index and added
+                     donors of --data, and --add; --out writes the list as a sheet (genital-donors.png) and report
           vmtex look <job.json> --data <VarManagerData> [--stage [--force]] [--vam <VaM folder>] [--packages <folder>]
                      [--out <folder>] [--dev-out <folder>]
                      run a look job (job new look <preset or scene> <map>... --param creator=.. --param look=..
@@ -140,6 +144,7 @@ public static partial class Program
                 "look" when options.Positional.Count == 1 => Look(options),
                 "clean" when options.Positional.Count >= 3 => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
+                "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };

@@ -627,6 +627,37 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     }
 
     [Fact]
+    public void Genitals_donor_choices_start_empty_and_saving_them_keeps_the_rest()
+    {
+        // T11-8b adds genitals to settings.json and genitalDonors to user.json; no released version wrote them.
+        var folder = Copy();
+        var settingsStore = new SettingsStore(folder);
+        var settings = settingsStore.Load().Value;
+        Assert.Null(settings.Genitals.DefaultDonor);
+        Assert.Null(settings.Genitals.AddedDonors);
+        var user = new UserStore(folder);
+        user.Load();
+        const string look = "Kestrel.Hana:/Custom/Atom/Person/Appearance/Kestrel/Preset_Skin.vap";
+        Assert.Null(user.GenitalDonor(look));
+        Assert.Equal(GenitalDonorKeys.FemaleBase, GenitalDonorKeys.Resolve(null, user.GenitalDonor(look), settings.Genitals.DefaultDonor));
+
+        settings.Genitals.DefaultDonor = "Moss.Gens:/Custom/Atom/Person/Textures/Moss/Rosy/genitalsD.png";
+        settings.Genitals.AddedDonors = [@"D:\Donors"];
+        settingsStore.Save(settings);
+        user.SetGenitalDonor(look, GenitalDonorKeys.FemaleBase);
+
+        var reloadedSettings = new SettingsStore(folder).Load();
+        Assert.Equal(DataFileLoadStatus.Loaded, reloadedSettings.Status);
+        Assert.Equal(@"C:\VaM", reloadedSettings.Value.Folders.VamRoot);
+        Assert.Equal([@"D:\Donors"], reloadedSettings.Value.Genitals.AddedDonors);
+        var reloaded = new UserStore(folder);
+        Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
+        Assert.Equal(GenitalDonorKeys.FemaleBase, reloaded.GenitalDonor(look));
+        Assert.Equal(["keep"], reloaded.Tags("Kestrel.Hana"));
+        Assert.NotNull(reloaded.Disabled("Velvet.Noor.2"));
+    }
+
+    [Fact]
     public void Archive_Delete_and_Extract_changes_from_0_9_1_load()
     {
         var queue = new PendingQueue(Copy(), null!, new NoVam(), () => new QueueLocations(null, null, null));

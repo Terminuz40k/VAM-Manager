@@ -254,6 +254,14 @@ public sealed class UserFile : IVersionedData
     public Dictionary<string, string>? TextureSetMaterials { get; set; }
 
     /// <summary>
+    /// The genitals donor chosen for a look (T11-8b), by the look's texture set key (<c>TextureSetKey</c>),
+    /// as a donor key (<c>GenitalDonorKeys</c>). A look not listed uses the default donor in settings.
+    /// Null, and left out of the file, when there are none; older versions keep it as an unknown field.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? GenitalDonors { get; set; }
+
+    /// <summary>
     /// The library health check (D18-5): when it last ran and the problems marked "ignore". Null, and
     /// left out of the file, until the check first runs; older versions keep it as an unknown field.
     /// </summary>
@@ -344,6 +352,14 @@ public sealed class UserStore
                     materials[key.Trim()] = value.Trim();
             }
             result.Value.TextureSetMaterials = materials.Count == 0 ? null : materials;
+            // Genitals donor per look: the same tidying.
+            var donors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in result.Value.GenitalDonors ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+                    donors[key.Trim()] = value.Trim();
+            }
+            result.Value.GenitalDonors = donors.Count == 0 ? null : donors;
             // Health check ignores: each key once (case-insensitive), blanks dropped.
             if (result.Value.HealthCheck is { } health)
             {
@@ -461,6 +477,39 @@ public sealed class UserStore
             else
                 map[k] = value;
             _file.TextureSetMaterials = map.Count == 0 ? null : map;
+            DataFile.Save(FilePath, _file);
+        }
+    }
+
+    /// <summary>
+    /// The genitals donor chosen for a look (T11-8b), by the look's texture set key; null when the look
+    /// uses the default donor (settings).
+    /// </summary>
+    public string? GenitalDonor(string? lookKey)
+    {
+        if (string.IsNullOrWhiteSpace(lookKey))
+            return null;
+        lock (_gate)
+            return _file.GenitalDonors?.GetValueOrDefault(lookKey.Trim());
+    }
+
+    /// <summary>Remembers a look's genitals donor and saves user.json (T11-8b). Null or blank forgets it (the default donor again).</summary>
+    public void SetGenitalDonor(string lookKey, string? donorKey)
+    {
+        if (string.IsNullOrWhiteSpace(lookKey))
+            return;
+        var k = lookKey.Trim();
+        var value = string.IsNullOrWhiteSpace(donorKey) ? null : donorKey.Trim();
+        lock (_gate)
+        {
+            var map = _file.GenitalDonors ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.Equals(map.GetValueOrDefault(k), value, StringComparison.Ordinal))
+                return;
+            if (value is null)
+                map.Remove(k);
+            else
+                map[k] = value;
+            _file.GenitalDonors = map.Count == 0 ? null : map;
             DataFile.Save(FilePath, _file);
         }
     }
