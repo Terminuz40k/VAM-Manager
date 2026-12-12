@@ -74,9 +74,14 @@ public sealed record PubicStrandOptions
     /// <summary>
     /// Shading (T7-8): where the strands run together into a patch wider than
     /// 2 × <see cref="CoreRadiusPx"/>, the patch must be busy: its fine detail (L* less its 3 px blur) has
-    /// at least this spread, or it is smooth shading beside the labia and no hair. 0 turns it off (the torso).
+    /// at least this spread, or it is smooth shading beside the labia and no hair. Strands that overlap run
+    /// together as smoothly, so a patch goes only when it is fainter than <see cref="CoreMaxDeltaL"/> and
+    /// either lies against a kept zone or has hardly a strand round it. 0 turns it off (the torso).
     /// </summary>
     public float CoreDetail { get; init; }
+
+    /// <summary>A patch darker than this (mean L* below the skin) is never shading: dense hair.</summary>
+    public float CoreMaxDeltaL { get; init; } = 18f;
 
     /// <summary>Half the width from which strands run together count as a patch, px at 4096.</summary>
     public float CoreRadiusPx { get; init; } = 3f;
@@ -89,7 +94,20 @@ public sealed record PubicStrandOptions
     public bool KeptInBase { get; init; }
 
     /// <summary>The settings on the genitals tile (T7-8): dense knots are hair, smooth shading isn't.</summary>
-    public static readonly PubicStrandOptions Genitals = new() { DenseDeltaL = 12f, CoreDetail = 1.2f, KeptInBase = true };
+    public static readonly PubicStrandOptions Genitals = new() { DenseDeltaL = 12f, CoreDetail = 1.2f, KeptInBase = true, FollowsDetail = true };
+
+    /// <summary>
+    /// On a map below 4096 the strand levels follow <see cref="PubicHairOptions.DetailFade"/> (T7-8): a strand
+    /// averaged with the skin beside it is fainter. Off on the torso, which stays as T7-6.
+    /// </summary>
+    internal bool FollowsDetail { get; init; }
+
+    /// <summary>The levels for a tile at <paramref name="s"/> × 4096.</summary>
+    internal PubicStrandOptions At(float s)
+    {
+        var fade = FollowsDetail ? PubicHairOptions.DetailFade(s) : 1f;
+        return fade >= 1f ? this : this with { DeltaL = DeltaL * fade, LowDeltaL = LowDeltaL * fade, BaseKeepDeltaL = BaseKeepDeltaL * fade, CoreDetail = CoreDetail * fade };
+    }
 
     public void Validate()
     {
@@ -117,6 +135,7 @@ public sealed record PubicStrandOptions
         Check(DenseSigmaPx, 2f, 512f, "strandDenseSigmaPx");
         Check(CoreDetail, 0f, 100f, "strandCoreDetail");
         Check(CoreRadiusPx, 1f, 64f, "strandCoreRadiusPx");
+        Check(CoreMaxDeltaL, 0f, 100f, "strandCoreMaxDeltaL");
     }
 }
 
@@ -171,6 +190,7 @@ public static class PubicHairStrands
         if (island.Length != count || bound.Length != count || (keepOut is not null && keepOut.Length != count))
             throw new ArgumentException("The masks must be the diffuse's size.");
         var s = n / (float)PubicHairOptions.ReferenceResolution;
+        options = options.At(s);
         var strandsFull = new float[count];
         var mucosaFull = new float[count];
 
@@ -327,7 +347,7 @@ public static class PubicHairStrands
         }
         strand = DropSmall(strand, w, h, options.MinAreaPx * s * s);
         if (options.CoreDetail > 0)
-            DropSmooth(strand, light, valid, w, h, s, options);
+            DropSmooth(strand, light, dark, valid, w, h, s, options);
         var growStrand = options.GrowPx * s;
         if (growStrand > 0)
             strand = Morphology.Dilate(strand, w, h, growStrand);
@@ -365,7 +385,7 @@ public static class PubicHairStrands
     }
 
     /// <summary>Takes the wide, smooth patches out of <paramref name="strand"/> (shading, not hair; <see cref="PubicStrandOptions.CoreDetail"/>).</summary>
-    private static void DropSmooth(float[] strand, float[] light, float[] valid, int w, int h, float s, PubicStrandOptions options)
+    private static void DropSmooth(float[] strand, float[] light, float[] dark, float[] valid, int w, int h, float s, PubicStrandOptions options)
     {
         var radius = MathF.Max(1f, options.CoreRadiusPx * s);
         var core = Morphology.Dilate(Morphology.Erode(strand, w, h, radius), w, h, radius);
@@ -375,6 +395,7 @@ public static class PubicHairStrands
         var blur = MaskedGaussian.Blur(light, valid, w, h, MathF.Max(0.75f, 3f * s));
         var sum = new double[cores.Count + 1];
         var square = new double[cores.Count + 1];
+        var depth = new double[cores.Count + 1];
         for (var i = 0; i < light.Length; i++)
         {
             var label = cores.Labels[i];
@@ -383,20 +404,50 @@ public static class PubicHairStrands
             double d = light[i] - blur[i];
             sum[label] += d;
             square[label] += d * d;
+            depth[label] += dark[i];
         }
         var smooth = new float[strand.Length];
         var any = false;
-        for (var i = 0; i < smooth.Length; i++)
+        var smoothLabels = new bool[cores.Count + 1];
+        for (var label = 1; label <= cores.Count; label++)
+        {
+            var mean = sum[label] / cores.Sizes[label];
+            smoothLabels[label] = Math.Sqrt(Math.Max(0, square[label] / cores.Sizes[label] - mean * mean)) < options.CoreDetail;
+        }
+        // Dense hair: far darker than shading, or with strands round it and away from the kept zones.
+        for (var label = 1; label <= cores.Count; label++)
+            smoothLabels[label] &= depth[label] / cores.Sizes[label] < options.CoreMaxDeltaL;
+        var reach = Math.Max(2, (int)MathF.Round(12 * s));
+        var away = new bool[w * h];
+        for (var i = 0; i < away.Length; i++)
+            away[i] = valid[i] == 0;
+        var toKept = DistanceTransform.Compute(away, w, h).Distance;
+        var kept = new bool[cores.Count + 1];
+        var ring = new int[cores.Count + 1];
+        var hairy = new int[cores.Count + 1];
+        for (var i = 0; i < light.Length; i++)
         {
             var label = cores.Labels[i];
-            if (label == 0)
+            if (label == 0 || !smoothLabels[label])
                 continue;
-            var mean = sum[label] / cores.Sizes[label];
-            if (Math.Sqrt(Math.Max(0, square[label] / cores.Sizes[label] - mean * mean)) < options.CoreDetail)
+            kept[label] |= toKept[i] <= 6 * s;
+            int x = i % w, y = i / w;
+            foreach (var (dx, dy) in new[] { (-reach, 0), (reach, 0), (0, -reach), (0, reach) })
             {
-                smooth[i] = 1f;
-                any = true;
+                int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h || cores.Labels[ny * w + nx] == label || valid[ny * w + nx] == 0)
+                    continue;
+                ring[label]++;
+                hairy[label] += strand[ny * w + nx] > 0.5f ? 1 : 0;
             }
+        }
+        for (var i = 0; i < light.Length; i++)
+        {
+            var label = cores.Labels[i];
+            if (label == 0 || !smoothLabels[label] || !(kept[label] || hairy[label] < 0.15f * ring[label] || ring[label] == 0))
+                continue;
+            smooth[i] = 1f;
+            any = true;
         }
         if (!any)
             return;

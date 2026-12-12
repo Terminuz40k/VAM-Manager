@@ -110,12 +110,31 @@ public sealed class PubicHairOptions
 
     public static PubicHairOptions Default { get; } = new();
 
-    /// <summary>These options with another least region area (px² at 4096).</summary>
-    internal PubicHairOptions WithMinArea(float minAreaPx)
+    /// <summary>
+    /// The genitals tile (T7-8): the skin's noise is taken from the calmest parts of the search (there is no
+    /// skin outside it), and levels of fine detail follow <see cref="DetailFade"/> on maps below 4096.
+    /// Off on the other tiles, whose results stay as they were.
+    /// </summary>
+    internal bool OnGenitals { get; private set; }
+
+    /// <summary>These options for the genitals tile, with another least region area (px² at 4096) when one is given.</summary>
+    internal PubicHairOptions ForGenitals(float? minAreaPx)
     {
         var copy = (PubicHairOptions)MemberwiseClone();
-        copy._minAreaPx = minAreaPx;
+        copy._minAreaPx = minAreaPx ?? _minAreaPx;
+        copy.OnGenitals = true;
         return copy;
+    }
+
+    /// <summary>
+    /// How much of the fine detail's contrast (strands, pores) is left on a map scaled down to
+    /// <paramref name="s"/> × 4096: a strand is 2 to 4 px wide at 4096, so a smaller map averages it with the
+    /// skin beside it. Measured on eight skins: 0.75 to 0.79 at 2048 and 0.40 to 0.45 at 1024; 1 from 4096 up.
+    /// </summary>
+    internal static float DetailFade(float s)
+    {
+        const float c = 0.58f;
+        return s >= 1f ? 1f : s / MathF.Sqrt(s * s + c * c) * MathF.Sqrt(1f + c * c);
     }
 
     /// <summary>Throws <see cref="ArgumentException"/> naming the first bad value (NaN, infinite or out of range).</summary>

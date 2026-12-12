@@ -224,8 +224,8 @@ public sealed class CleanJob : IJobHandler
         var blemishOptions = BlemishDetectJob.Options(blemishParams);
         var normalOptions = BlemishDetectJob.NormalOptions(blemishParams);
         var pubicOptions = PubicHairDetectJob.Options(pubicParams);
-        if (onGenitals && !pubicParams.Has("minAreaPx"))
-            pubicOptions = pubicOptions.WithMinArea(GenitalMinHairAreaPx);
+        if (onGenitals)
+            pubicOptions = pubicOptions.ForGenitals(pubicParams.Has("minAreaPx") ? null : GenitalMinHairAreaPx);
         var policies = new Dictionary<string, Dictionary<FillMapKind, BasePolicy>>
         {
             [BlemishTask] = Policies(p, "blemishPolicies", hair: false),
@@ -408,7 +408,7 @@ public sealed class CleanJob : IJobHandler
                     NormalSlopes = slopes,
                     Island = island,
                     Search = Regions([pubicSearch]),
-                    Exclude = pubicExclusions.Count == 0 ? null : Regions(pubicExclusions),
+                    Exclude = pubicExclusions.Count == 0 ? null : WithLines(Regions(pubicExclusions)),
                 },
             };
             List<PubicHairSeamLink> links = [];
@@ -433,6 +433,15 @@ public sealed class CleanJob : IJobHandler
                 throw new JobException($"{TypeName}: {e.Message}", e);
             }
         }
+        // T7-8: labia drawn higher or larger than the template are kept as the zone is.
+        var lines = onGenitals && diffuse is not null && hairKeep.Contains(GenitalCleanLayout.Vulva, StringComparer.OrdinalIgnoreCase)
+            ? GenitalLines.Find(diffuse.Image, genitalLayout!, Regions(hairKeep)) : null;
+        float[] WithLines(float[] mask)
+        {
+            if (lines is not null)
+                Max(mask, lines);
+            return mask;
+        }
         PubicHairDetection? pubic = null;
         float[]? hairFound = null;
         if (onGenitals && detect.Contains(DetectPubic))
@@ -445,7 +454,7 @@ public sealed class CleanJob : IJobHandler
         }
         float[] BlemishExclusion(IReadOnlyList<string> names)
         {
-            var mask = Regions(names);
+            var mask = WithLines(Regions(names));
             if (hairFound is not null)
                 Max(mask, hairFound);
             return mask;
@@ -542,7 +551,7 @@ public sealed class CleanJob : IJobHandler
         // filled (pubic detection, hair areas, hair regions); a blemish or fix job never needs them.
         // On the genitals tile they hold for blemishes too.
         var hairActive = onGenitals || detect.Contains(DetectPubic) || hairRegions.Count > 0 || hairArea.Any(v => v > 0.5f);
-        var keepZone = hairActive && hairKeep.Count > 0 ? Regions(hairKeep) : null;
+        var keepZone = hairActive && hairKeep.Count > 0 ? WithLines(Regions(hairKeep)) : null;
         regionMasks = null;
         hairFound = null;
 

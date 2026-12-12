@@ -390,7 +390,9 @@ public static class PubicHairDetector
         var detailPlane = new float[count];
         for (var i = 0; i < count; i++)
             detailPlane[i] = valid[i] > 0 ? fine[i] - light[i] : 0f;
-        var spread = MathF.Max(RobustSpread(detailPlane, valid, inSearch), 0.25f);
+        var fade = options.OnGenitals ? PubicHairOptions.DetailFade(s) : 1f;
+        var spread = MathF.Max(options.OnGenitals && NoSkinAround(valid, inSearch) ? CalmSpread(detailPlane, valid, w, h, s) : RobustSpread(detailPlane, valid, inSearch), 0.25f * fade);
+        if (Environment.GetEnvironmentVariable("VM_DBG") is not null) Console.Error.WriteLine($"DBG {tile.Name} {n} spread {spread} all {RobustSpread(detailPlane, valid, new float[count])} search {RobustSpread(detailPlane, inSearch, new float[count])}");
         var floor = options.NoiseFactor * spread;
         var strands = new float[count];
         var energySquared = new float[count];
@@ -402,7 +404,7 @@ public static class PubicHairDetector
         }
         var energy = MaskedGaussian.Blur(energySquared, valid, w, h, window);
         for (var i = 0; i < count; i++)
-            energy[i] = valid[i] > 0 ? Math.Clamp(MathF.Sqrt(MathF.Max(energy[i], 0f)) / options.EnergyRef, 0f, 1f) : 0f;
+            energy[i] = valid[i] > 0 ? Math.Clamp(MathF.Sqrt(MathF.Max(energy[i], 0f)) / (options.EnergyRef * fade), 0f, 1f) : 0f;
 
         // Strand share: how much of the darkness is strands (fine dark detail) rather than a smooth dark patch.
         var share = new float[count];
@@ -420,7 +422,7 @@ public static class PubicHairDetector
                 share[i] = 0f;
                 continue;
             }
-            var ratio = MathF.Sqrt(MathF.Max(share[i], 0f)) / (broad[i] + 1f);
+            var ratio = MathF.Sqrt(MathF.Max(share[i], 0f)) / (fade * (broad[i] + 1f));
             share[i] = gateOn ? Math.Clamp((ratio - options.StrandShareLow) / (options.StrandShareHigh - options.StrandShareLow), 0f, 1f) : 1f;
         }
         broad = null!;
@@ -632,6 +634,60 @@ public static class PubicHairDetector
         var deviations = values.Select(v => MathF.Abs(v - median)).ToList();
         deviations.Sort();
         return 1.4826f * deviations[deviations.Count / 2];
+    }
+
+    /// <summary>Whether the search covers all but a twentieth of the skin in view.</summary>
+    private static bool NoSkinAround(float[] valid, float[] inSearch)
+    {
+        int skin = 0, around = 0;
+        for (var i = 0; i < valid.Length; i++)
+        {
+            if (!(valid[i] > 0))
+                continue;
+            skin++;
+            if (!(inSearch[i] > 0))
+                around++;
+        }
+        return around < skin / 20;
+    }
+
+    /// <summary>
+    /// The skin's own detail spread where there is no hair-free surround to measure (the genitals tile):
+    /// the spread of every 64 px × s block, and of those the lower quartile, so hair on part of the
+    /// search doesn't raise the noise it is measured against.
+    /// </summary>
+    private static float CalmSpread(float[] plane, float[] valid, int w, int h, float s)
+    {
+        var size = Math.Max(16, (int)MathF.Round(64 * s));
+        var spreads = new List<float>();
+        var values = new List<float>(size * size);
+        for (var y0 = 0; y0 < h; y0 += size)
+        {
+            for (var x0 = 0; x0 < w; x0 += size)
+            {
+                values.Clear();
+                for (var y = y0; y < Math.Min(h, y0 + size); y++)
+                {
+                    for (var x = x0; x < Math.Min(w, x0 + size); x++)
+                    {
+                        if (valid[y * w + x] > 0)
+                            values.Add(plane[y * w + x]);
+                    }
+                }
+                if (values.Count < size * size / 2)
+                    continue;
+                values.Sort();
+                var median = values[values.Count / 2];
+                for (var i = 0; i < values.Count; i++)
+                    values[i] = MathF.Abs(values[i] - median);
+                values.Sort();
+                spreads.Add(1.4826f * values[values.Count / 2]);
+            }
+        }
+        if (spreads.Count < 4)
+            return RobustSpread(plane, valid, valid);
+        spreads.Sort();
+        return spreads[spreads.Count / 4];
     }
 
     private static float Clean(float value) => float.IsFinite(value) ? value : 0f;
