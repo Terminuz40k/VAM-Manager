@@ -952,6 +952,10 @@
         <DataTemplate DataType="{x:Type studio:ConvertTabViewModel}">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
+                <!-- T11-13b: one skin map by map, or a whole set (folder or package) with a class per image. -->
+                <ItemsControl Margin="0,0,0,4" ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource ChoiceTemplate}"
+                              ItemsPanel="{StaticResource WrapItems}" Focusable="False" IsEnabled="{Binding CanRunNow}"
+                              AutomationProperties.Name="Convert mode" />
                 <Grid Margin="0,0,0,8" MaxWidth="760" HorizontalAlignment="Left" IsEnabled="{Binding CanRunNow}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="110" />
@@ -964,10 +968,15 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="Skin folder" />
+                    <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="{Binding SourceLabel}" />
                     <TextBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,8" Text="{Binding SourceFolder, UpdateSourceTrigger=LostFocus}"
-                             AutomationProperties.Name="Skin folder" AutomationProperties.AutomationId="SkinFolder" />
-                    <Button Grid.Row="0" Grid.Column="2" Margin="8,0,0,8" Padding="12,5" Content="Browse…" Command="{Binding BrowseCommand}" />
+                             AutomationProperties.Name="{Binding SourceLabel}" AutomationProperties.AutomationId="SkinFolder" />
+                    <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,8">
+                        <Button Padding="12,5" Content="Browse…" Command="{Binding BrowseCommand}" ToolTip="Choose a folder" />
+                        <Button Margin="8,0,0,0" Padding="12,5" Content="Package…" Command="{Binding BrowsePackageCommand}"
+                                ToolTip="Choose a .var package: its images are read, the package is never changed"
+                                Visibility="{Binding IsWholeSet, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
 
                     <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Made for" />
                     <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,0,0,8" MinWidth="260" HorizontalAlignment="Left"
@@ -990,6 +999,8 @@
                         </TextBlock>
                     </StackPanel>
                 </Grid>
+                <studio:ConvertSetListView Margin="0,6,0,8" DataContext="{Binding SetList}" IsEnabled="{Binding DataContext.CanRunNow, RelativeSource={RelativeSource AncestorType=StackPanel}}"
+                                           Visibility="{Binding DataContext.IsWholeSet, RelativeSource={RelativeSource AncestorType=StackPanel}, Converter={StaticResource BoolToVisibility}}" />
                 <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
             </StackPanel>
         </DataTemplate>
