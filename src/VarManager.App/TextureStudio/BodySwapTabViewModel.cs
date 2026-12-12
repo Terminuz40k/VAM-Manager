@@ -45,7 +45,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         FeatureColours = StudioChoice.Group(OnFeatureColourChanged,
             new StudioChoice(ToneFeatureStyle.Natural, "Natural", "Soft pink, as real pale skin has (the default)."),
             new StudioChoice(ToneFeatureStyle.Vibrant, "Vibrant pink", "A stronger, pinker colour."),
-            new StudioChoice(ToneFeatureStyle.Look, "Like the look's own", "The colours measured on the look's own torso and genitals maps; Natural where the look has none."),
+            new StudioChoice(ToneFeatureStyle.Look, "Like the look's own", "The colours measured on the look's own torso and genitals maps; Natural where the look has none, and for a tile built under Genitals tile."),
             new StudioChoice(ToneFeatureStyle.Skin, "As the skin", "No colour of their own: they get paler together with the skin, as before."));
         studio.PropertyChanged += (_, e) =>
         {
@@ -286,9 +286,6 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         OnPropertyChanged(nameof(ShowsFeatureColours));
         Refresh();
     }
-
-    /// <summary>T5-6: the genitals tile built after the swap gets the same colour choice as the body.</summary>
-    protected override string GenitalsFeatureColour => ShowsFeatureColours ? FeatureColour : ToneFeatureStyle.Skin;
 
     protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {

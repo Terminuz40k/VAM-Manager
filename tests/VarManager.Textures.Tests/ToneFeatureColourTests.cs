@@ -193,6 +193,118 @@ public class ToneFeatureColourTests : IDisposable
         Assert.All(Enumerable.Range(0, 3), c => Assert.Equal(source[c], output[c]));
     }
 
+    private static Lab Mix(Lab a, Lab b, double t) => new(a.L + t * (b.L - a.L), a.A + t * (b.A - a.A), a.B + t * (b.B - a.B));
+
+    private static PlanarImage Torso(Lab left, Lab right) => Image((x, y) =>
+        Distance(x, y, Centres[0].X * Size, Centres[0].Y * Size) < 0.25 * Unit ? left
+        : Distance(x, y, Centres[1].X * Size, Centres[1].Y * Size) < 0.25 * Unit ? right : Tan);
+
+    /// <summary>The chroma the step adds at each nipple.</summary>
+    private static double[] Added(PlanarImage source)
+    {
+        var toned = Toned(source, Tan, Pale);
+        var output = toned.Clone();
+        ToneFeatureColour.ApplyNipples(source, output, Centres, ToneFeatureStyle.NaturalStyle.Nipple, 1);
+        return [.. Centres.Select(c => Mean(output, c.X * Size, c.Y * Size, 0.15 * Unit).C - Mean(toned, c.X * Size, c.Y * Size, 0.15 * Unit).C)];
+    }
+
+    /// <summary>A faint areola gets part of the step: no contrast at which it switches on at once.</summary>
+    [Fact]
+    public void The_step_grows_steadily_with_the_areolas_contrast()
+    {
+        var added = Enumerable.Range(0, 26).Select(k => Added(Torso(Mix(Tan, Brown, 0.04 * k), Mix(Tan, Brown, 0.04 * k)))[0]).ToArray();
+        Assert.Equal(0, added[1], 0.2);
+        Assert.True(added[^1] > 10, $"{added[^1]}");
+        for (var k = 1; k < added.Length; k++)
+            Assert.True(Math.Abs(added[k] - added[k - 1]) < 4.5, string.Join(" ", added.Select(a => a.ToString("0.0"))));
+    }
+
+    [Fact]
+    public void Two_sides_of_unlike_contrast_get_the_same_share()
+    {
+        var added = Added(Torso(Mix(Tan, Brown, 0.24), Mix(Tan, Brown, 0.40)));
+        Assert.True(added[0] > 2 && added[1] > 2, $"{added[0]}, {added[1]}");
+        Assert.Equal(added[0], added[1], 3.0);
+    }
+
+    /// <summary>A body set without nipples, with a soft shadow under each breast: darker, not redder, no round spot.</summary>
+    [Fact]
+    public void A_soft_shadow_without_redness_is_not_a_nipple()
+    {
+        var source = Image((x, y) =>
+        {
+            double depth = 0;
+            foreach (var (cx, cy) in Centres)
+            {
+                // A crescent below the place, and the shade fading out from it.
+                var d = Distance(x, y, cx * Size, cy * Size) / Unit;
+                if (y > cy * Size)
+                    depth = Math.Max(depth, 8 * Math.Exp(-Math.Pow((d - 0.35) / 0.12, 2)) * (y - cy * Size) / Math.Max(1, d * Unit));
+            }
+            return new Lab(Tan.L - depth, Tan.A, Tan.B);
+        });
+        var toned = Toned(source, Tan, Pale);
+        var output = toned.Clone();
+        Assert.Empty(ToneFeatureColour.ApplyNipples(source, output, Centres, ToneFeatureStyle.VibrantStyle.Nipple, 1));
+        Assert.All(Enumerable.Range(0, 3), c => Assert.Equal(toned[c], output[c]));
+    }
+
+    /// <summary>Very dark areolas are hardly redder than the skin: their round shape counts.</summary>
+    [Fact]
+    public void Very_dark_areolas_without_redness_are_still_found()
+    {
+        var k = 0.75;
+        var added = Added(Torso(new Lab(Tan.L - 22, Tan.A * k, Tan.B * k), new Lab(Tan.L - 22, Tan.A * k, Tan.B * k)));
+        Assert.All(added, a => Assert.True(a > 8, $"{a}"));
+    }
+
+    /// <summary>A brown anus that fades into the skin keeps its creases and its soft edge: no even disc.</summary>
+    [Fact]
+    public void A_brown_anus_is_coloured_in_proportion_to_its_darkness()
+    {
+        var plain = Genitals();
+        var source = Image((x, y) =>
+        {
+            double r = Distance(x, y, 0.5 * Size, 0.905 * Size) / Unit, angle = Math.Atan2(y - 0.905 * Size, x - 0.5 * Size);
+            if (r < 0.45)
+                return new Lab(Tan.L - 32 * Math.Exp(-Math.Pow(r / 0.17, 2)) * (0.85 + 0.15 * Math.Cos(8 * angle)), Tan.A, Tan.B);
+            var i = (int)y * Size + (int)x;
+            var at = ColorSpace.SrgbToLab(plain[0][i], plain[1][i], plain[2][i]);
+            return new Lab(at.L - Noise((int)x, (int)y), at.A, at.B);
+        });
+        var toned = Toned(source, Tan, Pale);
+        var output = toned.Clone();
+        Assert.NotNull(ToneFeatureColour.ApplyMucosa(source, output, ToneFeatureColour.PlacesFrom(Centres, Size), ToneMasks.FlatBackground(source), Tan, Pale,
+            ToneFeatureStyle.VibrantStyle.Mucosa, 1, out var weight));
+
+        double At(double r) => Enumerable.Range(0, 24).Average(k => weight![
+            (int)(0.905 * Size + r * Unit * Math.Sin(k * Math.PI / 12)) * Size + (int)(0.5 * Size + r * Unit * Math.Cos(k * Math.PI / 12))]);
+        // No plateau of full weight, and half way out half the darkness has about half the weight.
+        Assert.InRange(At(0), 0.5, 0.8);
+        Assert.InRange(At(0.12), 0.25, 0.6);
+        Assert.InRange(At(0.16), 0.1, 0.4);
+        Assert.True(At(0.32) < 0.05, $"{At(0.32)}");
+        Assert.True(Mean(output, 0.5 * Size, 0.905 * Size, 0.05 * Unit).L < Mean(output, 0.5 * Size, 0.905 * Size + 0.25 * Unit, 0.05 * Unit).L - 8, "the centre is no longer darker");
+    }
+
+    [Fact]
+    public void Faint_mucosa_gets_part_of_the_step()
+    {
+        double Moved(double share)
+        {
+            var source = Image((x, y) => Distance(x, y, 0.5 * Size, 0.6 * Size) < 0.9 * Unit ? Mix(Tan, Red, share) : Tan);
+            var toned = Toned(source, Tan, Pale);
+            var output = toned.Clone();
+            ToneFeatureColour.ApplyMucosa(source, output, ToneFeatureColour.PlacesFrom(Centres, Size), null, Tan, Pale, ToneFeatureStyle.NaturalStyle.Mucosa, 1, out _);
+            return Mean(output, 0.5 * Size, 0.6 * Size, 0.5 * Unit).C - Mean(toned, 0.5 * Size, 0.6 * Size, 0.5 * Unit).C;
+        }
+        var moved = Enumerable.Range(0, 21).Select(k => Moved(0.05 * k)).ToArray();
+        Assert.Equal(0, moved[1], 0.2);
+        Assert.True(moved[^1] > 6);
+        for (var k = 1; k < moved.Length; k++)
+            Assert.True(Math.Abs(moved[k] - moved[k - 1]) < 3.5, string.Join(" ", moved.Select(a => a.ToString("0.0"))));
+    }
+
     [Fact]
     public void A_torso_without_areolas_is_left_alone()
     {
@@ -219,10 +331,11 @@ public class ToneFeatureColourTests : IDisposable
         Assert.NotNull(result);
         Assert.NotNull(weight);
         var skin = Math.Sqrt(Pale.A * Pale.A + Pale.B * Pale.B);
-        foreach (var (y, r) in new[] { (0.6, 0.7), (0.85, 0.1), (0.91, 0.05) })
+        // The brown anus, hardly redder than the skin, gets less than the red parts: its weight is capped.
+        foreach (var (y, r, least) in new[] { (0.6, 0.7, 9), (0.85, 0.1, 9), (0.91, 0.05, 7) })
         {
             var (l, c, h) = Mean(output, 0.5 * Size, y * Size, r * Unit);
-            Assert.InRange(c, skin + 9, skin + target.MoreChroma + 5);
+            Assert.InRange(c, skin + least, skin + target.MoreChroma + 5);
             Assert.InRange(h, 12, 33);
             Assert.InRange(l, 52, 72);
         }

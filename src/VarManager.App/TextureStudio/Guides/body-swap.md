@@ -18,7 +18,7 @@ Give a look a new body skin while it keeps its own face. The body comes from ano
 6. Under **Nipples and genitals**, choose their colour. **Natural** gives them the soft pink of real pale skin, **Vibrant pink** a stronger one, **Like the look's own** copies the look's colours, and **As the skin** lets them get paler with the skin. This works when the body becomes much paler; otherwise they keep their colour.
 7. Under **Skin material**, choose **Look's specular and gloss** or **Body set's specular and gloss**.
 8. Check the **Sources** list. If something is missing, a warning under it says what.
-9. For the genitals tile: under **Genitals tile**, tick **Build the genitals tile after each run** and pick a donor in the list (refused donors show why and can't be picked). Your pick is kept for this look; **Make default** makes it the default for every look.
+9. For the genitals tile: under **Genitals tile**, tick **Build the genitals tile after each run** and pick a donor in the list (refused donors show why and can't be picked). Your pick is kept for this look; **Make default** makes it the default for every look. The tile gets the colour you chose under **Nipples and genitals** for that run; with **Like the look's own** it gets **Natural**, because it comes from the donor.
 10. Press **Run** and wait. **Cancel** stops the run and keeps nothing.
 
 ## A good result

@@ -66,11 +66,20 @@ public static class ToneFeatureColour
     /// <summary>The smoothing of the feature scores, and the reach of the mucosa's local colour, in texels at 4096.</summary>
     private const float ScoreSigma = 9, LocalSigma = 72;
 
-    /// <summary>The least score (Lab units, source map) that counts as a feature at all.</summary>
-    private const double MinScore = 4;
+    /// <summary>
+    /// The score (Lab units, source map) a feature starts to count from, and the one it counts fully from. A
+    /// faint one gets part of the step, so no small difference between two sets or two sides switches it on or off.
+    /// </summary>
+    private const double MinScore = 3, FullScore = 9;
 
-    /// <summary>What a texel's darkness counts against its redness where <see cref="MucosaPlaces.Dark"/> is 1.</summary>
-    private const double DarkShare = 0.8;
+    /// <summary>The most weight darkness alone gives, where <see cref="MucosaPlaces.Dark"/> is 1.</summary>
+    private const double DarkShare = 0.75;
+
+    /// <summary>What darkness counts against redness in the inner piece's folds (<see cref="MucosaPlaces.Dark"/> 2).</summary>
+    private const double FoldShare = 1.6;
+
+    /// <summary>The least range of darkness (L units past the first 8) that is taken as full.</summary>
+    private const double LeastDark = 12;
 
     /// <summary>
     /// How much of the step applies: 0 up to 3 L of lightening, all from 10 L, and only on a resulting skin
@@ -124,11 +133,18 @@ public static class ToneFeatureColour
         var results = new List<ToneFeatureColourResult>();
         if (!(amount > 0))
             return results;
-        foreach (var centre in centres)
+        var sides = centres.Select(c => FindNipple(source, c, centres)).ToArray();
+        // Both sides get the same share of the step, so one a little fainter than the other isn't treated otherwise.
+        var presence = Presence(sides);
+        foreach (var side in sides)
         {
-            if (FindNipple(source, centre, centres) is not { } found)
+            if (side is not { } found)
                 continue;
-            var (area, weight, around) = found;
+            // A side with nothing on it is still left alone.
+            var applied = amount * presence * Smooth(found.Level, 1, MinScore) * Smooth(found.Evidence, 0, 0.4);
+            if (!(applied > 0))
+                continue;
+            var (area, weight, around) = (found.Area, found.Weight, found.Around);
             var after = Crop(output, area);
             var skin = Median(after, around);
             var feature = weight.Select(w => w > 0.5f).ToArray();
@@ -139,9 +155,9 @@ public static class ToneFeatureColour
             var own = Crop(source, area);
             var ownMedian = Median(own, feature);
             Write(output, area, after, weight, i => (
-                amount * (goal.L - before.L + weight[i] * (own[0][i] - ownMedian.L - (after[0][i] - before.L))),
-                amount * (goal.A - before.A + weight[i] * (own[1][i] - ownMedian.A - (after[1][i] - before.A))),
-                amount * (goal.B - before.B + weight[i] * (own[2][i] - ownMedian.B - (after[2][i] - before.B)))));
+                applied * (goal.L - before.L + weight[i] * (own[0][i] - ownMedian.L - (after[0][i] - before.L))),
+                applied * (goal.A - before.A + weight[i] * (own[1][i] - ownMedian.A - (after[1][i] - before.A))),
+                applied * (goal.B - before.B + weight[i] * (own[2][i] - ownMedian.B - (after[2][i] - before.B)))));
             results.Add(new("nipple", feature.LongCount(f => f), skin, before, Median(Crop(output, area), feature)));
         }
         return results;
@@ -151,9 +167,12 @@ public static class ToneFeatureColour
     public static ToneFeatureTarget? MeasureNipples(PlanarImage image, (double X, double Y)[] centres)
     {
         var found = new List<ToneFeatureTarget>();
-        foreach (var centre in centres)
+        var sides = centres.Select(c => FindNipple(image, c, centres)).ToArray();
+        if (Presence(sides) < 0.5)
+            return null;
+        foreach (var side in sides)
         {
-            if (FindNipple(image, centre, centres) is not { } f)
+            if (side is not { } f)
                 continue;
             var lab = Crop(image, f.Area);
             found.Add(Relative(Median(lab, f.Weight.Select(w => w > 0.5f).ToArray()), Median(lab, f.Around)));
@@ -162,12 +181,22 @@ public static class ToneFeatureColour
             : new ToneFeatureTarget(found.Average(t => t.Darker), found.Average(t => t.MoreChroma), found.Average(t => t.Hue));
     }
 
+    /// <param name="Level">The areola's own typical score.</param>
+    /// <param name="Evidence">0 to 1: how sure it is that this is an areola and not a shadow.</param>
+    private sealed record Nipple(Area Area, float[] Weight, bool[] Around, double Level, double Evidence);
+
+    /// <summary>How clearly the two sides together show areolas, 0 to 1.</summary>
+    private static double Presence(Nipple?[] sides) =>
+        Smooth(sides.Average(s => s?.Level ?? 0), MinScore, FullScore) * sides.Max(s => s?.Evidence ?? 0);
+
     /// <summary>
     /// The areola round one centre: the texels darker or redder than the skin round it, in proportion to how
     /// far they are from that skin to the areola's own typical colour. First against a wide ring of skin, then
     /// against a ring just outside the areola found, so a tan line or the breast's shading doesn't count.
+    /// <para>A soft shadow is darker too, but not redder, and not a round spot in the right place: without
+    /// redness the shape has to say it is an areola (a greyed or very dark set's).</para>
     /// </summary>
-    private static (Area Area, float[] Weight, bool[] Around)? FindNipple(PlanarImage source, (double X, double Y) centre, (double X, double Y)[] centres)
+    private static Nipple? FindNipple(PlanarImage source, (double X, double Y) centre, (double X, double Y)[] centres)
     {
         int n = source.Width;
         // The unit: half the distance between the nipples, about four times a usual areola's radius.
@@ -180,17 +209,17 @@ public static class ToneFeatureColour
             distance[i] = Math.Sqrt(Square(area.X0 + i % area.W + 0.5 - cx) + Square(area.Y0 + i / area.W + 0.5 - cy));
 
         double inner = 0.5 * unit, outer = 0.7 * unit, radius = 0, level = 0;
-        float[] score = [];
+        float[] score = [], red = [];
         bool[] around = [];
         for (var pass = 0; pass < 2; pass++)
         {
             around = distance.Select(d => d >= inner && d <= outer).ToArray();
-            score = NippleScore(lab, Median(lab, around), area, ToneMasks.Scaled(ScoreSigma, n));
+            (score, red) = NippleScore(lab, Median(lab, around), area, ToneMasks.Scaled(ScoreSigma, n));
             var near = Where(score, i => distance[i] < 0.3 * unit);
             if (near.Length == 0)
                 return null;
             var top = near[(int)(0.9 * (near.Length - 1))];
-            if (top < MinScore)
+            if (top < 1)
                 return null;
             // The level is the median over the areola itself, not its darkest part (the nipple).
             var body = Where(score, i => distance[i] < 0.48 * unit && score[i] > 0.4 * top);
@@ -205,21 +234,62 @@ public static class ToneFeatureColour
             inner = Math.Min(1.5 * radius, 0.6 * unit);
             outer = Math.Min(2.1 * radius, 0.8 * unit);
         }
+        var reds = Where(red, i => distance[i] < 0.48 * unit && score[i] > 0.5 * level);
+        var evidence = Math.Max(Smooth(reds[reds.Length / 2], 0.8, 2.5), Spot(score, distance, area, level, unit, cx, cy));
+
         // Past the areola's own edge the weight fades, so a shadow or a mole next to it isn't coloured.
         double from = Math.Min(1.25 * radius, 0.5 * unit), to = Math.Min(1.7 * radius, 0.7 * unit);
         var weight = new float[score.Length];
         for (var i = 0; i < weight.Length; i++)
             weight[i] = (float)(Smooth(score[i] / level, 0.15, 0.95) * (1 - Smooth(distance[i], from, to)));
-        return (area, weight, around);
+        return new(area, weight, around, level, evidence);
     }
 
-    private static float[] NippleScore(float[][] lab, Lab skin, Area area, float sigma)
+    /// <summary>0 to 1: whether the texels above half the level make one round spot of an areola's size, at the nipple's place, with an edge.</summary>
+    private static double Spot(float[] score, double[] distance, Area area, double level, double unit, double cx, double cy)
+    {
+        double sx = 0, sy = 0;
+        int count = 0, wide = 0, narrow = 0;
+        bool In(int i, double share) => distance[i] < 0.7 * unit && score[i] > share * level;
+        for (var i = 0; i < score.Length; i++)
+        {
+            if (In(i, 0.25))
+                wide++;
+            if (In(i, 0.75))
+                narrow++;
+            if (!In(i, 0.5))
+                continue;
+            count++;
+            sx += area.X0 + i % area.W + 0.5;
+            sy += area.Y0 + i / area.W + 0.5;
+        }
+        if (count == 0)
+            return 0;
+        (sx, sy) = (sx / count, sy / count);
+        var radius = Math.Sqrt(count / Math.PI);
+        var round = 0;
+        for (var i = 0; i < score.Length; i++)
+        {
+            if (In(i, 0.5) && Square(area.X0 + i % area.W + 0.5 - sx) + Square(area.Y0 + i / area.W + 0.5 - sy) < Square(1.1 * radius))
+                round++;
+        }
+        var away = Math.Sqrt(Square(sx - cx) + Square(sy - cy)) / unit;
+        var soft = (Math.Sqrt(wide / Math.PI) - Math.Sqrt(narrow / Math.PI)) / radius;
+        return Smooth((double)round / count, 0.8, 0.95) * (1 - Smooth(away, 0.1, 0.25)) * (1 - Smooth(radius / unit, 0.36, 0.48)) * (1 - Smooth(soft, 0.8, 1.2));
+    }
+
+    /// <summary>The score, darker plus redder than <paramref name="skin"/>, and its red part alone.</summary>
+    private static (float[] Score, float[] Red) NippleScore(float[][] lab, Lab skin, Area area, float sigma)
     {
         var (sin, cos) = SkinDirection(skin);
         var score = new float[area.Count];
+        var red = new float[area.Count];
         for (var i = 0; i < score.Length; i++)
-            score[i] = (float)(Math.Max(0, skin.L - lab[0][i]) + Math.Max(0, lab[1][i] * sin - lab[2][i] * cos));
-        return Gaussian.Blur(score, area.W, area.H, sigma);
+        {
+            red[i] = (float)Math.Max(0, lab[1][i] * sin - lab[2][i] * cos);
+            score[i] = (float)Math.Max(0, skin.L - lab[0][i]) + red[i];
+        }
+        return (Gaussian.Blur(score, area.W, area.H, sigma), Gaussian.Blur(red, area.W, area.H, sigma));
     }
 
     // ---- Mucosa ----
@@ -227,7 +297,7 @@ public static class ToneFeatureColour
     /// <summary>
     /// Where to look for mucosa, one weight per texel of the tile. <paramref name="Zone"/>: 0 nowhere.
     /// <paramref name="Dark"/>: how much a texel's being darker than the skin counts too (the folds of the inner
-    /// piece, the opening and the anus; a tanned set's anus is brown, not red). <paramref name="Certain"/>: known
+    /// piece, 2; the opening and the anus, up to 1; a tanned set's anus is brown, not red). <paramref name="Certain"/>: known
     /// to be mucosa (the inner islands), or null. <paramref name="Around"/>: which skin a texel is compared with,
     /// or null for the body's: 0 the body's, 1 the skin round the opening, 2 the skin round the anus, between
     /// them a blend. That skin is often redder or darker than the body's, and mustn't count as mucosa.
@@ -280,7 +350,8 @@ public static class ToneFeatureColour
         weight = null;
         if (!(amount > 0) || FindMucosa(source, places, background, skinBefore) is not { } found)
             return null;
-        var (area, w) = found;
+        var (area, w) = (found.Area, found.Weight);
+        amount *= found.Presence;
         var after = Crop(output, area);
         var (result, step) = MoveMucosa(after, w, area, source.Width, skinAfter, target, amount);
         Write(output, area, after, w, step);
@@ -299,7 +370,8 @@ public static class ToneFeatureColour
     {
         if (!(amount > 0) || FindMucosa(source, places, background, skinBefore) is not { } found)
             return null;
-        var (area, w) = found;
+        var (area, w) = (found.Area, found.Weight);
+        amount *= found.Presence;
         var n = source.Width;
         var after = new[] { new float[area.Count], new float[area.Count], new float[area.Count] };
         for (var i = 0; i < area.Count; i++)
@@ -331,13 +403,14 @@ public static class ToneFeatureColour
         var feature = w.Select(v => v > 0.5f).ToArray();
         var median = Median(after, feature);
         // The colour each texel is moved from: half the feature's median, half its own neighbourhood's, so a
-        // dull part is helped more than a vivid one, without losing the differences between them.
+        // dull part is helped more than a vivid one, without losing the differences between them. In L a part
+        // darker than the rest is moved from its own, so a lighter rest doesn't push it darker still.
         var sigma = ToneMasks.Scaled(LocalSigma, n);
         var local = MaskedGaussian.Blur(after, w, area.W, area.H, sigma, out var share);
         (double L, double A, double B) Step(int i)
         {
             var from = share[i] > 1e-4f
-                ? new Lab(0.5 * (median.L + local[0][i]), 0.5 * (median.A + local[1][i]), 0.5 * (median.B + local[2][i]))
+                ? new Lab(Math.Min(local[0][i], 0.5 * (median.L + local[0][i])), 0.5 * (median.A + local[1][i]), 0.5 * (median.B + local[2][i]))
                 : median;
             var goal = Goal(from, skinAfter, target);
             return (amount * (goal.L - from.L), amount * (goal.A - from.A), amount * (goal.B - from.B));
@@ -360,6 +433,8 @@ public static class ToneFeatureColour
     {
         if (FindMucosa(image, places, background, skin) is not { } f)
             return null;
+        if (f.Presence < 0.5)
+            return null;
         var t = Relative(Median(Crop(image, f.Area), f.Weight.Select(w => w > 0.5f).ToArray()), skin);
         return t.MoreChroma < 4 ? null : t;
     }
@@ -369,7 +444,7 @@ public static class ToneFeatureColour
     /// shading and tan don't change), or, where <see cref="MucosaPlaces.Dark"/> allows, clearly darker; holes
     /// inside it belong to it. Gutter paint (a hue no skin has, or white) doesn't count.
     /// </summary>
-    private static (Area Area, float[] Weight)? FindMucosa(PlanarImage source, MucosaPlaces places, float[]? background, Lab skin)
+    private static (Area Area, float[] Weight, double Presence)? FindMucosa(PlanarImage source, MucosaPlaces places, float[]? background, Lab skin)
     {
         var n = source.Width;
         if (Area.Of(places.Zone, n) is not { } area)
@@ -428,39 +503,69 @@ public static class ToneFeatureColour
             return null;
         // The mucosa's own level, held to a range: a very vivid part must not hide a milder one.
         var top = inside[(int)(0.95 * (inside.Length - 1))];
-        if (top < MinScore)
+        var presence = Smooth(top, MinScore, FullScore);
+        if (!(presence > 0))
             return null;
         var level = Math.Min(top, 16);
+
+        // What is only dark, not red, counts by how dark it is within its own place, up to a part: the colour then
+        // follows the creases and the soft edge of a brown anus instead of filling it evenly.
+        var range = new double[3];
+        for (var k = 0; k <= 2; k++)
+        {
+            var darks = Where(smooth[1], i =>
+            {
+                var at = area.Index(i, n);
+                return real[i] > 0.5f && places.Dark[at] is > 0.3f and <= 1f && !(places.Certain?[at] > 0)
+                    && Math.Abs((places.Around?[at] ?? 0) - k) < 0.01;
+            });
+            range[k] = Math.Max(LeastDark, darks.Length == 0 ? 0 : darks[(int)(0.97 * (darks.Length - 1))]);
+        }
+        double RangeAt(int at)
+        {
+            var a = places.Around?[at] ?? 0f;
+            var k = Math.Min((int)a, 1);
+            return range[k] + (a - k) * (range[k + 1] - range[k]);
+        }
 
         // A finer look at the edge only: the inner pieces are cut out sharply in most maps, and the smoothed
         // score alone would tint the skin next to them and leave a pale rim inside.
         var fine = MaskedGaussian.Blur([red, dark], real, area.W, area.H, 0.2f * sigma, out _);
         var weight = new float[area.Count];
+        var shade = new float[area.Count];
+        var beside = Gaussian.Blur(paint, area.W, area.H, 1.5f * sigma);
         for (var i = 0; i < weight.Length; i++)
         {
             var at = area.Index(i, n);
-            double Of(float[][] s) => Smooth((s[0][i] + DarkShare * s[1][i] * places.Dark[at]) / level, 0.28, 0.68);
+            var folds = Math.Max(0, places.Dark[at] - 1);
+            double Of(float[][] s) => Smooth((s[0][i] + FoldShare * s[1][i] * folds) / level, 0.28, 0.68);
             var v = Of(smooth);
             var edge = 4 * v * (1 - v); // 1 half way up the ramp, 0 inside and outside
             weight[i] = (float)((v + edge * (Of(fine) - v)) * places.Zone[at]) * real[i];
             if (places.Certain is { } certain)
                 weight[i] = Math.Max(weight[i], certain[at] * real[i]);
+            // In proportion, with no plateau, and not beside gutter paint, whose blend with the skin is dark too.
+            var deep = Math.Clamp(0.5 * (smooth[1][i] + fine[1][i]) / RangeAt(at), 0, 1);
+            shade[i] = (float)(DarkShare * deep * (1 - Smooth(beside[i], 0.01, 0.1)) * Math.Min(1, places.Dark[at]) * places.Zone[at]) * real[i];
         }
         DropSpecks(weight, area, n);
+        DropSpecks(shade, area, n, 0.2f);
+        for (var i = 0; i < weight.Length; i++)
+            weight[i] = 1 - (1 - weight[i]) * (1 - shade[i]);
         CloseHoles(weight, real, area, sigma, n);
         // A hole can lie outside the places (a gap the donor isn't pasted into), where there is nothing to move.
         for (var i = 0; i < weight.Length; i++)
             weight[i] = Math.Min(weight[i], places.Zone[area.Index(i, n)]);
-        return weight.Any(w => w > 0.5f) ? (area, weight) : null;
+        return weight.Any(w => w > 0.5f) ? (area, weight, presence) : null;
     }
 
     /// <summary>
     /// Leaves out what isn't part of a real piece of mucosa: a ruddy or dark speck on the skin near it (up to
     /// 1,200 texels at 4096, about half a small anus), and a faint tint far from any piece.
     /// </summary>
-    private static void DropSpecks(float[] weight, Area area, int n)
+    private static void DropSpecks(float[] weight, Area area, int n, float threshold = 0.5f)
     {
-        var parts = Morphology.Label(weight, area.W, area.H);
+        var parts = Morphology.Label(weight, area.W, area.H, threshold);
         var least = 1200.0 * n / 4096 * n / 4096;
         var pieces = DistanceTransform.Compute(parts.Labels.Select(l => l > 0).ToArray(), area.W, area.H);
         var large = DistanceTransform.Compute(parts.Labels.Select(l => l > 0 && parts.Sizes[l] > least).ToArray(), area.W, area.H);
