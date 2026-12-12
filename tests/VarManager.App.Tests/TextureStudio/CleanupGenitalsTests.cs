@@ -96,6 +96,51 @@ public class CleanupGenitalsTests : IDisposable
     }
 
     [Fact]
+    public void Without_a_look_or_with_only_a_genitals_normal_map_the_visible_note_says_what_is_missing()
+    {
+        var fixture = new StudioFixture(genitals: true, lookGenitals: false, pickFile: (_, _) => _pick);
+        _fixtures.Add(fixture);
+        var tab = fixture.Studio.Cleanup;
+        tab.Refresh();
+        Assert.False(Choice(tab).IsEnabled);
+        Assert.Contains("pick a look", tab.GenitalsNote);
+
+        TextureStudioJobTests.Arrange(fixture, "cleanup", "torso");
+        _pick = Path.Combine(Directory.CreateDirectory(Path.Combine(fixture.Vam, "loose")).FullName, "n.png");
+        File.WriteAllBytes(_pick, StudioFixture.Grey(StudioFixture.Size, 0.5f));
+        fixture.Studio.LookMaps.Rows.Single(r => r.Zone == "genitals").Slots.Single(s => s.Map == "normal").PickCommand.Execute(null);
+        Assert.False(Choice(tab).IsEnabled);
+        Assert.Contains("diffuse is missing", tab.GenitalsNote);
+        Assert.Contains("normal map", tab.GenitalsNote);
+        Assert.DoesNotContain("no genitals map", tab.GenitalsNote);
+    }
+
+    private string? _pick;
+
+    /// <summary>A loose map whose name says nothing: the run knows it was the face, whatever part is on screen when it is sent.</summary>
+    [Fact]
+    public async Task A_run_sent_from_the_history_keeps_its_part_after_another_part_is_picked()
+    {
+        var fixture = new StudioFixture(registry: new JobRegistry().Register(new SkinBuilderTrayTests.FakeMaps(CleanupTabViewModel.CleanJobType, "abc1_clean")),
+            pickFile: (_, _) => _pick);
+        _fixtures.Add(fixture);
+        var tab = (CleanupTabViewModel)TextureStudioJobTests.Arrange(fixture, "cleanup", "face");
+        _pick = Path.Combine(Directory.CreateDirectory(Path.Combine(fixture.Vam, "loose")).FullName, "abc1.png");
+        File.WriteAllBytes(_pick, StudioFixture.Skin(StudioFixture.Size, 0.8f, 0.6f, 0.5f, 11));
+        var slot = fixture.Studio.LookMaps.Rows.Single(r => r.Zone == "face").Slots.Single(s => s.Map == "diffuse");
+        slot.PickCommand.Execute(null);
+        await tab.RunAsync().WaitAsync(Limit);
+        Assert.False(tab.RunFailed, tab.RunStatus);
+
+        tab.SelectTile("torso");
+        // Not even the look's loose map is there any more: the run's own job says what it read.
+        slot.ClearCommand.Execute(null);
+        tab.History.First(h => h.Run.JobType == CleanupTabViewModel.CleanJobType).SendCommand.Execute(null);
+        var item = Assert.Single(Assert.Single(fixture.Studio.SkinBuilder.Groups).Items);
+        Assert.Equal("face-diffuse", item.Kind);
+    }
+
+    [Fact]
     public void Missing_layout_files_are_named_with_where_they_go()
     {
         // No VaM folder at all.

@@ -697,7 +697,7 @@ Acceptance criteria:
 - [x] Everything is in `vmtex clean` and job.json; face, torso and limbs jobs give byte-identical outputs with the same names (checked against main on the hair sample's torso and the reference face and limbs); `cleanupchoices.json` and `CleanupMasks\` take the new part without a format change
 - [ ] User checks in VaM: clean a genitals map with hair, load it with the cleaned torso; hair gone, labia unchanged, no line at the border
 
-As built: SPEC 8.6 "As built T7-8". Review sheets in `out/review/T7-8/`. Tests: `GenitalCleanTests` (procedural), `CleanupGenitalsTests` (view model). Not done: the separate `pubic-hair-detect` job still searches only the figure's tiles; the Cleanup tab doesn't use it.
+As built: SPEC 8.6 "As built T7-8". Review sheets in `out/review/T7-8/`. Tests: `GenitalCleanTests` (procedural), `GenitalCleanSizeTests` (the same hair at 4096, 2048 and 1024), `CleanupGenitalsTests` (view model). Not done: the separate `pubic-hair-detect` job still searches only the figure's tiles; the Cleanup tab doesn't use it.
 
 ## T8 Texture sets and preset output
 

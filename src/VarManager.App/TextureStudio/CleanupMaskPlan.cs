@@ -92,8 +92,8 @@ internal sealed class MaskPlan(
         UvTileMaps Maps() => maps ??= new UvMapCache(cache).GetOrBuild(Source(), MaskSourceFiles.FigureTile(tile), resolution);
         MaskRuleSet Rules() => rules ??= rulesPath is null ? MaskRuleSet.Default : MaskRuleSet.Load(rulesPath);
         GenitalCleanLayout? layout = null;
-        GenitalCleanLayout Layout() => layout ??= new GenitalCleanLayout(new GenitalMaskCache(cache)
-            .GetOrBuild(GenitalMaskSources.FromFiles(genitals!.Template, genitals.Torso, genitals.Genitals), resolution));
+        GenitalCleanLayout Layout() => layout ??= GenitalCleanLayout.Open(
+            GenitalMaskSources.FromFiles(genitals!.Template, genitals.Torso, genitals.Genitals), (genitals.Template, genitals.Torso, genitals.Genitals), resolution, cache);
         float[] Generated(string region) => genitals is not null ? Layout().Region(region) : new RegionMaskCache(cache).GetOrGenerate(Source(), MaskSourceFiles.FigureTile(tile), Maps(), region, Rules())[0];
         var n = resolution * resolution;
 

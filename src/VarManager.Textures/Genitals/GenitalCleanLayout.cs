@@ -72,65 +72,103 @@ public sealed class GenitalCleanLayout
         Opening = new bool[count];
         var vulva = new float[count];
         var anus = new float[count];
-        if (holes.Count > 0)
+        if (holes.Count == 0)
+            throw masks.Holes > 0 ? new GenitalLayoutException(GenitalLayoutFile.VamMaps, "the skin round the template's vulva opening differs between VaM's two maps")
+                : new GenitalLayoutException(GenitalLayoutFile.Template, "it has no vulva opening");
+        var largest = Enumerable.Range(1, holes.Count).MaxBy(l => holes.Sizes[l]);
+        int x0 = n, x1 = -1, y0 = n, y1 = -1;
+        for (var i = 0; i < count; i++)
         {
-            var largest = Enumerable.Range(1, holes.Count).MaxBy(l => holes.Sizes[l]);
-            int x0 = n, x1 = -1, y0 = n, y1 = -1;
-            for (var i = 0; i < count; i++)
-            {
-                if (holes.Labels[i] != largest)
-                    continue;
-                Opening[i] = true;
-                x0 = Math.Min(x0, i % n);
-                x1 = Math.Max(x1, i % n);
-                y0 = Math.Min(y0, i / n);
-                y1 = Math.Max(y1, i / n);
-            }
-            var distance = DistanceTransform.Compute(Opening, n, n).Distance;
-            var pieces = Morphology.Label(filled, n, n);
-            var piece = pieces.Labels[Array.IndexOf(Opening, true)];
-            float margin = VulvaMarginPx * s, hood = HoodPx * s, middle = (x0 + x1) / 2f;
-            for (var i = 0; i < count; i++)
-            {
-                if (ring[i] == 0 || pieces.Labels[i] != piece)
-                    continue;
-                int x = i % n, y = i / n;
-                // The hood: as wide as the labia at the opening, narrowing to a rounded tip.
-                var up = (y - (y0 - hood)) / hood;
-                var inHood = up is >= 0 and <= 1 && MathF.Abs(x - middle) <= margin * MathF.Pow(up, 0.4f);
-                if (distance[i] <= margin || inHood)
-                    vulva[i] = 1f;
-                else if (y > y1)
-                    anus[i] = 1f;
-            }
+            if (holes.Labels[i] != largest)
+                continue;
+            Opening[i] = true;
+            x0 = Math.Min(x0, i % n);
+            x1 = Math.Max(x1, i % n);
+            y0 = Math.Min(y0, i / n);
+            y1 = Math.Max(y1, i / n);
         }
-        else
-        {
-            // No opening on the template: the zone round VaM's own genital paint stands in for both.
-            for (var i = 0; i < count; i++)
-                vulva[i] = ring[i] > 0 && masks.Opening[i] > 0 ? 1f : 0f;
-        }
+        var distance = DistanceTransform.Compute(Opening, n, n).Distance;
+        var pieces = Morphology.Label(filled, n, n);
+        var piece = pieces.Labels[Array.IndexOf(Opening, true)];
         // Hair is looked for on the fan round the opening only: the hip-crease patches have none, and their
         // shaded crease reads as some. The hair brush still works there.
-        var fan = new bool[count];
-        if (holes.Count > 0)
-        {
-            var pieces = Morphology.Label(filled, n, n);
-            var piece = pieces.Labels[Array.IndexOf(Opening, true)];
-            for (var i = 0; i < count; i++)
-                fan[i] = pieces.Labels[i] == piece;
-        }
-        else
-        {
-            Array.Fill(fan, true);
-        }
         var search = new float[count];
+        float margin = VulvaMarginPx * s, hood = HoodPx * s, middle = (x0 + x1) / 2f;
+        int above = 0, below = 0;
         for (var i = 0; i < count; i++)
-            search[i] = fan[i] && ring[i] > 0 && vulva[i] == 0 && anus[i] == 0 ? 1f : 0f;
+        {
+            if (ring[i] == 0 || pieces.Labels[i] != piece)
+                continue;
+            int x = i % n, y = i / n;
+            above += y < y0 ? 1 : 0;
+            below += y > y1 ? 1 : 0;
+            // The hood: as wide as the labia at the opening, narrowing to a rounded tip.
+            var up = (y - (y0 - hood)) / hood;
+            var inHood = up is >= 0 and <= 1 && MathF.Abs(x - middle) <= margin * MathF.Pow(up, 0.4f);
+            if (distance[i] <= margin || inHood)
+                vulva[i] = 1f;
+            else if (y > y1)
+                anus[i] = 1f;
+            else
+                search[i] = 1f;
+        }
+        // Another template, or a damaged one, would put the protected zones in the wrong place.
+        if (MathF.Abs(middle - (n - 1) / 2f) > 0.05f * n)
+            throw new GenitalLayoutException(GenitalLayoutFile.Template, "its vulva opening isn't in the middle");
+        if (y1 - y0 < x1 - x0)
+            throw new GenitalLayoutException(GenitalLayoutFile.Template, "its vulva opening is wider than it is high");
+        if (above == 0 || below == 0)
+            throw new GenitalLayoutException(GenitalLayoutFile.Template, $"it has no skin {(above == 0 ? "above" : "below")} the vulva opening");
+        if (inner.All(v => v == 0))
+            throw new GenitalLayoutException(GenitalLayoutFile.VamMaps, "VaM's maps show no labia where the template has them");
         _regions[Mucosa] = inner;
         _regions[Vulva] = vulva;
         _regions[Anus] = anus;
         _regions[Search] = search;
+    }
+
+    /// <summary>
+    /// The layout from its files. Throws <see cref="InvalidDataException"/> with the file to replace in the
+    /// message when one can't be read or isn't what it should be.
+    /// </summary>
+    /// <param name="names">The template, torsoD and genitalsD as the message names them (their paths).</param>
+    public static GenitalCleanLayout Open(GenitalMaskSources sources, (string Template, string Torso, string Genitals) names, int resolution, string? cacheFolder)
+    {
+        var badTemplate = $"The genitals UV template ({names.Template}) can't be used: ";
+        var replaceTemplate = $". Replace it with {GenitalTemplate.FileName} from the DAZ to VaM genitals UV templates.";
+        static PlanarImage Read(Func<PlanarImage> load, string what, string path, string replace, bool colour)
+        {
+            PlanarImage image;
+            try
+            {
+                image = load();
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                throw new InvalidDataException($"{what} ({path}) can't be read: {e.Message.TrimEnd('.')}{replace}", e);
+            }
+            return !colour || image.Channels >= 3 ? image
+                : throw new InvalidDataException($"{what} ({path}) has no colour{replace}");
+        }
+        const string fromVam = ". Replace it with the one that comes with VaM.";
+        var named = new GenitalMaskSources(sources.TemplateHash, sources.TorsoHash, sources.GenitalsHash,
+            () => Read(sources.LoadTemplate, "The genitals UV template", names.Template, replaceTemplate, false),
+            () => Read(sources.LoadTorso, "VaM's " + Path.GetFileName(names.Torso), names.Torso, fromVam, true),
+            () => Read(sources.LoadGenitals, "VaM's " + Path.GetFileName(names.Genitals), names.Genitals, fromVam, true));
+        try
+        {
+            return new GenitalCleanLayout(cacheFolder is null
+                ? GenitalMaskBuilder.Build(named.LoadTemplate(), named.LoadTorso(), named.LoadGenitals()).Resample(resolution)
+                : new GenitalMaskCache(cacheFolder).GetOrBuild(named, resolution));
+        }
+        catch (GenitalLayoutException e) when (e.File == GenitalLayoutFile.VamMaps)
+        {
+            throw new InvalidDataException($"The genitals UV template ({names.Template}) and VaM's own maps ({names.Torso}, {names.Genitals}) don't fit together: {e.Message}. Replace the damaged one: the template with {GenitalTemplate.FileName} from the DAZ to VaM genitals UV templates, the maps with the ones that come with VaM.", e);
+        }
+        catch (ArgumentException e)
+        {
+            throw new InvalidDataException(badTemplate + e.Message.TrimEnd('.') + replaceTemplate, e);
+        }
     }
 
     public GenitalMaskSet Masks { get; }
@@ -162,6 +200,19 @@ public sealed class GenitalCleanLayout
         }
         return union;
     }
+}
+
+/// <summary>Which file makes a layout unusable.</summary>
+public enum GenitalLayoutFile
+{
+    Template,
+    VamMaps,
+}
+
+/// <summary>The masks don't give a usable layout: the message says what is wrong with <see cref="File"/>.</summary>
+public sealed class GenitalLayoutException(GenitalLayoutFile file, string message) : ArgumentException(message)
+{
+    public GenitalLayoutFile File { get; } = file;
 }
 
 /// <summary>

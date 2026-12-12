@@ -11,7 +11,7 @@ namespace VarManager.Textures.Genitals;
 /// </summary>
 /// <remarks>
 /// A line is dark at a scale where strands of hair have melted into the skin (a blur of 2.5 px at 4096),
-/// narrow (a knot of hair is wide), long for its width, and one smooth stroke. Hair that
+/// narrow (a knot of hair is wide), upright, long for its width, and one smooth stroke. Hair that
 /// touches the zone fails one of these.
 /// </remarks>
 public static class GenitalLines
@@ -159,8 +159,8 @@ public static class GenitalLines
     }
 
     /// <summary>
-    /// The one smooth stroke <paramref name="texels"/> are, or none: long for its width, close to a gentle
-    /// curve, and as dark in the blur as without it. Up to a third of them may branch off (they are left out).
+    /// The one smooth stroke <paramref name="texels"/> are, or none: upright, long for its width, close to
+    /// a gentle curve, and as dark in the blur as without it. Up to a third of them may branch off (they are left out).
     /// </summary>
     private static List<int> Stroke(List<int> texels, int w, float s, Func<int, (float Soft, float Sharp)> depth)
     {
@@ -227,7 +227,8 @@ public static class GenitalLines
         // A solid stroke of width W leaves W / sqrt(12) off its own centre line.
         var width = points.Length / length;
         var spread = Math.Sqrt(off / points.Length) * Math.Sqrt(12);
-        var line = length >= 2 * width && spread <= 1.5 * width + 2 * s && soft >= 0.7 * sharp;
+        // The labia run up and down the tile; a stroke that lies across them is a strand.
+        var line = Math.Abs(uy) >= 0.5 && length >= 2 * width && spread <= 1.5 * width + 2 * s && soft >= 0.7 * sharp;
         // The twentieth farthest from the centre line go, and it is fitted again.
         var cut = away.Order().ElementAt((int)(0.95 * (away.Length - 1)));
         return (line, texels.Where((_, j) => away[j] <= cut).ToList());

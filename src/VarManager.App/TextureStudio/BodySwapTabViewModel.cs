@@ -213,7 +213,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
     /// The edited set's maps first: the body set's in the body direction, the look's face in the face
     /// direction (a slot both sets fill shows the one the run wrote an output for anyway).
     /// </summary>
-    protected override IReadOnlyList<PreviewKnownMap> PreviewMaps()
+    protected override IReadOnlyList<PreviewKnownMap> SetMaps()
     {
         var look = KnownMaps(Studio.Look);
         var body = KnownMaps(Studio.BodySet);

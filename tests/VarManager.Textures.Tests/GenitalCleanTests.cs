@@ -307,5 +307,208 @@ public class GenitalCleanTests(GenitalCleanTests.Scene f, ITestOutputHelper outp
         Assert.Contains(Directory.EnumerateFiles(f.Temp.File("cli")), x => Path.GetFileName(x).StartsWith("genitals_clean_overlay_", StringComparison.Ordinal));
     }
 
+    /// <summary>A soft dark stroke: 14 L* or so at its middle, half-width <paramref name="r"/>, from top to bottom through three points.</summary>
+    private static void Stroke(PlanarImage image, (float X, float Y) a, (float X, float Y) b, float bend, float r, float opacity, float[]? drawn = null)
+    {
+        var cover = new float[image.Width * image.Height];
+        for (var k = 0; k <= 400; k++)
+        {
+            var t = k / 400f;
+            float x = a.X + (b.X - a.X) * t + bend * MathF.Sin(MathF.PI * t), y = a.Y + (b.Y - a.Y) * t;
+            for (var yy = (int)(y - r - 2); yy <= y + r + 2; yy++)
+            {
+                for (var xx = (int)(x - r - 2); xx <= x + r + 2; xx++)
+                {
+                    var d = MathF.Sqrt((xx + 0.5f - x) * (xx + 0.5f - x) + (yy + 0.5f - y) * (yy + 0.5f - y));
+                    cover[yy * image.Width + xx] = Math.Max(cover[yy * image.Width + xx], Math.Clamp(r + 0.5f - d, 0f, 1f));
+                }
+            }
+        }
+        for (var i = 0; i < cover.Length; i++)
+        {
+            for (var c = 0; c < 3; c++)
+                image[c][i] *= 1 - opacity * cover[i];
+            if (drawn is not null)
+                drawn[i] = Math.Max(drawn[i], cover[i]);
+        }
+    }
+
+    /// <summary>Labia drawn higher than the template: the review's art moved up, or drawn larger (T7-8 fix round).</summary>
+    [Theory]
+    [InlineData(0, 1f)]
+    [InlineData(15, 0.9f)]
+    [InlineData(40, 1.35f)]
+    public void Labia_lines_that_run_out_of_the_kept_zone_stay_and_the_hair_above_them_goes(int up, float wide)
+    {
+        var body = f.Clean.Clone();
+        var lines = new float[N * N];
+        float top = GenitalLayout.Hole.Y0 * K - 18 - up, bottom = GenitalLayout.Hole.Y0 * K + 6;
+        Stroke(body, (512 - 9 * wide, top), (512 - 22 * wide, bottom), -2f, 2.2f, 0.45f, lines);
+        Stroke(body, (512 + 9 * wide, top), (512 + 22 * wide, bottom), 2f, 2.2f, 0.45f, lines);
+        var tuftY = top - 34;
+        var hair = HairPainter.Paint(body, new HairPainter.Patch(512f, tuftY, 34f, 14f, 130, 0.8f, HairPainter.Dark, 0.8f, (8, 16)), seed: 9);
+        var path = f.Temp.File(Path.Combine("textures", $"art{up}.png"));
+        ImageIO.SavePng(body, path);
+        var before = Load(path);
+        var result = JobRunner.Run(f.Job($"art{up}", [("diffuse", path)]), f.Temp.Path);
+        var after = Load(Output(result, $"art{up}_clean_"));
+        // Where hair grows over a line's tip there is nothing to ask for.
+        var kept = Enumerable.Range(0, N * N).Where(i => lines[i] > 0.5f && i / N > tuftY + 32).ToList();
+        var changed = kept.Count(i => !Same(before, after, i));
+        output.WriteLine($"{changed} of {kept.Count} line texels changed");
+        Assert.True(kept.Count > 150);
+        Assert.True(changed <= 0.02 * kept.Count, $"{changed} of {kept.Count} line texels changed");
+        var strands = Enumerable.Range(0, N * N).Where(i => hair[i] > 0.6f && lines[i] == 0 && i / N < tuftY + 20).ToList();
+        var dark = strands.Average(i => Lum(f.Clean, i) - Lum(after, i)) / strands.Average(i => Lum(f.Clean, i) - Lum(before, i));
+        output.WriteLine($"hair left {dark:0.00} of {strands.Count}");
+        Assert.True(dark < 0.2, $"{dark:0.00} of the hair's darkness is left");
+    }
+
+    [Fact]
+    public void Hair_that_grows_down_to_the_kept_zone_is_not_taken_for_labia_lines()
+    {
+        var kept = f.Layout.Union(GenitalCleanLayout.DefaultKeep);
+        Assert.Null(GenitalLines.Find(f.Clean, f.Layout, kept));
+        // A clump of strands against the zone can pass for a short line; hardly any hair may.
+        var found = GenitalLines.Find(Load(f.Maps["diffuse"]), f.Layout, kept);
+        var search = f.Layout.Region("pubic_search");
+        var hair = Enumerable.Range(0, N * N).Where(i => search[i] > 0 && f.Hair[i] > 0.5f).ToList();
+        var held = found is null ? 0 : hair.Count(i => found[i] > 0);
+        output.WriteLine($"{held} of {hair.Count} hair texels taken for a line");
+        Assert.True(held < 0.02 * hair.Count, $"{held} of {hair.Count} hair texels taken for a line");
+    }
+
+    /// <summary>Strands that overlap run into a smooth dark patch: it goes with them, and doesn't tint what fills it.</summary>
+    [Theory]
+    [InlineData(14f, 0.2f, 40)]
+    [InlineData(14f, 0.35f, 160)]
+    [InlineData(22f, 0.35f, 40)]
+    [InlineData(8f, 0.6f, 160)]
+    public void A_dense_tuft_leaves_no_dark_dot_and_no_halo(float radius, float opacity, int hairs)
+    {
+        var body = f.Clean.Clone();
+        const int cx = 440, cy = 540;
+        HairPainter.Paint(body, new HairPainter.Patch(cx, cy, radius + 10, radius + 10, hairs, 0.8f, HairPainter.Dark, 0.8f, (8, 18), 0f, 3f), seed: 21);
+        for (var i = 0; i < N * N; i++)
+        {
+            var d = MathF.Sqrt((i % N - cx) * (i % N - cx) + (i / N - cy) * (i / N - cy));
+            var t = Math.Clamp(radius + 0.5f - d, 0f, 1f);
+            if (t <= 0)
+                continue;
+            var tone = (R: f.Clean[0][i] * (1 - opacity), G: f.Clean[1][i] * (1 - opacity), B: f.Clean[2][i] * (1 - opacity));
+            body[0][i] += (tone.R - body[0][i]) * t;
+            body[1][i] += (tone.G - body[1][i]) * t;
+            body[2][i] += (tone.B - body[2][i]) * t;
+        }
+        var name = $"tuft{radius:0}_{opacity * 100:0}_{hairs}";
+        var path = f.Temp.File(Path.Combine("textures", name + ".png"));
+        ImageIO.SavePng(body, path);
+        var result = JobRunner.Run(f.Job(name, [("diffuse", path)]), f.Temp.Path);
+        var after = Load(Output(result, name + "_clean_"));
+        double Off(float from, float to)
+        {
+            var texels = Enumerable.Range(0, N * N).Where(i => MathF.Sqrt((i % N - cx) * (i % N - cx) + (i / N - cy) * (i / N - cy)) is var d && d >= from && d < to).ToList();
+            return texels.Average(i => Lum(f.Clean, i) - Lum(after, i));
+        }
+        double dot = Off(0, radius), halo = Off(radius, radius + 8);
+        output.WriteLine($"darker than the bare skin: dot {dot:0.000}, round it {halo:0.000}");
+        Assert.True(dot < 0.02, $"dot {dot:0.000}");
+        Assert.True(halo < 0.03, $"halo {halo:0.000}");
+    }
+
+    [Fact]
+    public void A_greyscale_diffuse_or_torso_cleans_without_the_border_numbers()
+    {
+        string Grey(string source, string name)
+        {
+            var image = Load(source);
+            return f.Mask(name, Enumerable.Range(0, N * N).Select(i => (float)Lum(image, i)).ToArray());
+        }
+        string grey = Grey(f.Maps["diffuse"], "greyG"), greyTorso = Grey(f.TorsoPath, "greyT");
+        foreach (var (name, diffuse, torso) in new[] { ("g1", grey, f.TorsoPath), ("g2", f.Maps["diffuse"], greyTorso), ("g3", grey, greyTorso) })
+        {
+            var result = JobRunner.Run(f.Job(name, [("diffuse", diffuse), ("torso", torso)]), f.Temp.Path);
+            var report = Json(Output(result, "genitals_clean-report_"));
+            Assert.Null(report["border"]);
+            Assert.True(report["changedTexels"]!.GetValue<int>() > 1000);
+        }
+    }
+
+    [Fact]
+    public void A_wrong_or_damaged_layout_file_is_refused_with_the_file_to_replace()
+    {
+        (string, string)[] maps = [("diffuse", f.Maps["diffuse"])];
+        string Why(string template, string? femaleBase = null)
+        {
+            var job = f.Job("bad", maps, ("detectOnly", true));
+            job.Inputs[0] = template;
+            if (femaleBase is not null)
+                job.Parameters["femaleBase"] = femaleBase;
+            return Assert.Throws<JobException>(() => JobRunner.Run(job, f.Temp.Path)).Message;
+        }
+        var folder = Directory.CreateDirectory(f.Temp.File("templates")).FullName;
+        string Save(string name, PlanarImage image)
+        {
+            var path = Path.Combine(folder, name);
+            ImageIO.SavePng(image, path);
+            return path;
+        }
+        void Refused(string path, string why, string? reason = null)
+        {
+            Assert.Contains(path, why);
+            Assert.Contains("Replace it with " + GenitalTemplate.FileName, why);
+            if (reason is not null)
+                Assert.Contains(reason, why);
+        }
+        var white = new PlanarImage(512, 512, 3);
+        foreach (var plane in white.Planes)
+            Array.Fill(plane, 1f);
+        var blank = Save("blank.png", white);
+        Refused(blank, Why(blank));
+        // The vulva opening closed (its grid drawn through): another template, or a repaired one.
+        var closed = GenitalLayout.Template();
+        for (var y = GenitalLayout.Hole.Y0; y <= GenitalLayout.Hole.Y1; y++)
+        {
+            for (var x = GenitalLayout.Hole.X0; x <= GenitalLayout.Hole.X1; x++)
+            {
+                if (x % 8 == 0 || y % 8 == 0)
+                    closed[0][y * 512 + x] = closed[1][y * 512 + x] = closed[2][y * 512 + x] = 0.3f;
+            }
+        }
+        var noOpening = Save("closed.png", closed);
+        Refused(noOpening, Why(noOpening), "no vulva opening");
+        // The layout shifted to the side.
+        var shifted = new PlanarImage(512, 512, 3);
+        var template = GenitalLayout.Template();
+        for (var i = 0; i < 512 * 512; i++)
+        {
+            for (var c = 0; c < 3; c++)
+                shifted[c][i] = template[c][i / 512 * 512 + (i % 512 + 90) % 512];
+        }
+        var aside = Save("aside.png", shifted);
+        Refused(aside, Why(aside), "middle");
+        var text = Path.Combine(folder, "text.png");
+        File.WriteAllText(text, "not an image");
+        Refused(text, Why(text), "can't be read");
+
+        foreach (var name in new[] { FemaleBaseMaps.GenitalsDiffuse, FemaleBaseMaps.TorsoDiffuse })
+        {
+            var vam = Directory.CreateDirectory(f.Temp.File("vam-" + Path.GetFileNameWithoutExtension(name))).FullName;
+            foreach (var file in Directory.EnumerateFiles(f.FemaleBase))
+                File.Copy(file, Path.Combine(vam, Path.GetFileName(file)));
+            File.WriteAllText(Path.Combine(vam, name), "not an image");
+            var why = Why(f.Template, vam);
+            Assert.Contains(Path.Combine(vam, name), why);
+            Assert.Contains("comes with VaM", why);
+        }
+        // A genitals map without labia: which of the files is the wrong one can't be told, so all are named.
+        var bare = Directory.CreateDirectory(f.Temp.File("vam-bare")).FullName;
+        foreach (var name in new[] { FemaleBaseMaps.GenitalsDiffuse, FemaleBaseMaps.TorsoDiffuse })
+            File.Copy(Path.Combine(f.FemaleBase, FemaleBaseMaps.TorsoDiffuse), Path.Combine(bare, name));
+        var both = Why(f.Template, bare);
+        Assert.Contains(f.Template, both);
+        Assert.Contains(Path.Combine(bare, FemaleBaseMaps.GenitalsDiffuse), both);
+    }
+
     private static double Lum(PlanarImage image, int i) => 0.2126 * image[0][i] + 0.7152 * image[1][i] + 0.0722 * image[2][i];
 }

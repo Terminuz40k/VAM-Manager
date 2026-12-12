@@ -379,7 +379,10 @@ public abstract partial class StudioTabViewModel : ObservableObject
     /// The maps the preview may show, best first (for a zone and map type, the first the job reads wins):
     /// the look's maps. Body swap adds the body set's.
     /// </summary>
-    protected virtual IReadOnlyList<PreviewKnownMap> PreviewMaps() => KnownMaps(Studio.Look);
+    protected virtual IReadOnlyList<PreviewKnownMap> PreviewMaps() => SetMaps();
+
+    /// <summary>Every map of the sets picked on this tab, whatever part is on screen.</summary>
+    protected virtual IReadOnlyList<PreviewKnownMap> SetMaps() => KnownMaps(Studio.Look);
 
     /// <summary>A set's maps as the preview knows them.</summary>
     protected static IReadOnlyList<PreviewKnownMap> KnownMaps(TextureSetEntry? set) =>

@@ -162,10 +162,14 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         var look = Studio.Look;
         var choice = Tiles.First(t => t.Id == TextureSlots.Genitals);
         var available = MapOf(look, TextureSlots.Genitals, TextureSlots.Diffuse) is not null;
-        GenitalsNote = look is null || available ? null
+        // A genitals normal map or other map without the diffuse (loose files): say what is missing.
+        var others = TextureSlots.Maps.Where(m => m != TextureSlots.Diffuse && MapOf(look, TextureSlots.Genitals, m) is not null).ToList();
+        GenitalsNote = available ? null
+            : look is null ? "Genitals can't be picked yet: pick a look with a genitals map first."
+            : others.Count > 0 ? $"Genitals can't be picked: the genitals diffuse is missing. This look has only the genitals {string.Join(", ", others)} {(others.Count == 1 ? "map" : "maps")}; add the diffuse under the look's maps."
             : "Genitals can't be picked: this look has no genitals map, so VaM makes the genitals from the torso. Clean the torso instead.";
         choice.IsEnabled = available;
-        choice.ToolTip = available ? GenitalsToolTip : _genitalsNote ?? "Pick a look with a genitals map first.";
+        choice.ToolTip = available ? GenitalsToolTip : _genitalsNote;
         if (look is null || available || !choice.IsSelected)
             return;
         _switchingTile = true;
@@ -179,8 +183,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         }
     }
 
-    /// <summary>The part's own maps only: a genitals job reads the torso too, which it doesn't change.</summary>
-    protected override IReadOnlyList<PreviewKnownMap> PreviewMaps() => base.PreviewMaps().Where(m => m.Zone == Tile).ToList();
+    /// <summary>The part's own maps only, in the preview: a genitals job reads the torso too, which it doesn't change.</summary>
+    protected override IReadOnlyList<PreviewKnownMap> PreviewMaps() => SetMaps().Where(m => m.Zone == Tile).ToList();
 
     /// <summary>Selects a tile by id ("face", "torso", "limbs", "genitals").</summary>
     public void SelectTile(string id) => Tiles.First(t => t.Id == id).IsSelected = true;

@@ -201,7 +201,7 @@ public sealed class CleanJob : IJobHandler
             throw new JobException($"{TypeName}: femaleBase is for the genitals tile.");
         var source = onGenitals ? null : MaskJobInputs.Source(context, TypeName);
         var tile = onGenitals ? null : MaskJobInputs.Tile(context, TypeName);
-        (GenitalMaskSources Sources, int Count)? genitalSources = onGenitals ? GenitalSources(context) : null;
+        var genitalSources = onGenitals ? GenitalSources(context) : null;
         var tileName = tile?.Name ?? GenitalCleanLayout.TileName;
         var images = context.Inputs.Skip(genitalSources?.Count ?? 2).ToList();
         var roles = ParseRoles(p, images.Count);
@@ -363,7 +363,7 @@ public sealed class CleanJob : IJobHandler
 
         context.Report(onGenitals ? "Building the genital masks" : "Building the UV maps and masks");
         var tileMaps = onGenitals ? null : MaskJobInputs.Maps(source!, tile!, w, cacheFolder, TypeName);
-        var genitalLayout = onGenitals ? GenitalLayout(genitalSources!.Value.Sources, w, cacheFolder) : null;
+        var genitalLayout = onGenitals ? GenitalLayout(genitalSources!, w, cacheFolder) : null;
         var islands = genitalLayout?.Islands ?? tileMaps!.Island;
         var island = genitalLayout?.Island ?? tileMaps!.IslandMask()[0];
         var regionMasks = onGenitals ? null : new RegionMasks(source!, tile!, tileMaps!, rules, cacheFolder);
@@ -376,10 +376,12 @@ public sealed class CleanJob : IJobHandler
         GenitalBorder? border = null;
         if (torsoIndex >= 0)
         {
-            torso = images[torsoIndex].LoadImage().Image;
+            // A greyscale torso has no colour to compare and no skin to find: the job runs without it.
+            var given = images[torsoIndex].LoadImage().Image;
+            torso = given.Channels < 3 ? null : given;
             try
             {
-                border = GenitalBorder.Build(genitalLayout!, torso);
+                border = torso is null ? null : GenitalBorder.Build(genitalLayout!, torso);
             }
             catch (ArgumentException e)
             {
@@ -863,7 +865,7 @@ public sealed class CleanJob : IJobHandler
             ["hair"] = hairRecord.DeepClone(),
             ["files"] = new JsonObject(files.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Value))),
         };
-        if (border is not null && diffuse is not null)
+        if (border is not null && diffuse is { Image.Channels: >= 3 })
         {
             // T7-8: the step where the genitals mesh meets the torso, with the torso as given.
             var after = current[maps.IndexOf(diffuse)];
@@ -1143,8 +1145,10 @@ public sealed class CleanJob : IJobHandler
     private static IReadOnlyList<string> GenitalKeep(JobParameters p) =>
         p.GetString("hairKeep", null) is { } text ? Exclusions(text, []) : GenitalCleanLayout.DefaultKeep;
 
-    /// <summary>The mask sources of a genitals job, and how many inputs they take before the images.</summary>
-    private static (GenitalMaskSources Sources, int Count) GenitalSources(JobContext context)
+    /// <summary>The mask sources of a genitals job, their names for messages, and how many inputs they take before the images.</summary>
+    private sealed record GenitalFiles(GenitalMaskSources Sources, (string Template, string Torso, string Genitals) Names, int Count);
+
+    private static GenitalFiles GenitalSources(JobContext context)
     {
         static string Hash(JobInput input)
         {
@@ -1157,7 +1161,7 @@ public sealed class CleanJob : IJobHandler
             if (inputs.Count < 4)
                 throw new JobException($"{TypeName}: for the genitals tile the inputs are the genitals UV template, then the tile's images in the order \"roles\" names them, with \"femaleBase\" (VaM's FemaleBase folder); or the template, VaM's torsoD and genitalsD, then the images.");
             JobInput a = inputs[0], b = inputs[1], c = inputs[2];
-            return (new GenitalMaskSources(Hash(a), Hash(b), Hash(c), () => a.LoadImage().Image, () => b.LoadImage().Image, () => c.LoadImage().Image), 3);
+            return new GenitalFiles(new GenitalMaskSources(Hash(a), Hash(b), Hash(c), () => a.LoadImage().Image, () => b.LoadImage().Image, () => c.LoadImage().Image), (a.Source, b.Source, c.Source), 3);
         }
         if (inputs.Count < 2)
             throw new JobException($"{TypeName}: for the genitals tile the inputs are the genitals UV template, then the tile's images in the order \"roles\" names them.");
@@ -1172,8 +1176,9 @@ public sealed class CleanJob : IJobHandler
         {
             var (torsoPath, genitalsPath) = FemaleBaseMaps.Find(folder);
             var template = inputs[0];
-            return (new GenitalMaskSources(Hash(template), GenitalMaskSources.HashFile(torsoPath), GenitalMaskSources.HashFile(genitalsPath),
-                () => template.LoadImage().Image, () => ImageIO.Load(torsoPath).Image, () => ImageIO.Load(genitalsPath).Image), 1);
+            return new GenitalFiles(new GenitalMaskSources(Hash(template), GenitalMaskSources.HashFile(torsoPath), GenitalMaskSources.HashFile(genitalsPath),
+                () => template.LoadImage().Image, () => ImageIO.Load(torsoPath).Image, () => ImageIO.Load(genitalsPath).Image),
+                (template.Source, torsoPath, genitalsPath), 1);
         }
         catch (FileNotFoundException e)
         {
@@ -1181,17 +1186,15 @@ public sealed class CleanJob : IJobHandler
         }
     }
 
-    private static GenitalCleanLayout GenitalLayout(GenitalMaskSources sources, int resolution, string? cacheFolder)
+    private static GenitalCleanLayout GenitalLayout(GenitalFiles files, int resolution, string? cacheFolder)
     {
         try
         {
-            return new GenitalCleanLayout(cacheFolder is null
-                ? GenitalMaskBuilder.Build(sources.LoadTemplate(), sources.LoadTorso(), sources.LoadGenitals()).Resample(resolution)
-                : new GenitalMaskCache(cacheFolder).GetOrBuild(sources, resolution));
+            return GenitalCleanLayout.Open(files.Sources, files.Names, resolution, cacheFolder);
         }
-        catch (ArgumentException e)
+        catch (InvalidDataException e)
         {
-            throw new JobException($"{TypeName}: the genitals layout: {e.Message}", e);
+            throw new JobException($"{TypeName}: {e.Message}", e);
         }
     }
 

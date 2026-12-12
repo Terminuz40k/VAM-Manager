@@ -3,6 +3,7 @@ using System.Windows.Input;
 using VarManager.App.Mvvm;
 using VarManager.Core.SkinBuilder;
 using VarManager.Core.TextureSets;
+using VarManager.Textures.Cleanup;
 using VarManager.Textures.Jobs;
 
 namespace VarManager.App.TextureStudio;
@@ -48,7 +49,7 @@ public abstract partial class StudioTabViewModel
         var outputs = RunOutputs.Select(o => o.Path).ToList();
         var folder = _runFolder ?? Path.GetDirectoryName(outputs[0]) ?? "";
         var gathered = SkinTrayGather.FromRun(SkinTrayTool, SourceLabel(HistorySubject()?.Label, folder), folder, outputs,
-            SkinTrayHints(), _lastResult?.Job.ToJson());
+            SkinTrayHints(_lastResult?.Job.ToJson()), _lastResult?.Job.ToJson());
         SendNotice = Studio.SkinBuilder.Send(gathered, character: LookCharacter()).Message;
     }
 
@@ -57,7 +58,7 @@ public abstract partial class StudioTabViewModel
     {
         var tool = string.Equals(run.JobType, GenitalsTileJob.TypeName, StringComparison.OrdinalIgnoreCase) ? SkinTrayTools.Genitals
             : run.Tab.Length > 0 ? run.Tab : SkinTrayGather.ToolOf(run.JobType);
-        var gathered = SkinTrayGather.FromRun(tool, SourceLabel(run.SubjectLabel, run.OutputFolder), run.OutputFolder, run.Outputs, SkinTrayHints(), run.Job);
+        var gathered = SkinTrayGather.FromRun(tool, SourceLabel(run.SubjectLabel, run.OutputFolder), run.OutputFolder, run.Outputs, SkinTrayHints(run.Job), run.Job);
         SendNotice = Studio.SkinBuilder.Send(gathered, run.Id, RunCharacter(run)).Message;
     }
 
@@ -75,11 +76,35 @@ public abstract partial class StudioTabViewModel
     }
 
     /// <summary>
-    /// The maps the tab's job reads, by file stem, zone and map type: an output named after its input
-    /// ("Hana_TorsoD_clean") is that input's kind of map, whatever words the input's name has.
+    /// The maps the run read, by file stem, zone and map type: an output named after its input
+    /// ("Hana_TorsoD_clean") is that input's kind of map, whatever words the input's name has. A clean job
+    /// says itself which part and maps it read; the maps on screen add the rest.
     /// </summary>
-    private IReadOnlyList<SkinTrayHint> SkinTrayHints() =>
-        [.. PreviewMaps().Select(m => new SkinTrayHint(SkinTrayGather.Stem(m.Input), m.Zone, m.Map))];
+    private IReadOnlyList<SkinTrayHint> SkinTrayHints(string? jobText) =>
+        [.. CleanHints(jobText), .. SetMaps().Select(m => new SkinTrayHint(SkinTrayGather.Stem(m.Input), m.Zone, m.Map))];
+
+    /// <summary>A clean job's images by its tile and roles: the tab may show another part, or another look, by now.</summary>
+    private static IEnumerable<SkinTrayHint> CleanHints(string? jobText)
+    {
+        if (string.IsNullOrEmpty(jobText))
+            return [];
+        try
+        {
+            var job = JobFile.Parse(jobText);
+            if (!string.Equals(job.Type, CleanJob.TypeName, StringComparison.OrdinalIgnoreCase)
+                || job.Parameters["tile"]?.GetValue<string>() is not { Length: > 0 } tile || job.Parameters["roles"]?.GetValue<string>() is not { } roles)
+                return [];
+            // The roles name the last inputs; the layout's files come before them.
+            var names = roles.Split(',', StringSplitOptions.TrimEntries);
+            var images = job.Inputs.Skip(job.Inputs.Count - names.Length);
+            return names.Zip(images).Where(p => p.First is TextureSlots.Diffuse or TextureSlots.Normal or TextureSlots.Specular or TextureSlots.Gloss)
+                .Select(p => new SkinTrayHint(SkinTrayGather.Stem(p.Second), tile.ToLowerInvariant(), p.First)).ToList();
+        }
+        catch (Exception e) when (e is JobException or System.Text.Json.JsonException or InvalidOperationException or FormatException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>A short source label: the look's (or skin's) name, else the output folder's name. Never a long path.</summary>
     private static string SourceLabel(string? label, string folder) =>
