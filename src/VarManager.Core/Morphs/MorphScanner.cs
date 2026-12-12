@@ -33,14 +33,7 @@ public sealed record MorphInfo(string Key, string DisplayName, IReadOnlyList<Mor
     /// "female", "male", "female_genitalia"…: the folder after Custom/Atom/Person/Morphs. VaM lists
     /// morphs per figure, so a female and a male morph of the same name aren't duplicates. Lower case.
     /// </summary>
-    public string Figure
-    {
-        get
-        {
-            var parts = Key.Split('/');
-            return parts.Length > 5 ? parts[4].ToLowerInvariant() : "";
-        }
-    }
+    public string Figure => AssetGrouper.MorphFigure(Key);
 }
 
 /// <summary>The morphs of one package and its preload flag, valid while path, size and mtime don't change.</summary>

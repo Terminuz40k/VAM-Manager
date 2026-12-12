@@ -159,6 +159,8 @@ namespace VarManager.Plugin
             CreateButton("Read physics defaults from a Person").button.onClick.AddListener(() => ReadPhysicsDefaults(true));
             // Optional (T2-5): only for checking a VaM UV set against its .dsf with vmtex mesh compare.
             CreateButton("Dump Person mesh (UV check, optional)").button.onClick.AddListener(() => VarManagerMeshDump.Dump(TargetPerson()));
+            // Optional (T11-8e): the genitals graft mesh, for checking the genitals template with vmtex mesh graft-compare.
+            CreateButton("Dump genitals graft mesh (optional)").button.onClick.AddListener(() => VarManagerMeshDump.DumpGraft(TargetPerson()));
 
             // T8-3: warns when a Person wears a generated look made for another UV set than its character's.
             var uvStatus = new JSONStorableString("UV set check", "");

@@ -439,6 +439,26 @@ public sealed class PackageBuilderSectionTests : IDisposable
     }
 
     [Fact]
+    public void Deleting_a_project_that_was_just_edited_does_not_write_it_back()
+    {
+        var section = Section(new FakeBin());
+        section.NewProjectCommand.Execute(null);
+        section.NewProjectCommand.Execute(null);
+        var editor = section.Editor!;
+        var path = new PackageProjectStore(_data).PathOf(editor.Project.Id);
+        Assert.True(File.Exists(path));
+        editor.Creator = "Wren"; // typed, not saved yet
+
+        section.DeleteProjectCommand.Execute(null);
+        section.ConfirmDeleteCommand.Execute(null);
+        editor.Flush(); // the save its typing asked for
+
+        Assert.False(File.Exists(path));
+        Assert.NotEqual(editor.Project.Id, section.Editor!.Project.Id);
+        Assert.Single(new PackageProjectStore(_data).LoadAll().Projects);
+    }
+
+    [Fact]
     public void A_corrupt_project_shows_a_notice_and_the_rest_load()
     {
         var store = new PackageProjectStore(_data);

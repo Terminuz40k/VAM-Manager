@@ -1338,6 +1338,24 @@ Acceptance criteria:
 - [ ] An updated version of one of them loads too
 - [ ] Problems logged as new items
 
+#### D17-6 Change a built project and build the next version
+
+After a build and a cleanup of the loose originals, the project's files are in the archive, not in Custom and Saves. The next version left them out, and links to them were reported as broken. After D17-4.
+
+Acceptance criteria:
+- [x] After a build it is clear how to change the project and build the next version
+- [x] Files cleaned up after a build are still part of the project: the next version contains them without copying anything back by hand
+- [x] A build never leaves out an included file without asking
+- [x] The cleaned-up files can be put back in Custom and Saves through Pending, to edit them in VaM
+- [x] The Files, Check before building and Build tabs are easy to spot, and it is clear which one is open
+- [x] After a cleanup, links to files kept in the archive are not reported as broken: not for files already in the project and not for files added later
+
+As built (D17-6): **Cause of the broken links:** the project's file list and the reference rewriter only looked in Custom and Saves, so after a cleanup a version 1 file was neither included nor found, and every link to it became "file is missing". Now one resolver (`Core/Builder/LooseArchive.cs`: `ProjectDisk`, `LooseArchive`) says where a project file is, and the file list, picker, search, local-file offers, Check, changes, build and cleanup all use it: the loose file first, then the copy under `_loose` in the archive, only when its size and SHA-256 match what a build of this project read (SPEC 12, "As built (D17-6)"). A copy that differs is never used. **No fallback to the package's own copy** (decision): a scene inside the package has rewritten references, so it isn't the original, and a file the user deleted from a ticked folder would come back unseen. Such a file is listed as not found and the build asks: **Build without them** or **Cancel**. The answer is kept in the build record (additive `leftOut`), so a ticked folder's file isn't asked about at every build; a file ticked itself is asked about until it is taken out. With the archive out of reach, every build asks. Trimmed build records now keep the lines of files no newer build lists, or their archived copies couldn't be checked any more. **Screen:** the Build button names the version ("Build version 2"), the Build tab says how to change the project, with **Change files**; cleaned-up files are listed as kept in the archive and can be taken out or added; **Put the files back** stages verified copies out of the archive. A link to an archived file taken out of the project says so, with **Add it**. The tabs use a new shared style (`SectionTabControl` in `Themes/Shell.xaml`, sizes in `Theme.xaml`); the Texture Studio's tabs are unchanged. A cleanup deletes a loose file against an identical copy from any earlier version, so nothing is stored twice. A copy out of the archive into Custom or Saves now needs VaM closed (put back, and the undo of a cleanup). Also fixed: deleting a project with an unsaved edit could write it back.
+
+After review (D17-6): a file the user deletes or renames after **Put the files back** (or after undoing a cleanup) no longer comes back silently: it is shown as removed after it was put back, and the build asks whether to use the archived copy or leave it out (additive `putBack` on the project, `fromArchive` and `applied` on the build record). Every file a build recorded is found or named, also when a cleanup is applied while the files are listed, and Build and Apply never run together. An answer counts only once that version is applied, and covers a ticked folder that is gone. Files cleaned up after a build whose file list 0.9.13 trimmed are named and asked about, because they can't be verified. A cleanup after a creator rename finds the copies under the old name. Checking archived files shows progress with Cancel, and each file is hashed once per session while its size and date stay the same. The build message names links to archived files that were taken out of the project. Second review: an Apply waits until the build is staged, not only built; the queue can be changed while an Apply runs; an error during or after an Apply is shown on the Pending screen and no longer skips recording what was applied; a build counts as applied only when the moved package has its SHA-256 (builds recorded without one: the same file name).
+
+Deferred (D17-6): putting back single files instead of all of them, and saying that a missing file's copy is in another project's archive folder.
+
 ### D18: Library health and safety
 
 #### D18-1 Undo the last Apply
@@ -1365,13 +1383,20 @@ Built (D18-2): **Tools › Duplicate morphs**, with a Show choice: same name in 
 
 #### D18-7 Duplicate morphs: versions of one package aren't duplicates
 
-User report (2026-12-10): Duplicate morphs listed a duplicate every time several versions of one package were installed. Only the newest installed version of each package (Creator.Package) is compared now; older versions stay in the package list, since VaM still loads them, and the summary says how many were left out and why. Two files of the same version (one package in two folders) are still compared: that's a real duplicate.
+User report (2026-12-10): Duplicate morphs listed a duplicate every time several versions of one package were installed. Only the newest installed version of each package (Creator.Package) is compared now; older versions stay in the package list, since VaM still loads them, and the summary says how many were left out and why. Versions of one package never make a group, and neither does one version in two folders: Cleanup › Duplicates lists that (changed 2026-12-12).
 
 Acceptance criteria:
 - [x] Two versions of one package with the same morph give no duplicate group (test)
 - [x] Two different packages with the same morph are still a duplicate, using the newest version of each (test)
 - [x] Older versions are listed in the summary as not compared
+- [x] Several morphs of one name inside one package are not reported (user feedback, 2026-12-12; test)
+- [x] Female and male morphs are never compared with each other, in either list; the folder in the .var decides (test)
+- [x] The same name with a different file size is a different morph, not a duplicate (test)
+- [x] De-bloat never points a male morph at a female one or the other way round, on any screen (test)
+- [x] A morph ignored in Health check by an earlier version stays ignored, and Stop ignoring brings back only the one chosen (test)
 - [ ] User checks in the app
+
+After the user's check (2026-12-12): "Same name in several packages" also listed groups that came from a single package; it now needs two packages. Groups are per figure, name and shape file size (the `.vmb`, or the `.dsf`; the small `.vmi` can differ without changing the shape). "Same shape under other names" compared female with male; it is per figure now. Two morphs of one name and size but with different bytes are still listed, as different contents. Health check uses the same groups. Its ignore key now always holds the size (`female/Thin Neck|800`); a key stored without one still hides every size of that name, and nothing in `user.json` is rewritten on load. Packages are counted by Creator.Package, so versions never make a group. The rows show the shape file size, and the same-shape list shows the figure. The de-bloat matcher (D12-2, used by Looks, Library, Health check and this screen) compared morphs by content only, so a male morph could be pointed at the identical female file; it now matches within one figure and prefers the copy at the same path.
 
 As built (D18-7): `DuplicateMorphFinder.OlderVersions` picks, per package id, every installed file below the highest installed version (a package without a parsed id or version is always compared); a morph in one of them is left out of the same-name and same-shape groups and of hashing when the newest version has the same morph (same path, or same figure and name); a morph only the older version has is still compared, since VaM still loads it. `DuplicateMorphReport.OlderVersions` lists the older packages, and the screen's summary adds "N older package versions: morphs the newest version also has are not compared". Tests: `DuplicateMorphFinderTests` (versions only, newest of each package, a morph only the older version has), `DuplicateMorphsSectionTests` (summary).
 

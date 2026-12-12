@@ -227,6 +227,78 @@ public sealed class PendingSectionViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task When_the_queue_cannot_be_saved_after_an_Apply_it_says_so_and_still_notes_what_was_applied()
+    {
+        StageArchive("A.One.1.var");
+        QueueRunReport? noted = null;
+        var vm = new PendingSectionViewModel(_queue, report =>
+        {
+            noted = report;
+            return Task.FromResult<string?>(null);
+        });
+
+        using (new FileStream(Path.Combine(_data, PendingQueue.FileName + ".tmp"), FileMode.Create, FileAccess.Write, FileShare.None))
+            await vm.RunAsync(dryRun: false, allowWhileVamRunning: false);
+
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(noted!.Entries).Status);
+        Assert.Equal("Done", Assert.Single(vm.LastRun!.Results).Status);
+        Assert.Contains("the list of pending changes couldn't be saved", vm.RunError);
+        Assert.False(vm.IsRunning);
+        Assert.Equal(0, vm.Badge);
+
+        vm.DismissErrorCommand.Execute(null);
+        Assert.False(vm.HasRunError);
+    }
+
+    [Fact]
+    public async Task An_error_while_noting_an_Apply_is_shown_with_the_results()
+    {
+        StageArchive("A.One.1.var");
+        var vm = new PendingSectionViewModel(_queue, _ => throw new InvalidOperationException("The list is in use."));
+
+        var notice = await new QuickApplyViewModel(_queue, vm).ApplyAsync();
+
+        Assert.Equal("Done", Assert.Single(vm.LastRun!.Results).Status);
+        Assert.Contains("The list is in use.", vm.RunError);
+        Assert.Contains("The list is in use.", notice);
+        Assert.False(vm.IsRunning);
+    }
+
+    [Fact]
+    public async Task An_Apply_that_stops_with_an_error_shows_it_and_the_app_still_refreshes()
+    {
+        var broken = false;
+        var fileOps = new FileOps(() => new FileOpsLocations(_addon, _archive), _vam, new FakeRecycleBin());
+        var queue = new PendingQueue(_data, fileOps, _vam, () => broken ? throw new InvalidOperationException("Unexpected.") : new QueueLocations(_addon, _archive, null));
+        queue.Stage("Archive", "A", [PendingStep.Copy(Addon("A.One.1.var"), Path.Combine(_archive, "A.One.1.var"))]);
+        var refreshed = 0;
+        var vm = new PendingSectionViewModel(queue, report =>
+        {
+            if (broken)
+                Assert.Empty(report.Entries);
+            refreshed++;
+            return Task.FromResult<string?>(null);
+        });
+        broken = true;
+
+        var quick = new QuickApplyViewModel(queue, vm);
+        var notice = await quick.ApplyAsync();
+
+        Assert.StartsWith("Apply stopped: Unexpected.", vm.RunError);
+        Assert.Equal(vm.RunError, notice);
+        Assert.True(quick.LastRunHadProblems);
+        Assert.Equal(1, refreshed);
+        Assert.Equal(1, vm.Badge);
+        Assert.False(vm.IsRunning);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+
+        broken = false;
+        await vm.RunAsync(dryRun: false, allowWhileVamRunning: false);
+        Assert.False(vm.HasRunError);
+        Assert.Equal("Done", Assert.Single(vm.LastRun!.Results).Status);
+    }
+
+    [Fact]
     public async Task Nothing_runs_with_an_empty_queue()
     {
         var vm = new PendingSectionViewModel(_queue);

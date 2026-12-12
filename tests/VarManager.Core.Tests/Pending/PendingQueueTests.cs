@@ -516,6 +516,85 @@ public class PendingQueueTests : IDisposable
 
     // ---- helpers ----
 
+    // ---- changes while an Apply runs (D17-6) ----
+
+    [Fact]
+    public async Task Entries_staged_while_an_Apply_runs_are_kept_in_memory_and_in_the_file()
+    {
+        for (var round = 0; round < 25; round++)
+        {
+            var queue = Queue();
+            queue.Clear();
+            for (var i = 0; i < 6; i++)
+                queue.Stage("Archive", "first", [PendingStep.Copy(Write(_addon, $"a{round}.{i}.var", "a"), ArchivePath($"a{round}.{i}.var"))]);
+            var late = Enumerable.Range(0, 12).Select(i => Write(_addon, $"late{round}.{i}.var", "late")).ToList();
+
+            using var start = new Barrier(3);
+            var apply = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                return queue.Apply(allowWhileVamRunning: false);
+            });
+            Task<List<Guid>> StageHalf(int half) => Task.Run(() =>
+            {
+                start.SignalAndWait();
+                return late.Where((_, i) => i % 2 == half).Select(f => queue.Stage("Late", "late", [PendingStep.Recycle(f)]).Id).ToList();
+            });
+            var halves = await Task.WhenAll(StageHalf(0), StageHalf(1));
+            var report = await apply;
+
+            Assert.Null(report.SaveError);
+            // An Apply that started late runs some of the late ones too; everything else is still queued, once.
+            var ran = report.Entries.Where(e => e.Status == EntryRunStatus.Done).Select(e => e.Entry.Id).ToHashSet();
+            var expected = halves.SelectMany(h => h).Where(id => !ran.Contains(id)).Order().ToList();
+            Assert.Equal(expected, queue.Entries.Select(e => e.Id).Order());
+            Assert.Equal(queue.Entries.Select(e => e.Id), Queue().Entries.Select(e => e.Id));
+        }
+    }
+
+    [Fact]
+    public void Changed_is_raised_outside_the_lock_so_another_thread_can_stage_meanwhile()
+    {
+        var queue = Queue();
+        var file = Write(_addon, "a.var", "a");
+        var finished = false;
+        var first = true;
+        queue.Changed += (_, _) =>
+        {
+            if (!first)
+                return;
+            first = false;
+            // As the UI thread staging while the handler of an Apply's change runs; inside the lock this waits forever.
+            var other = new Thread(() => queue.Stage("Second", "b", [PendingStep.Recycle(file)])) { IsBackground = true };
+            other.Start();
+            finished = other.Join(TimeSpan.FromSeconds(30));
+        };
+
+        queue.Stage("First", "a", [PendingStep.Recycle(file)]);
+
+        Assert.True(finished);
+        Assert.Equal(["First", "Second"], Queue().Entries.Select(e => e.Action));
+    }
+
+    [Fact]
+    public void An_Apply_that_cannot_save_the_queue_still_reports_what_it_did()
+    {
+        var queue = Queue();
+        queue.Stage("Archive", "a", [PendingStep.Copy(Write(_addon, "a.var", "a"), ArchivePath("a.var"))]);
+        QueueRunReport report;
+        using (new FileStream(Path.Combine(_data, PendingQueue.FileName + ".tmp"), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            report = queue.Apply(allowWhileVamRunning: false);
+
+            // A change that can't be saved isn't made.
+            Assert.ThrowsAny<IOException>(() => queue.Stage("Archive", "b", [PendingStep.Recycle(Write(_addon, "b.var", "b"))]));
+        }
+
+        Assert.Equal(EntryRunStatus.Done, Assert.Single(report.Entries).Status);
+        Assert.NotNull(report.SaveError);
+        Assert.Equal(0, queue.Count);
+    }
+
     private PendingQueue Queue(string? vamRoot = null) =>
         new(_data,
             new LoggingFileOps(new FileOps(() => new FileOpsLocations(_addon, _archive, vamRoot), _vam, _bin), _log),

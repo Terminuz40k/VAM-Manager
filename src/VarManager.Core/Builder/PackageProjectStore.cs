@@ -72,6 +72,7 @@ public sealed class PackageProjectStore
             project.Folders ??= [];
             project.Files ??= [];
             project.Excluded ??= [];
+            project.PutBack?.RemoveAll(string.IsNullOrWhiteSpace);
             // A hand-edited file may hold nulls or blanks in its lists.
             project.Folders.RemoveAll(string.IsNullOrWhiteSpace);
             project.Files.RemoveAll(string.IsNullOrWhiteSpace);

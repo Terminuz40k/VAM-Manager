@@ -5,6 +5,7 @@ using VarManager.Core.Logging;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
 using VarManager.Core.SkinBuilder;
+using VarManager.Core.SkinPresets;
 using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Fixtures;
@@ -126,6 +127,28 @@ public abstract class CompatibilitySince0913Tests(string version) : Compatibilit
         Assert.Equal(("Custom/Atom/Person/Textures/Kestrel/Sand_D.png", 1000L, HashB, HashB), (file.Path, file.Size, file.Sha256, file.PackagedSha256));
         Assert.Equal(["Gale.NeckPack.1: missing"], last.ReferenceIssues);
         Assert.Equal(["Licence: CC BY"], last.Warnings);
+    }
+
+    /// <summary>D17-6 adds <c>leftOut</c> to a build record and reads the records to find cleaned-up files.</summary>
+    [Fact]
+    public void A_0_9_13_project_is_not_asked_about_left_out_files_and_is_saved_without_the_new_field()
+    {
+        var folder = CopySaved();
+        var store = new PackageProjectStore(folder);
+        var project = Assert.Single(store.LoadAll().Projects);
+        Assert.All(project.Builds, b => Assert.True(b is { LeftOut: null, FromArchive: null, Applied: false }));
+        Assert.Null(project.PutBack);
+        var (file, leftOut) = Assert.Single(project.RecordedFiles());
+        Assert.Equal(("Custom/Atom/Person/Textures/Kestrel/Sand_D.png", HashB, false), (file.Path, file.Sha256, leftOut));
+
+        store.Save(project, Saved);
+        foreach (var field in new[] { "leftOut", "fromArchive", "applied", "putBack" })
+            Assert.DoesNotContain($"\"{field}\"", File.ReadAllText(store.PathOf(project.Id)));
+        project.LastBuild!.LeftOut = ["Saves/scene/Kestrel/Beach/gone.json"];
+        store.Save(project, Saved);
+        var again = Assert.Single(new PackageProjectStore(folder).LoadAll().Projects);
+        Assert.Equal(["Saves/scene/Kestrel/Beach/gone.json"], again.LastBuild!.LeftOut);
+        Assert.Equal(project.Builds.Select(b => b.Version), again.Builds.Select(b => b.Version));
     }
 
     [Fact]
@@ -589,6 +612,17 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         grid.Save();
         Assert.Equal(DataFileLoadStatus.Loaded, grid.Load().Status);
         Assert.Single(grid.Grid.Filled);
+
+        // T13-4 adds the sliders to skinbuilder.json, and skinprofiles.json (the user's slider profiles).
+        var profilesPath = Path.Combine(folder, SkinProfileStore.FileName);
+        Assert.False(File.Exists(profilesPath));
+        var profiles = new SkinProfileStore(profilesPath);
+        Assert.Equal(DataFileLoadStatus.Missing, profiles.Load().Status);
+        Assert.Equal(SkinProfiles.BuiltIn.Select(p => p.Name), profiles.All.Select(p => p.Name));
+        Assert.False(File.Exists(profilesPath));
+        Assert.False(grid.Grid.Sliders.IsChanged(SkinProfiles.VamDefault));
+        profiles.Add("Mine", grid.Grid.Sliders);
+        Assert.Equal(DataFileLoadStatus.Loaded, new SkinProfileStore(profilesPath).Load().Status);
         var user = new UserStore(folder);
         Assert.Equal(DataFileLoadStatus.Loaded, user.Load().Status);
         Assert.Equal(["keep"], user.Tags("Kestrel.Hana"));

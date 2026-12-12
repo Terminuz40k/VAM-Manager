@@ -39,7 +39,8 @@ public static class PathRules
     /// <summary>
     /// Whether a file action needs VaM closed (hard rule 5): any of <paramref name="touched"/> in AddonPackages,
     /// or <paramref name="removed"/> (a file taken away or changed) in the VaM folder's Custom or Saves, which
-    /// VaM reads loose (D17-4's cleanup of loose originals). Writing a new file there doesn't need it.
+    /// VaM reads loose (D17-4's cleanup of loose originals). Writing a new file there doesn't need it, except one
+    /// put back out of the archive (<see cref="PutBack"/>).
     /// </summary>
     public static bool NeedsVamClosed(IEnumerable<string> touched, string? removed, string? addonPackages, string? vamRoot)
     {
@@ -47,6 +48,13 @@ public static class PathRules
             return true;
         return removed is not null && IsLoose(removed, vamRoot);
     }
+
+    /// <summary>
+    /// The file a copy puts back out of the archive (D17-6: cleaned-up originals, or the undo of a cleanup), which
+    /// counts as changed for <see cref="NeedsVamClosed"/>; null for a copy from anywhere else.
+    /// </summary>
+    public static string? PutBack(string source, string? destination, string? archiveRoot) =>
+        !string.IsNullOrEmpty(archiveRoot) && IsSameOrInside(source, archiveRoot) ? destination : null;
 
     /// <summary>True for a path in the VaM folder's Custom or Saves folder.</summary>
     public static bool IsLoose(string path, string? vamRoot) =>

@@ -31,7 +31,7 @@ public sealed class SkinSlotEntry
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
-/// <summary>The skin preset being built: the grid's slots, the character and the genital auto-blend.</summary>
+/// <summary>The skin preset being built: the grid's slots, the character, the genital auto-blend and the sliders.</summary>
 public sealed class SkinGridFile : IVersionedData
 {
     public const int CurrentSchemaVersion = 1;
@@ -66,6 +66,9 @@ public sealed class SkinGridFile : IVersionedData
     public float AutoBlendGenitalHueOffset { get; set; }
 
     public float AutoBlendGenitalSaturationOffset { get; set; }
+
+    /// <summary>The skin sliders (T13-4). A file from before them has none and loads with VaM's defaults, the Lexi profile.</summary>
+    public SkinSliderSettings? Sliders { get; set; }
 
     /// <summary>Fields written by a newer version of the app, kept as they are.</summary>
     [JsonExtensionData]

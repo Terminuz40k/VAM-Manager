@@ -210,6 +210,15 @@
     <Thickness x:Key="DetailTabMargin">0,0,2,-1</Thickness>
     <Thickness x:Key="DetailTabUnderline">0,0,0,2</Thickness>
     <Thickness x:Key="DetailTabContentMargin">0,4,0,0</Thickness>
+    <!-- A section's main tabs (D17-6): boxes on a line; the open one is joined to its page and has a thick bar on top. -->
+    <Thickness x:Key="SectionTabPadding">16,8,16,9</Thickness>
+    <Thickness x:Key="SectionTabMargin">0,0,6,-1</Thickness>
+    <Thickness x:Key="SectionTabBorder">1,1,1,0</Thickness>
+    <sys:Double x:Key="SectionTabBarHeight">4</sys:Double>
+    <Thickness x:Key="SectionTabBadgeMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="SectionTabBadgePadding">7,1</Thickness>
+    <Thickness x:Key="SectionTabContentMargin">0,6,0,0</Thickness>
+    <Thickness x:Key="SectionTabFocusMargin">3,7,3,4</Thickness>
     <sys:Double x:Key="DetailFieldLabelWidth">84</sys:Double>
     <Thickness x:Key="DetailFieldMargin">0,3,0,0</Thickness>
     <Thickness x:Key="DetailSectionHeaderMargin">0,18,0,6</Thickness>

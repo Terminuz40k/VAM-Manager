@@ -585,7 +585,11 @@ public sealed class UserStore
     }
 
     /// <summary>Marks health check problems as ignored, or shows them again, and saves user.json (D18-5).</summary>
-    public void SetHealthIgnored(IEnumerable<string> keys, bool ignored)
+    public void SetHealthIgnored(IEnumerable<string> keys, bool ignored) =>
+        ChangeHealthIgnored(ignored ? keys : [], ignored ? [] : keys);
+
+    /// <summary>Adds and removes ignored health check problems in one save of user.json (D18-5).</summary>
+    public void ChangeHealthIgnored(IEnumerable<string> add, IEnumerable<string> remove)
     {
         var changed = false;
         try
@@ -594,7 +598,7 @@ public sealed class UserStore
             {
                 var health = _file.HealthCheck ?? new HealthCheckData();
                 var list = health.Ignored ?? [];
-                foreach (var raw in keys)
+                foreach (var (raw, ignored) in remove.Select(k => (k, false)).Concat(add.Select(k => (k, true))))
                 {
                     if (string.IsNullOrWhiteSpace(raw))
                         continue;

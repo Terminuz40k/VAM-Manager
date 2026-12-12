@@ -273,7 +273,9 @@ As built: a **Genitals tile** card on Body swap, Cleanup and Convert (`StudioGen
 Section 3.5. Nothing depends on it.
 
 Acceptance criteria:
-- Mesh dumped and compared, or closed as not possible with what was tried
+- [ ] Mesh dumped and compared, or closed as not possible with what was tried (waits for the user's graft dump from VaM)
+
+As built (the dump and the compare are ready; the criterion waits for the user's dump). **What VaM's API shows** (read from `Assembly-CSharp.dll` of VaM 1.20): the character's skin mesh (`DAZCharacter.skin.dazMesh`) is a `DAZMergedMesh` (the T2-5 dump already reported `targetMesh` for a stock female Person), with public fields `targetMesh` (the figure), `graftMesh` and `graft2Mesh` (the grafts), plus `numGraftBaseVertices`, `startGraftVertIndex`. Every `DAZMesh` has public `materialNames`, `UVPolyList` / `basePolyList` (`MeshPoly`: `vertices`, `materialNum`), `meshGraft` (`DAZMeshGraft`: `vertexPairs` of `vertexNum` → `graftToVertexNum`, and `hiddenPolys`) and `graftTo`. So the graft is reachable from a plugin. **Plugin:** the button **Dump genitals graft mesh (optional)** (under the T2-5 button) writes `meshdump-survey-<uvset>.json` (every DAZ mesh on the Person: role, vertex and polygon counts, welds, materials) and `meshdump-graft-<uvset>.json` (and `graft2-` when there is one): the graft in the T2-5 format plus `materialNames`, `polygons`, `polygonMaterial`, `welds`, `hiddenPolygons`, `graftToBaseVertexCount` (docs/bridge.md; additive, schemaVersion stays 1). Compiles against the real VaM (`tools/check-plugin.ps1`). **Desktop:** `MeshDumpFile` reads the new fields; `GraftMeshComparison` (`src/VarManager.Textures/Genitals/`) rasterizes the `defaultmat` polygons (all polygons when no material has that name; polygons in another UV tile moved into 0..1) at the template's size and compares them with the template's graft islands as the masks use them (`GenitalMaskBuilder.GraftFromTemplate`): islands of both with the share the other covers, texels that disagree beyond a tolerance (4 px at 4096), IoU, where the welded vertices fall, and RESULT: MATCH (differences at most 1 % of the template's graft) or DIFFERENT. Job `graft-compare`, `vmtex mesh graft-compare <dump> --template <G2F GENS (defaultmat).png> [--out]` (default `out/review/T11-8e`, exit code 3 when different), writing the report and a review sheet (grey both, red mesh only, blue template only, yellow mesh wire, magenta welds; close-up). Tests: `GraftCompareTests`, `GraftCompareCliTests` (procedural layout of `GenitalLayout` and a synthetic graft on its grid). **Next:** the user presses the button on a stock female Person and the comparison is run on the dump; if it differs, the masks can be built from the mesh instead (a follow-up, not part of this item).
 
 ### T11-8 USER GATE: genitals tile in VaM (VM-160)
 
@@ -341,9 +343,11 @@ Note, as built: the V4 sample holds a face, torso and limbs map, an eye bump map
 ### T11-13b Convert tab: review list of a set's classes
 
 Acceptance criteria:
-- The Convert tab can convert a whole set (a folder or a package): one row per image with its thumbnail and a class picker (the classes of the route), preselected with the classifier's class and its reason; a changed class goes into the job's `classes`
-- Theme values only from Theme.xaml; the Convert tab guide and docs/UI.md describe the steps
-- View model test: a class changed in the list ends up in the job
+- [x] The Convert tab can convert a whole set (a folder or a package): one row per image with its thumbnail and a class picker (the classes of the route), preselected with the classifier's class and its reason; a changed class goes into the job's `classes`
+- [x] Theme values only from Theme.xaml; the Convert tab guide and docs/UI.md describe the steps
+- [x] View model test: a class changed in the list ends up in the job
+
+Note, as built: the Convert tab has two modes, **Map by map** (as before) and **Whole set**. In whole-set mode the source box takes a folder (with its subfolders) or a .var package (**Package…**); the images are collected with `SetSources` (preset and scene thumbnails in a package left out) and read through the job input reader (a package entry is read in memory, the package never changed). Each image is decoded once per source, off the UI thread: its layout statistics and a thumbnail of at most 96 px, frozen, shown at 64 px. A route change classes the kept statistics again (a class the user changed stays when the new route has it). The list (`ConvertSetListViewModel`, `ConvertSetListView.xaml`) shows the file name, the classifier's reason (or "Changed by you. Found: ..."), and a picker of `SetClass.All(route)`; a changed row is outlined in the accent colour; **Reset classes** goes back to the classifier's. The job is the T11-13a set job: the readable images as inputs, `classes` with the user's changed classes and the others empty (classed at run time the same way, so the set report keeps the classifier's reasons), `name` as `vmtex convert-set` names it (the words the plain maps' names share, else the folder's or package's name). An image that can't be read is listed with why and left out of the job. Sources lists the output sets (`SetPlan`) and what is left out. Run, results and history are those of any Convert run (history per source path); the review sheet shown is the set review sheet, and after a run each row shows its file's result from the set report (cleared when a class changes). A source with more than 400 images is refused (a drive or library chosen by mistake), and choosing another source while one is read cancels the old read. On the V4 sample, the list classes the face, torso and limbs as plain diffuse and leaves out the eye bump and the teeth map, as T11-13a's `vmtex convert-set` does. Review renders: `out/review/T11-13b/` (synthetic skins).
 
 ### T11-14 Makeup outputs (VM-274)
 
@@ -889,8 +893,10 @@ As built: the **Skin preset** card above the tray on the Skin Builder tab (`Skin
 ### T13-4 Sliders and slider profiles (VM-282)
 
 Acceptance criteria:
-- Every slider writes the right preset field
-- A profile attached to a set loads with it
+- [x] Every slider writes the right preset field
+- [x] A profile attached to a set loads with it
+
+As built: the **Sliders** card below the tray on the Skin Builder tab (`SkinSlidersView` over `SkinSlidersViewModel`), a thin view of `SkinSliders`, which is part of `SkinGrid`; `SkinGrid.WriteTo` writes the whole work, sliders included (SPEC 16.7). Three colour pickers, the nine numeric sliders, and Face and Nails with the choices each character really has in VaM. The user's profiles, and the sets they are attached to, are in `skinprofiles.json`. A set's profile loads when the set fills the slots, unless the sliders hold changes no profile has: those stay, and the set's profile is offered. Deferred: there is no button to import slider ranges (the shipped ranges are used; `skinsliderranges.json` still overrides them). The look in VaM is checked at the T13-9 gate.
 
 ### T13-5 Desktop preview, approximate (VM-283)
 

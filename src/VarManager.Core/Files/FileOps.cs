@@ -43,7 +43,7 @@ public interface IFileOps
 /// <summary>The protected locations, from settings.</summary>
 /// <param name="VamRoot">
 /// The VaM folder (D17-4): a file taken away or changed in its Custom or Saves folder needs VaM closed,
-/// as in AddonPackages. New files written there don't. Null leaves loose files unchecked.
+/// as in AddonPackages, and so does one put back out of the archive (D17-6). Other new files written there don't. Null leaves loose files unchecked.
 /// </param>
 public sealed record FileOpsLocations(string? AddonPackages, string? ArchiveRoot, string? VamRoot = null);
 
@@ -73,7 +73,7 @@ public sealed class FileOps : IFileOps
             return r with { Message = "The source file doesn't exist." };
         if (File.Exists(dst))
             return r with { Message = "The destination already exists. Files are never overwritten." };
-        if (BlockedByVam(options, null, src, dst) is { } vamBlock)
+        if (BlockedByVam(options, PathRules.PutBack(src, dst, _locations().ArchiveRoot), src, dst) is { } vamBlock)
             return r with { Outcome = FileOpOutcome.Blocked, Message = vamBlock };
 
         var size = new FileInfo(src).Length;

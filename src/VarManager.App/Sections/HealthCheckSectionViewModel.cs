@@ -266,7 +266,10 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
             return;
         try
         {
-            _user.SetHealthIgnored(problems.Select(p => p.Key), ignored);
+            if (ignored)
+                _user.SetHealthIgnored(problems.Select(p => p.Key), true);
+            else
+                StopIgnoring(problems);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -276,6 +279,21 @@ public sealed class HealthCheckSectionViewModel : SectionViewModel
         if (_report is not null)
             _report = _report.WithIgnored(_user.HealthIgnored());
         Rebuild();
+    }
+
+    /// <summary>
+    /// Shows these problems again. One hidden by an older key that covers several (a morph name without its
+    /// size) takes that key away, and the others it hid get their own key, so only these come back.
+    /// </summary>
+    private void StopIgnoring(IReadOnlyList<HealthProblem> problems)
+    {
+        var stored = _user.HealthIgnored();
+        var shown = problems.Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var older = problems.Select(p => p.OlderKey).OfType<string>().Where(stored.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var stillHidden = _report?.Groups.SelectMany(g => g.All)
+            .Where(p => p.OlderKey is { } key && older.Contains(key) && !shown.Contains(p.Key))
+            .Select(p => p.Key) ?? [];
+        _user.ChangeHealthIgnored(stillHidden, shown.Concat(older));
     }
 
     /// <summary>Stages the fixes of these problems through their own features and shows what happened.</summary>
