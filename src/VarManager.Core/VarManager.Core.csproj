@@ -14,6 +14,8 @@
     <!-- T13-1: Skin Builder slider ranges (from VaM presets saved at minimum and maximum) and built-in slider profiles. -->
     <EmbeddedResource Include="SkinPresets\skin-slider-ranges.json" LogicalName="VarManager.Core.SkinPresets.skin-slider-ranges.json" />
     <EmbeddedResource Include="SkinPresets\skin-profiles.json" LogicalName="VarManager.Core.SkinPresets.skin-profiles.json" />
+    <!-- T13-4: the Face and Nails choices of each VaM character. -->
+    <EmbeddedResource Include="SkinPresets\skin-choices.json" LogicalName="VarManager.Core.SkinPresets.skin-choices.json" />
   </ItemGroup>
 
   <ItemGroup>

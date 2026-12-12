@@ -5,6 +5,7 @@ using VarManager.Core.Logging;
 using VarManager.Core.Pending;
 using VarManager.Core.Settings;
 using VarManager.Core.SkinBuilder;
+using VarManager.Core.SkinPresets;
 using VarManager.Core.TextureSets;
 using VarManager.Core.User;
 using VarManager.Fixtures;
@@ -589,6 +590,17 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         grid.Save();
         Assert.Equal(DataFileLoadStatus.Loaded, grid.Load().Status);
         Assert.Single(grid.Grid.Filled);
+
+        // T13-4 adds the sliders to skinbuilder.json, and skinprofiles.json (the user's slider profiles).
+        var profilesPath = Path.Combine(folder, SkinProfileStore.FileName);
+        Assert.False(File.Exists(profilesPath));
+        var profiles = new SkinProfileStore(profilesPath);
+        Assert.Equal(DataFileLoadStatus.Missing, profiles.Load().Status);
+        Assert.Equal(SkinProfiles.BuiltIn.Select(p => p.Name), profiles.All.Select(p => p.Name));
+        Assert.False(File.Exists(profilesPath));
+        Assert.False(grid.Grid.Sliders.IsChanged(SkinProfiles.VamDefault));
+        profiles.Add("Mine", grid.Grid.Sliders);
+        Assert.Equal(DataFileLoadStatus.Loaded, new SkinProfileStore(profilesPath).Load().Status);
         var user = new UserStore(folder);
         Assert.Equal(DataFileLoadStatus.Loaded, user.Load().Status);
         Assert.Equal(["keep"], user.Tags("Kestrel.Hana"));

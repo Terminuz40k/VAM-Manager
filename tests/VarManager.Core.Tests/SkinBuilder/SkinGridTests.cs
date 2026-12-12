@@ -287,14 +287,15 @@ public class SkinGridTests : IDisposable
         grid.Fill(Group(SkinTrayTools.Cleanup, "x", ("face-diffuse", "f.png")), NoneMissing);
         var preset = SkinPreset.Parse("""
             { "setUnlistedParamsToDefault" : "true", "storables" : [ { "id" : "geometry", "character" : "Female 1" },
-              { "id" : "skin", "Gloss" : "6.5" }, { "id" : "textures", "torsoDiffuseUrl" : "Old.Skin.1:/t.png" }, { "id" : "teeth", "Gloss" : "2" } ] }
+              { "id" : "skin", "Gloss" : "6.5", "renderQueue" : "2000" }, { "id" : "textures", "torsoDiffuseUrl" : "Old.Skin.1:/t.png" }, { "id" : "teeth", "Gloss" : "2" } ] }
             """);
         grid.WriteTo(preset, e => e.Path);
 
         Assert.Equal("", preset.GetTextureUrl(SkinRegion.Torso, SkinMap.Diffuse));
         Assert.Equal(@"C:\out\f.png", preset.GetTextureUrl(SkinRegion.Face, SkinMap.Diffuse));
         Assert.Equal("Female 1", preset.Character); // the grid has none, so the preset's stays
-        Assert.Equal("6.5", preset.GetSkin(SkinPreset.Gloss));
+        Assert.Equal("6", preset.GetSkin(SkinPreset.Gloss)); // the sliders are the builder's own (T13-4)
+        Assert.Equal("2000", preset.GetSkin("renderQueue"));
         Assert.Equal("2", preset.GetField("teeth", "Gloss"));
 
         // A preset that doesn't reset what it doesn't list gets every empty slot written out.

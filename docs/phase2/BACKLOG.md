@@ -898,8 +898,10 @@ As built: the **Skin preset** card above the tray on the Skin Builder tab (`Skin
 ### T13-4 Sliders and slider profiles (VM-282)
 
 Acceptance criteria:
-- Every slider writes the right preset field
-- A profile attached to a set loads with it
+- [x] Every slider writes the right preset field
+- [x] A profile attached to a set loads with it
+
+As built: the **Sliders** card below the tray on the Skin Builder tab (`SkinSlidersView` over `SkinSlidersViewModel`), a thin view of `SkinSliders`, which is part of `SkinGrid`; `SkinGrid.WriteTo` writes the whole work, sliders included (SPEC 16.7). Three colour pickers, the nine numeric sliders, and Face and Nails with the choices each character really has in VaM. The user's profiles, and the sets they are attached to, are in `skinprofiles.json`. A set's profile loads when the set fills the slots, unless the sliders hold changes no profile has: those stay, and the set's profile is offered. Deferred: there is no button to import slider ranges (the shipped ranges are used; `skinsliderranges.json` still overrides them). The look in VaM is checked at the T13-9 gate.
 
 ### T13-5 Desktop preview, approximate (VM-283)
 

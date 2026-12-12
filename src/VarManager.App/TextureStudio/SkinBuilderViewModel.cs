@@ -23,7 +23,7 @@ public sealed record SkinTrayKindChoice(string Id, string Label)
 /// for <c>vmtex</c> runs and the merge and set jobs, which have no tab). The tray lists references to
 /// the files (never copies, never into VaM) with a thumbnail, what each map is and where it came from,
 /// kept in <c>skinbuildertray.json</c> across restarts. Above it is the skin preset being built
-/// (<see cref="Grid"/>, T13-3): its slots, filled from the tray, and its character.
+/// (<see cref="Grid"/>, T13-3): its slots, filled from the tray, its character, and its sliders (T13-4).
 /// </summary>
 public sealed class SkinBuilderViewModel : ObservableObject
 {
@@ -55,7 +55,7 @@ public sealed class SkinBuilderViewModel : ObservableObject
     public string Description =>
         "Gathers the maps the other tools make, to build one VaM skin preset per look. Every tool has a Send to Skin Builder button; the maps land in the tray below, and a whole skin fills the slots by itself.";
 
-    /// <summary>The skin preset being built (T13-3): slots, character and genital blend.</summary>
+    /// <summary>The skin preset being built (T13-3): slots, character and genital blend, and the sliders (T13-4).</summary>
     public SkinGridViewModel Grid { get; }
 
     /// <summary>Every kind the kind picker offers, tile maps first.</summary>
