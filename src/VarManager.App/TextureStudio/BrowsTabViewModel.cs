@@ -109,12 +109,12 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
         _ => "Run: remove and regrow",
     };
 
-    /// <summary>"Only looks with a face diffuse map are listed on the left; 3 others are hidden on this tab." Empty when none is hidden.</summary>
+    /// <summary>"Only looks with a face diffuse map are listed; 3 others are hidden on this tab." Empty when none is hidden.</summary>
     public string LookListNote => Studio.Looks.HiddenCount switch
     {
         0 => "",
-        1 => "Only looks with a face diffuse map are listed on the left; 1 other is hidden on this tab.",
-        var hidden => $"Only looks with a face diffuse map are listed on the left; {hidden:N0} others are hidden on this tab.",
+        1 => "Only looks with a face diffuse map are listed; 1 other is hidden on this tab.",
+        var hidden => $"Only looks with a face diffuse map are listed; {hidden:N0} others are hidden on this tab.",
     };
 
     public bool HasLookListNote => Studio.Looks.HiddenCount > 0;
@@ -340,6 +340,8 @@ public sealed partial class BrowsTabViewModel : StudioTabViewModel
         OnPropertyChanged(nameof(ResultPath));
         OnPropertyChanged(nameof(HasResultImage));
         OnPropertyChanged(nameof(ResultText));
+        OnPropertyChanged(nameof(OutlineImage));
+        OnPropertyChanged(nameof(FlowImage));
     }
 
     /// <summary>

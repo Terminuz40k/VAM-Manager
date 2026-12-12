@@ -81,4 +81,25 @@ public class TabLayoutReview
         StudioStage.Pump();
         Shoot(host, "cleanup_done");
     });
+
+    [ReviewFact]
+    public void Brows() => StudioStage.OnSta(() =>
+    {
+        using var fixture = Samples.G2fFolder is { } g2f ? new StudioFixture(g2f, size: 512) : new StudioFixture(size: 512);
+        TabHost.EnsureApplication();
+        using var host = new TabHost(fixture);
+        host.Studio.SelectedTab = host.Studio.Brows;
+        Shoot(host, "brows_nothing");
+        fixture.PickBoth();
+        StudioStage.Pump(host.Studio.Brows.Pending);
+        Shoot(host, "brows_ready");
+        StudioStage.Pump(host.Studio.Brows.RunAsync());
+        StudioStage.Pump(host.Studio.Brows.ResultPending);
+        Shoot(host, "brows_found");
+        host.Studio.Brows.SelectOperation(BrowsTabViewModel.Remove);
+        StudioStage.Pump(host.Studio.Brows.Pending);
+        StudioStage.Pump(host.Studio.Brows.RunAsync());
+        StudioStage.Pump();
+        Shoot(host, "brows_done");
+    });
 }

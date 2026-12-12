@@ -4,6 +4,10 @@
                     xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
                     xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs">
 
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="StudioConverters.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
     <!--
         U3-2: how a picture tab is drawn: its page's view models in the slots of the U3-1 frame, and the tab's own settings
         (a template per page type, in the tab's own file). Merge StudioParts.xaml first.
@@ -33,5 +37,19 @@
                          Layers="{Binding Tab.Layers}" IsBrush="{Binding Tab.IsBrush}" BrushSize="{Binding Tab.BrushSize}"
                          AutomationProperties.Name="Tile" AutomationProperties.AutomationId="CleanupTile"
                          ToolTip="Spots: click a spot to tick or untick it, drag to move. A brush: paint, right-drag to move. Scroll to zoom." />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:BrowsPage}">
+        <tabs:BrowsSettingsView />
+    </DataTemplate>
+
+    <!-- Brows' two pictures: the brows found and their hair flow, one image each. -->
+    <DataTemplate DataType="{x:Type tabs:BrowsImagePane}">
+        <Grid>
+            <Image Stretch="Uniform" Margin="6" ToolTip="{Binding Tab.ResultPath}" AutomationProperties.Name="Brows found"
+                   Source="{Binding Tab.OutlineImage}" Visibility="{Binding IsFlow, Converter={StaticResource InverseBoolToVisibility}}" />
+            <Image Stretch="Uniform" Margin="6" ToolTip="{Binding Tab.ResultPath}" AutomationProperties.Name="Hair flow"
+                   Source="{Binding Tab.FlowImage}" Visibility="{Binding IsFlow, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
     </DataTemplate>
 </ResourceDictionary>
