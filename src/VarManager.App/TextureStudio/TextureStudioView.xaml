@@ -54,6 +54,7 @@
         <DataTemplate x:Key="ChoiceTemplate" DataType="{x:Type studio:StudioChoice}">
             <RadioButton Style="{StaticResource {x:Type ToggleButton}}" Margin="0,0,8,8" Padding="12,5"
                          Content="{Binding Label}" ToolTip="{Binding ToolTip}" IsChecked="{Binding IsSelected}"
+                         IsEnabled="{Binding IsEnabled}" ToolTipService.ShowOnDisabled="True"
                          AutomationProperties.Name="{Binding Label}" />
         </DataTemplate>
         <ItemsPanelTemplate x:Key="WrapItems">
@@ -640,6 +641,9 @@
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
                 <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                <TextBlock Margin="0,0,0,4" Text="{Binding GenitalsNote}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                           AutomationProperties.AutomationId="CleanupGenitalsNote"
+                           Visibility="{Binding HasGenitalsNote, Converter={StaticResource BoolToVisibility}}" />
 
                 <!-- T9-2: the tile with the spots found, and the list. Nothing is cleaned before the user has seen them. -->
                 <DockPanel Margin="0,8,0,6">

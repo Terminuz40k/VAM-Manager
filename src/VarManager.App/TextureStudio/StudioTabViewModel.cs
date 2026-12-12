@@ -46,19 +46,33 @@ public sealed record StudioSourceRow(string Role, string Value, string? Detail =
 public sealed class StudioChoice : ObservableObject
 {
     private bool _isSelected;
+    private bool _isEnabled = true;
+    private string? _toolTip;
 
     public StudioChoice(string id, string label, string? toolTip = null)
     {
         Id = id;
         Label = label;
-        ToolTip = toolTip;
+        _toolTip = toolTip;
     }
 
     public string Id { get; }
 
     public string Label { get; }
 
-    public string? ToolTip { get; }
+    /// <summary>What the choice does, or why it can't be picked.</summary>
+    public string? ToolTip
+    {
+        get => _toolTip;
+        internal set => SetProperty(ref _toolTip, value);
+    }
+
+    /// <summary>False when the choice can't be picked now (<see cref="ToolTip"/> says why).</summary>
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        internal set => SetProperty(ref _isEnabled, value);
+    }
 
     public bool IsSelected
     {

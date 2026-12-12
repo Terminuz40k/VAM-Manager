@@ -7,10 +7,11 @@ Remove blemishes, moles, scars and pubic hair from one part of a look's skin. Th
 - A look with the skin maps you want to clean. Pick it in the **Look** list.
 - At least a diffuse map for the part you clean. The other maps are cleaned too when the look has them.
 - The DAZ files for the Genesis 2 female figure. The card at the top of the tab says if they are found. If not, press **Open DAZ files folder**, copy the files in, then press **Check again**.
+- To clean the genitals map: a look that has one, the genitals UV template in the DAZ files folder, and the VaM folder set in Settings. The tab says so if something is missing.
 
 ## Steps
 1. Pick the look in the **Look** list.
-2. Choose the part to clean: **Face**, **Torso** or **Limbs**.
+2. Choose the part to clean: **Face**, **Torso**, **Limbs** or **Genitals**. Genitals is greyed out when the look has no genitals map; VaM then makes the genitals from the torso. If hair runs from the torso onto the genitals map, clean both parts, in any order.
 3. Press **Find spots**. Nothing is changed yet: the spots are only marked on the tile.
 4. Look at each spot. Click a spot on the tile, or untick it in the list, to keep it as it is. **Tick all** and **Untick all** do every spot at once.
 5. Move **Sensitivity** to the left to find only clear blemishes, or to the right to find fainter spots too.
@@ -21,7 +22,9 @@ Remove blemishes, moles, scars and pubic hair from one part of a look's skin. Th
 ## A good result
 The **Review sheet** shows the tile before and after: the spots are gone and the skin around them looks the same as before, with no smudges or flat patches. Use the **Preview** with **Before / after** and **Relit** to check the skin up close.
 
-If a spot was missed, paint it with **Fix** and press **Clean** again. If something was removed that should stay, untick it, or paint it with **Protect**. **Reset** clears everything on this tile and starts again; **Undo reset** puts it back.
+If a spot was missed, paint it with **Fix** and press **Clean** again. On the genitals map the labia, the inner skin and the anus are left alone; to clean there, paint over them with **Fix** or **Hair**.
+
+If something was removed that should stay, untick it, or paint it with **Protect**. **Reset** clears everything on this tile and starts again; **Undo reset** puts it back.
 
 ## The list below
 **Changes on this tile** lists everything the next clean will change. You can switch each entry off, hide it on the tile, remove it, or click it to find it on the tile.

@@ -98,7 +98,9 @@ public sealed class PubicHairOptions
     public float DilateRadiusPx { get; init; } = 3f;
 
     /// <summary>Connected regions smaller than this (summed over the tiles a region spans) are dropped, px² at 4096.</summary>
-    public float MinAreaPx { get; init; } = 2000f;
+    public float MinAreaPx { get => _minAreaPx; init => _minAreaPx = value; }
+
+    private float _minAreaPx = 2000f;
 
     /// <summary>
     /// Across a seam the mask continues into texels whose score reaches this share of
@@ -107,6 +109,14 @@ public sealed class PubicHairOptions
     public float SeamFactor { get; init; } = 0.5f;
 
     public static PubicHairOptions Default { get; } = new();
+
+    /// <summary>These options with another least region area (px² at 4096).</summary>
+    internal PubicHairOptions WithMinArea(float minAreaPx)
+    {
+        var copy = (PubicHairOptions)MemberwiseClone();
+        copy._minAreaPx = minAreaPx;
+        return copy;
+    }
 
     /// <summary>Throws <see cref="ArgumentException"/> naming the first bad value (NaN, infinite or out of range).</summary>
     public void Validate()

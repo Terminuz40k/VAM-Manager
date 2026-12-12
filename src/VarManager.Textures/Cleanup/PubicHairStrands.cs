@@ -61,6 +61,36 @@ public sealed record PubicStrandOptions
     /// </summary>
     public float MucosaMinAreaPx { get; init; } = 300f;
 
+    /// <summary>
+    /// Dense hair (T7-8): a texel this much darker (L*) than the skin over a wide base
+    /// (<see cref="DenseSigmaPx"/>) never counts as skin, so a knot of hair as wide as the skin base's
+    /// blur doesn't become its own base and stay as a dark blot. 0 turns it off (the torso, as T7-6).
+    /// </summary>
+    public float DenseDeltaL { get; init; }
+
+    /// <summary>σ of the wide base <see cref="DenseDeltaL"/> is measured against, px at 4096.</summary>
+    public float DenseSigmaPx { get; init; } = 72f;
+
+    /// <summary>
+    /// Shading (T7-8): where the strands run together into a patch wider than
+    /// 2 × <see cref="CoreRadiusPx"/>, the patch must be busy: its fine detail (L* less its 3 px blur) has
+    /// at least this spread, or it is smooth shading beside the labia and no hair. 0 turns it off (the torso).
+    /// </summary>
+    public float CoreDetail { get; init; }
+
+    /// <summary>Half the width from which strands run together count as a patch, px at 4096.</summary>
+    public float CoreRadiusPx { get; init; } = 3f;
+
+    /// <summary>
+    /// Whether the kept-out texels still count for the skin base (T7-8). Off (the torso), the skin next
+    /// to a kept zone is measured against the skin on its other side only, so shading towards the
+    /// labia reads as dark.
+    /// </summary>
+    public bool KeptInBase { get; init; }
+
+    /// <summary>The settings on the genitals tile (T7-8): dense knots are hair, smooth shading isn't.</summary>
+    public static readonly PubicStrandOptions Genitals = new() { DenseDeltaL = 12f, CoreDetail = 1.2f, KeptInBase = true };
+
     public void Validate()
     {
         static void Check(float value, float min, float max, string name)
@@ -83,6 +113,10 @@ public sealed record PubicStrandOptions
         Check(MucosaSigmaPx, 2f, 256f, "mucosaSigmaPx");
         Check(MucosaGrowPx, 0f, 32f, "mucosaGrowPx");
         Check(MucosaMinAreaPx, 0f, 100000f, "mucosaMinAreaPx");
+        Check(DenseDeltaL, 0f, 100f, "strandDenseDeltaL");
+        Check(DenseSigmaPx, 2f, 512f, "strandDenseSigmaPx");
+        Check(CoreDetail, 0f, 100f, "strandCoreDetail");
+        Check(CoreRadiusPx, 1f, 64f, "strandCoreRadiusPx");
     }
 }
 
@@ -158,7 +192,7 @@ public static class PubicHairStrands
         if (bx1 < 0)
             return new PubicStrandResult { Strands = strandsFull, Mucosa = mucosaFull };
         float baseSigma = options.BaseSigmaPx * s, mucosaSigma = options.MucosaSigmaPx * s;
-        var margin = (int)MathF.Ceiling(Gaussian.RadiusPerSigma * MathF.Max(baseSigma, mucosaSigma)) + 2;
+        var margin = (int)MathF.Ceiling(Gaussian.RadiusPerSigma * MathF.Max(MathF.Max(baseSigma, mucosaSigma), options.DenseDeltaL > 0 ? options.DenseSigmaPx * s : 0f)) + 2;
         int x0 = Math.Max(0, bx0 - margin), y0 = Math.Max(0, by0 - margin);
         int x1 = Math.Min(n - 1, bx1 + margin), y1 = Math.Min(n - 1, by1 + margin);
         int w = x1 - x0 + 1, h = y1 - y0 + 1, c = w * h;
@@ -166,6 +200,7 @@ public static class PubicHairStrands
         var colour = diffuse.Channels >= 3;
         var rgb = new PlanarImage(w, h, 3);
         var valid = new float[c];
+        var basis = options.KeptInBase ? new float[c] : valid;
         var inBound = new bool[c];
         for (var row = 0; row < h; row++)
         {
@@ -179,6 +214,8 @@ public static class PubicHairStrands
                 }
                 var ok = island[j] > 0.5f && !(keepOut is not null && keepOut[j] > 0.5f);
                 valid[i] = ok ? 1f : 0f;
+                if (options.KeptInBase)
+                    basis[i] = island[j] > 0.5f ? 1f : 0f;
                 inBound[i] = ok && bound[j] > 0.5f;
             }
         }
@@ -186,14 +223,43 @@ public static class PubicHairStrands
         rgb = null!;
         float[] light = lab[0], red = lab[1];
 
+        float[]? dense = null;
         // The skin base, in passes that leave the dark texels out.
-        var weight = (float[])valid.Clone();
+        var weight = (float[])basis.Clone();
+        if (options.DenseDeltaL > 0)
+        {
+            // Two passes, so a large knot doesn't hold its own wide base down.
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var wide = MaskedGaussian.Blur(light, weight, w, h, options.DenseSigmaPx * s);
+                for (var i = 0; i < c; i++)
+                    weight[i] = basis[i] > 0 && wide[i] - light[i] <= options.DenseDeltaL ? 1f : 0f;
+            }
+            dense = (float[])weight.Clone();
+            // The middle of such a knot is smooth to the detection, which finds its rim: take in the rest.
+            var grown = new Stack<int>(Enumerable.Range(0, c).Where(i => inBound[i]));
+            while (grown.Count > 0)
+            {
+                var i = grown.Pop();
+                int x = i % w, y = i / w;
+                foreach (var (nx, ny) in new[] { (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1) })
+                {
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h)
+                        continue;
+                    var j = ny * w + nx;
+                    if (inBound[j] || valid[j] == 0 || dense[j] > 0)
+                        continue;
+                    inBound[j] = true;
+                    grown.Push(j);
+                }
+            }
+        }
         var skin = light;
         for (var pass = 0; pass < options.BaseIterations; pass++)
         {
             skin = MaskedGaussian.Blur(light, weight, w, h, baseSigma);
             for (var i = 0; i < c; i++)
-                weight[i] = valid[i] > 0 && skin[i] - light[i] <= options.BaseKeepDeltaL ? 1f : 0f;
+                weight[i] = basis[i] > 0 && skin[i] - light[i] <= options.BaseKeepDeltaL && (dense is null || dense[i] > 0) ? 1f : 0f;
         }
         var dark = new float[c];
         for (var i = 0; i < c; i++)
@@ -260,6 +326,8 @@ public static class PubicHairStrands
             }
         }
         strand = DropSmall(strand, w, h, options.MinAreaPx * s * s);
+        if (options.CoreDetail > 0)
+            DropSmooth(strand, light, valid, w, h, s, options);
         var growStrand = options.GrowPx * s;
         if (growStrand > 0)
             strand = Morphology.Dilate(strand, w, h, growStrand);
@@ -294,6 +362,51 @@ public static class PubicHairStrands
             High = high,
             Low = low,
         };
+    }
+
+    /// <summary>Takes the wide, smooth patches out of <paramref name="strand"/> (shading, not hair; <see cref="PubicStrandOptions.CoreDetail"/>).</summary>
+    private static void DropSmooth(float[] strand, float[] light, float[] valid, int w, int h, float s, PubicStrandOptions options)
+    {
+        var radius = MathF.Max(1f, options.CoreRadiusPx * s);
+        var core = Morphology.Dilate(Morphology.Erode(strand, w, h, radius), w, h, radius);
+        var cores = Morphology.Label(core, w, h);
+        if (cores.Count == 0)
+            return;
+        var blur = MaskedGaussian.Blur(light, valid, w, h, MathF.Max(0.75f, 3f * s));
+        var sum = new double[cores.Count + 1];
+        var square = new double[cores.Count + 1];
+        for (var i = 0; i < light.Length; i++)
+        {
+            var label = cores.Labels[i];
+            if (label == 0)
+                continue;
+            double d = light[i] - blur[i];
+            sum[label] += d;
+            square[label] += d * d;
+        }
+        var smooth = new float[strand.Length];
+        var any = false;
+        for (var i = 0; i < smooth.Length; i++)
+        {
+            var label = cores.Labels[i];
+            if (label == 0)
+                continue;
+            var mean = sum[label] / cores.Sizes[label];
+            if (Math.Sqrt(Math.Max(0, square[label] / cores.Sizes[label] - mean * mean)) < options.CoreDetail)
+            {
+                smooth[i] = 1f;
+                any = true;
+            }
+        }
+        if (!any)
+            return;
+        // With the patch go the ragged texels of its own rim.
+        smooth = Morphology.Dilate(smooth, w, h, radius);
+        for (var i = 0; i < strand.Length; i++)
+        {
+            if (smooth[i] > 0.5f)
+                strand[i] = 0f;
+        }
     }
 
     private static float[] ToPlane(bool[] values)
