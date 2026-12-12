@@ -1150,6 +1150,15 @@ Acceptance criteria:
 - [x] The data files as 0.9.13 writes them are saved in `tests/Fixtures/Data/0.9.13` and loaded by `Compatibility0913Tests` (the 0.9.12 checks plus a package project's build records with a trimmed one, the Cleanup tab's sensitivity, a switched-off mask and a removed spot, and a preload-morphs strip record); the 0.9 to 0.9.12 tests still pass
 - [x] The single-file exe and the plugin folder are built
 
+#### R1-28 Version 0.9.14
+
+A build for the user to test what was merged since 0.9.13: the new Texture Studio layout (U3), the Skin Builder with its preview (T13-2 to T13-6), converting a whole set (T11-13b) with shared maps and clearer file names (T11-10), the genitals tile (T11-8), Cleanup on the genital map (T7-8), the nipple and genital colours (T5-6), package rebuilds after a cleanup (D17-6) and the calmer Duplicate morphs list (D18-7).
+
+Acceptance criteria:
+- [x] Version 0.9.14 in `Directory.Build.props`; a data folder from an earlier version is backed up on first start
+- [x] The data files as 0.9.14 writes them are saved in `tests/Fixtures/Data/0.9.14` and loaded by `Compatibility0914Tests` (the 0.9.13 checks plus the Skin Builder's tray, preset and slider profiles, the genitals donors, the nipple and genital colour, and a build that left a file out); the 0.9 to 0.9.13 tests still pass
+- [x] The single-file exe and the plugin folder are built
+
 ## Additions (user requests, 2026-12-08)
 
 Buckets added after Phase 1 shipped (U2 added 2026-12-09, U3 2026-12-12). They don't block Phase 2. Order and timing:
@@ -1407,7 +1416,7 @@ Turn off preload morphs for selected packages. First verify in VaM whether VaM h
 
 Acceptance criteria:
 - [x] Decision recorded in `docs/SPEC.md`
-- [ ] After the change, VaM no longer shows the package's morphs at startup, and a look from that package still loads its morphs (user check)
+- [x] After the change, VaM no longer shows the package's morphs at startup, and a look from that package still loads its morphs (user check)
 - [x] Restorable from the archive original, and undoable (D18-1)
 
 As built (D18-3; user decision, 2026-12-10): VaM has no per-package setting of its own (a test VaM's `AddonPackagesUserPrefs\*.prefs` hold only plugin choices), so the flag in the package's meta.json is changed, and changing the package is fine. **Tools › Duplicate morphs**, Show "Preload at startup": each row has **Turn off preload** (preload on) or **Turn on preload** (off or not set) next to its state, and the rows selected with Ctrl or Shift have **Turn off preload for N selected** and **Turn on preload for N selected**. A row whose package already has a change in the Pending queue is disabled until it is applied or removed; once that change leaves the queue the row says "Checking…" and stays disabled until the next check (the Refresh after Apply runs it again while the screen is open, or press Check again). Each package is one "Preload morphs" entry (`Core/Morphs/PreloadPlanner.cs`), several as one Pending group, with the usual staged notice and its Apply button: archive the original first when the archive doesn't hold it, then one repack (D11-1) whose spec carries `preloadMorphs` (`"false"` or `"true"`; left out of pending.json for other repacks) and sets meta.json's `customOptions` › `preloadMorphs`; every other field keeps its value and place, `customOptions` is added at the end when missing, other entries stay byte-identical and in order. The dry run says "Would turn preload morphs off in meta.json". Archive copies, packages in the inbox, Keep or To be deleted, unreadable ones and ones already in the wanted state are refused with a reason. After Apply the strip log records it (`preloadMorphs` on the strip record, left out otherwise, no schema change), so the package keeps the Stripped archive state for filters, sorting and Restore, but is labelled "Changed" in the Library column, "Archive: changed by Var Manager (preload morphs); the archive keeps the original" in the detail pane and "Changed" in the strip panel (`ArchiveStatus.ChangedOnly`); the Library filter option is now "Stripped or changed". Restore original and Disable use the archive original (Disable deletes the changed file against it, as for a stripped package, D11-3: this extends that exception and awaits the user's approval), Undo this Apply puts the original back, and a second change repacks the current file after checking that it is still Var Manager's logged change (`DerivedFromArchived`), so the changed file is never archived. A preload-only record never hides or blocks the redo offer of a real strip (`StripLog.RedoFor`). Turning it back on a package with only Var Manager's preload change, whose original already has that value and whose file still has the logged SHA-256, stages Restore original instead. A meta.json that can't be changed (not an object, `customOptions` not an object, a key twice) is refused with a reason; a staging error shows as an error notice. The health check's preload group still has no fix button (D18-5); that can call the same staging later.
@@ -1568,7 +1577,7 @@ Acceptance criteria:
 - [x] Open folder opens the Inbox folder; it is disabled with a tooltip when no Inbox folder is set
 - [x] A drop stages copies; a Shift+drop stages moves, and Apply leaves no file at the source (test)
 - [x] Shift+drop from AddonPackages or the archive stages copies and says why (test)
-- [ ] User checks in the app
+- [x] User checks in the app
 
 As built (U2-6): `InboxDrop.Plan` takes `move` and `copyOnlyFolders` (AddonPackages and the archive, from Settings); `InboxDropCopy.Move` marks each file, `InboxDropPlan.CopiedNotMoved` names the files copied instead, and `InboxDrop.Stage` stages `PendingStep.Move` under the action "Move into inbox" (a drop with both gets the group "Move or copy into inbox"). `MainWindow` reads Shift from `DragEventArgs.KeyStates`, shows the Move cursor while Shift is held, and reports Copy as the drop's result so Explorer never removes the source itself: the move is done by Apply. Open folder: `InboxSectionViewModel.OpenFolderCommand` with `InboxFolder` and `OpenFolder` set by the app; its tooltip says why it is off. Tests: Core `InboxDropTests` (move staged and applied, copy-only folders, plain drop unchanged), App `FileDropTests` (Shift+drop through the shell, Open folder).
 

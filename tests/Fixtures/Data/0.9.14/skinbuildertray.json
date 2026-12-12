@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "groups": [
+    {
+      "id": "group1",
+      "tool": "Convert",
+      "source": "example",
+      "folder": "D:\\Studio",
+      "runId": "run1",
+      "isSet": true,
+      "character": "Lexi",
+      "added": "2026-12-12T03:00:00+01:00",
+      "items": [
+        {
+          "id": "item1",
+          "path": "D:\\Studio\\example_faceD_0123456789ab.png",
+          "kind": "faceD"
+        }
+      ]
+    }
+  ]
+}

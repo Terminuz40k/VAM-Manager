@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "slots": [
+    {
+      "slot": "faceDiffuseUrl",
+      "path": "D:\\Studio\\example_faceD_0123456789ab.png",
+      "kind": "faceD",
+      "source": "example",
+      "uvSet": "",
+      "character": ""
+    }
+  ],
+  "edited": true,
+  "character": "Lexi",
+  "characterChosen": true,
+  "autoBlendGenitalTextures": false,
+  "autoBlendGenitalSpecGlossNormalTextures": true,
+  "autoBlendGenitalLightenDarken": 0,
+  "autoBlendGenitalHueOffset": 0.25,
+  "autoBlendGenitalSaturationOffset": 0,
+  "sliders": {
+    "profileId": "lexi",
+    "sliders": {
+      "Specular Intensity": 1,
+      "Gloss": 6,
+      "Specular Fresnel": 0.8,
+      "Specular Texture Offset": 0,
+      "Gloss Texture Offset": 0.5,
+      "Diffuse Texture Offset": 0,
+      "Diffuse Bumpiness": 0.2,
+      "Specular Bumpiness": 0.2,
+      "Global Illumination Filter": 0
+    },
+    "colors": {
+      "Skin Color": {
+        "h": 0,
+        "s": 0.1102941,
+        "v": 1
+      },
+      "Specular Color": {
+        "h": 0.5999998,
+        "s": 0.1176471,
+        "v": 1
+      },
+      "Subsurface Color": {
+        "h": 0,
+        "s": 0.2509804,
+        "v": 1
+      }
+    },
+    "choices": {}
+  }
+}
