@@ -52,4 +52,13 @@
                    Source="{Binding Tab.FlowImage}" Visibility="{Binding IsFlow, Converter={StaticResource BoolToVisibility}}" />
         </Grid>
     </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:ConvertPage}">
+        <tabs:ConvertSettingsView />
+    </DataTemplate>
+
+    <!-- Convert's whole set: every image with its class, in the picture area. Up to 400 rows, so the list virtualises. -->
+    <DataTemplate DataType="{x:Type tabs:ConvertSetPane}">
+        <tabs:ConvertSetView />
+    </DataTemplate>
 </ResourceDictionary>

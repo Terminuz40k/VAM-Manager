@@ -1,0 +1,79 @@
+<UserControl x:Class="VarManager.App.TextureStudio.Tabs.ConvertSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+             xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance tabs:ConvertPage}"
+             Focusable="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="StudioConverters.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- U3-2: Convert's settings: one skin or a whole set, the route, the tile size, and the slots that need a choice. -->
+    <StackPanel IsEnabled="{Binding Tab.CanRunNow}">
+        <ContentControl Content="{Binding DazNotice}" Focusable="False" AutomationProperties.AutomationId="DazFiles" />
+
+        <layout:StudioField Header="Convert">
+            <layout:StudioChoiceList Style="{DynamicResource StudioSegments}" ItemsSource="{Binding Tab.Modes}" AutomationProperties.Name="Convert mode"
+                                     AutomationProperties.AutomationId="ConvertMode" />
+        </layout:StudioField>
+        <layout:StudioField Header="{Binding Tab.SourceLabel}">
+            <TextBox Text="{Binding Tab.SourceFolder, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{Binding Tab.SourceLabel}" AutomationProperties.AutomationId="SkinFolder" />
+        </layout:StudioField>
+        <layout:StudioField Header="Made for">
+            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Tab.Routes}" SelectedItem="{Binding Tab.SelectedRoute}" DisplayMemberPath="Label"
+                      AutomationProperties.Name="Route" AutomationProperties.AutomationId="ConvertRoute" />
+        </layout:StudioField>
+        <layout:StudioField Header="UV set" Visibility="{Binding ShowsUvSet, Converter={StaticResource BoolToVisibility}}">
+            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Tab.UvSets}" SelectedItem="{Binding Tab.SelectedUvSet}" DisplayMemberPath="Name"
+                      AutomationProperties.Name="UV set" AutomationProperties.AutomationId="ConvertUvSet" />
+        </layout:StudioField>
+        <layout:StudioField Header="Tile size" Hint="{Binding Tab.OutputName, StringFormat=The new files are named {0}.}">
+            <ComboBox HorizontalAlignment="Left" MinWidth="120" ItemsSource="{x:Static studio:ConvertTabViewModel.Resolutions}" SelectedItem="{Binding Tab.Resolution}"
+                      ItemStringFormat="{}{0} px" AutomationProperties.Name="Tile size" />
+        </layout:StudioField>
+
+        <!-- A slot several files fit: pick one, or convert them all. -->
+        <layout:StudioField Header="Choose the files" Hint="More than one file fits these. Pick which one, or convert them all."
+                            Visibility="{Binding HasPickRows, Converter={StaticResource BoolToVisibility}}">
+            <ItemsControl ItemsSource="{Binding PickRows}" Focusable="False" AutomationProperties.AutomationId="ConvertPickers">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type studio:StudioSourceRow}">
+                        <StackPanel Margin="0,0,0,8">
+                            <TextBlock Text="{Binding Role}" FontSize="{DynamicResource TextSizeSmall}" Style="{DynamicResource SecondaryText}" TextTrimming="CharacterEllipsis" />
+                            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Picker.Items}" SelectedItem="{Binding Picker.Selected}" ToolTip="{Binding Value}"
+                                      AutomationProperties.Name="{Binding Role, StringFormat=Choose the {0} image}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type studio:StudioPickerItem}">
+                                        <StackPanel Orientation="Horizontal" ToolTip="{Binding ToolTip}">
+                                            <Border Width="32" Height="32" Margin="0,0,8,0" CornerRadius="3" ClipToBounds="True"
+                                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                                    Visibility="{Binding HasFile, Converter={StaticResource BoolToVisibility}}">
+                                                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                            </Border>
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBlock Margin="0,2,0,0" Text="{Binding Picker.Placeholder}" Style="{DynamicResource SecondaryText}" FontSize="{DynamicResource TextSizeSmall}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </layout:StudioField>
+
+        <CheckBox Margin="0,4,0,12" Content="Also make the genital map" IsChecked="{Binding Tab.Genitals.IsOn}" AutomationProperties.Name="Build the genitals tile after each run"
+                  Visibility="{Binding ShowsGenitalsTick, Converter={StaticResource BoolToVisibility}}"
+                  ToolTip="After the conversion, builds the genitals tile from the converted torso. The donors are under Genital map below." />
+        <TextBlock Margin="0,0,0,12" Text="{Binding Tab.Genitals.Problem}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                   Visibility="{Binding Tab.Genitals.HasProblem, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+    </StackPanel>
+</UserControl>

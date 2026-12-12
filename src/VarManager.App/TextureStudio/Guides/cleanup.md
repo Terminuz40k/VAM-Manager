@@ -6,7 +6,7 @@ Remove blemishes, moles, scars and pubic hair from one part of a look's skin. Th
 ## What you need
 - A look with the skin maps you want to clean. It is the card at the top, **Working on**; press **Change…** to pick another.
 - At least a diffuse map for the part you clean. The other maps are cleaned too when the look has them.
-- The DAZ files for the Genesis 2 female figure. A card at the top of the settings says if they are found. If not, press **Open DAZ files folder**, copy the files in, then press **Check again**.
+- The DAZ files for the Genesis 2 female figure. A card at the top of the settings says if they are found. If not, press **Open folder**, copy the files in, then press **Check again**.
 - To clean the genitals map: a look that has one, the genitals UV template in the DAZ files folder, and the VaM folder set in Settings. The tab says so if something is missing.
 
 ## Steps

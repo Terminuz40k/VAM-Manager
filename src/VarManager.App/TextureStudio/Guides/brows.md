@@ -6,7 +6,7 @@ Take the eyebrow bumps out of a look's face, or replace them with new brow hairs
 ## What you need
 - A look with a face diffuse map. Only looks that have one are listed when you press **Change…**; the list says how many are left out.
 - A face normal map, for removing or regrowing the brows. The painted colour of the brows stays as it is.
-- The DAZ files for the Genesis 2 female figure. A card at the top of the settings says if they are found. If not, press **Open DAZ files folder**, copy the files in, then press **Check again**.
+- The DAZ files for the Genesis 2 female figure. A card at the top of the settings says if they are found. If not, press **Open folder**, copy the files in, then press **Check again**.
 
 ## Steps
 1. Pick the look with **Change…** on the **Work on the face of** card.

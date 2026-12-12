@@ -1,3 +1,4 @@
+using VarManager.Fixtures;
 using VarManager.App.TextureStudio;
 using VarManager.App.TextureStudio.Layout;
 using VarManager.App.Tests.TextureStudio.Layout;
@@ -101,5 +102,29 @@ public class TabLayoutReview
         StudioStage.Pump(host.Studio.Brows.RunAsync());
         StudioStage.Pump();
         Shoot(host, "brows_done");
+    });
+
+    [ReviewFact]
+    public void Convert() => StudioStage.OnSta(() =>
+    {
+        // A procedural skin (no real files): the whole-set list and a real conversion.
+        using var fixture = new StudioFixture(size: 256);
+        TabHost.EnsureApplication();
+        using var host = new TabHost(fixture);
+        var tab = host.Studio.Convert;
+        host.Studio.SelectedTab = tab;
+        Shoot(host, "convert_nothing");
+        tab.SelectRoute("v4");
+        tab.Resolution = 2048;
+        tab.SourceFolder = SyntheticDaz.WriteSkin(fixture.Combine("skins", "Violet Skin"));
+        StudioStage.Pump(tab.Pending);
+        Shoot(host, "convert_ready");
+        tab.SelectMode(ConvertTabViewModel.WholeSetMode);
+        StudioStage.Pump(tab.SetList.Pending);
+        StudioStage.Pump(tab.Pending);
+        Shoot(host, "convert_set");
+        StudioStage.Pump(tab.RunAsync());
+        StudioStage.Pump();
+        Shoot(host, "convert_done");
     });
 }

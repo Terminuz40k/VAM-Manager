@@ -7,7 +7,7 @@ Give a look a new body skin while it keeps its own face. The body comes from ano
 - A look whose face you want to keep. It is the top card, **Keep the face of**; press **Change…** to pick another.
 - A body set with torso, limbs and genitals maps. It is the second card, **Use the body of**.
 - Both need diffuse maps. Normal, specular and gloss maps are used when both have them.
-- The DAZ files for the Genesis 2 female figure. A card at the top of the settings says if they are found. If not, press **Open DAZ files folder**, copy the files in, then press **Check again**.
+- The DAZ files for the Genesis 2 female figure. A card at the top of the settings says if they are found. If not, press **Open folder**, copy the files in, then press **Check again**.
 
 ## Steps
 1. Pick the look in **Keep the face of**, then the body set in **Use the body of**.
