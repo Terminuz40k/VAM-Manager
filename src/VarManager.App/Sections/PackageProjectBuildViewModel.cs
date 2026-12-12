@@ -371,23 +371,42 @@ public sealed partial class PackageProjectEditorViewModel
             ShowBuildMessage("The library is being refreshed. Build again when it's done.", isError: true);
             return;
         }
+        // Kept until the build is staged, also when it fails or asks first: an Apply pressed meanwhile waits for it.
+        using (var hold = _builds.TryHold())
+        {
+            if (hold is null)
+            {
+                ShowBuildMessage(PackageBuildService.Busy, isError: true);
+                return;
+            }
+            if (await BuildAndStageAsync(hold, root, catalogue, context, allowProblems, leaveOut, useArchived) is not { } outcome)
+                return;
+            ShowStaged(outcome);
+        }
+        await Task.WhenAll(RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
+    }
+
+    /// <summary>Builds, then queues the package's move. Null when nothing was staged: the message or the question says why.</summary>
+    private async Task<BuildOutcome?> BuildAndStageAsync(IDisposable hold, string root, BuildCatalogue catalogue, BuildContext context, bool allowProblems,
+        IReadOnlyList<string> leaveOut, IReadOnlyList<string> useArchived)
+    {
         var snapshot = Snapshot();
         IsBuilding = true;
         ShowBuildMessage("Building…", isError: false);
         BuildOutcome outcome;
         try
         {
-            outcome = await WorkAsync((progress, token) => _builds.Build(snapshot, root, catalogue, context, allowProblems, token, leaveOut, useArchived, progress), "Building…");
+            outcome = await WorkAsync((progress, token) => _builds!.Build(snapshot, root, catalogue, context, allowProblems, token, leaveOut, useArchived, progress, hold), "Building…");
         }
         catch (OperationCanceledException)
         {
             ShowBuildMessage("Stopped. Nothing was built.", isError: false);
-            return;
+            return null;
         }
         catch (Exception ex)
         {
             ShowBuildMessage($"The package couldn't be built: {ex.Message}", isError: true);
-            return;
+            return null;
         }
         finally
         {
@@ -407,7 +426,7 @@ public sealed partial class PackageProjectEditorViewModel
             OnPropertyChanged(nameof(MissingHint));
             ShowBuildMessage("", isError: false);
             ConfirmingMissing = true;
-            return;
+            return null;
         }
         if (outcome.NeedsConfirmation)
         {
@@ -417,18 +436,32 @@ public sealed partial class PackageProjectEditorViewModel
             OnPropertyChanged(nameof(ConfirmBuildText));
             ShowBuildMessage("", isError: false);
             ConfirmingBuild = true;
-            return;
+            return null;
         }
         if (!outcome.Built)
         {
             ShowBuildMessage(outcome.Error ?? "The package couldn't be built.", isError: true);
-            return;
+            return null;
         }
-        if (_builds.Stage(_project, outcome) is { } error)
+        string? error;
+        try
+        {
+            error = _builds!.Stage(_project, outcome);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"The package was built, but pending.json couldn't be saved, so it isn't in Pending: {ex.Message} Build again.";
+        }
+        if (error is not null)
         {
             ShowBuildMessage(error, isError: true);
-            return;
+            return null;
         }
+        return outcome;
+    }
+
+    private void ShowStaged(BuildOutcome outcome)
+    {
         BuildProblems.Clear();
         _save(_project);
         _changed?.Invoke();
@@ -441,7 +474,6 @@ public sealed partial class PackageProjectEditorViewModel
         ShowBuildMessage(message, isError: false);
         _messageIsStagedBuild = true;
         _nextVersion = null;
-        await Task.WhenAll(RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
     }
 
     private PackageProject Snapshot() => new()

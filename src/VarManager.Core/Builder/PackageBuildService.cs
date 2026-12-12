@@ -92,7 +92,7 @@ public sealed class PackageBuildService
     /// <summary>Finds the originals a cleanup moved to the archive (D17-6): still part of their project.</summary>
     public LooseArchive Archive { get; }
 
-    /// <summary>The queue's files right now; call on the UI thread (the queue isn't thread-safe).</summary>
+    /// <summary>The queue's files right now.</summary>
     public BuildContext Context(IEnumerable<IndexRecord> records)
     {
         var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -133,20 +133,31 @@ public sealed class PackageBuildService
     }
 
     /// <summary>
+    /// Keeps an Apply waiting for a build: Apply moves the files a build reads, and the build changes what Pending holds.
+    /// Take it before <see cref="Build"/> and dispose it after <see cref="Stage"/>, or when there is nothing to stage.
+    /// Null when Pending is applying or another build runs (<see cref="Busy"/>).
+    /// </summary>
+    public IDisposable? TryHold() => _queue.TryHold();
+
+    /// <summary>What to say when <see cref="TryHold"/> gives nothing.</summary>
+    public const string Busy = "Pending is applying changes, or another build is running. Build again when it's done.";
+
+    /// <summary>
     /// Builds the next version into the staging folder and verifies it (<see cref="PackageWriter"/>). Packages
     /// left in the staging folder that no pending entry uses any more are removed first (Var Manager's own
     /// files). An included file found neither loose nor in the archive stops it until it is in
     /// <paramref name="leaveOut"/> (D17-6). Off the UI thread; <see cref="Stage"/> then queues the move.
     /// </summary>
+    /// <param name="hold">The caller's <see cref="TryHold"/>, kept until the build is staged; without it only the build itself is covered.</param>
     public BuildOutcome Build(PackageProject project, string vamRoot, BuildCatalogue catalogue, BuildContext context, bool allowProblems, CancellationToken cancellationToken = default,
-        IReadOnlyCollection<string>? leaveOut = null, IReadOnlyCollection<string>? useArchived = null, IProgress<ArchiveProgress>? progress = null)
+        IReadOnlyCollection<string>? leaveOut = null, IReadOnlyCollection<string>? useArchived = null, IProgress<ArchiveProgress>? progress = null, IDisposable? hold = null)
     {
         if (string.IsNullOrEmpty(_locations().AddonPackages))
             return BuildOutcome.Fail("Set the VaM folder in Settings first: the package goes into its AddonPackages.");
         // Apply moves the files a build reads, so the two never run together (D17-6): an Apply waits for the build.
-        using var hold = _queue.TryHold();
-        if (hold is null)
-            return BuildOutcome.Fail("Pending is applying changes, or another build is running. Build again when it's done.");
+        using var own = hold is null ? TryHold() : null;
+        if (hold is null && own is null)
+            return BuildOutcome.Fail(Busy);
         SweepStaging(context);
         var version = NextVersion(project, context);
         return PackageWriter.Build(new BuildRequest
@@ -212,18 +223,18 @@ public sealed class PackageBuildService
             return [];
         var archive = _locations().ArchiveRoot;
         bool InArchive(string? path) => path is not null && !string.IsNullOrEmpty(archive) && PathRules.IsSameOrInside(path, archive);
-        var steps = report.Entries.SelectMany(e => e.Entry.Steps.Zip(e.Steps)).Where(s => s.Second.Outcome == FileOpOutcome.Done).Select(s => s.First).ToList();
+        var steps = report.Entries.SelectMany(e => e.Entry.Steps.Zip(e.Steps)).Where(s => s.Second.Outcome == FileOpOutcome.Done).ToList();
         var changed = new List<PackageProject>();
         foreach (var project in projects)
         {
             var any = false;
             HashSet<string>? recorded = null;
-            foreach (var step in steps)
+            foreach (var (step, done) in steps)
             {
                 if (step.Kind == PendingStepKind.Move && PathRules.IsSameOrInside(step.Source, StagingFolder))
                 {
                     var name = Path.GetFileName(step.Source);
-                    foreach (var build in project.Builds.Where(b => string.Equals(b.FileName, name, StringComparison.OrdinalIgnoreCase)))
+                    foreach (var build in project.Builds.Where(b => string.Equals(b.FileName, name, StringComparison.OrdinalIgnoreCase) && IsSamePackage(b, done)))
                         any |= MarkApplied(project, build);
                 }
                 else if (step.Kind == PendingStepKind.Copy && InArchive(step.Source) && LoosePath(step.Destination, vamRoot) is { } back)
@@ -243,6 +254,13 @@ public sealed class PackageBuildService
         }
         return changed;
     }
+
+    /// <summary>
+    /// Whether the package an Apply moved is this build: another project with the same Creator.Package can have built a
+    /// file of that name too. A build or a move without a recorded SHA-256 counts by its name.
+    /// </summary>
+    private static bool IsSamePackage(PackageBuildRecord build, FileOpResult moved) =>
+        string.IsNullOrEmpty(build.Sha256) || string.IsNullOrEmpty(moved.Sha256) || string.Equals(build.Sha256, moved.Sha256, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The build is in AddonPackages: what the user answered when it was built counts from now on. False when that was

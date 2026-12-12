@@ -609,6 +609,55 @@ public sealed class PackageRebuildTests : IDisposable
     }
 
     [Fact]
+    public async Task An_Apply_pressed_during_a_build_waits_until_the_build_is_staged_and_takes_it_along()
+    {
+        var project = Project();
+        for (var version = 1; version <= 15; version++)
+        {
+            Task<QueueRunReport> apply;
+            using (var hold = _service.TryHold())
+            {
+                Assert.NotNull(hold);
+                _queue.Stage("Test", "Copy", [PendingStep.Copy(Full(Skin), Full($"Custom/copy{version}.png"))]);
+                apply = Task.Run(() => _queue.Apply(allowWhileVamRunning: false));
+                var outcome = _service.Build(project, _vam, BuildCatalogue.Empty, _service.Context([]), allowProblems: true, hold: hold);
+                Assert.True(outcome.Built, outcome.Error);
+                Assert.Null(_service.TryHold()); // Build didn't give the hold up
+                Assert.Null(_service.Stage(project, outcome));
+                Assert.False(File.Exists(Full($"Custom/copy{version}.png")));
+            }
+            var report = await apply;
+
+            Assert.Null(report.SaveError);
+            Assert.Equal([EntryRunStatus.Done, EntryRunStatus.Done], report.Entries.Select(e => e.Status));
+            Assert.True(File.Exists(Path.Combine(_addon, $"Alice.Beach.{version}.var")));
+            Assert.Equal(0, _queue.Count);
+            Assert.Empty(new PendingQueue(_data, new FileOps(() => new FileOpsLocations(_addon, _archive, _vam), _vamProcess, new FakeRecycleBin()), _vamProcess, Locations).Entries);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_discarded_build_of_another_project_with_the_same_package_is_not_marked_as_applied(bool withoutHash)
+    {
+        var discarded = Project();
+        Assert.Null(_service.Stage(discarded, Build(discarded)));
+        _queue.Clear();
+        var other = new PackageProject { Id = "p2", Creator = "Alice", PackageName = "Beach", Files = [Skin] };
+        Assert.Null(_service.Stage(other, Build(other)));
+        Assert.Equal(discarded.LastBuild!.FileName, other.LastBuild!.FileName);
+        if (withoutHash)
+            other.LastBuild.Sha256 = ""; // as older data: it counts by its name
+
+        var changed = _service.Applied([discarded, other], _queue.Apply(allowWhileVamRunning: false), _vam);
+
+        Assert.Equal(["p2"], changed.Select(p => p.Id));
+        Assert.True(other.LastBuild.Applied);
+        Assert.False(discarded.LastBuild.Applied);
+    }
+
+    [Fact]
     public void After_a_creator_rename_a_cleanup_finds_the_copy_under_the_old_creator()
     {
         var project = Project();

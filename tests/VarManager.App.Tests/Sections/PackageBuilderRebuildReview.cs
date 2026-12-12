@@ -109,6 +109,7 @@ public class PackageBuilderRebuildReview
         });
         var section = new PackageBuilderSectionViewModel(new PackageProjectStore(data), () => vam, catalogue: () => BuildCatalogue.Empty, builds: builds, records: () => []);
         section.OnActivated();
+        var pending = new PendingSectionViewModel(queue, _ => throw new InvalidOperationException("The project list is in use."), () => new QueueLocations(addon, archive, null, VamRoot: vam));
         section.NewProjectCommand.Execute(null);
         var editor = section.Editor!;
         editor.Creator = "Alice";
@@ -119,7 +120,7 @@ public class PackageBuilderRebuildReview
         Wait(editor.LastWork);
 
         var ui = new UiState { LastSection = PackageBuilderSectionViewModel.SectionKey };
-        var shell = new ShellViewModel([section], ui, "Ready");
+        var shell = new ShellViewModel([section, pending], ui, "Ready");
         var window = new MainWindow(shell, ui);
         var content = (FrameworkElement)window.Content;
         window.Content = null;
@@ -251,6 +252,16 @@ public class PackageBuilderRebuildReview
         Wait(editor.LastWork);
         editor.SelectedTab = PackageProjectEditorViewModel.FilesTab;
         Shot("8_not_found_files_tab");
+
+        // An Apply whose list couldn't be saved, and that the app couldn't note: both said, above the results.
+        Write("Saves/scene/Alice/Extra.json");
+        queue.Clear();
+        queue.Stage("Put back", "Put back faceD.png", [PendingStep.Copy(Full("Saves/scene/Alice/Extra.json"), Path.Combine(archive, "Extra.json"))]);
+        shell.SelectedSection = pending;
+        using (new FileStream(Path.Combine(data, PendingQueue.FileName + ".tmp"), FileMode.Create, FileAccess.Write, FileShare.None))
+            Wait(pending.RunAsync(dryRun: false, allowWhileVamRunning: false));
+        Shot("13_pending_error");
+        Shot("13_pending_error_150", 1280, 720, 1.5);
         window.Close();
     }
 

@@ -938,11 +938,17 @@ public partial class App : Application
                 MessageBox.Show($"The strip log couldn't be saved to user.json: {ex.Message}",
                     "Var Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
-            packageBuilderSection.Applied(report); // D17-6: before the refresh, which shows the projects again
-            if (!settingsSection.CanScan)
-                return null;
-            await _scan.RefreshAsync();
-            return ImportFollowUp.For(report, library.Current);
+            try
+            {
+                packageBuilderSection.Applied(report); // D17-6: before the refresh, which shows the projects again
+            }
+            finally
+            {
+                // Files moved, so the refresh runs also when the projects couldn't be noted; the Pending screen shows the error.
+                if (settingsSection.CanScan)
+                    await _scan.RefreshAsync();
+            }
+            return settingsSection.CanScan ? ImportFollowUp.For(report, library.Current) : null;
         }, QueueLocations)
         {
             PluginRequests = pluginRequests,

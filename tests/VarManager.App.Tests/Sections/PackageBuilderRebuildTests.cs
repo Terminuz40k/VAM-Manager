@@ -106,6 +106,118 @@ public sealed class PackageBuilderRebuildTests : IDisposable
         });
     }
 
+    private void AssertNotHeld()
+    {
+        using var hold = _queue.TryHold();
+        Assert.NotNull(hold);
+    }
+
+    [Fact]
+    public async Task An_Apply_is_kept_waiting_until_the_build_is_staged_and_never_longer()
+    {
+        var project = Project();
+        var editor = await Open(project);
+        var heldWhileStaging = new List<bool>();
+        void Staged(object? sender, EventArgs e)
+        {
+            using var hold = _queue.TryHold();
+            heldWhileStaging.Add(hold is null);
+        }
+        _queue.Changed += Staged;
+        editor.BuildCommand.Execute(null);
+        await editor.LastWork;
+        _queue.Changed -= Staged;
+        Assert.Equal([true], heldWhileStaging);
+        AssertNotHeld();
+
+        // Asking about a missing file.
+        project.Files.Add("Custom/gone.png");
+        editor.BuildCommand.Execute(null);
+        await editor.LastWork;
+        Assert.True(editor.ConfirmingMissing);
+        AssertNotHeld();
+        project.Files.Remove("Custom/gone.png");
+
+        // The queue can't be saved: nothing is staged, and it says so.
+        using (new FileStream(Path.Combine(_data, PendingQueue.FileName + ".tmp"), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            editor.BuildCommand.Execute(null);
+            await editor.LastWork;
+        }
+        Assert.True(editor.BuildMessageIsError);
+        Assert.Contains("it isn't in Pending", editor.BuildMessage);
+        Assert.Equal(1, _queue.Count);
+        Assert.Single(project.Builds);
+        AssertNotHeld();
+
+        // The build fails: a file is in use.
+        using (new FileStream(Full(Skin), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            editor.BuildCommand.Execute(null);
+            await editor.LastWork;
+        }
+        Assert.True(editor.BuildMessageIsError);
+        AssertNotHeld();
+
+        // Cancelled.
+        void Cancel(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(editor.WorkText) && editor.WorkText == "Building…")
+                editor.CancelWorkCommand.Execute(null);
+        }
+        editor.PropertyChanged += Cancel;
+        editor.BuildCommand.Execute(null);
+        await editor.LastWork;
+        editor.PropertyChanged -= Cancel;
+        Assert.Equal("Stopped. Nothing was built.", editor.BuildMessage);
+        AssertNotHeld();
+
+        // Refused while Pending applies.
+        using (_queue.TryHold())
+        {
+            editor.BuildCommand.Execute(null);
+            await editor.LastWork;
+            Assert.Equal(PackageBuildService.Busy, editor.BuildMessage);
+        }
+        AssertNotHeld();
+    }
+
+    [Fact]
+    public async Task Many_builds_with_an_Apply_pressed_meanwhile_leave_memory_and_file_the_same()
+    {
+        var editor = await Open(Project());
+        for (var round = 1; round <= 15; round++)
+        {
+            _queue.Stage("Test", "Copy", [PendingStep.Copy(Full(Skin), Full($"Custom/copy{round}.png"))]);
+            using var building = new ManualResetEventSlim();
+            void Started(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName == nameof(editor.IsBuilding))
+                    building.Set();
+            }
+            editor.PropertyChanged += Started;
+            var apply = Task.Run(() =>
+            {
+                building.Wait();
+                return _queue.Apply(allowWhileVamRunning: false);
+            });
+            editor.BuildCommand.Execute(null);
+            await editor.LastWork;
+            editor.PropertyChanged -= Started;
+            Assert.False(editor.BuildMessageIsError, editor.BuildMessage);
+            var report = await apply;
+
+            Assert.Null(report.SaveError);
+            Assert.Equal(2, report.Entries.Count(e => e.Status == EntryRunStatus.Done)); // the copy and the build
+            Assert.Equal(0, _queue.Count);
+            Assert.DoesNotContain("\"steps\"", File.ReadAllText(Path.Combine(_data, PendingQueue.FileName)));
+            Assert.True(File.Exists(Path.Combine(_addon, $"Alice.Beach.{round}.var")));
+            _service.Applied([editor.Project], report, _vam);
+            editor.LibraryChanged();
+            await editor.LastWork;
+        }
+    }
+
     [Fact]
     public async Task After_a_cleanup_a_new_scene_that_names_a_version_1_file_has_no_broken_link_and_version_2_holds_both()
     {
