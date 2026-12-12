@@ -12,7 +12,11 @@ namespace VarManager.Core.SkinBuilder;
 public sealed record SkinTrayHint(string Stem, string Zone, string Map);
 
 /// <summary>A send, ready for the tray: the tool, a short source label, the folder, and the maps with their kinds.</summary>
-public sealed record SkinTrayGathered(string Tool, string Source, string Folder, bool IsSet, IReadOnlyList<SkinTrayItem> Items);
+public sealed record SkinTrayGathered(string Tool, string Source, string Folder, bool IsSet, IReadOnlyList<SkinTrayItem> Items)
+{
+    /// <summary>What to tell the user about the send (a convert run's record that can't be read), or null.</summary>
+    public string? Problem { get; init; }
+}
 
 /// <summary>
 /// Picks the maps out of a tool's outputs and says what each is (T13-2). A run writes maps and also
@@ -147,9 +151,12 @@ public static class SkinTrayGather
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
-            if (!IsMap(file) || !seen.Add(file) || (skip is not null && skip.Contains(file)))
+            // A map the run's own records name is one, whatever words its source file's name has.
+            string? k = null;
+            var isKnown = known is not null && known.TryGetValue(System.IO.Path.GetFileName(file), out k);
+            if ((!isKnown && !IsMap(file)) || !seen.Add(file) || (skip is not null && skip.Contains(file)))
                 continue;
-            var kind = known is not null && known.TryGetValue(System.IO.Path.GetFileName(file), out var k) ? k : Guess(file, hints);
+            var kind = isKnown ? k! : Guess(file, hints);
             items.Add(new SkinTrayItem { Path = file, Kind = kind });
         }
         return [.. items.Select((item, index) => (item, index))
@@ -172,7 +179,10 @@ public static class SkinTrayGather
         var known = KnownKinds(outputs, out var skip);
         if (string.Equals(type, "merge-layers", StringComparison.OrdinalIgnoreCase) && tool != SkinTrayTools.SetJob)
             tool = SkinTrayTools.MergeLayers;
-        return new SkinTrayGathered(tool, source, folder, isSet, Items(outputs, hints, known, skip));
+        return new SkinTrayGathered(tool, source, folder, isSet, Items(outputs, hints, known, skip))
+        {
+            Problem = ConvertRecord.HasUnreadable(outputs) ? ConvertRecord.UnreadableText : null,
+        };
     }
 
     /// <summary>
@@ -242,12 +252,26 @@ public static class SkinTrayGather
         HashSet<string>? skipped = null;
         var names = outputs.Select(System.IO.Path.GetFileName).Where(n => n is not null).Select(n => n!).ToList();
 
+        // A convert run's record (T11-10): every set with the file of each map. Its names are the sources', so
+        // nothing is read from them. It wins over the set report below, which says it for the files of an
+        // older run in the same folder.
+        foreach (var (_, record) in ConvertRecord.ReadAll(outputs))
+        {
+            foreach (var set in record.Sets)
+            {
+                foreach (var map in set.Maps)
+                    known.TryAdd(map.File, RecordKind(set.Kind, map));
+            }
+        }
+
+        var recorded = new HashSet<string>(known.Keys, StringComparer.OrdinalIgnoreCase);
+
         // Set report: which output names are make-up faces, lip maps and eye maps.
         foreach (var report in SetReports(outputs))
         {
             foreach (var (part, cls) in ReadSetReport(report))
             {
-                foreach (var name in names.Where(n => Stem(n).StartsWith(part + "_", StringComparison.OrdinalIgnoreCase)))
+                foreach (var name in names.Where(n => !recorded.Contains(n) && IsMap(n) && Stem(n).StartsWith(part + "_", StringComparison.OrdinalIgnoreCase)))
                 {
                     var rest = Stem(name)[(part.Length + 1)..];
                     var kind = SetKind(cls, rest);
@@ -346,6 +370,21 @@ public static class SkinTrayGather
             }
         }
         return parts;
+    }
+
+    /// <summary>The kind of a map a convert record names.</summary>
+    private static string RecordKind(string set, ConvertRecordMap map)
+    {
+        if (set == ConvertRecord.Eyes || map.Tile == ConvertRecord.EyeTile)
+            return SkinTrayKinds.Eye;
+        var face = map.Tile == TextureSlots.Face;
+        if (face && map.Map == TextureSlots.Detail)
+            return set == ConvertRecord.Lips ? SkinTrayKinds.LipDetail : set == ConvertRecord.Makeup ? SkinTrayKinds.MakeupDetail : SkinTrayKinds.FaceDetail;
+        if (face && map.Map == TextureSlots.Decal)
+            return set == ConvertRecord.Lips ? SkinTrayKinds.LipDecal : SkinTrayKinds.FaceDecal;
+        if (face && map.Map == TextureSlots.Diffuse && set != ConvertRecord.Skin)
+            return set == ConvertRecord.Lips ? SkinTrayKinds.LipMap : SkinTrayKinds.MakeupFace;
+        return SkinTrayKinds.TileMapTypes.Contains(map.Map) && TextureSlots.Zones.Contains(map.Tile) ? SkinTrayKinds.Tile(map.Tile, map.Map) : SkinTrayKinds.Other;
     }
 
     /// <summary>The kind of a variant part's output from its class and the rest of its name ("face_D", "face_detail", "eyes_D").</summary>

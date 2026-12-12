@@ -303,7 +303,23 @@ Acceptance criteria:
 - [x] A folder with only some maps (for example only the face) converts those maps: a map without a diffuse image is a note ("No torso image: the torso map won't be converted"), the tiles that read it are left out (listed on the tab and in the report), and only a folder with no diffuse image at all is blocked. Same in `vmtex convert`; a look staged from such a run carries only the converted zones
 - User checks in the app with the folder that failed
 
-Note, as built: staging converted outputs as looks doesn't exist yet (no Texture Studio tab stages); each set's files carry their own name stem (`<name>_<suffix>_face_D_<hash>.png`), so when staging lands each set is its own look. The preview and review-sheet area show the newest set's files.
+Note, as built: staging converted outputs as looks doesn't exist yet (no Texture Studio tab stages); each set's files carry their own name stem (`<name>_<suffix>_face_D_<hash>.png`), so when staging lands each set is its own look. The preview shows the first set's files and says so (corrected 2026-12-12).
+
+**Rework (VM-258, user check of 0.9.13).** The check failed: with two heads to convert, the torso and limbs the two sets share were written twice; the outputs had new names instead of the source files' names; and the set's make-up faces, lip maps and eye maps were left out without a word.
+
+Acceptance criteria:
+- [x] A map several sets share is converted and written once; every set is still listed complete (job report, the run's record, preview, genitals step, Skin Builder tray) and points at the shared file
+- [x] Outputs keep the source file's name: `<source file>_<hash>.png`, with `_N`, `_S`, `_G`, `_R` for the other map types; source files with the same name keep apart by their folder's name; a tile made from several files keeps the old naming. Nothing in the app reads a tile or map type from these names: the run's record says it
+- [x] Old job files write the same files under the same names (the new behavior is in additive job parameters: `shareMaps`, `names`, `classRules`)
+- [x] Whole set with two characters: each has its own plain face, make-up and lips go with the head of the same name, a file that names neither goes on the head it is most alike, and the list says which head is used. A set with one head converts to the same images as before
+- [x] Reflection images are skipped, by a rule that isn't about one set's names
+- [x] Map by map: when the folder also holds make-up, lip or eye files, the tab says so in one line and points to **Whole set**
+- [x] Tests: shared once, naming, name clashes, two characters, old jobs unchanged, a reflection image skipped, a single-head set unchanged; the T11-10 sample's classes and heads (skipped when absent)
+- [ ] User checks in the app and in VaM with the folder that failed
+
+After the review: a second head counts as a character only when it comes out with the same body maps as the others, its own or shared; otherwise it is a make-up face of the character the body is named for, with its detail map as before. When the two share the whole body the names can't tell, so the list says how to class the second head as make-up. A plain lip map is no longer offered for the Face Diffuse slot. The preview and the folder notice say when a folder holds several skins and whose maps are used, and a damaged record gives one plain notice.
+
+Note, as built: SPEC 15.6 "As built (T11-10 rework)".
 
 ### T11-11 Eye surfaces in every route (VM-271)
 
@@ -712,6 +728,8 @@ Acceptance criteria:
 - [x] A generated look made for Base Female, applied to a Person whose character uses another UV set, either switches to a Base Female character or shows a warning naming both UV sets (the preset sets a Base Female character when it has a `geometry` storable without one; otherwise the plugin warns, naming both UV sets, and offers **Switch character to the look's UV set**. Tests: `GeneratedLookTests`, `CharacterUvSetsTests`; the warning itself needs the VaM check below)
 - [x] Looks whose source preset names a character are unchanged (test: a scene naming Female 1 gives a byte-identical preset with and without `uvSet` and `character`)
 - [ ] Verify in VaM: a character with another UV set gets the warning or the switch; a Base Female character gets neither
+
+VaM check skipped by the user 2026-12-12.
 
 As built: SPEC 10 (As built T8-3) and 12.1. The look records its UV set as the job parameter `uvSet` in its kept job file, not in the preset: VaM's preset format stays as VaM writes it, and the plugin finds the job from the textures the Person wears, so it also works when the preset is loaded from VaM's own preset menu. The character to UV set map comes from the plugin (`characters.json`, docs/bridge.md) into `VarManagerData\characteruvsets.json`. A character is written only into a preset that already has a `geometry` storable; adding one that holds only the character could reset the Person's morphs, hair and clothing.
 

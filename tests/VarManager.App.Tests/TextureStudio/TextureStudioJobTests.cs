@@ -304,7 +304,7 @@ public class TextureStudioJobTests : IDisposable
 
         var result = JobRunner.Run(job, _fixture.Data);
 
-        Assert.Contains(result.Files, f => Path.GetFileName(f.Path).StartsWith("V4 Skin_torso_D_", StringComparison.Ordinal));
+        Assert.Contains(result.Files, f => Path.GetFileName(f.Path).StartsWith("skin_TORSO_", StringComparison.Ordinal));
         Assert.All(result.Files, f => Assert.StartsWith(_fixture.Paths.Roots.Staging, f.Path, StringComparison.OrdinalIgnoreCase));
         view.Refresh();
         Assert.True(view.HasReviewSheet);

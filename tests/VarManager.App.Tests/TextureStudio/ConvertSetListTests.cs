@@ -78,6 +78,30 @@ public class ConvertSetListTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_characters_convert_with_a_head_each_and_the_list_says_which_head_is_used()
+    {
+        var folder = SyntheticDaz.WriteSkin(_fixture.Combine("skins", "Pair"));
+        File.Move(Path.Combine(folder, "skin_FACE.png"), Path.Combine(folder, "AnnHeadA.png"));
+        File.Move(Path.Combine(folder, "skin_TORSO.png"), Path.Combine(folder, "PairTorsoA.png"));
+        File.Move(Path.Combine(folder, "skin_LIMBS.png"), Path.Combine(folder, "PairLimbsA.png"));
+        File.WriteAllBytes(Path.Combine(folder, "BeaHeadA.png"), StudioFixture.Skin(64, 0.5f, 0.35f, 0.3f, 21));
+        File.WriteAllBytes(Path.Combine(folder, "BeaMU01.png"), StudioFixture.Skin(64, 0.52f, 0.35f, 0.32f, 21));
+        var view = WholeSet(folder);
+
+        Assert.True(view.CanBuild, view.ProblemsText);
+        Assert.Contains(view.Sources, s => s.Role == "Characters" && s.Value.StartsWith("Ann (AnnHeadA), Bea (BeaHeadA)", StringComparison.Ordinal));
+        Assert.Contains(view.Sources, s => s.Role == "Note" && s.Value.StartsWith("If BeaHeadA is the same face with make-up, class it as make-up", StringComparison.Ordinal));
+        Assert.Contains(view.Sources, s => s.Role == "Output set" && s.Value.Contains("on BeaHeadA", StringComparison.Ordinal));
+        await view.RunAsync();
+
+        Assert.False(view.RunFailed, view.RunStatus);
+        var files = Directory.GetFiles(view.OutputFolder!, "*.png", SearchOption.AllDirectories).Select(f => Path.GetFileName(f)!).ToList();
+        foreach (var name in new[] { "AnnHeadA", "BeaHeadA", "BeaMU01", "PairTorsoA", "PairLimbsA" })
+            Assert.Single(files, f => System.Text.RegularExpressions.Regex.IsMatch(f, $"^{name}_[0-9a-f]{{6}}\\.png$"));
+        Assert.All(view.SetList.Rows, r => Assert.StartsWith("converted", r.Result, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_class_changed_in_the_list_ends_up_in_the_job()
     {
         var view = WholeSet(SetFolder());
@@ -116,7 +140,7 @@ public class ConvertSetListTests : IDisposable
 
         Assert.False(view.RunFailed, view.RunStatus);
         var files = Directory.EnumerateFiles(view.OutputFolder!, "*", SearchOption.AllDirectories).Select(Path.GetFileName).ToList();
-        Assert.Contains(files, f => f!.StartsWith("skin_face_D_", StringComparison.Ordinal));
+        Assert.Contains(files, f => f!.StartsWith("skin_FACE_", StringComparison.Ordinal));
         Assert.Contains(files, f => f!.StartsWith("skin_set_", StringComparison.Ordinal));
         Assert.DoesNotContain(files, f => f!.StartsWith("skin_FACE_MU", StringComparison.Ordinal));
         var report = File.ReadAllText(Directory.EnumerateFiles(view.OutputFolder!, "skin_set_*.txt", SearchOption.AllDirectories).Single());

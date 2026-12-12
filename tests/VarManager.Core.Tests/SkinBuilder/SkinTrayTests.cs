@@ -1,6 +1,7 @@
 using System.Text;
 using VarManager.Core.Data;
 using VarManager.Core.SkinBuilder;
+using VarManager.Core.TextureSets;
 using VarManager.Fixtures;
 
 namespace VarManager.Core.Tests.SkinBuilder;
@@ -166,6 +167,95 @@ public class SkinTrayTests : IDisposable
         Assert.Equal(["skin_face_D_000001.png", "skin_torso_N_000002.png"], gathered.Items.Take(2).Select(i => Path.GetFileName(i.Path)));
     }
 
+    [Fact]
+    public void A_convert_runs_record_gives_the_kinds_of_files_named_after_their_sources()
+    {
+        var folder = _temp.Combine("named");
+        // Names that mislead: a preview word, a torso that says face.
+        var maps = new (string Set, string Kind, string Tile, string Map, string File, string Expected)[]
+        {
+            ("Ann", "skin", "face", "diffuse", "AnnPreview_000001.png", "face-diffuse"),
+            ("Ann", "skin", "torso", "normal", "FaceToBody_N_000002.png", "torso-normal"),
+            ("Bea", "skin", "torso", "normal", "FaceToBody_N_000002.png", "torso-normal"),
+            ("Ann", "skin", "limbs", "roughness", "Arms_R_000003.png", "other"),
+            ("X1", "makeup", "face", "diffuse", "X1_000004.png", "makeup-face"),
+            ("X1", "makeup", "face", "detail", "X1_face_detail_000005.png", "makeup-detail"),
+            ("Red", "lips", "face", "diffuse", "Red_000006.png", "lip-map"),
+            ("Red", "lips", "face", "detail", "Red_face_detail_000007.png", "lip-detail"),
+            ("Iris7", "eyes", "eyes", "diffuse", "Iris7_000008.png", "eye"),
+        };
+        foreach (var file in maps.Select(m => m.File).Append("Ann_review_000009.png").Distinct())
+            Png(folder, file);
+        var record = new ConvertRecord(maps.GroupBy(m => (m.Set, m.Kind)).Select(g => new ConvertRecordSet(g.Key.Set, g.Key.Kind,
+            g.Select(m => new ConvertRecordMap(m.Tile, m.Map, m.File, [])).ToList())).ToList());
+        File.WriteAllText(Path.Combine(folder, "pair_outputs_0a1b2c.json"), record.ToJson());
+
+        var kinds = SkinTrayGather.FromFolder(folder)!.Items.ToDictionary(i => Path.GetFileName(i.Path), i => i.Kind);
+
+        Assert.Equal(maps.Select(m => (m.File, m.Expected)).Distinct().Order(), kinds.Select(k => (k.Key, k.Value)).Order());
+    }
+
+    [Fact]
+    public void An_old_and_a_new_run_in_one_folder_both_give_their_kinds_the_record_first()
+    {
+        var folder = _temp.Combine("mixed");
+        foreach (var file in new[] { "skin_X1_face_D_000001.png", "X1_000002.png", "skin_X1_000003.png" })
+            Png(folder, file);
+        // The old run's set report knows skin_X1; by its names alone it would also claim the new run's lip map.
+        File.WriteAllText(Path.Combine(folder, "skin_set_00000a.txt"), """
+            vmtex convert (set job): route v4 (Victoria 4), 2048 px, 1 file(s), 1 output set(s), name skin
+            every file, its class (and how it was found) and its result:
+              1. X1.jpg
+                 class:  makeup:face (layout (a full face tile))
+                 result: converted: skin_X1, tiles face (diffuse)
+            1 of 1 file(s) converted; each output set's own report has its coverage.
+            """);
+        File.WriteAllText(Path.Combine(folder, "new_outputs_0a1b2c.json"), new ConvertRecord([
+            new("X1", ConvertRecord.Makeup, [new("face", "diffuse", "X1_000002.png", [])]),
+            new("skin_X1", ConvertRecord.Lips, [new("face", "diffuse", "skin_X1_000003.png", [])])]).ToJson());
+
+        var gathered = SkinTrayGather.FromFolder(folder)!;
+
+        Assert.Null(gathered.Problem);
+        var kinds = gathered.Items.ToDictionary(i => Path.GetFileName(i.Path), i => i.Kind);
+        Assert.Equal("makeup-face", kinds["skin_X1_face_D_000001.png"]);
+        Assert.Equal("makeup-face", kinds["X1_000002.png"]);
+        Assert.Equal("lip-map", kinds["skin_X1_000003.png"]);
+
+        // A damaged record: the maps still arrive, with a notice.
+        File.WriteAllText(Path.Combine(folder, "new_outputs_0a1b2c.json"), "{ \"sets\": [");
+        Assert.Equal(ConvertRecord.UnreadableText, SkinTrayGather.FromFolder(folder)!.Problem);
+    }
+
+    [Theory]
+    [InlineData("pair_Ann,pair_Bea", "Ann,Bea")]
+    [InlineData("AnnHead,AnnaHead", "AnnHead,AnnaHead")]
+    [InlineData("skin,skin_Tan", "skin,skin_Tan")]
+    [InlineData("skin", "skin")]
+    public void Skins_are_named_without_the_start_they_share(string names, string expected)
+    {
+        var record = new ConvertRecord(names.Split(',').Select(n => new ConvertRecordSet(n, ConvertRecord.Skin, [])).ToList());
+        Assert.Equal(expected.Split(','), record.SkinLabels());
+        Assert.Equal(names.Contains(','), record.SeveralSkins() is not null);
+    }
+
+    [Fact]
+    public void A_convert_record_reads_back_and_never_points_outside_its_folder()
+    {
+        var record = new ConvertRecord([new("Ann", ConvertRecord.Skin, [new("face", "diffuse", "AnnHeadA_000001.png", ["AnnHeadA.jpg"])])]);
+        var found = ConvertRecord.Parse(record.ToJson())!.Find(@"C:\x\annheada_000001.png");
+        Assert.Equal(("Ann", "face", "diffuse"), (found!.Value.Set.Name, found.Value.Map.Tile, found.Value.Map.Map));
+        Assert.Equal(["AnnHeadA.jpg"], found.Value.Map.From);
+
+        Assert.Null(ConvertRecord.Parse("not json"));
+        Assert.Null(ConvertRecord.Parse("[]"));
+        Assert.Null(ConvertRecord.Read(_temp.Combine("gone_outputs_000000.json")));
+        var lenient = ConvertRecord.Parse("""{ "sets": [ 1, { "name": "a" }, { "name": "b", "kind": "skin", "maps": [ 2, { "tile": "face" }, { "tile": "face", "map": "diffuse", "file": "../up.png" }, ] }, ] }""")!;
+        Assert.Empty(Assert.Single(lenient.Sets).Maps);
+        Assert.True(ConvertRecord.IsRecord("a_outputs_0a1b2c.json"));
+        Assert.False(ConvertRecord.IsRecord("job_0a1b2c.json"));
+    }
+
     [Theory]
     [InlineData("hana_torso_decal_3fa91c.png")]
     [InlineData("hana_limbs_detail_3fa91c.png")]
@@ -230,6 +320,7 @@ public class SkinTrayTests : IDisposable
         Assert.Equal(("face", "detail"), SkinTrayKinds.Slot(SkinTrayKinds.FaceDetailMerged));
         Assert.Equal(("face", "decal"), SkinTrayKinds.Slot(SkinTrayKinds.LipDecal));
         Assert.Equal(("face", "diffuse"), SkinTrayKinds.Slot(SkinTrayKinds.MakeupFace));
+        Assert.Null(SkinTrayKinds.Slot(SkinTrayKinds.LipMap)); // black around the mouth: never a face diffuse
         Assert.Null(SkinTrayKinds.Slot(SkinTrayKinds.Eye));
         Assert.All(SkinTrayKinds.All, k => Assert.False(string.IsNullOrWhiteSpace(SkinTrayKinds.Label(k))));
         // A kind from a newer version shows as stored.

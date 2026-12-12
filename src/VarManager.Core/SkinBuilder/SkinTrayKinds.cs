@@ -59,14 +59,15 @@ public static class SkinTrayKinds
     /// <summary>
     /// The skin preset slot a kind goes in by default, for the slot grid (T13-3): a tile map in its own
     /// slot, a make-up face in the face diffuse, detail maps in the face Detail slot (assumed default,
-    /// checked in VaM at the Skin Builder gate), decals in the face Decal slot. Null for an eye map (no
-    /// eye slots in a skin preset) and for other files.
+    /// checked in VaM at the Skin Builder gate), decals in the face Decal slot. Null for a plain lip map (black
+    /// around the mouth), for an eye map (no eye slots in a skin preset) and for other files.
     /// </summary>
     public static (string Zone, string Map)? Slot(string? kind)
     {
         switch (kind)
         {
-            case MakeupFace: case LipMap: return (TextureSlots.Face, TextureSlots.Diffuse);
+            // Not a lip map: it is black around the mouth. Its detail map goes in the Detail slot.
+            case MakeupFace: return (TextureSlots.Face, TextureSlots.Diffuse);
             case MakeupDetail: case LipDetail: case FaceDetail: case FaceDetailMerged: return (TextureSlots.Face, TextureSlots.Detail);
             case LipDecal: case FaceDecal: return (TextureSlots.Face, TextureSlots.Decal);
         }

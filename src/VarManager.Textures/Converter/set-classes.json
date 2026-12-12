@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "comment": "How the bulk set job (T11-13, docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md) classes each image of a texture set by its file name, before the map and type words of source-map-keywords.json. File names are split into words as there; an entry with a space matches consecutive words (Make Up). Checked in this order: skip, makeup, eyes, lips (so Eye Shadow is make-up and Eye Lashes is skipped). A file none of them names gets its map and type from source-map-keywords.json, and a file whose name names no map is classed by its layout (image statistics only, never DAZ-derived values).",
+  "comment": "How the bulk set job (T11-13, docs/phase2/CONVERT-EXTRAS-AND-SKIN-BUILDER.md) classes each image of a texture set by its file name, before the map and type words of source-map-keywords.json. File names are split into words as there; an entry with a space matches consecutive words (Make Up). Checked in this order: skip, makeup, eyes, lips (so Eye Shadow is make-up and Eye Lashes is skipped). A file none of them names gets its map and type from source-map-keywords.json, and a file whose name names no map is classed by its layout (image statistics only, never DAZ-derived values). since: the class rules version an entry came with (SetClassifier.LatestRules); a job written for older rules classes its files as it did then.",
   "skip": [
     {
       "words": [ "Teeth", "Tooth", "Mouth", "Tongue", "Gums", "Gum", "Lashes", "Lash", "Eyelashes", "Eyelash" ],
@@ -9,6 +9,11 @@
     {
       "words": [ "Gens", "Genitals", "Genitalia", "Genital" ],
       "reason": "the genitals tile is converted on its own (T11-8)"
+    },
+    {
+      "words": [ "Reflect", "Reflection", "Reflections", "Reflective" ],
+      "reason": "a reflection image isn't a skin or eye map",
+      "since": 2
     }
   ],
   "eyes": [ "Eye", "Eyes", "Iris", "Irises", "Sclera", "Pupil", "Pupils", "Cornea" ],

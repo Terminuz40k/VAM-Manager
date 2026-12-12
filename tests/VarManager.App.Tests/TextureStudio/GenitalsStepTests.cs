@@ -363,6 +363,19 @@ public class GenitalsStepTests : IDisposable
         Assert.Equal(Path.Combine(folder, "skin_b_torso_D_4444dddd.png"), sets[1][TextureSlots.Diffuse]);
         Assert.Equal([TextureSlots.Diffuse, TextureSlots.Normal], sets[0].Keys.Order());
 
+        // Convert with outputs named after their sources (T11-10): the torso from the run's record; two sets share one.
+        var record = Path.Combine(folder, "pair_outputs_0a1b2c.json");
+        ConvertRecordSet Skin(string name, string torso) => new(name, ConvertRecord.Skin,
+            [new("face", "diffuse", name + "HeadA_000001.png", []), new("torso", "diffuse", torso, []), new("torso", "normal", "PairTorsoB_N_000003.png", []), new("torso", "roughness", "PairTorsoR_000004.png", [])]);
+        File.WriteAllText(record, new ConvertRecord([Skin("Ann", "PairTorsoA_000002.png"), Skin("Bea", "PairTorsoA_000002.png"), Skin("Cat", "CatTorso_000005.png"),
+            new("AnnMU01", ConvertRecord.Makeup, [new("torso", "diffuse", "AnnMU01_torso_000006.png", [])])]).ToJson());
+        Assert.Empty(GenitalsTorsos.Of(convert, folder, [record])); // files that are gone aren't offered
+        foreach (var file in new[] { "PairTorsoA_000002.png", "PairTorsoB_N_000003.png", "CatTorso_000005.png" })
+            File.WriteAllBytes(Path.Combine(folder, file), [1]);
+        sets = GenitalsTorsos.Of(convert, folder, [record]);
+        Assert.Equal(["PairTorsoA_000002.png", "CatTorso_000005.png"], sets.Select(s => Path.GetFileName(s[TextureSlots.Diffuse])));
+        Assert.Equal([TextureSlots.Diffuse, TextureSlots.Normal], sets[0].Keys.Order());
+
         // Cleanup: the cleaned torso maps by role; detect-only and other tiles make none.
         var clean = new JobFile
         {

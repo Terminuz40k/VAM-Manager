@@ -105,19 +105,25 @@ public static partial class Program
         SetPlan plan;
         try
         {
-            plan = SetPlan.Build(table, classes, images.Select(i => i.Name).ToList(), tiles, name);
+            plan = SetPlan.Build(table, classes, images.Select(i => i.Name).ToList(), tiles, name,
+                options.Value("--names") == ConvertJob.NamesSet ? null : SourceFileNames.Of(sources), images.Select(i => i.Stats).ToList());
         }
         catch (ArgumentException e)
         {
             throw new JobException($"vmtex convert-set: {e.Message} Use --class <file>=makeup:<map>.", e);
         }
+        if (plan.Characters.Count > 0)
+            Console.WriteLine($"{plan.Characters.Count} characters, each with its own plain head and the maps they share: "
+                + string.Join(", ", plan.Characters.Select(c => $"{c.Label} ({images[c.Head].Name})")));
+        if (plan.CharactersNote is { } charactersNote)
+            Console.WriteLine(charactersNote);
         Console.WriteLine("Output sets:");
         foreach (var part in plan.Parts)
             Console.WriteLine($"  {part.Name}: tiles {string.Join(", ", part.Tiles.Select(t => t.Name))}"
-                + (part.Variant is { } v ? $" ({SetClass.Name(classes[v].Kind)} {images[v].Name}, diffuse only)" : " (the base set)"));
+                + (part.Variant is { } v ? $" ({SetClass.Name(classes[v].Kind)} {images[v].Name}, diffuse only{(part.HeadNote is { } note ? "; " + note : "")})" : " (the base set)"));
         foreach (var eye in plan.Eyes)
             Console.WriteLine($"  {eye.Name}: the eye map {images[eye.Input].Name}, into VaM's eye layout"
-                + (eye.SkinInputs.Count > 0 ? $" (the eye socket reads {string.Join(", ", eye.SkinInputs.Select(x => images[x.Input].Name))})" : ""));
+                + (eye.SkinInputs.Count > 0 ? $" (the eye socket reads {string.Join(", ", eye.SkinInputs.Select(x => images[x.Input].Name))}{(eye.HeadNote is { } note ? "; " + note : "")})" : ""));
         for (var i = 0; i < sources.Count; i++)
         {
             if (plan.Skipped[i] is { } why)
@@ -157,6 +163,7 @@ public static partial class Program
             job.Parameters["nailFix"] = false;
         if (options.Value("--nail-smoothing") is { } smoothing)
             job.Parameters["nailSmoothing"] = ParamValue(smoothing);
+        OutputParameters(job, options);
         EyeParameters(job, options, sources);
         // T11-14: the make-up faces' detail maps.
         if (options.Has("--no-makeup-detail"))
