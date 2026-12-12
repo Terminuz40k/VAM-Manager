@@ -97,6 +97,18 @@ public abstract class StudioTabPage : ObservableObject
     {
     }
 
+    /// <summary>The text up to the end of its first sentence, with the full stop (U3-3): the bar says that, the tooltip has all of it.</summary>
+    internal static string FirstSentence(string text)
+    {
+        text = text.Trim();
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] is '.' or '!' or '?' && (i + 1 == text.Length || char.IsWhiteSpace(text[i + 1])))
+                return text[..(i + 1)];
+        }
+        return text.Length > 0 && text[^1] is not ('.' or '!' or '?') ? text + "." : text;
+    }
+
     /// <summary>The main button's name once the run has made something to send.</summary>
     protected virtual string SendLabel => "Send to Skin Builder";
 
@@ -350,7 +362,9 @@ public abstract class StudioTabPage : ObservableObject
                 bar.ShowDone($"Done in {Seconds(_took)}. {DoneText(count)}", Tab.SendNotice ?? problem ?? (send ? "Nothing is in VaM yet. The Skin Builder turns the parts into a skin preset." : "This run made no maps to send. Your original files are unchanged."));
                 return;
             case Outcome.Failed:
-                bar.ShowFailed((Tab.RunStatus ?? "The run failed.") + " Your files are unchanged.");
+                var said = Tab.RunStatus ?? "The run failed.";
+                var first = FirstSentence(said);
+                bar.ShowFailed(first + " Your files are unchanged.", technical: first.Length < said.Trim().Length ? said : null);
                 return;
             case Outcome.Cancelled:
                 bar.ShowCancelled();

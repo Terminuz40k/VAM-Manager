@@ -1,0 +1,62 @@
+<UserControl x:Class="VarManager.App.TextureStudio.Tabs.SkinBuilderSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+             xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance tabs:SkinBuilderPage}"
+             Focusable="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="StudioConverters.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- U3-3: the Skin Builder's settings: the character (only those whose UV set fits the maps), then the slots. -->
+    <StackPanel>
+        <layout:StudioField Header="Character" Margin="0,0,0,14">
+            <StackPanel>
+                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Grid.Characters}" SelectedItem="{Binding Grid.SelectedCharacter}" DisplayMemberPath="Label"
+                          AutomationProperties.Name="Character" AutomationProperties.AutomationId="SkinGridCharacter"
+                          ToolTip="The VaM character the preset loads. It decides how the maps lie on the body (its UV set), so the list holds only characters that fit the maps." />
+                <DockPanel Margin="0,7,0,0">
+                    <TextBlock DockPanel.Dock="Left" Margin="0,1,6,0" VerticalAlignment="Top" Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Text="&#xE7BA;"
+                               Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="{Binding Grid.HasUvProblem, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding Grid.UvText}" TextWrapping="Wrap" FontSize="{DynamicResource TextSizeSmall}"
+                               AutomationProperties.AutomationId="SkinGridUvSet" AutomationProperties.LiveSetting="Polite">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Grid.HasUvProblem}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Grid.OfferedMatches}" Focusable="False" AutomationProperties.Name="Characters that fit">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Margin="0,6,6,0" Padding="{DynamicResource StudioButtonPadding}" MinWidth="0" Content="{Binding}" CommandParameter="{Binding}"
+                                    Command="{Binding DataContext.Grid.UseCharacterCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                    AutomationProperties.Name="{Binding StringFormat=Use {0}}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </layout:StudioField>
+
+        <studio:SkinGridView Margin="0,0,0,14" DataContext="{Binding Grid}" />
+    </StackPanel>
+</UserControl>

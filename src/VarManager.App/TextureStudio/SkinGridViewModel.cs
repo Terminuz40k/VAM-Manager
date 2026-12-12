@@ -10,6 +10,9 @@ using VarManager.Core.SkinPresets;
 namespace VarManager.App.TextureStudio;
 
 /// <summary>A character the dropdown offers; one that doesn't fit the maps says so.</summary>
+/// <summary>A column heading of the slot grid: the short word it shows and the map's full name.</summary>
+public sealed record SkinMapHeading(string Text, string Full);
+
 public sealed record SkinCharacterChoice(string Name, string Label)
 {
     public override string ToString() => Label;
@@ -52,6 +55,8 @@ public sealed class SkinGridViewModel : ObservableObject
         UseCharacterCommand = new RelayCommand(name => ChooseCharacter(name as string));
         Check = SkinCharacters.Check([], "", _known);
         Sliders = new SkinSlidersViewModel(this, studio.Paths.SkinProfilesFile, () => studio.Confirm);
+        foreach (var row in Rows)
+            row.ShowMore(false);
     }
 
     /// <summary>The sliders and their profiles (T13-4).</summary>
@@ -65,6 +70,16 @@ public sealed class SkinGridViewModel : ObservableObject
 
     public IReadOnlyList<string> MapTitles { get; } = [.. SkinGrid.Maps.Select(m => m.ToString())];
 
+    /// <summary>The column headings on screen (U3-3): a short word and the full name for its tooltip, for the maps shown.</summary>
+    public IReadOnlyList<SkinMapHeading> Headings =>
+        [.. SkinGrid.Maps.Where(m => ShowsMoreMaps || !IsMoreMap(m)).Select(m => new SkinMapHeading(!ShowsMoreMaps ? m.ToString() : m switch
+        {
+            SkinMap.Diffuse => "Diff.",
+            SkinMap.Specular => "Spec.",
+            SkinMap.Normal => "Norm.",
+            _ => m.ToString(),
+        }, m.ToString()))];
+
     public IEnumerable<SkinSlotViewModel> Slots => Rows.SelectMany(r => r.Slots);
 
     /// <summary>"7 of 24 slots filled, 1 missing".</summary>
@@ -76,6 +91,46 @@ public sealed class SkinGridViewModel : ObservableObject
             return $"{Model.Filled.Count} of {Slots.Count()} slots filled{(missing > 0 ? $", {missing} missing" : "")}";
         }
     }
+
+    /// <summary>Detail and Decal: they sit behind "More maps" until one is filled (U3-3).</summary>
+    internal static bool IsMoreMap(SkinMap map) => map is SkinMap.Detail or SkinMap.Decal;
+
+    private bool _moreMaps;
+
+    /// <summary>"More maps" is open: the user opened it, or a Detail or Decal slot is filled (then it can't be closed).</summary>
+    public bool ShowsMoreMaps
+    {
+        get => _moreMaps || HasMoreFilled;
+        set
+        {
+            if (_moreMaps == value)
+                return;
+            _moreMaps = value;
+            UpdateMore();
+        }
+    }
+
+    /// <summary>A Detail or Decal slot has a map.</summary>
+    public bool HasMoreFilled => Slots.Any(s => IsMoreMap(s.Map) && !s.IsEmpty);
+
+    /// <summary>"More maps" can be closed: no Detail or Decal slot has a map.</summary>
+    public bool CanCloseMoreMaps => !HasMoreFilled;
+
+    /// <summary>How many slots a row shows: 4, or 6 with "More maps".</summary>
+    public int SlotColumns => ShowsMoreMaps ? 6 : 4;
+
+    private void UpdateMore()
+    {
+        foreach (var row in Rows)
+            row.ShowMore(ShowsMoreMaps);
+        foreach (var name in new[] { nameof(ShowsMoreMaps), nameof(HasMoreFilled), nameof(SlotColumns), nameof(Headings), nameof(CanCloseMoreMaps) })
+            OnPropertyChanged(name);
+    }
+
+    /// <summary>Raised when the slots, the character or a slider changed: what the preview shows may be different (U3-3).</summary>
+    public event EventHandler? PresetChanged;
+
+    internal void OnPresetChanged() => PresetChanged?.Invoke(this, EventArgs.Empty);
 
     /// <summary>Empties every slot and lets the character follow the maps again.</summary>
     public ICommand ClearAllCommand { get; }
@@ -442,7 +497,9 @@ public sealed class SkinGridViewModel : ObservableObject
         OnPropertyChanged(nameof(SummaryText));
         UpdateCharacter();
         UpdateBlend();
+        UpdateMore();
         RelayCommand.RaiseCanExecuteChanged();
+        OnPresetChanged();
     }
 
     internal bool Save()
@@ -467,7 +524,31 @@ public sealed class SkinGridViewModel : ObservableObject
 }
 
 /// <summary>A region's row in the grid.</summary>
-public sealed record SkinGridRowViewModel(string Title, IReadOnlyList<SkinSlotViewModel> Slots);
+public sealed class SkinGridRowViewModel : ObservableObject
+{
+    private IReadOnlyList<SkinSlotViewModel> _shown;
+
+    public SkinGridRowViewModel(string title, IReadOnlyList<SkinSlotViewModel> slots)
+    {
+        Title = title;
+        Slots = slots;
+        _shown = slots;
+    }
+
+    public string Title { get; }
+
+    /// <summary>All six slots of the row.</summary>
+    public IReadOnlyList<SkinSlotViewModel> Slots { get; }
+
+    /// <summary>The slots on screen: the first four, or all six once "More maps" is open (U3-3).</summary>
+    public IReadOnlyList<SkinSlotViewModel> Shown
+    {
+        get => _shown;
+        private set => SetProperty(ref _shown, value);
+    }
+
+    internal void ShowMore(bool more) => Shown = more ? Slots : [.. Slots.Where(s => !SkinGridViewModel.IsMoreMap(s.Map))];
+}
 
 /// <summary>One slot of the grid: empty, or a map with its thumbnail, file name and where it came from.</summary>
 public sealed class SkinSlotViewModel : ObservableObject

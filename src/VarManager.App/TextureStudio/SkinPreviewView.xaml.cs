@@ -15,6 +15,13 @@ public partial class SkinPreviewView : UserControl
     /// <summary>Degrees the figure turns per device-independent pixel dragged.</summary>
     private const double DegreesPerPixel = 0.4;
 
+    /// <summary>The Face, Torso and Body buttons on the picture; the Skin Builder's page has them in the picture area's toolbar instead (U3-3).</summary>
+    public static readonly DependencyProperty ShowsFrameButtonsProperty = DependencyProperty.Register(
+        nameof(ShowsFrameButtons), typeof(bool), typeof(SkinPreviewView),
+        new PropertyMetadata(true, (d, e) => ((SkinPreviewView)d).FrameButtons.Visibility = (bool)e.NewValue ? Visibility.Visible : Visibility.Collapsed));
+
+    public bool ShowsFrameButtons { get => (bool)GetValue(ShowsFrameButtonsProperty); set => SetValue(ShowsFrameButtonsProperty, value); }
+
     private Point _last;
     private bool _dragging;
 

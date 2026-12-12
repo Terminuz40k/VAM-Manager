@@ -513,6 +513,7 @@ public sealed class SkinSlidersViewModel : ObservableObject
                      nameof(CanAttach), nameof(HasAttached), nameof(CanLoadAttached) })
             OnPropertyChanged(name);
         RelayCommand.RaiseCanExecuteChanged();
+        _grid.OnPresetChanged();
     }
 
     /// <summary>What resetting one slider goes back to: the profile's value, or VaM's default when the profile is gone or doesn't list it.</summary>

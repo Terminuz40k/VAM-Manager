@@ -82,6 +82,21 @@ public sealed class CleanupCandidate : ObservableObject
 
     public string Id { get; }
 
+    /// <summary>What the list calls the spot: "Spot 1", "Bump 2", "Hair area 3" (U3-3). The stored id stays; it is in the tooltip.</summary>
+    public string Name
+    {
+        get
+        {
+            var end = Id.Length;
+            var start = end;
+            while (start > 0 && char.IsAsciiDigit(Id[start - 1]))
+                start--;
+            if (start == end || !int.TryParse(Id.AsSpan(start), out var number))
+                return Id;
+            return $"{(Kind == CandidateKinds.Hair ? "Hair area" : Kind == CandidateKinds.Normal ? "Bump" : "Spot")} {number}";
+        }
+    }
+
     /// <summary>"blemish" or "hair".</summary>
     public string Task { get; }
 

@@ -1,6 +1,7 @@
 using VarManager.Fixtures;
 using VarManager.App.TextureStudio;
 using VarManager.App.TextureStudio.Layout;
+using VarManager.App.TextureStudio.Tabs;
 using VarManager.App.Tests.TextureStudio.Layout;
 
 namespace VarManager.App.Tests.TextureStudio.Tabs;
@@ -131,10 +132,27 @@ public class TabLayoutReview
     [ReviewFact]
     public void Skin_builder() => StudioStage.OnSta(() =>
     {
-        using var fixture = new StudioFixture(size: 256);
+        // The real G2F figure when the samples are there, else a procedural one.
+        IReadOnlyList<VarManager.Core.Shared.CharacterUvSet> characters =
+        [
+            new() { Character = "Example A", UvSet = "UV: Base Female", Gender = "female" },
+            new() { Character = "Example B", UvSet = "UV: Base Female", Gender = "female" },
+        ];
+        using var fixture = Samples.G2fFolder is { } g2f ? new StudioFixture(g2f, size: 256, characters: () => characters) : new StudioFixture(size: 256, characters: () => characters);
         TabHost.EnsureApplication();
         using var host = new TabHost(fixture);
-        host.Studio.SelectedPage = host.Studio.SkinBuilder;
-        Shoot(host, "skinbuilder");
+        var tab = host.Studio.SkinBuilder;
+        if (Samples.G2fFolder is null)
+            tab.UsePage(new SkinBuilderPage(tab, host.Studio, TimeSpan.Zero, new SkinPreviewViewModel(_ => SkinPreviewViewModelTests.Sphere(), File.OpenRead)));
+        host.Studio.SelectedPage = tab;
+        Shoot(host, "skinbuilder_empty");
+        tab.AddFolder(SkinBuilderTrayTests.SetFolder(fixture.Combine("vmtex", "set")));
+        for (var i = 0; i < 400 && tab.Page.Preview.Image is null; i++)
+            StudioStage.Pump(Task.Delay(50));
+        StudioStage.Pump(tab.Page.Preview.Idle);
+        tab.Page.Sections.TrayOpen = false;
+        Shoot(host, "skinbuilder_filled");
+        tab.Page.Sections.TrayOpen = true;
+        Shoot(host, "skinbuilder_tray");
     });
 }

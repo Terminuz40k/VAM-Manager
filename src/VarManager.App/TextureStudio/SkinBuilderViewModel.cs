@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
+using VarManager.App.TextureStudio.Tabs;
 using VarManager.Core.Data;
 using VarManager.Core.Shared;
 using VarManager.Core.SkinBuilder;
@@ -54,6 +55,14 @@ public sealed class SkinBuilderViewModel : ObservableObject
 
     public string Description =>
         "Gathers the maps the other tools make, to build one VaM skin preset per look. Every tool has a Send to Skin Builder button; the maps land in the tray below, and a whole skin fills the slots by itself.";
+
+    /// <summary>U3-3: the page (settings, parts, preview and bottom bar) the Skin Builder is drawn from; made when the tab is first shown.</summary>
+    public SkinBuilderPage Page => _page ??= new SkinBuilderPage(this, _studio);
+
+    /// <summary>Tests: draws the Skin Builder from a page of their own (a procedural figure, no wait before the preview).</summary>
+    public void UsePage(SkinBuilderPage page) => _page = page;
+
+    private SkinBuilderPage? _page;
 
     /// <summary>The skin preset being built (T13-3): slots, character and genital blend, and the sliders (T13-4).</summary>
     public SkinGridViewModel Grid { get; }
