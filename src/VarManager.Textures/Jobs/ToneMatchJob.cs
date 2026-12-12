@@ -81,6 +81,13 @@ namespace VarManager.Textures.Jobs;
 /// comparison variant: it changes ordinary skin too, and with it the neck seam; the seam check's capped
 /// fallback drops it, like any chroma raise). The selection comes from
 /// colour statistics only, never from region masks. They shape the global transform, like abTransfer.</item>
+/// <item><c>featureColour</c> (T5-6, <see cref="ToneFeatureColour"/>): the colour of nipples, areolas and the
+/// genitals' mucosa after the match. <c>skin</c> (default): as the transform and the feature keep made them;
+/// the bytes are those of a job without it. <c>natural</c> and <c>vibrant</c>: moved to that choice's target
+/// colours for the toned skin (<see cref="ToneFeatureStyle"/>), only when the body becomes clearly lighter and
+/// pale. <c>look</c>: the original's own nipple colour, and its own mucosa colour when it has a genitals
+/// tile (natural where they can't be measured). Found with the figure's areola region and the set's own
+/// colours, so it needs the UV set; not with direction face. It is applied last, also after a spatial mix.</item>
 /// <item><c>trim</c>: trimmed-mean cut per end, default 0.05. <c>outlierSigma</c>: default 2.5.</item>
 /// <item><c>feather</c>: the nail feather in texels at 4096, scaled with the tile (default 4).</item>
 /// <item><c>dither</c>: triangular dither on edited texels, default true; the job's seed drives it.</item>
@@ -128,7 +135,7 @@ public sealed class ToneMatchJob : IJobHandler
             .. FeatureParameters];
 
     /// <summary>The T5-6 feature keep's parameters (all off by default, so a job without them writes the T5-5 bytes).</summary>
-    public static readonly string[] FeatureParameters = ["featureChroma", "featureDarkness", "featureKnee", "featureSoftness", "featureSigma", "saturation"];
+    public static readonly string[] FeatureParameters = ["featureColour", "featureChroma", "featureDarkness", "featureKnee", "featureSoftness", "featureSigma", "saturation"];
 
     public void Run(JobContext context)
     {
@@ -179,6 +186,12 @@ public sealed class ToneMatchJob : IJobHandler
             FeatureSigma = p.GetDouble("featureSigma", ToneTransformOptions.DefaultFeatureSigma),
             Saturation = p.GetDouble("saturation", 0),
         };
+        var featureColour = (p.GetString("featureColour", ToneFeatureStyle.Skin) ?? ToneFeatureStyle.Skin).ToLowerInvariant();
+        if (!ToneFeatureStyle.Names.Contains(featureColour))
+            throw new JobException($"{TypeName}: featureColour is {string.Join(", ", ToneFeatureStyle.Names)}, not \"{featureColour}\".");
+        var coloursFeatures = featureColour != ToneFeatureStyle.Skin;
+        if (coloursFeatures && toFace)
+            throw new JobException($"{TypeName}: featureColour means nothing with direction face (no body tile is edited).");
         var statsOptions = new ToneStatisticsOptions
         {
             Trim = p.GetDouble("trim", ToneStatisticsOptions.DefaultTrim),
@@ -230,6 +243,8 @@ public sealed class ToneMatchJob : IJobHandler
 
         var inputs = context.Inputs;
         var withoutUv = p.GetBool("withoutUvSet", false);
+        if (coloursFeatures && withoutUv)
+            throw new JobException($"{TypeName}: featureColour {featureColour} needs the UV set: the nipples' place comes from the figure.");
         var images = paired.Count + tiles.Count + (toFace ? 1 : 0);
         var dsfCount = inputs.Count(i => i.Source.EndsWith(".dsf", StringComparison.OrdinalIgnoreCase));
         if (withoutUv ? inputs.Count != images || dsfCount != 0 : inputs.Count != images + 2 || dsfCount != 2
@@ -305,6 +320,15 @@ public sealed class ToneMatchJob : IJobHandler
         var transform = ToneTransform.Fit(target, from, transformOptions);
         if (transform.JointFellBack)
             notes.Add("abTransfer joint: a covariance was degenerate (no spread in a or b, or a and b fully correlated), so separate per-channel scales were used.");
+
+        // T5-6: the target colours of nipples and mucosa; none when the figure has no areola region.
+        var centres = coloursFeatures ? masks.NippleCentres(notes) : null;
+        var style = centres is null ? null : featureColour switch
+        {
+            ToneFeatureStyle.Vibrant => ToneFeatureStyle.VibrantStyle,
+            ToneFeatureStyle.Look => LookStyle(centres),
+            _ => ToneFeatureStyle.NaturalStyle,
+        };
 
         // The inter-tile seam check (SPEC 6.3) reads the UV set's seam table, built at the largest
         // figure tile of the new set (its samples are about one texel apart there).
@@ -502,6 +526,24 @@ public sealed class ToneMatchJob : IJobHandler
                 ["ordinaryL"] = Round(features.OrdinaryL),
             };
         }
+        if (coloursFeatures)
+        {
+            report["featureColour"] = new JsonObject
+            {
+                ["style"] = featureColour,
+                ["nipple"] = style is null ? null : Target(style.Nipple),
+                ["mucosa"] = style is null ? null : Target(style.Mucosa),
+                ["amount"] = Round(produced.FeatureAmount),
+                ["areas"] = new JsonArray(produced.Features.Select(f => (JsonNode)new JsonObject
+                {
+                    ["area"] = f.Area,
+                    ["texels"] = f.Texels,
+                    ["skin"] = Numbers([f.Skin.L, f.Skin.A, f.Skin.B]),
+                    ["before"] = Numbers([f.Before.L, f.Before.A, f.Before.B]),
+                    ["after"] = Numbers([f.After.L, f.After.A, f.After.B]),
+                }).ToArray()),
+            };
+        }
         if (newOnly.Count > 0)
             report["newOnlyTiles"] = new JsonArray(newOnly.Select(t => (JsonNode)t).ToArray());
         if (toFace && produced.Before is { } faceBefore)
@@ -552,6 +594,8 @@ public sealed class ToneMatchJob : IJobHandler
             log.AppendLine(Invariant($"tone-match: asked {requested.Describe()}, {outcome}; strength {transformOptions.Strength}, abTransfer {abMode}, tiles {string.Join(",", tiles)}"));
             if (transformOptions.KeepsFeatures)
                 log.AppendLine(Invariant($"feature keep (T5-6): featureChroma {transformOptions.FeatureChroma}, featureDarkness {transformOptions.FeatureDarkness}, featureKnee {transformOptions.FeatureKnee}, featureSoftness {transformOptions.FeatureSoftness}, featureSigma {transformOptions.FeatureSigma}, saturation {transformOptions.Saturation}"));
+            if (coloursFeatures)
+                log.AppendLine(Invariant($"feature colour (T5-6): {featureColour}{(written is null ? "" : Invariant($", amount {written.FeatureAmount:0.00}, {written.Features.Count} area(s) coloured"))}"));
             if (toFace)
                 log.AppendLine("direction face: the original's face onto the new set's body tone (statistics from the body tiles of both sets); the body tiles are not edited");
             if (written is not null && toFace && written.Before is { } before)
@@ -590,8 +634,46 @@ public sealed class ToneMatchJob : IJobHandler
             return level;
         }
 
+        // T5-6, featureColour look: the original's own nipple and mucosa colours, read from its maps.
+        ToneFeatureStyle LookStyle((double X, double Y)[] at)
+        {
+            var natural = ToneFeatureStyle.NaturalStyle;
+            ToneFeatureTarget? nipple = null, mucosa = null;
+            if (paired.Contains("torso"))
+                nipple = ToneFeatureColour.MeasureNipples(Load(inputs[OriginalInput("torso")], "torso", "original").Image, at);
+            if (paired.Contains("genitals"))
+            {
+                var o = Load(inputs[OriginalInput("genitals")], "genitals", "original").Image;
+                if (o.Width == o.Height)
+                    mucosa = ToneFeatureColour.MeasureMucosa(o, ToneFeatureColour.PlacesFrom(at, o.Width), masks.For("genitals", o, notes).Keep, MedianLab(statsO));
+            }
+            if (nipple is null)
+                notes.Add("featureColour look: the original's nipples couldn't be measured; the natural colour was used for them.");
+            if (mucosa is null)
+                notes.Add("featureColour look: the original has no genitals map whose mucosa could be measured; the natural colour was used for it.");
+            return new ToneFeatureStyle(nipple ?? natural.Nipple, mucosa ?? natural.Mucosa);
+        }
+
+        static Lab MedianLab(ToneStats s) => new(s.Median[0], s.Median[1], s.Median[2]);
+
         Produced Produce(Attempt attempt)
         {
+            // The body's typical skin before and after this attempt's match decides how much of the feature
+            // colour step applies (T5-6).
+            var coloured = new List<ToneFeatureColourResult>();
+            var skinIn = MedianLab(statsN);
+            var skinOut = attempt.Transform.Apply(skinIn);
+            if (attempt.Mix > 0)
+            {
+                // The spatial part gives the original's base colour, as far as its strength goes.
+                double s = transformOptions.Strength, m = attempt.Mix;
+                var o = MedianLab(statsO);
+                skinOut = new Lab(
+                    skinOut.L + m * (skinIn.L + s * (o.L - skinIn.L) - skinOut.L),
+                    skinOut.A + m * (skinIn.A + s * (o.A - skinIn.A) - skinOut.A),
+                    skinOut.B + m * (skinIn.B + s * (o.B - skinIn.B) - skinOut.B));
+            }
+            var featureAmount = style is null ? 0 : ToneFeatureColour.Amount(skinIn, skinOut, anySkin: featureColour == ToneFeatureStyle.Look);
             var pending = new List<(string Name, byte[] Bytes)>();
             var records = new JsonArray();
             var result = new ToneSampler(statsOptions);
@@ -632,6 +714,19 @@ public sealed class ToneMatchJob : IJobHandler
                     FeatureLevel = LevelFor(tile, attempt.Transform.Features, loaded.Image, tileMasks),
                 };
                 var output = ToneApply.Apply(loaded.Image, attempt.Transform, tileMasks.Keep, applyOptions);
+                if (featureAmount > 0 && tile == "torso")
+                {
+                    coloured.AddRange(ToneFeatureColour.ApplyNipples(loaded.Image, output, centres!, style!.Nipple, featureAmount));
+                }
+                else if (featureAmount > 0 && tile == "genitals" && output.Width == output.Height)
+                {
+                    var mucosa = ToneFeatureColour.ApplyMucosa(loaded.Image, output, ToneFeatureColour.PlacesFrom(centres!, output.Width), tileMasks.Keep,
+                        skinIn, skinOut, style!.Mucosa, featureAmount, out var mucosaWeight);
+                    if (mucosa is not null)
+                        coloured.Add(mucosa);
+                    if (mucosaWeight is not null && tileMasks.Keep is { } flat)
+                        ToneFeatureColour.PadMucosa(output, mucosaWeight, flat);
+                }
                 if (tileMasks.Island is { } island && !ToneApply.IsUnchanged(attempt.Transform, applyOptions))
                     EdgePadding.Apply(output, island);
                 result.Add(output, tileMasks.Stats);
@@ -678,7 +773,7 @@ public sealed class ToneMatchJob : IJobHandler
             {
                 throw new JobException($"{TypeName}: the result's statistics: {e.Message}", e);
             }
-            return new Produced(attempt, pending, records, statsOut, check.Results(), statsBefore);
+            return new Produced(attempt, pending, records, statsOut, check.Results(), statsBefore) { Features = coloured, FeatureAmount = featureAmount };
         }
     }
 
@@ -689,7 +784,13 @@ public sealed class ToneMatchJob : IJobHandler
     }
 
     private sealed record Produced(Attempt Attempt, List<(string Name, byte[] Bytes)> Pending, JsonArray TileRecords, ToneStats Stats, IReadOnlyList<ToneSeamResult> Seams,
-        ToneStats? Before = null);
+        ToneStats? Before = null)
+    {
+        /// <summary>The feature areas the colour step moved (T5-6), and how much of the step applied.</summary>
+        public IReadOnlyList<ToneFeatureColourResult> Features { get; init; } = [];
+
+        public double FeatureAmount { get; init; }
+    }
 
     private static string ModeName(double mix) => mix == 0 ? "global" : mix == 1 ? "spatial" : "mix";
 
@@ -811,6 +912,8 @@ public sealed class ToneMatchJob : IJobHandler
         ["inliers"] = s.Inliers,
     };
 
+    private static JsonObject Target(ToneFeatureTarget t) => new() { ["darker"] = Round(t.Darker), ["moreChroma"] = Round(t.MoreChroma), ["hue"] = Round(t.Hue) };
+
     private static JsonArray Numbers(IEnumerable<double> values) => new(values.Select(v => (JsonNode)Round(v)).ToArray());
 
     private static double Round(double v) => Math.Round(v, 6);
@@ -878,6 +981,20 @@ public sealed class ToneMatchJob : IJobHandler
             var masks = new TileMasks(maps.Island, keep, stats, kept.Count(v => v > 0.5f), maps.Island.Count(i => i < 0), islandRegions, maps);
             _built[(tile, w, h)] = masks;
             return masks;
+        }
+
+        /// <summary>The size the nipples' places are worked out at; as shares of the tile they hold for every size.</summary>
+        private const int CentreResolution = 1024;
+
+        /// <summary>The nipples' places on the torso tile (T5-6), or null with a note.</summary>
+        public (double X, double Y)[]? NippleCentres(List<string> notes)
+        {
+            var torso = VamTileTable.Default["torso"];
+            var areola = Areola(MaskJobInputs.Maps(source!, torso, CentreResolution, cache, TypeName), torso, notes);
+            var centres = areola is null ? null : ToneFeatureColour.NippleCentres(areola, CentreResolution);
+            if (centres is null)
+                notes.Add("featureColour: the nipples' places weren't found on this figure, so nipples and genitals kept the colour the tone match gave them.");
+            return centres;
         }
 
         /// <summary>

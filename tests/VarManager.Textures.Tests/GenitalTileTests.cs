@@ -528,6 +528,52 @@ public class GenitalTileTests : IDisposable
         Assert.True(gutter > 100, $"gutter texels in the zone beyond the pad: {gutter}");
     }
 
+    /// <summary>T5-6: on a torso clearly paler than the donor, the mucosa gets the choice's living colour; the skin-like paste stays.</summary>
+    [Fact]
+    public void A_feature_colour_gives_the_mucosa_a_living_colour_on_a_paler_torso()
+    {
+        var masks = Masks();
+        var layout = GenitalTileLayout.For(masks);
+        var torso = ToneMatchTests.Tan(TargetTorso(), c => new Lab(c.L + 30, c.A, c.B));
+        var donor = ToneMatchTests.Tan(GenitalMaskTests.Genitals(), c => new Lab(c.L - 15, c.A, c.B));
+        var options = GenitalTileOptions.Default with { Dither = false };
+        var plain = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options);
+        var same = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { FeatureColour = "skin" });
+        var natural = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { FeatureColour = "natural" });
+        var vibrant = GenitalTileBuilder.BuildDiffuse(torso, donor, masks, layout, options with { FeatureColour = "vibrant" });
+        Assert.Equal(plain.Image[0], same.Image[0]);
+
+        (double L, double C) Inner(PlanarImage image)
+        {
+            var lab = ColorSpace.SrgbToLab(image);
+            double l = 0, c = 0;
+            var n = 0;
+            for (var i = 0; i < N * N; i++)
+            {
+                if (masks.Inner[i] < 1f)
+                    continue;
+                l += lab[0][i];
+                c += Math.Sqrt(lab[1][i] * lab[1][i] + lab[2][i] * lab[2][i]);
+                n++;
+            }
+            return (l / n, c / n);
+        }
+        var (p, q, v) = (Inner(plain.Image), Inner(natural.Image), Inner(vibrant.Image));
+        Assert.True(q.L < p.L && v.C > q.C + 3 && q.C >= p.C - 0.5, $"plain {p}, natural {q}, vibrant {v}");
+
+        // Outside the paste and its pad nothing changes.
+        for (var i = 0; i < N * N; i++)
+        {
+            if (layout.Alpha[i] <= 0f && !layout.PadKeep[i])
+                Assert.Equal(plain.Image[0][i], vibrant.Image[0][i]);
+        }
+
+        // A torso no paler than the donor: nothing to bring back.
+        var level = GenitalTileBuilder.BuildDiffuse(TargetTorso(), GenitalMaskTests.Genitals(), masks, layout, options with { FeatureColour = "vibrant" });
+        Assert.Equal(GenitalTileBuilder.BuildDiffuse(TargetTorso(), GenitalMaskTests.Genitals(), masks, layout, options).Image[0], level.Image[0]);
+        Assert.Throws<ArgumentException>(() => (options with { FeatureColour = "look" }).Validate());
+    }
+
     [Fact]
     public void Same_job_gives_the_same_bytes()
     {

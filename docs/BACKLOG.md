@@ -1152,7 +1152,7 @@ Acceptance criteria:
 
 ## Additions (user requests, 2026-12-08)
 
-Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phase 2. Order and timing:
+Buckets added after Phase 1 shipped (U2 added 2026-12-09, U3 2026-12-12). They don't block Phase 2. Order and timing:
 
 | Bucket | Jira epic | When |
 | --- | --- | --- |
@@ -1161,6 +1161,7 @@ Buckets added after Phase 1 shipped (U2 added 2026-12-09). They don't block Phas
 | D17 Package Builder | VM-216 | After Phase 2, or alongside it when an agent is free |
 | D18 Library health and safety | VM-222 | Any time. D18-3 after D18-2; D18-5 after U1-4 and D18-2 |
 | U2 UI refresh from the Figma concept | VM-236 | Any time. U2-1 first, then one screen at a time |
+| U3 Texture Studio layout | VM-294 | U3-1 any time; U3-2 after U3-1 and the open Texture Studio tab PRs (T7-8, T11-10); U3-3 after U3-2 |
 
 Not planned (user decision, 2026-12-08): profiles that switch sets of packages in and out of AddonPackages. They need either a lot of file moving or folder links, and the user has tried links and doesn't want them.
 
@@ -1570,3 +1571,53 @@ Acceptance criteria:
 - [ ] User checks in the app
 
 As built (U2-6): `InboxDrop.Plan` takes `move` and `copyOnlyFolders` (AddonPackages and the archive, from Settings); `InboxDropCopy.Move` marks each file, `InboxDropPlan.CopiedNotMoved` names the files copied instead, and `InboxDrop.Stage` stages `PendingStep.Move` under the action "Move into inbox" (a drop with both gets the group "Move or copy into inbox"). `MainWindow` reads Shift from `DragEventArgs.KeyStates`, shows the Move cursor while Shift is held, and reports Copy as the drop's result so Explorer never removes the source itself: the move is done by Apply. Open folder: `InboxSectionViewModel.OpenFolderCommand` with `InboxFolder` and `OpenFolder` set by the app; its tooltip says why it is off. Tests: Core `InboxDropTests` (move staged and applied, copy-only folders, plain drop unchanged), App `FileDropTests` (Shift+drop through the shell, Open folder).
+
+### U3: Texture Studio layout
+
+User-approved design (2026-12-12): the settings on the left, the picture always in view on the right, and the main button pinned at the bottom, for every Texture Studio tab. The colours and fonts are the U2 theme's; only the arrangement and the words change. Three steps: the parts first, in new files, because other items were changing the tabs at the same time; then the four picture tabs; then the Skin Builder.
+
+Acceptance criteria for the whole item (met by U3-2 and U3-3):
+- [ ] Settings on the left, the picture always visible on the right, and Run, progress and Cancel pinned at the bottom
+- [ ] The look a tab works on is one line at the top, with Change… and, when a folder is used instead, Back to library look
+- [ ] Sources, Job and Save job.json are in one closed "Technical details" section
+- [ ] Results show as pictures per skin, with Send to Skin Builder as the next step; reports and check files are under "Other files"
+- [ ] Solid orange is used for the main button only
+- [ ] Search boxes have an icon and a text saying what they search, choice rows have a label, and Cleanup has one colour key
+- [ ] The DAZ files card shows only when something is missing
+- [ ] Everything fits at 1100 px and at 150% scaling
+- [ ] User checks in the app
+
+#### U3-1 The parts and the page frame
+
+The reusable parts, each with a view model and a template, in `src/VarManager.App/TextureStudio/Layout/`. No tab uses them yet, so the app looks and works as before.
+
+Acceptance criteria:
+- [x] Page frame, source bar with picker, part strip, picture area, bottom bar, choice control, results and closed sections, each reusable with a view model
+- [x] The size rule is stated and tested at 1600 px, 1280 px, 1100 px, 150% scaling and the smallest window, with and without the details pane: nothing is cut off and the bottom bar stays pinned
+- [x] The picker works with the keyboard and makes only the rows in sight, with hundreds of looks
+- [x] A part that can't be used, a job that can't run and an empty page say why in plain words
+- [x] The neutral checkboxes, sliders and choices apply inside the frame only (test); every colour, font and size comes from `Theme.xaml`
+- [x] Review pictures of Body swap and Cleanup, rendered offscreen, were compared with the approved design
+
+As built (U3-1): a screen merges `StudioParts.xaml` and puts view models in the slots of `StudioFrame`; each draws itself. **Size rule** (`StudioFrameLayout`, in the room a tab gets: the window less the sidebar, the margins and the details pane): the settings are 344 px while the picture keeps 520, then narrow to 264; under 960 the part chips and choices get smaller and the zoom moves onto the picture; under 620 it is one column, picture first, and the page scrolls; a low window gets flatter source cards and chips. The bottom bar is pinned in every case. **Parts:** `StudioSourceBarViewModel` over the existing `TextureSetPickerViewModel` (the picker searches its own list, because the old filter drops the pick when the text hides it), `StudioPartStripViewModel`, `StudioPictureViewModel` with `StudioPreviewPicture` over the existing preview, `StudioActionBarViewModel`, `StudioResultsViewModel`, and the controls `StudioField`, `StudioFold` and `StudioChoiceList`. How a tab uses the parts is described at the top of `StudioFrame.cs`. In a very low window (under 480 px for the tab) the bottom bar keeps one line of text, and its buttons wrap to their own row when there is no room beside the text. A card made with `ForStudio` follows the shared look picker and the loose files, so cards on different tabs stay in step; `ForFolder` is the one for Convert. `StudioLayoutReview` writes the review pictures (`VM_REVIEW=1`).
+
+#### U3-2 Body swap, Cleanup, Brows and Convert on the new layout
+
+Move the four picture tabs onto the U3-1 parts, without changing what they do.
+
+After U3-1, and after the open items that change these tabs.
+
+Acceptance criteria:
+- [ ] The four tabs use the frame, the source bar, the part strip, the picture area and the bottom bar; their old toolbars, source lists and run rows are gone
+- [ ] The criteria of U3 that concern these tabs are met
+- [ ] Every setting of the old tabs is still there and writes the same job
+- [ ] User checks in the app
+
+#### U3-3 Skin Builder on the new layout
+
+After U3-2.
+
+Acceptance criteria:
+- [ ] The Skin Builder uses the same frame, cards, choices and bottom bar
+- [ ] Parts sent from the other tabs arrive as before
+- [ ] User checks in the app

@@ -183,6 +183,7 @@ Rules:
 - The page header and the summary cards (U2-2) take their sizes from the theme too (`TextSizePageTitle`, `PageHeaderMargin`, `PageHeaderMinTextWidth`, `SummaryCard*`); the cards' icon squares use the status colours at 16% (`AccentSoftBrush`, `NeutralSoftBrush`, `HealthySoftBrush`, `NeedsReviewSoftBrush`).
 - The toast and the search shortcut hint (U2-5) use `Toast*` and `ShortcutHint*` keys; the search boxes' width and room for the hint are `SearchBoxWidth` and `SearchBoxPadding`, the status dropdown's `StatusFilterWidth`.
 - The red for missing dependencies and the VaM indicator, and the amber for warnings, are defined once (`DangerText`, `WarningText` in Shell.xaml), from the theme's status colours.
+- The Texture Studio is getting a new layout (U3): settings on the left, the picture always in view on the right, the main button pinned at the bottom. Its parts are built (U3-1: `TextureStudio/Layout/StudioParts.xaml`, sizes and neutral control colours in the theme's `Studio*` keys), but no tab uses them yet; until U3-2 the tabs are as described above. In the new layout the accent is solid only on the main button; ticks, sliders and chosen options are neutral.
 - Native Windows message boxes and folder pickers are drawn by Windows and follow its own setting.
 - Long-running work (scan, Apply, de-bloat analysis) never blocks the window. It shows progress in the status bar or on the Pending screen.
 

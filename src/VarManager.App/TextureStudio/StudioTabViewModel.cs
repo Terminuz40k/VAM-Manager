@@ -618,7 +618,7 @@ public abstract partial class StudioTabViewModel : ObservableObject
             image.Freeze();
             return image;
         }
-        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or FileFormatException or NotSupportedException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             return null;
         }

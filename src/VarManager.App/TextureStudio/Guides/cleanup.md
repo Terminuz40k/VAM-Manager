@@ -16,7 +16,7 @@ Remove blemishes, moles, scars and pubic hair from one part of a look's skin. Th
 4. Look at each spot. Click a spot on the tile, or untick it in the list, to keep it as it is. **Tick all** and **Untick all** do every spot at once.
 5. Move **Sensitivity** to the left to find only clear blemishes, or to the right to find fainter spots too.
 6. To mark areas by hand, choose a brush and paint on the tile: **Fix** for things to clean, **Protect** for things to keep (a tattoo or a beauty mark), **Hair** for hair to remove, **Donor area** for where clean skin may be taken from. **Eraser** rubs paint out. Set the brush with **Size**. **Mirror** copies your painting to the other side of the body.
-7. On the torso, for the genitals tile: under **Genitals tile**, tick **Build the genitals tile after each run** and pick a donor in the list (refused donors show why and can't be picked). The tile is built again from the cleaned torso after each clean.
+7. On the torso, for the genitals tile: under **Genitals tile**, tick **Build the genitals tile after each run** and pick a donor in the list (refused donors show why and can't be picked). The tile is built again from the cleaned torso after each clean. If a **Body swap** run in **History** made that torso, the tile gets the same colour under **Nipples and genitals**; otherwise its colour follows the skin.
 8. Press **Clean**. **Cancel** stops the run and keeps nothing.
 
 ## A good result
