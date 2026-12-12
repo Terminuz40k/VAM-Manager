@@ -11,6 +11,7 @@ using VarManager.Core.Settings;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Genitals;
 using VarManager.Textures.Jobs;
+using VarManager.Textures.Tone;
 
 namespace VarManager.App.TextureStudio;
 
@@ -235,12 +236,15 @@ public sealed class GenitalDonorListViewModel : ObservableObject
     /// The genitals-tile job (T11-8c) for one torso set and a donor, without its output folder; null when
     /// the template or VaM's FemaleBase folder isn't known (<see cref="Problem"/>).
     /// </summary>
-    public JobFile? CreateJob(IReadOnlyDictionary<string, string> torso, GenitalDonor donor)
+    public JobFile? CreateJob(IReadOnlyDictionary<string, string> torso, GenitalDonor donor, string featureColour = ToneFeatureStyle.Skin)
     {
         if (_template is null || _femaleBase is null || !torso.ContainsKey(TextureSlots.Diffuse))
             return null;
         var job = GenitalsTileJob.Create(_template, torso, donor, _femaleBase, _studio.Paths.CacheFolder);
         job.Output = "";
+        // T5-6: the body swap's colour choice. A donor's map isn't the look's, so "like the look's own" is natural here.
+        if (featureColour != ToneFeatureStyle.Skin)
+            job.Parameters["featureColour"] = featureColour == ToneFeatureStyle.Look ? ToneFeatureStyle.Natural : featureColour;
         return job;
     }
 

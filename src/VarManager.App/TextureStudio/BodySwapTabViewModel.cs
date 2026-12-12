@@ -5,6 +5,7 @@ using VarManager.Core.Packages;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Looks;
+using VarManager.Textures.Tone;
 
 namespace VarManager.App.TextureStudio;
 
@@ -27,6 +28,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
     private bool _toneOn = true;
     private bool _seamOn = true;
     private bool _loadingMaterial;
+    private bool _loadingFeatureColour;
 
     public BodySwapTabViewModel(TextureStudioSectionViewModel studio)
         : base(studio, "body-swap", "Body swap")
@@ -40,12 +42,21 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         Materials = StudioChoice.Group(OnMaterialChanged,
             new StudioChoice(LookMaterial.FromCharacter, "Look's specular and gloss", "The generated look keeps the look's own specular, gloss and bump settings (the default)."),
             new StudioChoice(LookMaterial.FromSet, "Body set's specular and gloss", "The generated look takes the body set's specular, gloss and bump settings, made for its maps."));
+        FeatureColours = StudioChoice.Group(OnFeatureColourChanged,
+            new StudioChoice(ToneFeatureStyle.Natural, "Natural", "Soft pink, as real pale skin has (the default)."),
+            new StudioChoice(ToneFeatureStyle.Vibrant, "Vibrant pink", "A stronger, pinker colour."),
+            new StudioChoice(ToneFeatureStyle.Look, "Like the look's own", "The colours measured on the look's own torso and genitals maps; Natural where the look has none."),
+            new StudioChoice(ToneFeatureStyle.Skin, "As the skin", "No colour of their own: they get paler together with the skin, as before."));
         studio.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(TextureStudioSectionViewModel.BodySet))
+            {
                 LoadMaterial();
+                LoadFeatureColour();
+            }
         };
         LoadMaterial();
+        LoadFeatureColour();
     }
 
     public override string Description =>
@@ -103,6 +114,46 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The colour of nipples and genitals after the tone match (T5-6): the tone match's
+    /// <c>featureColour</c>. Remembered per body set in user.json.
+    /// </summary>
+    public IReadOnlyList<StudioChoice> FeatureColours { get; }
+
+    /// <summary>"natural" (default), "vibrant", "look" or "skin" (<see cref="ToneFeatureStyle"/>).</summary>
+    public string FeatureColour => FeatureColours.First(s => s.IsSelected).Id;
+
+    /// <summary>The choice applies: the tone match is on and edits the body.</summary>
+    public bool ShowsFeatureColours => _toneOn && !IsFaceDirection;
+
+    /// <summary>Selects the colour of nipples and genitals ("natural", "vibrant", "look" or "skin").</summary>
+    public void SelectFeatureColour(string id) => FeatureColours.First(s => s.Id == id).IsSelected = true;
+
+    private void LoadFeatureColour()
+    {
+        var stored = Studio.User.TextureSetFeatureColour(Studio.BodySet?.Key);
+        var choice = FeatureColours.FirstOrDefault(c => string.Equals(c.Id, stored, StringComparison.OrdinalIgnoreCase)) ?? FeatureColours[0];
+        if (choice.IsSelected)
+            return;
+        _loadingFeatureColour = true;
+        try
+        {
+            choice.IsSelected = true;
+        }
+        finally
+        {
+            _loadingFeatureColour = false;
+        }
+    }
+
+    private void OnFeatureColourChanged()
+    {
+        OnPropertyChanged(nameof(FeatureColour));
+        if (!_loadingFeatureColour && Studio.BodySet is { } body)
+            Studio.User.SetTextureSetFeatureColour(body.Key, FeatureColour);
+        Refresh();
     }
 
     private void LoadMaterial()
@@ -223,6 +274,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
     private void OnStepsChanged()
     {
         OnPropertyChanged(nameof(ReviewSheetText));
+        OnPropertyChanged(nameof(ShowsFeatureColours));
         Refresh();
     }
 
@@ -231,8 +283,12 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         OnPropertyChanged(nameof(Direction));
         OnPropertyChanged(nameof(IsFaceDirection));
         OnPropertyChanged(nameof(FaceShare));
+        OnPropertyChanged(nameof(ShowsFeatureColours));
         Refresh();
     }
+
+    /// <summary>T5-6: the genitals tile built after the swap gets the same colour choice as the body.</summary>
+    protected override string GenitalsFeatureColour => ShowsFeatureColours ? FeatureColour : ToneFeatureStyle.Skin;
 
     protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
@@ -245,13 +301,14 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
         var faceShare = FaceShare;
         var toFace = IsFaceDirection;
         var (tone, seam) = (_toneOn, _seamOn);
+        var featureColour = FeatureColour;
         if (!tone && !seam)
             return (_, problems) => { problems.Add("Switch on tone match, neck seam or both."); return null; };
         if (!toFace && !seam)
-            return (sources, problems) => BuildTone(look, body, g2f, spatial, strength, cache, sources, problems);
+            return (sources, problems) => BuildTone(look, body, g2f, spatial, strength, featureColour, cache, sources, problems);
         if (!toFace && !tone)
             return (sources, problems) => BuildSeam(look, body, g2f, faceShare, cache, sources, problems);
-        return (sources, problems) => BuildCombined(look, body, g2f, tone, seam, toFace, spatial, strength, faceShare, cache, sources, problems);
+        return (sources, problems) => BuildCombined(look, body, g2f, tone, seam, toFace, spatial, strength, featureColour, faceShare, cache, sources, problems);
     }
 
     /// <summary>
@@ -260,7 +317,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
     /// both have them).
     /// </summary>
     private static JobFile? BuildCombined(TextureSetEntry? look, TextureSetEntry? body, G2fFiles g2f, bool tone, bool seam, bool toFace, bool spatial,
-        double strength, double faceShare, string cache, List<StudioSourceRow> sources, List<string> problems)
+        double strength, string featureColour, double faceShare, string cache, List<StudioSourceRow> sources, List<string> problems)
     {
         if (look is null)
             problems.Add("Pick a look: its face is kept.");
@@ -343,6 +400,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             if (spatial)
                 parameters["mode"] = "spatial";
         }
+        if (tone && !toFace && featureColour != ToneFeatureStyle.Skin)
+            parameters["featureColour"] = featureColour; // T5-6; "As the skin" builds the job it always did
         if (seam)
         {
             parameters["faceShare"] = faceShare;
@@ -419,7 +478,7 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             sources.Add(new StudioSourceRow("Note", $"Spatial mode: the look has no {tile} map, so the {tile} gets the global tone match only, and its seam to the torso isn't checked."));
     }
 
-    private static JobFile? BuildTone(TextureSetEntry? look, TextureSetEntry? body, G2fFiles g2f, bool spatial, double strength, string cache,
+    private static JobFile? BuildTone(TextureSetEntry? look, TextureSetEntry? body, G2fFiles g2f, bool spatial, double strength, string featureColour, string cache,
         List<StudioSourceRow> sources, List<string> problems)
     {
         if (look is null)
@@ -458,6 +517,8 @@ public sealed class BodySwapTabViewModel : StudioTabViewModel
             parameters["newOnlyTiles"] = string.Join(",", newOnly);
         if (spatial)
             parameters["mode"] = "spatial";
+        if (featureColour != ToneFeatureStyle.Skin)
+            parameters["featureColour"] = featureColour; // T5-6, as in the body-swap job
         return new JobFile
         {
             Type = ToneMatchJob.TypeName,

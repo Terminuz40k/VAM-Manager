@@ -542,9 +542,20 @@ Acceptance criteria:
 - [x] For variants 1 and 2, ordinary skin is unchanged compared with T5-5 (mean ΔE < 0.5 outside the feature masks: at most 0.10 for V1, 0.37 for V2 on the first pair's genitals tile, 0.07 elsewhere), and the neck seam step is not worse (0.872 → 0.871 and 0.815 → 0.815; V3 0.906 and 0.834)
 - [x] Seam checks still pass (no fallback on either pair in any variant), and the T5-1 two-skin test (ToneMatchTwoSkins) still passes
 - [x] A look without a genitals diffuse still gets the body set's genitals tile toned with the same transform (`newOnlyTiles`; the Body swap tab adds it; first pair: ordinary genitals skin moves by ΔL +14.5 with the torso's +15.1)
-- [ ] The user picks a variant in VaM
+- [x] The user checked the variants in VaM: the keep alone is still too grey next to pale skins that look right, so the features get a colour of their own (below)
+
+Follow-up, living colours (`featureColour`): on three pale sets the user picked as right, nipples have two to three times the chroma excess of ours and a pinker hue, and the mucosa is clearly pinker and darker.
+
+Acceptance criteria:
+- [x] On both PaleLook samples with the default choice (natural), nipple lightness, chroma above the skin and hue, and the mucosa's lightness, chroma and hue, inside and at the opening, lie within the range the three target sets span (tolerance 1.5 in L, chroma and degrees; `ToneFeatureRealSamples`)
+- [x] Ordinary skin is unchanged compared with T5-5 outside the features (the same bytes on the torso away from the areolas, the limbs and the face), and the neck seam step is not worse (the same: 0.929 and 0.841)
+- [x] No visible ring, patch or flat colour on the full-size sheets (out/review/T5-6c)
+- [x] The off switch ("As the skin", or a job without `featureColour`) gives the T5-5 bytes
+- [ ] The user compares the choices in VaM
 
 As built: job `tone-match` (and `body-swap`) parameters `featureChroma`, `featureDarkness`, `featureKnee`, `featureSoftness`, `featureSigma`, `saturation` (all off by default: a job without them writes the T5-5 bytes) and `newOnlyTiles`; `ToneFeatureKeep` in `src/VarManager.Textures/Tone/`; `ChromaPercentiles` and `LightnessPercentiles` on `ToneStats` (SPEC 6.1, as built T5-6). The variants for VaM: V1 `featureChroma: 1`, V2 `featureChroma: 1, featureDarkness: 1`, V3 `saturation: 0.15` (comparison only). Tests: `ToneFeatureTests` (procedural), `ToneFeatureRealSamples` (both pairs, skipped when absent; sheets with `VM_REVIEW=1` in out/review/T5-6), App `A_look_without_a_genitals_map_still_tones_the_body_sets_genitals`. Review sheets in out/review/T5-6 checked.
+
+As built, living colours: job parameter `featureColour` (`skin`, `natural`, `vibrant`, `look`) of `tone-match`, `body-swap` and `genitals-tile`; `ToneFeatureColour` in `src/VarManager.Textures/Tone/` (SPEC 6.1). The Body swap tab has the choice "Nipples and genitals" (Natural, Vibrant pink, Like the look's own, As the skin), remembered per body set in user.json (`TextureSetFeatureColours`), and gives it to its genitals step too. Tests: `ToneFeatureColourTests`, `GenitalTileTests`, `ToneFeatureRealSamples` (skipped when absent), App `BodySwapMaterialTests` and `TextureStudioJobTests`.
 
 ## T6 Neck seam
 

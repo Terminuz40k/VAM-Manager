@@ -29,7 +29,7 @@ namespace VarManager.Textures.Jobs;
 /// "torso" made "genitals", else <c>genitals</c>), <c>sheet</c> (the review sheet, default true),
 /// <c>checkDonor</c> (run the T11-8b donor check first, default true: a refused donor stops the job, hair
 /// gives a warning, never a clean), and the tuning of <see cref="GenitalTileOptions"/>:
-/// <c>mucosaRedness</c>, <c>mucosaSoftness</c>, <c>featureChroma</c>, <c>featureDarkness</c>, <c>mucosaHueShift</c>,
+/// <c>mucosaRedness</c>, <c>mucosaSoftness</c>, <c>featureChroma</c>, <c>featureDarkness</c>, <c>featureColour</c> (T5-6: <c>skin</c>, <c>natural</c> or <c>vibrant</c> mucosa), <c>mucosaHueShift</c>,
 /// <c>minScale</c>, <c>maxScale</c>, <c>localMatch</c>, <c>localSigma</c>, <c>innerBorder</c>, <c>seamBand</c>, <c>fillTorsoGaps</c>, <c>gapFrom</c>, <c>gapTo</c>, <c>replacePlaceholders</c>, <c>placeholderShare</c>, <c>flatSpread</c>, <c>dither</c>, <c>padRadius</c>.</para>
 /// <para>Outputs: <c>&lt;name&gt;_D</c>, <c>_S</c>, <c>_G</c>, <c>_N</c> (lossless PNG, at the torso map's
 /// bit depth), <c>&lt;name&gt;_report</c> (.json: the donor, the file per genitals slot, the tone
@@ -50,7 +50,7 @@ public sealed class GenitalsTileJob : IJobHandler
     public IReadOnlyCollection<string>? ParameterNames { get; } =
     [
         "femaleBase", "cache", "donor", "maps", "donorMaps", "name", "sheet", "checkDonor",
-        "mucosaRedness", "mucosaSoftness", "featureChroma", "featureDarkness", "mucosaHueShift", "minScale", "maxScale", "localMatch", "localSigma", "innerBorder", "seamBand", "fillTorsoGaps", "gapFrom", "gapTo",
+        "mucosaRedness", "mucosaSoftness", "featureChroma", "featureDarkness", "featureColour", "mucosaHueShift", "minScale", "maxScale", "localMatch", "localSigma", "innerBorder", "seamBand", "fillTorsoGaps", "gapFrom", "gapTo",
         "replacePlaceholders", "placeholderShare", "flatSpread", "dither", "padRadius",
     ];
 
@@ -114,6 +114,7 @@ public sealed class GenitalsTileJob : IJobHandler
                 FeatureChroma = p.GetDouble("featureChroma", d.FeatureChroma),
                 FeatureDarkness = p.GetDouble("featureDarkness", d.FeatureDarkness),
                 MucosaHueShift = p.GetDouble("mucosaHueShift", d.MucosaHueShift),
+                FeatureColour = (p.GetString("featureColour", d.FeatureColour) ?? d.FeatureColour).ToLowerInvariant(),
                 MinScale = p.GetDouble("minScale", d.MinScale),
                 MaxScale = p.GetDouble("maxScale", d.MaxScale),
                 LocalMatch = p.GetBool("localMatch", d.LocalMatch),

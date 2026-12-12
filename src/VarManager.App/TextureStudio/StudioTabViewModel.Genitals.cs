@@ -22,6 +22,9 @@ public abstract partial class StudioTabViewModel
     /// <summary>True on the tabs whose runs make a torso (Convert, Body swap, Cleanup).</summary>
     protected virtual bool HasGenitalsStep => false;
 
+    /// <summary>The mucosa colour the genitals tile is built with (T5-6, genitals-tile <c>featureColour</c>); only Body swap has a choice.</summary>
+    protected virtual string GenitalsFeatureColour => VarManager.Textures.Tone.ToneFeatureStyle.Skin;
+
     /// <summary>The genitals step card, or null on a tab without one (Brows) or when the app gave no genitals host (tests).</summary>
     public StudioGenitalsStepViewModel? Genitals =>
         HasGenitalsStep && Studio.GenitalDonors is { } list ? _genitals ??= new StudioGenitalsStepViewModel(this, list) : null;
@@ -209,7 +212,7 @@ public abstract partial class StudioTabViewModel
         }
         foreach (var torso in torsos)
         {
-            if (step.List.CreateJob(torso, donor) is not { } job)
+            if (step.List.CreateJob(torso, donor, GenitalsFeatureColour) is not { } job)
                 break;
             job.Output = Path.Combine(Studio.Paths.StudioFolder, Key, JobHash(job));
             if (!await RunJobAsync(job, subject, followUp: true, text: (prefix, "genitals tile"), sideJob: true))
