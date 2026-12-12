@@ -31,7 +31,7 @@ A set is everything that came with a skin: the plain maps, make-up faces, lip ma
 ## A good result
 The picture shows each new tile; pick a part above it. The skin should fill the islands, with no stretched, blurred or missing parts and no hard edges along the seams. **Light it** shows the normal map lit.
 
-If a tile looks scrambled, the skin was probably made for another figure: choose another one under **Made for** and run again. If a map is missing, check that the folder has it and that its file name says which map it is. Each run is kept under **Earlier runs**, so you can use **Re-run** later.
+If a tile looks scrambled, the skin was probably made for another figure: choose another one under **Made for** and run again. If a map is missing, check that the folder has it and that its file name says which map it is. Each run is kept under **Earlier runs**, so you can compare later.
 
 ## Where the result goes
 The new skin is saved in the app's staging folder (VarManagerData, TextureStaging, studio, convert). Press **Open folder** to see it. Each new file keeps the name of the image it was made from, with a short code at the end. A normal map also has _N. A map that several skins share, such as the body, is saved once. The file ending in _outputs lists which files belong to which skin; leave it in the folder, because the other tabs read it. Nothing is copied into VaM by this tab. Files only reach VaM through the **Pending** list, where you check them and press **Apply**.

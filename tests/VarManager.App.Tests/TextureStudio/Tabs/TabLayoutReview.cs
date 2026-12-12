@@ -127,4 +127,14 @@ public class TabLayoutReview
         StudioStage.Pump();
         Shoot(host, "convert_done");
     });
+
+    [ReviewFact]
+    public void Skin_builder() => StudioStage.OnSta(() =>
+    {
+        using var fixture = new StudioFixture(size: 256);
+        TabHost.EnsureApplication();
+        using var host = new TabHost(fixture);
+        host.Studio.SelectedPage = host.Studio.SkinBuilder;
+        Shoot(host, "skinbuilder");
+    });
 }

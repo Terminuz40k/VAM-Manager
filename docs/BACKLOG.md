@@ -1608,9 +1608,9 @@ Move the four picture tabs onto the U3-1 parts, without changing what they do.
 After U3-1, and after the open items that change these tabs.
 
 Acceptance criteria:
-- [ ] The four tabs use the frame, the source bar, the part strip, the picture area and the bottom bar; their old toolbars, source lists and run rows are gone
-- [ ] The criteria of U3 that concern these tabs are met
-- [ ] Every setting of the old tabs is still there and writes the same job
+- [x] The four tabs use the frame, the source bar, the part strip, the picture area and the bottom bar; their old toolbars, source lists and run rows are gone
+- [x] The criteria of U3 that concern these tabs are met
+- [x] Every setting of the old tabs is still there and writes the same job
 - [ ] User checks in the app
 
 #### U3-3 Skin Builder on the new layout
