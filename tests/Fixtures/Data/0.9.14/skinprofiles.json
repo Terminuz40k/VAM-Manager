@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "b6f63717a5dd436e8aa4c470e1d1d54f",
+      "name": "Evening",
+      "note": null,
+      "sliders": {
+        "Specular Intensity": 1,
+        "Gloss": 6,
+        "Specular Fresnel": 0.8,
+        "Specular Texture Offset": 0,
+        "Gloss Texture Offset": 0.5,
+        "Diffuse Texture Offset": 0,
+        "Diffuse Bumpiness": 0.2,
+        "Specular Bumpiness": 0.2,
+        "Global Illumination Filter": 0
+      },
+      "colors": {
+        "Skin Color": {
+          "h": 0,
+          "s": 0.1102941,
+          "v": 1
+        },
+        "Specular Color": {
+          "h": 0.5999998,
+          "s": 0.1176471,
+          "v": 1
+        },
+        "Subsurface Color": {
+          "h": 0,
+          "s": 0.2509804,
+          "v": 1
+        }
+      },
+      "choices": {
+        "Face": "",
+        "Nails": ""
+      }
+    }
+  ],
+  "attachments": [
+    {
+      "profileId": "b6f63717a5dd436e8aa4c470e1d1d54f",
+      "map": "D:\\Studio\\example_faceD_0123456789ab.png",
+      "source": "example",
+      "added": "2026-12-12T03:59:56.1822564+01:00",
+      "detached": false
+    }
+  ]
+}

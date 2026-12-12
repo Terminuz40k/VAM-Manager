@@ -46,6 +46,114 @@ public sealed class Compatibility099Tests() : CompatibilitySince099Tests("0.9.9"
 /// <summary>R1-24: data files exactly as version 0.9.10 wrote them, kept in tests/Fixtures/Data/0.9.10.</summary>
 public sealed class Compatibility0910Tests() : CompatibilitySince0910Tests("0.9.10");
 
+/// <summary>R1-28: data files exactly as version 0.9.14 wrote them, kept in tests/Fixtures/Data/0.9.14.</summary>
+public sealed class Compatibility0914Tests() : CompatibilitySince0914Tests("0.9.14");
+
+/// <summary>
+/// The saved data of a version from 0.9.14 on: the 0.9.13 checks plus the Skin Builder's tray, preset in
+/// progress and slider profiles (T13-2 to T13-4), the genitals donors (T11-8), the nipple and genital
+/// colour per body set (T5-6), and a build that left a file out (D17-6). The overridden checks ask that
+/// older data starts without these; here they check that the saved values load.
+/// </summary>
+public abstract class CompatibilitySince0914Tests(string version) : CompatibilitySince0913Tests(version)
+{
+    private const string Set = "Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana";
+    private const string FaceMap = @"D:\Studio\example_faceD_0123456789ab.png";
+    private const string Gone = "Saves/scene/Kestrel/Beach/gone.json";
+    private static readonly DateTimeOffset Sent = new(2026, 12, 12, 3, 0, 0, TimeSpan.FromHours(1));
+
+    protected override string[] BackedUpFiles => [.. base.BackedUpFiles, SkinTrayStore.FileName, SkinGridStore.FileName, SkinProfileStore.FileName];
+
+    protected override void Extend(AppSettings settings, UserStore user, List<PendingEntry> entries)
+    {
+        base.Extend(settings, user, entries);
+        settings.Genitals.DefaultDonor = @"D:\Donors\pale_G.png";
+        settings.Genitals.AddedDonors = [@"D:\Donors\pale_G.png"];
+        settings.SkinBuilder.SwatchTextColor = "#00FF88";
+        user.SetGenitalDonor(Set, @"D:\Donors\pale_G.png");
+        user.SetTextureSetFeatureColour(Set, "vibrant");
+    }
+
+    protected override void ExtendFiles(string folder)
+    {
+        base.ExtendFiles(folder);
+        var projects = new PackageProjectStore(folder);
+        var project = Assert.Single(projects.LoadAll().Projects);
+        project.PutBack = ["Custom/Atom/Person/Textures/Kestrel/Sand_D.png"];
+        project.LastBuild!.LeftOut = [Gone];
+        project.LastBuild.Applied = true;
+        projects.Save(project, Sent);
+
+        var tray = new SkinTrayStore(Path.Combine(folder, SkinTrayStore.FileName));
+        tray.Load();
+        tray.Add(new SkinTrayGroup
+        {
+            Id = "group1", Tool = "Convert", Source = "example", Folder = @"D:\Studio", RunId = "run1", IsSet = true, Character = "Lexi", Added = Sent,
+            Items = [new SkinTrayItem { Id = "item1", Path = FaceMap, Kind = "faceD" }],
+        });
+
+        var grid = new SkinGridStore(Path.Combine(folder, SkinGridStore.FileName));
+        grid.Load();
+        grid.Grid.File.Slots.Add(new SkinSlotEntry { Slot = SkinPreset.TextureKey(SkinRegion.Face, SkinMap.Diffuse), Path = FaceMap, Kind = "faceD", Source = "example" });
+        grid.Grid.File.Edited = true;
+        grid.Grid.File.Character = "Lexi";
+        grid.Grid.File.CharacterChosen = true;
+        grid.Grid.File.AutoBlendGenitalHueOffset = 0.25f;
+        grid.Save();
+
+        var profiles = new SkinProfileStore(Path.Combine(folder, SkinProfileStore.FileName));
+        profiles.Load();
+        profiles.Attach(profiles.Add("Evening", grid.Grid.Sliders), new SkinSetIdentity(FaceMap, "example"));
+    }
+
+    [Fact]
+    public override void A_0_9_13_project_is_not_asked_about_left_out_files_and_is_saved_without_the_new_field()
+    {
+        var project = Assert.Single(new PackageProjectStore(CopySaved()).LoadAll().Projects);
+        Assert.Equal(["Custom/Atom/Person/Textures/Kestrel/Sand_D.png"], project.PutBack);
+        Assert.Equal([Gone], project.LastBuild!.LeftOut);
+        Assert.True(project.LastBuild.Applied);
+        Assert.False(project.Builds[0].Applied);
+    }
+
+    [Fact]
+    public override void A_data_folder_without_the_Skin_Builder_tray_loads_with_an_empty_tray_and_saving_one_keeps_the_rest()
+    {
+        var folder = CopySaved();
+        var tray = new SkinTrayStore(Path.Combine(folder, SkinTrayStore.FileName));
+        Assert.Equal(DataFileLoadStatus.Loaded, tray.Load().Status);
+        var group = Assert.IsType<SkinTrayGroup>(tray.FindSame([FaceMap]));
+        Assert.Equal(("Convert", "example", "Lexi", true, Sent), (group.Tool, group.Source, group.Character, group.IsSet, group.Added));
+        Assert.Equal("faceD", Assert.Single(group.Items).Kind);
+
+        var grid = new SkinGridStore(Path.Combine(folder, SkinGridStore.FileName));
+        Assert.Equal(DataFileLoadStatus.Loaded, grid.Load().Status);
+        Assert.Equal(FaceMap, grid.Grid[SkinRegion.Face, SkinMap.Diffuse]?.Path);
+        Assert.Equal(("Lexi", true, 0.25f), (grid.Grid.File.Character, grid.Grid.File.CharacterChosen, grid.Grid.File.AutoBlendGenitalHueOffset));
+
+        var profiles = new SkinProfileStore(Path.Combine(folder, SkinProfileStore.FileName));
+        Assert.Equal(DataFileLoadStatus.Loaded, profiles.Load().Status);
+        Assert.Equal("Evening", profiles.AttachedTo(new SkinSetIdentity(FaceMap, "example"))?.Name);
+    }
+
+    [Fact]
+    public override void Genitals_donor_choices_start_empty_and_saving_them_keeps_the_rest()
+    {
+        var folder = CopySaved();
+        var settings = new SettingsStore(folder).Load().Value;
+        Assert.Equal(@"D:\Donors\pale_G.png", settings.Genitals.DefaultDonor);
+        Assert.Equal([@"D:\Donors\pale_G.png"], settings.Genitals.AddedDonors);
+        var user = new UserStore(folder);
+        user.Load();
+        Assert.Equal(@"D:\Donors\pale_G.png", user.GenitalDonor(Set));
+        Assert.Equal("vibrant", user.TextureSetFeatureColour(Set));
+    }
+
+    [Fact]
+    public override void The_swatch_count_colour_starts_at_the_default_and_saving_it_keeps_the_rest() =>
+        Assert.Equal("#00FF88", new SettingsStore(CopySaved()).Load().Value.SkinBuilder.SwatchTextColor);
+}
+
 /// <summary>R1-27: data files exactly as version 0.9.13 wrote them, kept in tests/Fixtures/Data/0.9.13.</summary>
 public sealed class Compatibility0913Tests() : CompatibilitySince0913Tests("0.9.13");
 
@@ -131,7 +239,7 @@ public abstract class CompatibilitySince0913Tests(string version) : Compatibilit
 
     /// <summary>D17-6 adds <c>leftOut</c> to a build record and reads the records to find cleaned-up files.</summary>
     [Fact]
-    public void A_0_9_13_project_is_not_asked_about_left_out_files_and_is_saved_without_the_new_field()
+    public virtual void A_0_9_13_project_is_not_asked_about_left_out_files_and_is_saved_without_the_new_field()
     {
         var folder = CopySaved();
         var store = new PackageProjectStore(folder);
@@ -585,7 +693,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     }
 
     [Fact]
-    public void A_data_folder_without_the_Skin_Builder_tray_loads_with_an_empty_tray_and_saving_one_keeps_the_rest()
+    public virtual void A_data_folder_without_the_Skin_Builder_tray_loads_with_an_empty_tray_and_saving_one_keeps_the_rest()
     {
         // T13-2 adds skinbuildertray.json; no released version wrote it.
         var folder = Copy();
@@ -596,7 +704,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
         Assert.Empty(tray.Groups);
         Assert.False(File.Exists(path)); // loading writes nothing
 
-        tray.Add(new SkinTrayGroup { Tool = SkinTrayTools.Convert, Source = "hana", Items = [new SkinTrayItem { Path = @"C:\x\hana_face_D_000001.png", Kind = "face-diffuse" }] });
+        tray.Add(new SkinTrayGroup { Tool = SkinTrayTools.Convert, Source = "example", Items = [new SkinTrayItem { Path = @"C:\x\hana_face_D_000001.png", Kind = "face-diffuse" }] });
         var reloaded = new SkinTrayStore(path);
         Assert.Equal(DataFileLoadStatus.Loaded, reloaded.Load().Status);
         Assert.Single(reloaded.Groups);
@@ -696,7 +804,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     }
 
     [Fact]
-    public void Genitals_donor_choices_start_empty_and_saving_them_keeps_the_rest()
+    public virtual void Genitals_donor_choices_start_empty_and_saving_them_keeps_the_rest()
     {
         // T11-8b adds genitals to settings.json and genitalDonors to user.json; no released version wrote them.
         var folder = Copy();
@@ -727,7 +835,7 @@ public abstract class CompatibilitySince091Tests(string version) : IDisposable
     }
 
     [Fact]
-    public void The_swatch_count_colour_starts_at_the_default_and_saving_it_keeps_the_rest()
+    public virtual void The_swatch_count_colour_starts_at_the_default_and_saving_it_keeps_the_rest()
     {
         // T13-6 adds skinBuilder to settings.json; no released version wrote it.
         var folder = Copy();

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "runs": [
+    {
+      "id": "run-0001",
+      "tab": "cleanup",
+      "subject": "Kestrel.Hana:Custom/Atom/Person/Textures/Kestrel/Hana",
+      "subjectLabel": "Hana",
+      "job": "{\u0022type\u0022:\u0022tone-match\u0022,\u0022seed\u0022:7}",
+      "jobType": "tone-match",
+      "started": "2026-12-09T22:15:00+01:00",
+      "finished": "2026-12-09T22:15:42+01:00",
+      "result": "done",
+      "message": null,
+      "outputFolder": "C:\\VarManagerData\\staging\\run-0001",
+      "outputs": [
+        "C:\\VarManagerData\\staging\\run-0001\\Hana_D.3f9a.png"
+      ]
+    },
+    {
+      "id": "run-0002",
+      "tab": "convert",
+      "subject": "folder:D:\\DAZ\\Skins\\V4",
+      "subjectLabel": "V4",
+      "job": "{\u0022type\u0022:\u0022convert\u0022}",
+      "jobType": "convert",
+      "started": "2026-12-09T22:20:00+01:00",
+      "finished": "2026-12-09T22:21:00+01:00",
+      "result": "failed",
+      "message": "The source folder has no diffuse map.",
+      "outputFolder": "C:\\VarManagerData\\staging\\run-0002",
+      "outputs": []
+    }
+  ]
+}
