@@ -21,4 +21,17 @@
     <DataTemplate DataType="{x:Type tabs:BodySwapPage}">
         <tabs:BodySwapSettingsView />
     </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:CleanupPage}">
+        <tabs:CleanupSettingsView />
+    </DataTemplate>
+
+    <!-- Cleanup's Spots view: the tile with the spots and the painted masks, zoom 1 to 32 (the zoom is the tab's own). -->
+    <DataTemplate DataType="{x:Type tabs:CleanupSpotsPane}">
+        <studio:TileView Source="{Binding Tab.TileImage}" Resolution="{Binding Tab.Resolution}" Candidates="{Binding Tab.Candidates}"
+                         Selected="{Binding Tab.SelectedCandidate}" Zoom="{Binding Tab.Zoom}" FocusTarget="{Binding Tab.Focus}"
+                         Layers="{Binding Tab.Layers}" IsBrush="{Binding Tab.IsBrush}" BrushSize="{Binding Tab.BrushSize}"
+                         AutomationProperties.Name="Tile" AutomationProperties.AutomationId="CleanupTile"
+                         ToolTip="Spots: click a spot to tick or untick it, drag to move. A brush: paint, right-drag to move. Scroll to zoom." />
+    </DataTemplate>
 </ResourceDictionary>

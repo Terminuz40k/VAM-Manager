@@ -100,6 +100,12 @@ public abstract class StudioTabPage : ObservableObject
     /// <summary>The main button's name once the run has made something to send.</summary>
     protected virtual string SendLabel => "Send to Skin Builder";
 
+    /// <summary>Plain buttons that stay beside the main button before and after a run ("Find again"). Keep the same instances while they hold: the bar is only changed when the list differs.</summary>
+    protected virtual IReadOnlyList<StudioAction> ExtraActions => [];
+
+    /// <summary>The run that just ended made maps (Done), as opposed to one that only found something out (Cleanup's Find spots).</summary>
+    protected virtual bool RunMadeResults => Tab.HasRunOutputs;
+
     /// <summary>What a finished run is called in the bar: "4 files are ready."</summary>
     protected virtual string DoneText(int files) => $"{StudioNames.Count(files, "file")} {(files == 1 ? "is" : "are")} ready.";
 
@@ -253,7 +259,7 @@ public abstract class StudioTabPage : ObservableObject
         else if (Tab.RunWasCancelled)
             _outcome = Outcome.Cancelled;
         else
-            _outcome = Tab.HasRunOutputs ? Outcome.Done : Outcome.None;
+            _outcome = RunMadeResults ? Outcome.Done : Outcome.None;
         _ = ShowResultsAsync();
         UpdateParts();
         Sync();
@@ -321,6 +327,9 @@ public abstract class StudioTabPage : ObservableObject
         var runAgain = _runAgainLabel is null ? null : new StudioAction(_runAgainLabel, Tab.RunCommand, _runTip, Id: _runId);
         if (bar.RunAgain?.Label != runAgain?.Label)
             bar.RunAgain = runAgain;
+        var extra = ExtraActions;
+        if (!bar.Extra.SequenceEqual(extra))
+            bar.Extra = extra;
         var folder = new StudioAction("Open folder", Tab.OpenFolderCommand, "Opens the folder the last run wrote to.", Id: "OpenRunFolder");
         if (bar.AfterRun.Count != 1)
             bar.AfterRun = [folder];

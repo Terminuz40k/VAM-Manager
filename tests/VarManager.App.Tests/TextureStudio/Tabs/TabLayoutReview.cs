@@ -46,6 +46,7 @@ public class TabLayoutReview
     public void Body_swap() => StudioStage.OnSta(() =>
     {
         using var fixture = Samples.G2fFolder is { } g2f ? new StudioFixture(g2f, size: 512) : new StudioFixture(size: 512);
+        TabHost.EnsureApplication();
         using var host = new TabHost(fixture);
         host.Studio.SelectedTab = host.Studio.BodySwap;
         Shoot(host, "swap_nothing");
@@ -55,5 +56,29 @@ public class TabLayoutReview
         StudioStage.Pump(host.Studio.BodySwap.RunAsync());
         StudioStage.Pump();
         Shoot(host, "swap_done");
+    });
+
+    [ReviewFact]
+    public void Cleanup() => StudioStage.OnSta(() =>
+    {
+        // Detection is a stand-in with a fixed list of spots (the real one needs DAZ landmarks); the tile is the real sample.
+        var registry = new VarManager.Textures.Jobs.JobRegistry().Register(new CleanupReviewTests.FakeClean());
+        using var fixture = Samples.G2fFolder is { } g2f ? new StudioFixture(g2f, size: 512, registry: registry) : new StudioFixture(size: 512, registry: registry);
+        TabHost.EnsureApplication();
+        using var host = new TabHost(fixture);
+        host.Studio.SelectedTab = host.Studio.Cleanup;
+        Shoot(host, "cleanup_nothing");
+        fixture.PickBoth();
+        host.Studio.Cleanup.SelectTile("torso");
+        StudioStage.Pump(host.Studio.Cleanup.Pending);
+        Shoot(host, "cleanup_ready");
+        StudioStage.Pump(host.Studio.Cleanup.RunAsync());
+        StudioStage.Pump(host.Studio.Cleanup.Pending);
+        Shoot(host, "cleanup_found");
+        host.Studio.Cleanup.SelectTool(CleanupTabViewModel.Tools.Fix);
+        Shoot(host, "cleanup_brush");
+        StudioStage.Pump(host.Studio.Cleanup.RunAsync());
+        StudioStage.Pump();
+        Shoot(host, "cleanup_done");
     });
 }

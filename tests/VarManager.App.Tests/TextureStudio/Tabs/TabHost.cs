@@ -58,6 +58,18 @@ internal sealed class TabHost : IDisposable
         _source?.Dispose();
     }
 
+    /// <summary>For the review pictures only: the application's theme, as on screen. The tests leave it out, as it is owned by one thread.</summary>
+    public static void EnsureApplication()
+    {
+        if (Application.Current is null)
+            _ = new Application();
+#pragma warning disable WPF0001
+        Application.Current!.ThemeMode = ThemeMode.Dark;
+#pragma warning restore WPF0001
+        if (!Application.Current.Resources.MergedDictionaries.Any(d => d.Source?.OriginalString.EndsWith("Shell.xaml", StringComparison.Ordinal) == true))
+            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/{typeof(StudioFrame).Assembly.GetName().Name};component/Themes/Shell.xaml") });
+    }
+
     /// <summary>Gives the host a window of its own that is never shown, so templates load as they do on screen.</summary>
     public void Attach(double width, double height)
     {
