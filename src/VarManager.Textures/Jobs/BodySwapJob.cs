@@ -42,7 +42,7 @@ namespace VarManager.Textures.Jobs;
 /// <item><c>tiles</c>: the body tiles given (default torso, limbs, genitals; the torso is required when
 /// the seam runs); the tone step matches them.</item>
 /// <item>Tone step: <c>newOnlyTiles</c>, <c>featureChroma</c>, <c>featureDarkness</c>, <c>featureKnee</c>,
-/// <c>featureSoftness</c>, <c>saturation</c> (T5-6), <c>strength</c>, <c>mode</c>,
+/// <c>featureSoftness</c>, <c>featureSigma</c>, <c>saturation</c>, <c>featureColour</c> (T5-6), <c>strength</c>, <c>mode</c>,
 /// <c>mix</c>, <c>spatialSigma</c>, <c>spatialSeams</c>, <c>abTransfer</c>, <c>minScale</c>,
 /// <c>maxScale</c>, <c>trim</c>, <c>outlierSigma</c>, <c>feather</c>, <c>dither</c>, <c>seamCheck</c>, as
 /// in tone-match.</item>

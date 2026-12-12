@@ -233,6 +233,120 @@ public class GenitalsStepTests : IDisposable
         Assert.Equal(newTorso, JobFile.Parse(GenitalRuns(tab)[0].Job).Inputs[1]);
     }
 
+    private static string? Colour(StudioRun run) => JobFile.Parse(run.Job).Parameters["featureColour"]?.GetValue<string>();
+
+    /// <summary>T5-6: the tile takes the colour its torso was made with, not the one on screen now.</summary>
+    [Fact]
+    public async Task A_rerun_builds_the_tile_in_the_colour_of_that_run()
+    {
+        var fixture = Fixture(defaultDonor: GenitalDonorKeys.FemaleBase);
+        var (tab, step) = BodySwap(fixture);
+        tab.SelectFeatureColour("vibrant");
+        await tab.Pending.WaitAsync(Limit);
+        await tab.RunAsync().WaitAsync(Limit);
+        Assert.False(tab.RunFailed, tab.RunStatus);
+        Assert.Equal("vibrant", Colour(GenitalRuns(tab)[0]));
+
+        tab.SelectFeatureColour("skin");
+        await tab.Pending.WaitAsync(Limit);
+        Assert.False(step.NeedsBuild, step.StatusText); // the newest torso is still the vibrant one
+        await tab.RerunAsync(tab.History.First(h => h.Run.JobType == BodySwapJob.TypeName)).WaitAsync(Limit);
+        Assert.Equal(2, GenitalRuns(tab).Count);
+        Assert.Equal("vibrant", Colour(GenitalRuns(tab)[0]));
+
+        // A run as the skin has no colour in its job, nor has its tile.
+        await tab.RunAsync().WaitAsync(Limit);
+        Assert.Equal(3, GenitalRuns(tab).Count);
+        Assert.Null(Colour(GenitalRuns(tab)[0]));
+        Assert.False(step.NeedsBuild, step.StatusText);
+    }
+
+    [Fact]
+    public async Task Build_now_uses_the_torsos_colour_and_a_tile_in_another_colour_is_not_current()
+    {
+        var fixture = Fixture();
+        var (tab, step) = BodySwap(fixture);
+        tab.SelectFeatureColour("vibrant");
+        await tab.Pending.WaitAsync(Limit);
+        await tab.RunAsync().WaitAsync(Limit);
+        Assert.Empty(GenitalRuns(tab));
+        tab.SelectFeatureColour("skin");
+        await tab.Pending.WaitAsync(Limit);
+        Assert.True(step.NeedsBuild);
+
+        // A tile of that torso without the colour (built before this was fixed) doesn't count as built.
+        await tab.BuildGenitalsNowAsync().WaitAsync(Limit);
+        var built = Assert.Single(GenitalRuns(tab));
+        Assert.Equal("vibrant", Colour(built));
+        Assert.False(step.NeedsBuild);
+        var old = JobFile.Parse(built.Job);
+        old.Parameters.Remove("featureColour");
+        built.Job = old.ToJson();
+        step.Update();
+        Assert.True(step.NeedsBuild);
+        Assert.Contains("another colour", step.StatusText);
+    }
+
+    /// <summary>T5-6: a cleaned or leveled torso has the colour of the swap that made it, also from a copy of its file.</summary>
+    [Fact]
+    public void The_colour_of_a_torso_is_found_through_the_runs_that_made_it()
+    {
+        static StudioRun Run(JobFile job, params string[] outputs) =>
+            new() { Job = job.ToJson(), JobType = job.Type, Result = StudioRunResults.Done, Outputs = [.. outputs] };
+        JobFile Swap(string? colour)
+        {
+            var job = new JobFile { Type = BodySwapJob.TypeName, Inputs = ["f.dsf", "u.dsf", "look/torso.png", "body/torso.png", "look/face.png"], Parameters = new JsonObject { ["tiles"] = "torso" } };
+            if (colour is not null)
+                job.Parameters["featureColour"] = colour;
+            return job;
+        }
+        static JobFile Clean(string torso) => new()
+        {
+            Type = CleanupTabViewModel.CleanJobType,
+            Inputs = ["f.dsf", "u.dsf", "x/torsoS.png", torso],
+            Parameters = new JsonObject { ["tile"] = "torso", ["roles"] = "specular,diffuse" },
+        };
+        const string swapped = @"C:\out\torso_tone_12ab34_neckseam_56cd78.png", cleaned = @"C:\out2\torso_tone_12ab34_neckseam_56cd78_clean_9a9a9a.png";
+        var history = new List<StudioRun> { Run(Swap("vibrant"), swapped), Run(Clean(swapped), cleaned) };
+
+        Assert.Equal("vibrant", GenitalsTorsos.ColourOf(Swap("vibrant"), []));
+        Assert.Equal("skin", GenitalsTorsos.ColourOf(Swap(null), []));
+        Assert.Equal("vibrant", GenitalsTorsos.ColourOf(Clean(swapped), history));
+        Assert.Equal("vibrant", GenitalsTorsos.ColourOf(Clean(cleaned), history)); // cleaned twice
+        Assert.Equal("vibrant", GenitalsTorsos.ColourOf(Clean("A.Look.1:/Custom/Atom/Person/Textures/x/" + Path.GetFileName(swapped)), history));
+        var level = new JobFile { Type = NeckSeamJob.TypeName, Inputs = ["f.dsf", "u.dsf", "look/face.png", swapped] };
+        Assert.Equal("vibrant", GenitalsTorsos.ColourOf(level, history));
+
+        // Another file of the same plain name says nothing; nor does a swap that left the body as it was.
+        Assert.Null(GenitalsTorsos.ColourOf(Clean(@"D:\other\torsoD.png"), [Run(Swap("vibrant"), @"C:\out\torsoD.png")]));
+        var toFace = Swap(null);
+        toFace.Parameters["direction"] = "face";
+        Assert.Null(GenitalsTorsos.ColourOf(toFace, history));
+        toFace.Inputs[3] = swapped;
+        Assert.Equal("vibrant", GenitalsTorsos.ColourOf(toFace, history));
+    }
+
+    [Fact]
+    public async Task The_tiles_report_says_when_the_torsos_colour_is_not_known_or_not_copied()
+    {
+        var fixture = Fixture(defaultDonor: GenitalDonorKeys.FemaleBase);
+        var (tab, step) = BodySwap(fixture);
+        tab.SelectFeatureColour("look");
+        await tab.Pending.WaitAsync(Limit);
+        await tab.RunAsync().WaitAsync(Limit);
+        var run = GenitalRuns(tab)[0];
+        Assert.Equal("natural", Colour(run));
+        Assert.Contains("Like the look", File.ReadAllText(run.Outputs.Single(o => Path.GetFileName(o).Contains("_report_", StringComparison.Ordinal))));
+        Assert.False(step.NeedsBuild, step.StatusText);
+
+        var torso = new Dictionary<string, string> { [TextureSlots.Diffuse] = "torsoD.png" };
+        var donor = step.List.Pick(null, out _)!;
+        var unknown = step.List.CreateJob(torso, donor, null)!;
+        Assert.False(unknown.Parameters.ContainsKey("featureColour"));
+        Assert.Contains("Body swap run", unknown.Parameters["featureColourNote"]!.GetValue<string>());
+        Assert.False(step.List.CreateJob(torso, donor, "skin")!.Parameters.ContainsKey("featureColourNote"));
+    }
+
     [Fact]
     public async Task Another_donor_for_the_look_marks_the_tile_to_build_again()
     {

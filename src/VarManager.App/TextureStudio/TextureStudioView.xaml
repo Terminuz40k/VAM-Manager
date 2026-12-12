@@ -623,6 +623,15 @@
                             AutomationProperties.Name="Face share"
                             ToolTip="How much of the colour step at the neck the face takes; the torso takes the rest." />
                 </DockPanel>
+                <!-- T5-6: the colour of nipples and genitals after the tone match, remembered per body set. -->
+                <StackPanel Visibility="{Binding ShowsFeatureColours, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Margin="0,4,0,6" Text="Nipples and genitals" FontWeight="SemiBold" />
+                    <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding FeatureColours}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
+                                  AutomationProperties.Name="Nipples and genitals" />
+                    <TextBlock Margin="0,0,0,8" MaxWidth="560" HorizontalAlignment="Left" TextWrapping="Wrap"
+                               Text="Keeps them from turning grey when the body becomes much paler. Remembered for this body set."
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
                 <!-- T6-3: the generated look's skin material, remembered per body set. -->
                 <TextBlock Margin="0,4,0,6" Text="Skin material" FontWeight="SemiBold" />
                 <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Materials}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"

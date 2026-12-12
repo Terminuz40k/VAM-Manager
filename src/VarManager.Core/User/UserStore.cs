@@ -254,6 +254,15 @@ public sealed class UserFile : IVersionedData
     public Dictionary<string, string>? TextureSetMaterials { get; set; }
 
     /// <summary>
+    /// The colour of nipples and genitals in a body swap with a texture set's body (T5-6), by the set's key
+    /// (<c>TextureSetKey</c>): the tone match's <c>featureColour</c> value. A set not listed uses the default,
+    /// <c>"natural"</c>. Null, and left out of the file, when there are none; older versions keep it as an
+    /// unknown field, and a value this version doesn't know is kept but not used.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? TextureSetFeatureColours { get; set; }
+
+    /// <summary>
     /// The genitals donor chosen for a look (T11-8b), by the look's texture set key (<c>TextureSetKey</c>),
     /// as a donor key (<c>GenitalDonorKeys</c>). A look not listed uses the default donor in settings.
     /// Null, and left out of the file, when there are none; older versions keep it as an unknown field.
@@ -352,6 +361,14 @@ public sealed class UserStore
                     materials[key.Trim()] = value.Trim();
             }
             result.Value.TextureSetMaterials = materials.Count == 0 ? null : materials;
+            // Feature colour choices per set: the same tidying.
+            var colours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in result.Value.TextureSetFeatureColours ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+                    colours[key.Trim()] = value.Trim();
+            }
+            result.Value.TextureSetFeatureColours = colours.Count == 0 ? null : colours;
             // Genitals donor per look: the same tidying.
             var donors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (key, value) in result.Value.GenitalDonors ?? [])
@@ -510,6 +527,39 @@ public sealed class UserStore
             else
                 map[k] = value;
             _file.GenitalDonors = map.Count == 0 ? null : map;
+            DataFile.Save(FilePath, _file);
+        }
+    }
+
+    /// <summary>The default colour of nipples and genitals in a body swap (T5-6), not stored.</summary>
+    public const string DefaultTextureSetFeatureColour = "natural";
+
+    /// <summary>The colour chosen for a texture set's nipples and genitals in a body swap (T5-6); null for the default.</summary>
+    public string? TextureSetFeatureColour(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+        lock (_gate)
+            return _file.TextureSetFeatureColours?.GetValueOrDefault(key.Trim());
+    }
+
+    /// <summary>Remembers that choice and saves user.json (T5-6). Null, empty or the default forgets it.</summary>
+    public void SetTextureSetFeatureColour(string key, string? choice)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return;
+        var k = key.Trim();
+        var value = string.IsNullOrWhiteSpace(choice) || choice.Trim().Equals(DefaultTextureSetFeatureColour, StringComparison.OrdinalIgnoreCase) ? null : choice.Trim();
+        lock (_gate)
+        {
+            var map = _file.TextureSetFeatureColours ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.Equals(map.GetValueOrDefault(k), value, StringComparison.Ordinal))
+                return;
+            if (value is null)
+                map.Remove(k);
+            else
+                map[k] = value;
+            _file.TextureSetFeatureColours = map.Count == 0 ? null : map;
             DataFile.Save(FilePath, _file);
         }
     }

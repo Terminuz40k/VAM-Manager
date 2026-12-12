@@ -251,6 +251,35 @@ public class TextureStudioJobTests : IDisposable
         JobRunner.Check(job, _fixture.Data);
     }
 
+    /// <summary>T5-6: the colour of nipples and genitals goes into both jobs that tone the body; "As the skin" builds the job as before.</summary>
+    [Fact]
+    public void The_feature_colour_goes_into_the_job_only_when_the_body_is_toned()
+    {
+        var view = (BodySwapTabViewModel)Arrange(_fixture, "body-swap", "tone");
+        Assert.Equal("natural", JobFile.Parse(view.JobJson).Parameters["featureColour"]!.GetValue<string>());
+        JobRunner.Check(JobFile.Parse(view.JobJson), _fixture.Data);
+
+        view.SeamOn = true;
+        view.SelectFeatureColour("vibrant");
+        var job = JobFile.Parse(view.JobJson);
+        Assert.Equal(BodySwapJob.TypeName, job.Type);
+        Assert.Equal("vibrant", job.Parameters["featureColour"]!.GetValue<string>());
+        JobRunner.Check(job, _fixture.Data);
+
+        view.SelectFeatureColour("skin");
+        Assert.False(JobFile.Parse(view.JobJson).Parameters.ContainsKey("featureColour"));
+
+        view.SelectFeatureColour("look");
+        Assert.True(view.ShowsFeatureColours);
+        view.SelectDirection(BodySwapTabViewModel.DirectionFace);
+        Assert.False(view.ShowsFeatureColours);
+        Assert.False(JobFile.Parse(view.JobJson).Parameters.ContainsKey("featureColour"));
+        view.SelectDirection(BodySwapTabViewModel.DirectionBody);
+        view.ToneOn = false;
+        Assert.False(view.ShowsFeatureColours);
+        Assert.False(JobFile.Parse(view.JobJson).Parameters.ContainsKey("featureColour"));
+    }
+
     [Fact]
     public void A_job_runs_after_a_change_of_options_too()
     {
