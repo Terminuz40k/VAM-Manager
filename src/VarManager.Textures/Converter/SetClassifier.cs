@@ -136,7 +136,7 @@ public sealed class SetImageStats
     /// <summary>A texel whose brightest channel is below this counts as black.</summary>
     public const float BlackLevel = 0.08f;
 
-    private SetImageStats(int width, int height, double black, double boxArea, double boxFill, double disc, float[] signature)
+    private SetImageStats(int width, int height, double black, double boxArea, double boxFill, double disc, float[] signature, float[] luma, int lumaWidth)
     {
         Width = width;
         Height = height;
@@ -145,7 +145,12 @@ public sealed class SetImageStats
         NonBlackBoxFill = boxFill;
         EyePair = disc;
         Signature = signature;
+        _luma = luma;
+        _lumaWidth = lumaWidth;
     }
+
+    private readonly float[] _luma;
+    private readonly int _lumaWidth;
 
     /// <summary>The image's own size.</summary>
     public int Width { get; }
@@ -195,6 +200,16 @@ public sealed class SetImageStats
     public bool LooksLikeEyeMap => !LooksLikeLipMap && EyePair >= EyePairLevel;
 
     /// <summary>
+    /// The largest black share an eye map can have: its two iris discs alone, at the smallest size the pair
+    /// test looks for (radius 12 % of the side), cover 9 % of the image. An image blacker than that whose
+    /// highlights make a pair (a reflection map) is no eye map.
+    /// </summary>
+    public const double MaxEyeMapBlack = 0.91;
+
+    /// <summary>True when enough of the image is painted to hold a pair of eye discs.</summary>
+    public bool HasRoomForEyes => BlackFraction <= MaxEyeMapBlack;
+
+    /// <summary>
     /// How alike two images' layouts are: the correlation of their luminance signatures (−1 to 1).
     /// A make-up face against its plain face is close to 1; a face against a torso is far lower.
     /// </summary>
@@ -204,6 +219,21 @@ public sealed class SetImageStats
         for (var i = 0; i < Signature.Length; i++)
             sum += Signature[i] * other.Signature[i];
         return sum / Signature.Length;
+    }
+
+    /// <summary>
+    /// How much two images of one layout differ: the mean brightness difference (0 to 1) of their small
+    /// copies. Tells which of two heads a make-up face was painted on, which the correlation can't (both
+    /// heads are all but alike there). Infinite when the copies differ in size.
+    /// </summary>
+    public double Difference(SetImageStats other)
+    {
+        if (_lumaWidth != other._lumaWidth || _luma.Length != other._luma.Length)
+            return double.PositiveInfinity;
+        double sum = 0;
+        for (var i = 0; i < _luma.Length; i++)
+            sum += Math.Abs(_luma[i] - other._luma[i]);
+        return sum / _luma.Length;
     }
 
     /// <summary>Measures an image (any channel count; a fourth channel, alpha, darkens where it is low).</summary>
@@ -241,7 +271,7 @@ public sealed class SetImageStats
         }
         var boxArea = nonBlack == 0 ? 0 : (double)(x1 - x0 + 1) * (y1 - y0 + 1);
         return new SetImageStats(image.Width, image.Height, (double)black / n, boxArea / n,
-            nonBlack == 0 ? 0 : nonBlack / boxArea, EyePairScore(luma, w, h), BuildSignature(luma, w, h));
+            nonBlack == 0 ? 0 : nonBlack / boxArea, EyePairScore(luma, w, h), BuildSignature(luma, w, h), luma, w);
     }
 
     /// <summary>
@@ -386,7 +416,15 @@ public static class SetClassifier
     public static string FaceMap(TileTable route, SourceMapKeywords? keywords = null) =>
         (keywords ?? SourceMapKeywords.Default).MapOf(route.RouteId, ["Face"]) ?? route.MapNames[0];
 
-    public static IReadOnlyList<ClassifiedImage> Classify(TileTable route, IReadOnlyList<SetImage> images, SourceMapKeywords? keywords = null)
+    /// <summary>
+    /// The newest class rules. 1: as first released (T11-13). 2 (T11-10): reflection images are skipped by
+    /// name, an image too black to hold eye discs is no eye map, and several plain heads named for
+    /// different characters are each a plain head (<see cref="SetCharacters"/>). A job records the rules
+    /// its unclassed files are classed by (<c>classRules</c>, default 1), so an old job classes as it did.
+    /// </summary>
+    public const int LatestRules = 2;
+
+    public static IReadOnlyList<ClassifiedImage> Classify(TileTable route, IReadOnlyList<SetImage> images, SourceMapKeywords? keywords = null, int rules = LatestRules)
     {
         keywords ??= SourceMapKeywords.Default;
         var words = DefaultWords.Value;
@@ -400,7 +438,7 @@ public static class SetClassifier
         {
             var image = images[i];
             var w = SourceMapKeywords.Words(image.Name);
-            if (words.Skip(w) is { } skip)
+            if (words.Skip(w, rules) is { } skip)
             {
                 result[i] = new(image, SetClass.Skip, $"name ({skip.Word}): {skip.Reason}");
                 continue;
@@ -479,7 +517,7 @@ public static class SetClassifier
                 continue;
             }
             // After the variants: make-up painted round both eyes is a pair of round shapes too.
-            if (stats.LooksLikeEyeMap)
+            if (stats.LooksLikeEyeMap && (rules < 2 || stats.HasRoomForEyes))
             {
                 result[i] = new(image, SetClass.Eyes, Invariant($"layout: a pair of round discs alike (an eye map, pair score {stats.EyePair:0.00})"));
                 continue;
@@ -488,10 +526,13 @@ public static class SetClassifier
         }
 
         // 3. One plain image per map and type: the shortest name (then the first); other diffuse
-        // images become variants, other typed images are left out.
+        // images become variants, other typed images are left out. A set with the heads of several
+        // characters (T11-10) has one plain image per map, type and character.
+        var heads = Enumerable.Range(0, images.Count).Where(i => result[i]!.Class == new SetClass(SetKind.Diffuse, faceMap)).ToList();
+        var characters = rules < 2 ? null : SetCharacters.Find(route, heads.Select(i => images[i].Name), keywords);
         foreach (var group in Enumerable.Range(0, images.Count)
                      .Where(i => result[i]!.Class.Kind is SetKind.Diffuse or SetKind.Normal or SetKind.Bump or SetKind.Specular or SetKind.Gloss or SetKind.Roughness)
-                     .GroupBy(i => result[i]!.Class))
+                     .GroupBy(i => (result[i]!.Class, Owner: characters?.OwnerOf(images[i].Name))))
         {
             var members = group.ToList();
             if (members.Count < 2)
@@ -505,6 +546,11 @@ public static class SetClassifier
                     ? c with { Class = c.Class with { Kind = SetKind.Makeup }, Reason = $"{c.Reason}; {images[plain].Name} is the plain {c.Class.Map} image, so this is a variant" }
                     : c with { Class = SetClass.Skip, Reason = $"{c.Reason}; {images[plain].Name} is the {c.Class.Label} image" };
             }
+        }
+        if (characters is not null)
+        {
+            foreach (var i in heads.Where(i => result[i]!.Class.Kind == SetKind.Diffuse))
+                result[i] = result[i]! with { Reason = $"{result[i]!.Reason}; the plain head of {characters.All[characters.OwnerOf(images[i].Name)!.Value].Label}, one of {characters.All.Count} characters in the set" };
         }
         return result.Select(r => r!).ToList();
     }
@@ -564,14 +610,14 @@ public static class SetClassifier
     /// <summary>The name words of <c>set-classes.json</c>.</summary>
     private sealed class SetClassWords
     {
-        private readonly List<(List<string[]> Phrases, string Reason)> _skip = [];
+        private readonly List<(List<string[]> Phrases, string Reason, int Since)> _skip = [];
         private readonly List<string[]> _eyes = [], _lips = [], _makeup = [];
 
-        public (string Word, string Reason)? Skip(IReadOnlyList<string> words)
+        public (string Word, string Reason)? Skip(IReadOnlyList<string> words, int rules)
         {
-            foreach (var (phrases, reason) in _skip)
+            foreach (var (phrases, reason, since) in _skip)
             {
-                if (Find(words, phrases) is { } word)
+                if (since <= rules && Find(words, phrases) is { } word)
                     return (word, reason);
             }
             return null;
@@ -613,7 +659,7 @@ public static class SetClassifier
                 throw new InvalidDataException("Unknown set classes schemaVersion.");
             var words = new SetClassWords();
             foreach (var s in root.GetProperty("skip").EnumerateArray())
-                words._skip.Add((Phrases(s.GetProperty("words")), s.GetProperty("reason").GetString() ?? ""));
+                words._skip.Add((Phrases(s.GetProperty("words")), s.GetProperty("reason").GetString() ?? "", s.TryGetProperty("since", out var since) ? since.GetInt32() : 1));
             words._eyes.AddRange(Phrases(root.GetProperty("eyes")));
             words._lips.AddRange(Phrases(root.GetProperty("lips")));
             words._makeup.AddRange(Phrases(root.GetProperty("makeup")));
