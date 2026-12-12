@@ -116,6 +116,9 @@ public sealed class GenitalDonorListViewModel : ObservableObject
     private string? _femaleBase;
     private int _version;
 
+    /// <summary>The VaM folder from settings, or null when it isn't set.</summary>
+    internal string? VamRoot => _host.VamRoot();
+
     internal GenitalDonorListViewModel(TextureStudioSectionViewModel studio, StudioGenitalsHost host)
     {
         _studio = studio;

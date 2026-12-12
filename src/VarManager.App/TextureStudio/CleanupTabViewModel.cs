@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using VarManager.App.Mvvm;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Cleanup;
+using VarManager.Textures.Genitals;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
 using VarManager.Textures.Uv;
@@ -94,7 +95,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         Tiles = StudioChoice.Group(TileChanged,
             new StudioChoice(TextureSlots.Face, "Face", "Leaves the eyes, brows, lips and nostrils alone (face_features)."),
             new StudioChoice(TextureSlots.Torso, "Torso", "Leaves the areolae alone; finds pubic hair as well."),
-            new StudioChoice(TextureSlots.Limbs, "Limbs", "Leaves the finger and toe nails alone."));
+            new StudioChoice(TextureSlots.Limbs, "Limbs", "Leaves the finger and toe nails alone."),
+            new StudioChoice(TextureSlots.Genitals, "Genitals", GenitalsToolTip));
         _layers =
         [
             new CleanupMaskLayer(MaskRoles.Fix, "Fix", MaskColors.Fix, LayerChanged),
@@ -110,6 +112,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             new StudioChoice(Tools.Hair, "Hair", "Paint hair to remove; the normal map keeps the skin's relief there. Over a region picked below, only the hair strands inside it are removed, never the skin or the labia."),
             new StudioChoice(Tools.Region, "Donor area", "Paint where the fill may take skin from. Nothing painted: anywhere nearby."),
             new StudioChoice(Tools.Eraser, "Eraser", "Rubs out every painted mask under it."));
+        UpdateGenitalsChoice();
         RefreshRegionChoices();
         Details = new CleanupDetailsViewModel(this);
     }
@@ -132,7 +135,58 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     public string Tile => Tiles.First(t => t.IsSelected).Id;
 
-    /// <summary>Selects a tile by id ("face", "torso", "limbs").</summary>
+    private const string GenitalsToolTip = "Finds hair and spots on the look's genitals map. Leaves the labia, the inner skin and the anus alone unless you paint over them.";
+
+    private string? _genitalsNote;
+    private bool _switchingTile;
+
+    /// <summary>Why Genitals can't be picked for this look (T7-8), or what to add before it can be cleaned; null when neither.</summary>
+    public string? GenitalsNote
+    {
+        get => _genitalsNote;
+        private set
+        {
+            if (SetProperty(ref _genitalsNote, value))
+                OnPropertyChanged(nameof(HasGenitalsNote));
+        }
+    }
+
+    public bool HasGenitalsNote => _genitalsNote is not null;
+
+    /// <summary>
+    /// Genitals can be picked when the look has a genitals map (T7-8). A look without one puts the part back
+    /// to Torso; runs at the start of a refresh, so it doesn't start another.
+    /// </summary>
+    private void UpdateGenitalsChoice()
+    {
+        var look = Studio.Look;
+        var choice = Tiles.First(t => t.Id == TextureSlots.Genitals);
+        var available = MapOf(look, TextureSlots.Genitals, TextureSlots.Diffuse) is not null;
+        // A genitals normal map or other map without the diffuse (loose files): say what is missing.
+        var others = TextureSlots.Maps.Where(m => m != TextureSlots.Diffuse && MapOf(look, TextureSlots.Genitals, m) is not null).ToList();
+        GenitalsNote = available ? null
+            : look is null ? "Genitals can't be picked yet: pick a look with a genitals map first."
+            : others.Count > 0 ? $"Genitals can't be picked: the genitals diffuse is missing. This look has only the genitals {string.Join(", ", others)} {(others.Count == 1 ? "map" : "maps")}; add the diffuse under the look's maps."
+            : "Genitals can't be picked: this look has no genitals map, so VaM makes the genitals from the torso. Clean the torso instead.";
+        choice.IsEnabled = available;
+        choice.ToolTip = available ? GenitalsToolTip : _genitalsNote;
+        if (look is null || available || !choice.IsSelected)
+            return;
+        _switchingTile = true;
+        try
+        {
+            SelectTile(TextureSlots.Torso);
+        }
+        finally
+        {
+            _switchingTile = false;
+        }
+    }
+
+    /// <summary>The part's own maps only, in the preview: a genitals job reads the torso too, which it doesn't change.</summary>
+    protected override IReadOnlyList<PreviewKnownMap> PreviewMaps() => SetMaps().Where(m => m.Zone == Tile).ToList();
+
+    /// <summary>Selects a tile by id ("face", "torso", "limbs", "genitals").</summary>
     public void SelectTile(string id) => Tiles.First(t => t.Id == id).IsSelected = true;
 
     public override string ReviewSheetText => IsReviewing
@@ -746,7 +800,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
     private void TileChanged()
     {
         RefreshRegionChoices();
-        Refresh();
+        if (!_switchingTile)
+            Refresh();
     }
 
     private void LayerChanged()
@@ -759,6 +814,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     private void RefreshRegionChoices()
     {
+        if (Tile == TextureSlots.Genitals)
+        {
+            RegionChoices = [CleanupMaskLayer.NoRegion, .. GenitalCleanLayout.RegionNames];
+            return;
+        }
         try
         {
             var rules = _regionRules is null ? MaskRuleSet.Default : MaskRuleSet.Load(_regionRules);
@@ -804,13 +864,22 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
 
     private static string Aside(string? file) => file is null ? "" : $" The damaged file is kept as {file}.";
 
-    protected override (bool Available, string Text) Route() => G2fRoute();
+    /// <summary>The genitals map needs no DAZ figure (T7-8): what its layout needs is checked by the plan.</summary>
+    protected override (bool Available, string Text) Route()
+    {
+        UpdateGenitalsChoice();
+        return Tile == TextureSlots.Genitals
+            ? (true, "The genitals map is read with the genitals UV template and VaM's own FemaleBase maps.")
+            : G2fRoute();
+    }
 
     /// <summary>T11-8d: a cleaned torso gets its genitals tile again, from the cleaned torso.</summary>
     protected override bool HasGenitalsStep => true;
 
     protected internal override string? GenitalsNotApplicable =>
-        Tile == TextureSlots.Torso ? null : "The genitals tile is built from the torso: pick the torso tile to clean it with the genitals.";
+        Tile == TextureSlots.Torso ? null
+            : Tile == TextureSlots.Genitals ? "You are cleaning the look's own genitals map. To build a new one from the torso instead, pick the torso tile."
+            : "The genitals tile is built from the torso: pick the torso tile to clean it with the genitals.";
 
     protected override Func<List<StudioSourceRow>, List<string>, JobFile?> Plan()
     {
@@ -830,6 +899,7 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
             _regionPreviews);
         var plan = new CleanupPlan(look, tile, G2f(), Studio.Paths.CacheFolder, Path.Combine(Studio.Paths.StudioFolder, Key),
             _list, _spots.ToList(), _previewInput, _tileImage, _previewWidth, (JsonObject?)BlemishParameters?.DeepClone(), masks,
+            Studio.GenitalDonors?.VamRoot, Studio.Paths.DazFilesFolder,
             _sensitivity, _layers.Where(l => !l.IsOn).Select(l => l.Role).ToHashSet(StringComparer.OrdinalIgnoreCase), _dismissedList);
         _plan = plan;
         return plan.Build;
@@ -840,6 +910,9 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         var plan = _plan;
         if (plan is null)
             return;
+        // Next to the part buttons too: the problem line itself is far down, under the look's maps.
+        if (plan.LayoutProblem is { } missing)
+            GenitalsNote = missing;
         _previewInput = plan.PreviewInput;
         if (_previewWidth != plan.PreviewWidth)
         {
@@ -1181,6 +1254,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         int previewWidth,
         JsonObject? blemish,
         MaskPlan masks,
+        string? vam,
+        string? dazFiles,
         double sensitivity,
         IReadOnlySet<string> offRoles,
         string? dismissedList)
@@ -1197,6 +1272,9 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         /// <summary>Switched-off spots with no spot at their place in the list (choices made on another package version).</summary>
         public IReadOnlyList<CleanupSpot> Stale { get; private set; } = [];
 
+        /// <summary>What to add before a genitals map can be cleaned, or null.</summary>
+        public string? LayoutProblem { get; private set; }
+
         public string? PreviewInput { get; private set; } = previewInput;
 
         public ImageSource? PreviewImage { get; private set; } = previewImage;
@@ -1204,7 +1282,11 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
         public JobFile? Build(List<StudioSourceRow> sources, List<string> problems)
         {
             var diffuse = MapOf(look, tile, TextureSlots.Diffuse);
-            var (figure, uvSet) = AddG2fSources(sources, g2f);
+            var onGenitals = tile == TextureSlots.Genitals;
+            string? layoutProblem = null;
+            var layout = onGenitals ? GenitalLayoutFiles.Find(vam, dazFiles, sources, out layoutProblem) : null;
+            LayoutProblem = layoutProblem;
+            var (figure, uvSet) = onGenitals ? (null, null) : AddG2fSources(sources, g2f);
             var name = $"{char.ToUpperInvariant(tile[0])}{tile[1..]}";
             sources.Add(StudioSourceRow.For($"{name} diffuse", diffuse, look?.Label));
             var roles = new List<string> { "diffuse" };
@@ -1226,27 +1308,43 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                     roles.Add(slot);
                     inputs.Add(input);
                 }
+                // The torso next to it is read, never changed (T7-8): hair that crosses the border is found on both sides.
+                if (onGenitals && MapOf(look, TextureSlots.Torso, TextureSlots.Diffuse) is { Input: { } torsoInput } torso)
+                {
+                    if (torso.Width is { } tw && diffuse.Width is { } gw && tw != gw)
+                    {
+                        sources.Add(new StudioSourceRow("Torso next to it", $"{StudioSourceRow.FileName(torso.Path)} is {tw} px and the genitals map {gw} px: left out, so hair crossing the border is judged on the genitals map alone", null));
+                    }
+                    else
+                    {
+                        sources.Add(StudioSourceRow.For("Torso next to it (read only)", torso, look?.Label));
+                        roles.Add(CleanJob.TorsoRole);
+                        inputs.Add(torsoInput);
+                    }
+                }
             }
             if (look is null)
                 problems.Add("Pick a look to clean.");
             else if (diffuse is null)
                 problems.Add($"The look has no {tile} diffuse map.");
+            else if (layoutProblem is not null)
+                problems.Add(layoutProblem);
             if (diffuse?.Input is { } preview)
                 LoadPreview(preview);
             else
                 (PreviewInput, PreviewImage, PreviewWidth) = (null, null, 0);
-            if (problems.Count > 0 || figure is null || uvSet is null)
+            if (problems.Count > 0 || (onGenitals ? layout is null : figure is null || uvSet is null))
                 return null;
 
             // The painted masks (T9-2b): read, saved, mirrored, and the generated regions under them made.
             var maskProblems = new List<string>();
             if (PreviewWidth >= MaskPlan.MinResolution)
-                Masks = masks.Run(PreviewWidth, figure, uvSet, tile, cache, maskProblems);
+                Masks = masks.Run(PreviewWidth, figure ?? "", uvSet ?? "", tile, cache, maskProblems, layout);
 
             var detect = new JobFile
             {
                 Type = CleanJobType,
-                Inputs = [figure, uvSet, .. inputs],
+                Inputs = layout is not null ? [layout.Template, .. inputs] : [figure!, uvSet!, .. inputs],
                 Parameters = new JsonObject
                 {
                     ["tile"] = tile,
@@ -1257,6 +1355,8 @@ public sealed class CleanupTabViewModel : StudioTabViewModel
                     ["sensitivity"] = Math.Round(sensitivity, 2),
                 },
             };
+            if (layout is not null)
+                detect.Parameters["femaleBase"] = layout.FemaleBase;
             if (blemish is not null)
                 detect.Parameters["blemish"] = blemish;
             List = FindList(detect);

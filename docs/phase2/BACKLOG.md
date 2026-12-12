@@ -678,7 +678,7 @@ Acceptance criteria:
 - [x] The fill keeps the skin underneath: on the user's sample no blocks or smears, the skin tone continues and the strands' L* comes back to the skin's (49.3 → 58.0 against 59.0 round them)
 - [x] On the user's sample: 32,584 texels change (0.9.11: 293,363), all within the strands' fill reach, the vulva zone (34,010 texels, front of the crotch plus a 763-texel stub at the tile edges) bit-identical. Test `PubicHairCleanRealFileTests` (Large images, skips without the sample) and procedural `PubicHairStrandsTests` (synthetic skin, dark strands, a pink blob: strands only, mucosa and kept regions bit-identical, same job same bytes)
 - [x] Reachable from vmtex and job.json, additive only: role `hairArea`, parameters `hairFill` (`strands` default, `region` for the T7-4 behaviour), `hairKeep`, `strand…`, `mucosa…`. Old jobs load; an explicit `hair` mask is still filled as given (user intent), so the fix is where the tab builds the job
-- [ ] User checks in VaM: clean a skin with pubic hair and labia on the torso tile; hair gone, labia unchanged
+- [x] User checks in VaM: clean a skin with pubic hair and labia on the torso tile; hair gone, labia unchanged (passed 2026-12-12: "Much better result"; the missing genitals part became T7-8)
 
 As built: SPEC 8.6 "As built T7-6".
 
@@ -695,6 +695,20 @@ Acceptance criteria:
 - [ ] User checks in the app: on the Cleanup tab find spots on a torso with the default sensitivity (a short list of clear moles), raise the slider and find again (more, fainter spots), use the details pane (show, off, remove, click to centre), Reset then Undo reset
 
 As built: SPEC 8.2 "As built T7-7" and 8.6 "As built T7-7". Review sheets in `out/review/T7-7/`: per skin and tile, `_default` (the spots kept at 0.3), `_added` (what 0.6 adds) and `_overview`, plus `tab_*.png` (the tab and details pane rendered offscreen from synthetic data).
+
+### T7-8 Cleanup on the genitals map
+
+Feedback from the user on 0.9.13: a genitals map can be picked in the look's maps, but the Cleanup tab has no Genitals part, so it can't be cleaned.
+
+Acceptance criteria:
+- [x] The Cleanup tab has a Genitals part when the look has a genitals map; Face, Torso and Limbs are unchanged. Without one the part is greyed out with the reason on screen. When the genitals UV template, the VaM folder or VaM's FemaleBase maps are missing, the tab says what to add and where
+- [x] Pubic hair and spots are found on it, and can be ticked, painted over and cleaned like on the torso (brushes, regions, mirror, undo, reset, details pane); diffuse, normal, specular and gloss are cleaned together with one correspondence; islands re-padded; texels that aren't cleaned bit-identical
+- [x] Labia, inner skin and anus are protected by default, from detection and from the fill; a fix or hair mask over them overrides it
+- [x] The torso border: the look's torso diffuse is read next to the genitals map, so hair across the border is found as one region. Cleaning both maps, in either order, leaves no new step (numbers in SPEC 8.6)
+- [x] Everything is in `vmtex clean` and job.json; face, torso and limbs jobs give byte-identical outputs with the same names (checked against main on the hair sample's torso and the reference face and limbs); `cleanupchoices.json` and `CleanupMasks\` take the new part without a format change
+- [ ] User checks in VaM: clean a genitals map with hair, load it with the cleaned torso; hair gone, labia unchanged, no line at the border
+
+As built: SPEC 8.6 "As built T7-8". Review sheets in `out/review/T7-8/`. Tests: `GenitalCleanTests` (procedural), `GenitalCleanSizeTests` (the same hair at 4096, 2048 and 1024), `CleanupGenitalsTests` (view model). Not done: the separate `pubic-hair-detect` job still searches only the figure's tiles; the Cleanup tab doesn't use it.
 
 ## T8 Texture sets and preset output
 

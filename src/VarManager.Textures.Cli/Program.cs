@@ -124,6 +124,12 @@ public static partial class Program
                      in the blemish (or pubic) detection object; hair is filled strand by strand inside the
                      detected hair and hairArea masks (--param hairFill=region fills them whole), and the
                      vulva zone and pink mucosa are kept unless a fix or hair mask covers them
+          vmtex clean <genitals template.png> <image>... --tile genitals --female-base <VaM's FemaleBase folder>
+                      --roles diffuse,normal,..,torso,fix,hair,hairArea,protect --out <folder> [as above]
+                     the same on a genitals map (T7-8): no DAZ figure; the layout comes from the genitals UV template
+                     and VaM's torsoD.jpg and genitalsD.png. The optional torso is the look's torso diffuse: read only,
+                     so hair crossing the border is found on both sides and the step there is measured. Labia, inner
+                     skin and anus are kept unless a fix or hair mask covers them
           vmtex sheet relit <normal> [<diffuse>] [--out <folder>] [--param <name>=<value>]...
           vmtex sheet compare <before> <after> [--param map=normal] [--out <folder>] ...
           vmtex sheet compare <before diffuse> <after diffuse> <before normal> <after normal> ...
@@ -214,7 +220,7 @@ public static partial class Program
                 "eyes-radial" when options.Positional.Count >= 1 => EyesRadial(options),
                 "look" when options.Positional.Count == 1 => Look(options),
                 "swatch" when options.Positional.Count == 1 => Swatch(options),
-                "clean" when options.Positional.Count >= 3 => Clean(options),
+                "clean" when options.Positional.Count >= (options.Value("--tile")?.Equals("genitals", StringComparison.OrdinalIgnoreCase) == true ? 2 : 3) => Clean(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("masks", StringComparison.OrdinalIgnoreCase) => GenitalMasks(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("donors", StringComparison.OrdinalIgnoreCase) => GenitalDonors(options),
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
@@ -311,7 +317,7 @@ public static partial class Program
             if (options.Value(option) is { } value)
                 job.Parameters[parameter] = value;
         }
-        foreach (var (option, parameter) in new[] { ("--rules", "rules"), ("--cache", "cache") })
+        foreach (var (option, parameter) in new[] { ("--rules", "rules"), ("--cache", "cache"), ("--female-base", "femaleBase") })
         {
             if (options.FullPath(option) is { } value)
                 job.Parameters[parameter] = value;

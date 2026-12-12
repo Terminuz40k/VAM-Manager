@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using VarManager.Textures.Fill;
 using VarManager.Textures.Filters;
+using VarManager.Textures.Genitals;
 using VarManager.Textures.Imaging;
 using VarManager.Textures.Jobs;
 using VarManager.Textures.Masks;
@@ -23,6 +24,11 @@ namespace VarManager.Textures.Cleanup;
 /// <remarks>
 /// Inputs: the figure .dsf, the UV set .dsf, then the tile's images in the order <c>roles</c> names
 /// them. All images are square and the same size (the tile resolution).
+/// <para>
+/// The genitals tile (T7-8) has no UV table: its inputs are the genitals UV template, then the images,
+/// with <c>femaleBase</c> naming VaM's FemaleBase folder (or the template, VaM's torsoD and genitalsD,
+/// then the images). Its islands and regions come from the T11-8a masks (<see cref="GenitalCleanLayout"/>).
+/// </para>
 /// <para>Parameters:</para>
 /// <list type="bullet">
 /// <item><c>roles</c> (required): one per image input, comma-separated: <c>diffuse</c>, <c>normal</c>,
@@ -31,10 +37,13 @@ namespace VarManager.Textures.Cleanup;
 /// <c>hairArea</c> (T7-6: an area where the hair strands are found and filled, never the skin between
 /// them; the Cleanup tab sends a hair layer's generated region as one), <c>protect</c> (never
 /// changed), <c>exclude</c> (never donates), any number of each; <c>region</c> (the donor region, at
-/// most one). A mask is grey (times alpha) or colour (the mean of R, G and B); above 0.5 counts.</item>
-/// <item><c>tile</c> (required): face, torso or limbs.</item>
-/// <item><c>detect</c>: <c>blemish</c>, <c>pubic</c> (torso only), both comma-separated, or
-/// <c>none</c>; default <c>blemish</c>, plus <c>pubic</c> on the torso. Detection needs the diffuse.
+/// most one); <c>torso</c> (genitals tile only: the look's torso diffuse, read but never changed: hair that
+/// crosses the border is found on both sides, and the report gives the colour step at the border before
+/// and after). A mask is grey (times alpha) or colour (the mean of R, G and B); above 0.5 counts.</item>
+/// <item><c>tile</c> (required): face, torso, limbs or genitals.</item>
+/// <item><c>femaleBase</c> (genitals tile): VaM's FemaleBase folder, read in place.</item>
+/// <item><c>detect</c>: <c>blemish</c>, <c>pubic</c> (torso and genitals), both comma-separated, or
+/// <c>none</c>; default <c>blemish</c>, plus <c>pubic</c> on the torso and the genitals. Detection needs the diffuse.
 /// With a normal map the blemish search also runs on it (SPEC 8.3).</item>
 /// <item><c>blemish</c>: an object of <c>blemish-detect</c> parameters (<c>deltaL</c>, <c>exclude</c>,
 /// <c>normalThreshold</c>, …); <c>pubic</c>: an object of <c>pubic-detect</c> parameters
@@ -56,9 +65,12 @@ namespace VarManager.Textures.Cleanup;
 /// <c>region</c> fills them whole, as T7-4 did. <c>hair</c> masks are filled as given either way.</item>
 /// <item><c>hairKeep</c> (T7-6): region masks never changed unless the user's own <c>fix</c> or
 /// <c>hair</c> mask covers them, and left out of pubic detection; default <c>vulva</c> on the torso
-/// (when the rules have it), <c>none</c> for nothing. Pink or red mucosa next to the hair (a* above the
+/// (when the rules have it), <c>none</c> for nothing. On the genitals tile the default is the inner
+/// islands, the labia and the anus (<see cref="GenitalCleanLayout.DefaultKeep"/>), and it holds for
+/// blemishes too. Pink or red mucosa next to the hair (a* above the
 /// skin's) is kept the same way. <c>strandDeltaL</c>, <c>strandLowDeltaL</c>, <c>strandNoiseFactor</c>,
-/// <c>strandGrowPx</c>, <c>strandMinAreaPx</c>, <c>mucosaDeltaA</c>, <c>mucosaGrowPx</c>: see
+/// <c>strandGrowPx</c>, <c>strandMinAreaPx</c>, <c>mucosaDeltaA</c>, <c>mucosaGrowPx</c>, <c>strandDenseDeltaL</c>, <c>strandCoreDetail</c> (T7-8: both
+/// off on the torso, on for the genitals): see
 /// <see cref="PubicStrandOptions"/>.</item>
 /// <item><c>sensitivity</c> (T7-7): 0 to 1; keeps only the blemishes (diffuse and normal map) whose
 /// strength (<see cref="SpotStrength"/>: contrast, how unlike the skin round them, size, crowding) reaches
@@ -93,7 +105,10 @@ public sealed class CleanJob : IJobHandler
     public const string BlemishTask = "blemish";
     public const string HairTask = "hair";
 
-    public static readonly IReadOnlyList<string> Roles = ["diffuse", "normal", "specular", "gloss", "fix", "hair", "hairarea", "protect", "exclude", "region"];
+    public static readonly IReadOnlyList<string> Roles = ["diffuse", "normal", "specular", "gloss", "fix", "hair", "hairarea", "protect", "exclude", "region", TorsoRole];
+
+    /// <summary>The role of the look's torso diffuse on a genitals tile job (T7-8): read for the border, never changed.</summary>
+    public const string TorsoRole = "torso";
 
     /// <summary><c>hairFill</c>: fill only the strands found inside the hair regions and hair areas (T7-6, default).</summary>
     public const string HairFillStrands = "strands";
@@ -107,6 +122,7 @@ public sealed class CleanJob : IJobHandler
     private static readonly string[] StrandParameters =
     [
         "strandDeltaL", "strandLowDeltaL", "strandNoiseFactor", "strandGrowPx", "strandMinAreaPx", "mucosaDeltaA", "mucosaGrowPx",
+        "strandDenseDeltaL", "strandCoreDetail",
     ];
 
     /// <summary>The largest tile this job takes (blemish detection holds about 25 float planes of the tile).</summary>
@@ -114,6 +130,9 @@ public sealed class CleanJob : IJobHandler
 
     /// <summary>Default growth of a detected blemish footprint before the fill, px at 4096.</summary>
     public const float DefaultBlemishGrowPx = 2f;
+
+    /// <summary>The smallest hair region on the genitals tile, px² at 4096: twice the torso's, as the skin lines beside the cleft read as a small patch of hair (T7-8).</summary>
+    public const float GenitalMinHairAreaPx = 4000f;
 
     private static readonly string[] FillParameters =
     [
@@ -136,7 +155,7 @@ public sealed class CleanJob : IJobHandler
     [
         "roles", "tile", "detect", "blemish", "pubic", "disable", "detectOnly", "fixRegions", "hairRegions", "protectRegions",
         "blemishPolicies", "hairPolicies", "blemishGrowPx", "normalConvention", "rules", "cache", "review", "debug",
-        "hairFill", "hairKeep", "sensitivity",
+        "hairFill", "hairKeep", "sensitivity", "femaleBase",
         .. StrandParameters,
         .. FillParameters,
     ];
@@ -174,19 +193,27 @@ public sealed class CleanJob : IJobHandler
     private static void RunChecked(JobContext context)
     {
         var p = context.Parameters;
-        if (context.Inputs.Count < 3)
+        // T7-8: the genitals tile has no UV table; its layout comes from the template and VaM's own maps.
+        var onGenitals = string.Equals(p.GetString("tile", null), GenitalCleanLayout.TileName, StringComparison.OrdinalIgnoreCase);
+        if (!onGenitals && context.Inputs.Count < 3)
             throw new JobException($"{TypeName}: inputs are the figure .dsf, the UV set .dsf, then the tile's images in the order \"roles\" names them.");
-        var source = MaskJobInputs.Source(context, TypeName);
-        var tile = MaskJobInputs.Tile(context, TypeName);
-        var images = context.Inputs.Skip(2).ToList();
+        if (!onGenitals && p.Has("femaleBase"))
+            throw new JobException($"{TypeName}: femaleBase is for the genitals tile.");
+        var source = onGenitals ? null : MaskJobInputs.Source(context, TypeName);
+        var tile = onGenitals ? null : MaskJobInputs.Tile(context, TypeName);
+        var genitalSources = onGenitals ? GenitalSources(context) : null;
+        var tileName = tile?.Name ?? GenitalCleanLayout.TileName;
+        var images = context.Inputs.Skip(genitalSources?.Count ?? 2).ToList();
         var roles = ParseRoles(p, images.Count);
+        if (!onGenitals && roles.Contains(TorsoRole))
+            throw new JobException($"{TypeName}: the role {TorsoRole} is for the genitals tile; the torso tile's own diffuse is the role diffuse.");
         var convention = (p.GetString("normalConvention", NormalDefaults.VaMName) ?? NormalDefaults.VaMName).ToLowerInvariant() switch
         {
             "opengl" => NormalConvention.OpenGL,
             "directx" => NormalConvention.DirectX,
             var other => throw new JobException($"{TypeName}: normalConvention is opengl or directx, not \"{other}\"."),
         };
-        var detect = DetectList(p, tile.Name);
+        var detect = DetectList(p, tileName);
         var detectOnly = p.GetBool("detectOnly", false);
         var review = p.GetBool("review", true);
         var debug = p.GetBool("debug", false);
@@ -197,6 +224,8 @@ public sealed class CleanJob : IJobHandler
         var blemishOptions = BlemishDetectJob.Options(blemishParams);
         var normalOptions = BlemishDetectJob.NormalOptions(blemishParams);
         var pubicOptions = PubicHairDetectJob.Options(pubicParams);
+        if (onGenitals)
+            pubicOptions = pubicOptions.ForGenitals(pubicParams.Has("minAreaPx") ? null : GenitalMinHairAreaPx);
         var policies = new Dictionary<string, Dictionary<FillMapKind, BasePolicy>>
         {
             [BlemishTask] = Policies(p, "blemishPolicies", hair: false),
@@ -205,7 +234,7 @@ public sealed class CleanJob : IJobHandler
         var hairFill = (p.GetString("hairFill", HairFillStrands) ?? HairFillStrands).Trim().ToLowerInvariant();
         if (hairFill is not (HairFillStrands or HairFillRegion))
             throw new JobException($"{TypeName}: hairFill is {HairFillStrands} or {HairFillRegion}, not \"{hairFill}\".");
-        var strandOptions = StrandOptions(p);
+        var strandOptions = StrandOptions(p, onGenitals);
         float? sensitivity = null;
         if (p.Has("sensitivity"))
         {
@@ -239,32 +268,40 @@ public sealed class CleanJob : IJobHandler
         var fixRegions = List(p.GetString("fixRegions", null));
         var hairRegions = List(p.GetString("hairRegions", null));
         var protectRegions = List(p.GetString("protectRegions", null));
+        void Check(string name, string what)
+        {
+            if (!onGenitals)
+                CheckMask(rules, name, tileName, what);
+            else if (!GenitalCleanLayout.RegionNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+                throw new JobException($"{TypeName}: {what} mask {name} isn't on the genitals tile; it has {string.Join(", ", GenitalCleanLayout.RegionNames)}.");
+        }
         foreach (var name in fixRegions.Concat(hairRegions).Concat(protectRegions))
-            CheckMask(rules, name, tile.Name, "region");
-        var blemishExclusions = Exclusions(blemishParams.GetString("exclude", null), BlemishDetectJob.DefaultExclusions(tile.Name));
+            Check(name, "region");
+        var blemishExclusions = Exclusions(blemishParams.GetString("exclude", null), onGenitals ? GenitalKeep(p) : BlemishDetectJob.DefaultExclusions(tileName));
         var normalExclusions = blemishParams.GetString("normalExclude", null) is { } normalExcludeText
             ? Exclusions(normalExcludeText, [])
-            : DefaultNormalExclusions(rules, tile.Name, blemishExclusions);
+            : onGenitals ? blemishExclusions : DefaultNormalExclusions(rules, tileName, blemishExclusions);
         var pubicSearch = pubicParams.GetString("search", PubicHairDetectJob.DefaultSearch)!;
         // hairKeep: given, or the default where the rules have it for the tile (a rule file of its own may not).
         var hairKeep = p.GetString("hairKeep", null) is { } keepText
             ? Exclusions(keepText, [])
+            : onGenitals ? GenitalCleanLayout.DefaultKeep
             : rules.Masks.Any(m => m.Name.Equals(DefaultHairKeep, StringComparison.OrdinalIgnoreCase) && m.Skip is null
-                && m.Tiles.Contains(tile.Name, StringComparer.OrdinalIgnoreCase)) ? [DefaultHairKeep] : [];
+                && m.Tiles.Contains(tileName, StringComparer.OrdinalIgnoreCase)) ? [DefaultHairKeep] : [];
         foreach (var name in hairKeep)
-            CheckMask(rules, name, tile.Name, "hairKeep");
+            Check(name, "hairKeep");
         // The kept regions are never hair: detection leaves them out too (T7-6).
         var pubicExclusions = Exclusions(pubicParams.GetString("exclude", null), []).Concat(hairKeep).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (detect.Contains(DetectBlemish))
         {
             foreach (var name in blemishExclusions.Concat(normalExclusions))
-                CheckMask(rules, name, tile.Name, "exclusion");
+                Check(name, "exclusion");
         }
         if (detect.Contains(DetectPubic))
         {
-            CheckMask(rules, pubicSearch, tile.Name, "search");
+            Check(pubicSearch, "search");
             foreach (var name in pubicExclusions)
-                CheckMask(rules, name, tile.Name, "exclusion");
+                Check(name, "exclusion");
         }
         var cacheFolder = MaskJobInputs.Folder(context, TypeName, "cache");
 
@@ -324,32 +361,115 @@ public sealed class CleanJob : IJobHandler
         var regionIndex = Array.IndexOf(roles, "region");
         var donorRegion = regionIndex >= 0 ? Mask(images[regionIndex]) : null;
 
-        context.Report("Building the UV maps and masks");
-        var tileMaps = MaskJobInputs.Maps(source, tile, w, cacheFolder, TypeName);
-        var islands = tileMaps.Island;
-        var island = tileMaps.IslandMask()[0];
-        var regionMasks = new RegionMasks(source, tile, tileMaps, rules, cacheFolder);
-        Max(userFix, regionMasks.Union(fixRegions));
-        Max(userHair, regionMasks.Union(hairRegions));
-        Max(protect, regionMasks.Union(protectRegions));
+        context.Report(onGenitals ? "Building the genital masks" : "Building the UV maps and masks");
+        var tileMaps = onGenitals ? null : MaskJobInputs.Maps(source!, tile!, w, cacheFolder, TypeName);
+        var genitalLayout = onGenitals ? GenitalLayout(genitalSources!, w, cacheFolder) : null;
+        var islands = genitalLayout?.Islands ?? tileMaps!.Island;
+        var island = genitalLayout?.Island ?? tileMaps!.IslandMask()[0];
+        var regionMasks = onGenitals ? null : new RegionMasks(source!, tile!, tileMaps!, rules, cacheFolder);
+        float[] Regions(IReadOnlyList<string> names) => genitalLayout?.Union(names) ?? regionMasks!.Union(names);
+        Max(userFix, Regions(fixRegions));
+        Max(userHair, Regions(hairRegions));
+        Max(protect, Regions(protectRegions));
+        var torsoIndex = Array.IndexOf(roles, TorsoRole);
+        PlanarImage? torso = null;
+        GenitalBorder? border = null;
+        if (torsoIndex >= 0)
+        {
+            // A greyscale torso has no colour to compare and no skin to find: the job runs without it.
+            var given = images[torsoIndex].LoadImage().Image;
+            torso = given.Channels < 3 ? null : given;
+            try
+            {
+                border = torso is null ? null : GenitalBorder.Build(genitalLayout!, torso);
+            }
+            catch (ArgumentException e)
+            {
+                throw new JobException($"{TypeName}: \"{images[torsoIndex].Source}\": {e.Message}", e);
+            }
+        }
         SeamTable? seamTable = null;
         SeamTable Seams() => seamTable ??= cacheFolder is null
-            ? SeamTableBuilder.Build(source.Geometry, source.UvSet, VamTileTable.Default, w)
-            : new SeamTableCache(cacheFolder).GetOrBuild(source, VamTileTable.Default, w);
+            ? SeamTableBuilder.Build(source!.Geometry, source.UvSet, VamTileTable.Default, w)
+            : new SeamTableCache(cacheFolder).GetOrBuild(source!, VamTileTable.Default, w);
 
         // Detection (SPEC 8.2–8.4): every candidate gets the id the detection jobs give it.
         var candidates = new List<Candidate>();
         var scale = w / (float)BlemishOptions.ReferenceResolution;
         PlanarImage? slopes = normal is null ? null : NormalSlopes.Decode(Sanitized(normal.Image), convention);
+        // Pubic hair (SPEC 8.4). On the genitals tile with the torso given, the torso next to the graft is a
+        // second tile of the search, linked across the border; only the genitals part is this job's.
+        PubicHairDetection FindPubicHair()
+        {
+            var tiles = new List<PubicHairTile>
+            {
+                new()
+                {
+                    Name = tileName,
+                    Diffuse = diffuse!.Image,
+                    NormalSlopes = slopes,
+                    Island = island,
+                    Search = Regions([pubicSearch]),
+                    Exclude = pubicExclusions.Count == 0 ? null : WithLines(Regions(pubicExclusions)),
+                },
+            };
+            List<PubicHairSeamLink> links = [];
+            if (pubicParams.GetBool("seams", true))
+            {
+                if (!onGenitals)
+                {
+                    links = PubicHairDetector.LinksFromSeamTable(Seams(), [tileName], [w]);
+                }
+                else if (border is not null && border.TorsoSearch.Any(v => v > 0.5f))
+                {
+                    tiles.Add(new PubicHairTile { Name = "torso", Diffuse = torso!, Island = border.TorsoIsland, Search = border.TorsoSearch });
+                    links = border.Links(0, 1);
+                }
+            }
+            try
+            {
+                return PubicHairDetector.Detect(tiles, links, pubicOptions);
+            }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+            {
+                throw new JobException($"{TypeName}: {e.Message}", e);
+            }
+        }
+        // T7-8: labia drawn higher or larger than the template are kept as the zone is.
+        var lines = onGenitals && diffuse is not null && hairKeep.Contains(GenitalCleanLayout.Vulva, StringComparer.OrdinalIgnoreCase)
+            ? GenitalLines.Find(diffuse.Image, genitalLayout!, Regions(hairKeep)) : null;
+        float[] WithLines(float[] mask)
+        {
+            if (lines is not null)
+                Max(mask, lines);
+            return mask;
+        }
+        PubicHairDetection? pubic = null;
+        float[]? hairFound = null;
+        if (onGenitals && detect.Contains(DetectPubic))
+        {
+            // The whole ring is hair search, so it can't be left out of the blemish search as on the torso:
+            // the hair is found first and only what was found is left out.
+            context.Report("Finding pubic hair");
+            pubic = FindPubicHair();
+            hairFound = Morphology.Dilate(pubic.Tiles[0].Mask, w, h, MathF.Max(1f, 4f * scale));
+        }
+        float[] BlemishExclusion(IReadOnlyList<string> names)
+        {
+            var mask = WithLines(Regions(names));
+            if (hairFound is not null)
+                Max(mask, hairFound);
+            return mask;
+        }
         if (detect.Contains(DetectBlemish))
         {
             context.Report("Finding blemishes on the diffuse");
-            var detection = BlemishDetector.Detect(diffuse!.Image, island, regionMasks.Union(blemishExclusions), blemishOptions);
+            var detection = BlemishDetector.Detect(diffuse!.Image, island, BlemishExclusion(blemishExclusions), blemishOptions);
             BlemishCrossReference? cross = null;
             if (slopes is not null)
             {
                 context.Report("Finding blemishes on the normal map");
-                var normalDetection = NormalBlemishDetector.DetectSlopes(slopes, island, regionMasks.Union(normalExclusions), normalOptions);
+                var normalDetection = NormalBlemishDetector.DetectSlopes(slopes, island, BlemishExclusion(normalExclusions), normalOptions);
                 cross = BlemishCrossReference.Build(detection, normalDetection, normalOptions.CrossRadiusPx);
             }
             for (var k = 0; k < detection.Candidates.Count; k++)
@@ -360,13 +480,13 @@ public sealed class CleanJob : IJobHandler
                 var strength = SpotStrength.Diffuse(c, blemishOptions);
                 if (matched.Count > 0)
                     strength = Math.Max(strength, matched.Max(SpotStrength.Normal)) * SpotStrength.BothBoost;
-                candidates.Add(new Candidate($"{tile.Name}-d{c.Index:D4}", BlemishTask, cross?.SourceOf(k) ?? BlemishSource.Diffuse,
-                    matched.Select(m => BlemishDetectJob.NormalId(tile.Name, m)).ToList(), texels, c.X, c.Y,
+                candidates.Add(new Candidate($"{tileName}-d{c.Index:D4}", BlemishTask, cross?.SourceOf(k) ?? BlemishSource.Diffuse,
+                    matched.Select(m => BlemishDetectJob.NormalId(tileName, m)).ToList(), texels, c.X, c.Y,
                     (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, c.Channel, null) { Strength = strength });
             }
             foreach (var c in cross?.NormalOnly ?? [])
             {
-                candidates.Add(new Candidate(BlemishDetectJob.NormalId(tile.Name, c), BlemishTask, BlemishSource.Normal, [], c.Texels, c.X, c.Y,
+                candidates.Add(new Candidate(BlemishDetectJob.NormalId(tileName, c), BlemishTask, BlemishSource.Normal, [], c.Texels, c.X, c.Y,
                     (c.BoxX, c.BoxY, c.BoxWidth, c.BoxHeight), c.RadiusPx, c.Score, BlemishSource.Normal, c.Relief) { Strength = SpotStrength.Normal(c) });
             }
             detection = null!;
@@ -377,7 +497,7 @@ public sealed class CleanJob : IJobHandler
         {
             // T7-7: rank the blemishes and keep the clear ones; the feature folds count only at 1.
             var features = normalExclusions.Except(blemishExclusions, StringComparer.OrdinalIgnoreCase).ToList();
-            var featureMask = level < 1f && features.Count > 0 && candidates.Count > 0 ? regionMasks.Union(features) : null;
+            var featureMask = level < 1f && features.Count > 0 && candidates.Count > 0 ? Regions(features) : null;
             var ranked = SpotStrength.Rank(candidates.Select(c => c.Strength).ToList(), candidates.Select(c => c.Texels.Length).ToList(),
                 candidates.Select(c => (c.X, c.Y)).ToList(), w);
             var cutoff = SpotStrength.Cutoff(level);
@@ -398,33 +518,11 @@ public sealed class CleanJob : IJobHandler
             candidates = kept;
             sensitivityRecord = new SensitivityRecord(level, cutoff, found, kept.Count, faint, onFeature, featureMask is null ? [] : features);
         }
-        PubicHairDetection? pubic = null;
         if (detect.Contains(DetectPubic))
         {
-            context.Report("Finding pubic hair");
-            var search = regionMasks.Union([pubicSearch]);
-            var links = pubicParams.GetBool("seams", true)
-                ? PubicHairDetector.LinksFromSeamTable(Seams(), [tile.Name], [w])
-                : [];
-            try
-            {
-                pubic = PubicHairDetector.Detect(
-                [
-                    new PubicHairTile
-                    {
-                        Name = tile.Name,
-                        Diffuse = diffuse!.Image,
-                        NormalSlopes = slopes,
-                        Island = island,
-                        Search = search,
-                        Exclude = pubicExclusions.Count == 0 ? null : regionMasks.Union(pubicExclusions),
-                    },
-                ], links, pubicOptions);
-            }
-            catch (Exception e) when (e is InvalidOperationException or ArgumentException)
-            {
-                throw new JobException($"{TypeName}: {e.Message}", e);
-            }
+            if (!onGenitals)
+                context.Report("Finding pubic hair");
+            pubic ??= FindPubicHair();
             var ids = pubic.Tiles[0].RegionIds;
             var texelsOf = new Dictionary<int, List<int>>();
             for (var i = 0; i < n; i++)
@@ -442,7 +540,7 @@ public sealed class CleanJob : IJobHandler
                 if (texels.Length == 0)
                     continue;
                 var box = region.Boxes[0] ?? (0, 0, 0, 0);
-                candidates.Add(new Candidate($"{tile.Name}-p{region.Id:D4}", HairTask, "diffuse", [], texels,
+                candidates.Add(new Candidate($"{tileName}-p{region.Id:D4}", HairTask, "diffuse", [], texels,
                     (float)texels.Average(i => i % w), (float)texels.Average(i => i / w), box,
                     MathF.Sqrt(texels.Length / MathF.PI), region.AreaPx, null, null));
             }
@@ -453,9 +551,11 @@ public sealed class CleanJob : IJobHandler
         slopes = null;
         // T7-6: the kept regions matter to the hair task only, so they are made only when hair is
         // filled (pubic detection, hair areas, hair regions); a blemish or fix job never needs them.
-        var hairActive = detect.Contains(DetectPubic) || hairRegions.Count > 0 || hairArea.Any(v => v > 0.5f);
-        var keepZone = hairActive && hairKeep.Count > 0 ? regionMasks.Union(hairKeep) : null;
-        regionMasks = null!;
+        // On the genitals tile they hold for blemishes too.
+        var hairActive = onGenitals || detect.Contains(DetectPubic) || hairRegions.Count > 0 || hairArea.Any(v => v > 0.5f);
+        var keepZone = hairActive && hairKeep.Count > 0 ? WithLines(Regions(hairKeep)) : null;
+        regionMasks = null;
+        hairFound = null;
 
         // Switch off by id: a candidate's own id or one of its aliases (a matched normal-map id).
         var known = new HashSet<string>(candidates.SelectMany(c => c.Aliases.Prepend(c.Id)), StringComparer.OrdinalIgnoreCase);
@@ -521,6 +621,14 @@ public sealed class CleanJob : IJobHandler
             if (keptTexels == 0)
                 hairKept = null;
         }
+        // Genitals (T7-8): a blemish fill keeps the labia, the mucosa and the anus as the hair fill does.
+        float[]? blemishKept = null;
+        if (onGenitals && keepZone is not null)
+        {
+            blemishKept = new float[n];
+            for (var i = 0; i < n; i++)
+                blemishKept[i] = keepZone[i] > 0.5f && userFix[i] <= 0.5f && userHair[i] <= 0.5f && protectAll[i] <= 0.5f ? 1f : 0f;
+        }
         var detectedBlemish = new float[n];
         foreach (var c in candidates.Where(c => c.Enabled && c.Task == BlemishTask))
         {
@@ -536,7 +644,7 @@ public sealed class CleanJob : IJobHandler
         for (var i = 0; i < n; i++)
         {
             var isProtected = protectAll[i] > 0.5f;
-            blemishMask[i] = !isProtected && (detectedBlemish[i] > 0.5f || userFix[i] > 0.5f) ? 1f : 0f;
+            blemishMask[i] = !isProtected && (detectedBlemish[i] > 0.5f || userFix[i] > 0.5f) && !(blemishKept is not null && blemishKept[i] > 0.5f) ? 1f : 0f;
             hairMask[i] = !isProtected && (hairMask[i] > 0.5f || userHair[i] > 0.5f) && !(hairKept is not null && hairKept[i] > 0.5f) ? 1f : 0f;
         }
         detectedBlemish = null!;
@@ -552,7 +660,7 @@ public sealed class CleanJob : IJobHandler
         var files = new Dictionary<string, string>();
         var hairRecord = HairRecord(hairFill, hairKeep, strands, keptTexels, strandOptions);
         if (strands is not null)
-            files["hairMask"] = Name(context.Output.WritePng($"{tile.Name}_clean_hair_mask", PlanarImage.FromPlanes(w, h, strands.Strands)));
+            files["hairMask"] = Name(context.Output.WritePng($"{tileName}_clean_hair_mask", PlanarImage.FromPlanes(w, h, strands.Strands)));
         context.Report("Drawing the overlay");
         var marks = candidates.Select(c => new CleanOverlay.Mark(
             strands is not null && c.Enabled && c.Task == HairTask ? c.Texels.Where(i => strands.Strands[i] > 0.5f).ToArray() : c.Texels, c.X, c.Y, c.RadiusPx,
@@ -569,17 +677,17 @@ public sealed class CleanJob : IJobHandler
             shownProtect = (float[])protectAll.Clone();
             Max(shownProtect, hairKept);
         }
-        files["overlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_overlay", CleanOverlay.Render(background, marks, userAny, shownProtect)));
+        files["overlay"] = Name(context.Output.WritePng($"{tileName}_clean_overlay", CleanOverlay.Render(background, marks, userAny, shownProtect)));
         if (normal is not null)
         {
             var relit = Relight.Render(NormalSlopes.Decode(Sanitized(normal.Image), convention), Relight.CompareAzimuth);
-            files["normalOverlay"] = Name(context.Output.WritePng($"{tile.Name}_clean_normal_overlay", CleanOverlay.Render(relit, marks, userAny, shownProtect)));
+            files["normalOverlay"] = Name(context.Output.WritePng($"{tileName}_clean_normal_overlay", CleanOverlay.Render(relit, marks, userAny, shownProtect)));
         }
 
         if (detectOnly)
         {
-            context.Output.Write($"{tile.Name}_clean_candidates", ".json",
-                CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, true, hairRecord, sensitivityRecord));
+            context.Output.Write($"{tileName}_clean_candidates", ".json",
+                CandidateRecord(context, tileName, w, detect, disable, candidates, protectAll, maskCounts, files, true, hairRecord, sensitivityRecord));
             return;
         }
 
@@ -588,7 +696,8 @@ public sealed class CleanJob : IJobHandler
 
         // The fills: hair first (its own policies), then blemishes over the result. While one task is
         // filled, the other task's texels and every protected or excluded texel never donate.
-        var frame = tileMaps.FrameMap();
+        // Without a UV table there is no frame: the fill takes patches as they lie on the tile.
+        var frame = tileMaps?.FrameMap();
         var current = maps.Select(m => m.Image).ToList();
         var blockedBase = new float[n];
         for (var i = 0; i < n; i++)
@@ -602,7 +711,10 @@ public sealed class CleanJob : IJobHandler
             var blocked = (float[])blockedBase.Clone();
             if (other is not null)
                 Max(blocked, other);
-            var keptHere = task == HairTask ? hairKept : null;
+            // On the genitals tile the kept labia still set the fill's base tone (they never donate), so the
+            // fill runs on into their shading instead of stopping at their edge.
+            var baseBlocked = onGenitals ? (float[])blocked.Clone() : blocked;
+            var keptHere = task == HairTask ? hairKept : blemishKept;
             if (keptHere is not null)
                 Max(blocked, keptHere);
             var beforePass = current;
@@ -619,7 +731,7 @@ public sealed class CleanJob : IJobHandler
             MultiMapFillResult result;
             try
             {
-                result = MultiMapFill.Fill(fillMaps, mask, constraints, fillOptions with { BaseExclusion = blocked });
+                result = MultiMapFill.Fill(fillMaps, mask, constraints, fillOptions with { BaseExclusion = baseBlocked });
             }
             catch (ArgumentException ex)
             {
@@ -630,7 +742,7 @@ public sealed class CleanJob : IJobHandler
             if (keptHere is not null)
                 CopyBack(beforePass, current, keptHere);
             if (debug)
-                context.Output.WritePng($"{tile.Name}_clean_{task}_footprint", PlanarImage.FromPlanes(w, h, result.Footprint));
+                context.Output.WritePng($"{tileName}_clean_{task}_footprint", PlanarImage.FromPlanes(w, h, result.Footprint));
             result = null!;
             fillMaps = null!;
         }
@@ -642,13 +754,13 @@ public sealed class CleanJob : IJobHandler
 
         // SPEC 5.3 step 7: level the seams the edit touched, against the untouched source.
         JsonObject? seamReport = null;
-        if (seamFix)
+        if (seamFix && !onGenitals)
         {
             context.Report("Levelling the seams");
             var table = Seams();
-            var tileIndex = table.TileIndex(tile.Name);
+            var tileIndex = table.TileIndex(tileName);
             if (tileIndex < 0)
-                throw new JobException($"{TypeName}: the seam table has no {tile.Name} tile.");
+                throw new JobException($"{TypeName}: the seam table has no {tileName} tile.");
             var edited = maps.Select((m, k) => new FillMap(m.Kind, current[k], BasePolicy.Replace, convention)).ToList();
             SeamFixResult fix;
             try
@@ -720,18 +832,18 @@ public sealed class CleanJob : IJobHandler
         context.Report("Writing the maps");
         for (var k = 0; k < maps.Count; k++)
             context.Output.WritePng(maps[k].Input.Name + "_clean", current[k], maps[k].BitDepth);
-        files["edit"] = Name(context.Output.WritePng($"{tile.Name}_clean_edit", PlanarImage.FromPlanes(w, h, changed)));
+        files["edit"] = Name(context.Output.WritePng($"{tileName}_clean_edit", PlanarImage.FromPlanes(w, h, changed)));
 
         if (review)
         {
             context.Report("Drawing the review sheets");
-            WriteSheets(context, tile.Name, maps, current, convention, candidates, userAny, changed, files);
+            WriteSheets(context, tileName, maps, current, convention, candidates, userAny, changed, files);
         }
 
         var report = new JsonObject
         {
             ["schemaVersion"] = 1,
-            ["tile"] = tile.Name,
+            ["tile"] = tileName,
             ["resolution"] = w,
             ["maps"] = new JsonArray(maps.Select(m => (JsonNode)new JsonObject
             {
@@ -753,13 +865,19 @@ public sealed class CleanJob : IJobHandler
             ["hair"] = hairRecord.DeepClone(),
             ["files"] = new JsonObject(files.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Value))),
         };
-        context.Output.Write($"{tile.Name}_clean-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
-        context.Output.Write($"{tile.Name}_clean_candidates", ".json",
-            CandidateRecord(context, tile.Name, w, detect, disable, candidates, protectAll, maskCounts, files, false, hairRecord, sensitivityRecord));
+        if (border is not null && diffuse is { Image.Channels: >= 3 })
+        {
+            // T7-8: the step where the genitals mesh meets the torso, with the torso as given.
+            var after = current[maps.IndexOf(diffuse)];
+            report["border"] = BorderNode(border.Steps(diffuse.Image, torso!), border.Steps(after, torso!));
+        }
+        context.Output.Write($"{tileName}_clean-report", ".json", Encoding.UTF8.GetBytes(report.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        context.Output.Write($"{tileName}_clean_candidates", ".json",
+            CandidateRecord(context, tileName, w, detect, disable, candidates, protectAll, maskCounts, files, false, hairRecord, sensitivityRecord));
     }
 
     /// <summary>The fill's own checks, as cleanup-fill makes them; the pass's report entry.</summary>
-    private static JsonObject CheckPass(string task, MultiMapFillResult result, List<FillMap> maps, float[] blocked, PlanarImage frame, double maxAngle, MultiMapFillOptions options)
+    private static JsonObject CheckPass(string task, MultiMapFillResult result, List<FillMap> maps, float[] blocked, PlanarImage? frame, double maxAngle, MultiMapFillOptions options)
     {
         if (!result.BaseConverged)
             throw new JobException($"{TypeName}: {task}: the base layer's solve stopped at residual {result.BaseStats.RelativeResidual:g3} after {result.BaseStats.Iterations} iterations, above the tolerance {options.Harmonic.Tolerance:g3}; nothing written.");
@@ -778,7 +896,8 @@ public sealed class CleanJob : IJobHandler
                 continue;
             if (blocked[d] > 0.5f)
                 donorsInMasks++;
-            maxFrameAngle = Math.Max(maxFrameAngle, CleanupFillJob.FrameAngleDegrees(frame, i, d));
+            if (frame is not null)
+                maxFrameAngle = Math.Max(maxFrameAngle, CleanupFillJob.FrameAngleDegrees(frame, i, d));
         }
         if (donorsInMasks > 0)
             throw new JobException($"{TypeName}: {task}: {donorsInMasks} texels took their content from a protected, excluded or other task's texel; nothing written.");
@@ -998,6 +1117,87 @@ public sealed class CleanJob : IJobHandler
         return buffer.ToArray();
     }
 
+    /// <summary>The border's colour steps (<see cref="GenitalBorder.Steps"/>) before and after, over its stretches.</summary>
+    private static JsonObject BorderNode(double[] before, double[] after)
+    {
+        static JsonNode? Value(IEnumerable<double> values, Func<IEnumerable<double>, double> of) => values.Any() ? Round(of(values), 3) : null;
+        static double P95(IEnumerable<double> values)
+        {
+            var sorted = values.Order().ToList();
+            return sorted[(int)(0.95 * (sorted.Count - 1))];
+        }
+        var added = after.Zip(before, (a, b) => a - b).ToList();
+        return new JsonObject
+        {
+            ["stretches"] = before.Length,
+            ["meanBefore"] = Value(before, v => v.Average()),
+            ["meanAfter"] = Value(after, v => v.Average()),
+            ["p95Before"] = Value(before, P95),
+            ["p95After"] = Value(after, P95),
+            ["maxBefore"] = Value(before, v => v.Max()),
+            ["maxAfter"] = Value(after, v => v.Max()),
+            ["maxAdded"] = Value(added, v => v.Max()),
+        };
+    }
+
+    // Genitals tile (T7-8) --------------------------------------------------------------------
+
+    private static IReadOnlyList<string> GenitalKeep(JobParameters p) =>
+        p.GetString("hairKeep", null) is { } text ? Exclusions(text, []) : GenitalCleanLayout.DefaultKeep;
+
+    /// <summary>The mask sources of a genitals job, their names for messages, and how many inputs they take before the images.</summary>
+    private sealed record GenitalFiles(GenitalMaskSources Sources, (string Template, string Torso, string Genitals) Names, int Count);
+
+    private static GenitalFiles GenitalSources(JobContext context)
+    {
+        static string Hash(JobInput input)
+        {
+            using var stream = input.OpenRead();
+            return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+        }
+        var inputs = context.Inputs;
+        if (context.Parameters.GetString("femaleBase", null) is not { } femaleBase)
+        {
+            if (inputs.Count < 4)
+                throw new JobException($"{TypeName}: for the genitals tile the inputs are the genitals UV template, then the tile's images in the order \"roles\" names them, with \"femaleBase\" (VaM's FemaleBase folder); or the template, VaM's torsoD and genitalsD, then the images.");
+            JobInput a = inputs[0], b = inputs[1], c = inputs[2];
+            return new GenitalFiles(new GenitalMaskSources(Hash(a), Hash(b), Hash(c), () => a.LoadImage().Image, () => b.LoadImage().Image, () => c.LoadImage().Image), (a.Source, b.Source, c.Source), 3);
+        }
+        if (inputs.Count < 2)
+            throw new JobException($"{TypeName}: for the genitals tile the inputs are the genitals UV template, then the tile's images in the order \"roles\" names them.");
+        var folder = Path.GetFullPath(femaleBase, context.BaseFolder);
+        // VaM's folder is an input folder too: nothing is written there (texture rule 1).
+        foreach (var written in new[] { context.Output.Folder, MaskJobInputs.Folder(context, TypeName, "cache") }.OfType<string>())
+        {
+            if (OutputGuard.IsInside(written, folder) || OutputGuard.IsInside(folder, written))
+                throw new JobRefusedException($"{TypeName}: the folder {written} overlaps VaM's {folder}; nothing is written next to the inputs (texture rule 1).");
+        }
+        try
+        {
+            var (torsoPath, genitalsPath) = FemaleBaseMaps.Find(folder);
+            var template = inputs[0];
+            return new GenitalFiles(new GenitalMaskSources(Hash(template), GenitalMaskSources.HashFile(torsoPath), GenitalMaskSources.HashFile(genitalsPath),
+                () => template.LoadImage().Image, () => ImageIO.Load(torsoPath).Image, () => ImageIO.Load(genitalsPath).Image),
+                (template.Source, torsoPath, genitalsPath), 1);
+        }
+        catch (FileNotFoundException e)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+    }
+
+    private static GenitalCleanLayout GenitalLayout(GenitalFiles files, int resolution, string? cacheFolder)
+    {
+        try
+        {
+            return GenitalCleanLayout.Open(files.Sources, files.Names, resolution, cacheFolder);
+        }
+        catch (InvalidDataException e)
+        {
+            throw new JobException($"{TypeName}: {e.Message}", e);
+        }
+    }
+
     // Parameters --------------------------------------------------------------------------------
 
     private static string[] ParseRoles(JobParameters p, int count)
@@ -1008,7 +1208,7 @@ public sealed class CleanJob : IJobHandler
             throw new JobException($"{TypeName}: \"roles\" names {roles.Length} roles for {count} image inputs; give one per image, in order.");
         if (roles.FirstOrDefault(r => !Roles.Contains(r)) is { } unknown)
             throw new JobException($"{TypeName}: \"{unknown}\" isn't a role; roles are {string.Join(", ", Roles)}.");
-        foreach (var single in new[] { "diffuse", "normal", "specular", "gloss", "region" })
+        foreach (var single in new[] { "diffuse", "normal", "specular", "gloss", "region", TorsoRole })
         {
             if (roles.Count(r => r == single) > 1)
                 throw new JobException($"{TypeName}: only one input may be the {single}.");
@@ -1022,7 +1222,7 @@ public sealed class CleanJob : IJobHandler
     private static List<string> DetectList(JobParameters p, string tile)
     {
         if (p.GetString("detect", null) is not { } text)
-            return tile.Equals("torso", StringComparison.OrdinalIgnoreCase) ? [DetectBlemish, DetectPubic] : [DetectBlemish];
+            return tile.Equals("torso", StringComparison.OrdinalIgnoreCase) || tile.Equals(GenitalCleanLayout.TileName, StringComparison.OrdinalIgnoreCase) ? [DetectBlemish, DetectPubic] : [DetectBlemish];
         if (text.Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
             return [];
         var list = List(text).Select(t => t.ToLowerInvariant()).Distinct().ToList();
@@ -1103,9 +1303,9 @@ public sealed class CleanJob : IJobHandler
     }
 
     /// <summary>The strand settings from the job's <c>strand…</c> and <c>mucosa…</c> parameters (T7-6).</summary>
-    private static PubicStrandOptions StrandOptions(JobParameters p)
+    private static PubicStrandOptions StrandOptions(JobParameters p, bool onGenitals)
     {
-        var d = PubicStrandOptions.Default;
+        var d = onGenitals ? PubicStrandOptions.Genitals : PubicStrandOptions.Default;
         var options = d with
         {
             DeltaL = (float)p.GetDouble("strandDeltaL", d.DeltaL),
@@ -1115,6 +1315,8 @@ public sealed class CleanJob : IJobHandler
             MinAreaPx = (float)p.GetDouble("strandMinAreaPx", d.MinAreaPx),
             MucosaDeltaA = (float)p.GetDouble("mucosaDeltaA", d.MucosaDeltaA),
             MucosaGrowPx = (float)p.GetDouble("mucosaGrowPx", d.MucosaGrowPx),
+            DenseDeltaL = (float)p.GetDouble("strandDenseDeltaL", d.DenseDeltaL),
+            CoreDetail = (float)p.GetDouble("strandCoreDetail", d.CoreDetail),
         };
         try
         {
