@@ -275,20 +275,32 @@ public sealed class LooseMapsViewModel : ObservableObject
             _files[(zone, map)] = path;
         Folder = _files.Count > 0 ? full : null;
         var lines = new List<string>();
-        lines.Add($"{scan.Maps.Count} map{(scan.Maps.Count == 1 ? "" : "s")} assigned by file name from {full}. Change any slot with … next to it.");
+        lines.Add($"{scan.Maps.Count} map{(scan.Maps.Count == 1 ? "" : "s")} assigned by {(scan.Converted ? "what Convert wrote them as" : "file name")} from {full}. Change any slot with … next to it.");
         if (scan.Tga.Count > 0)
             lines.Add($"Skipped {string.Join(", ", scan.Tga)}: TGA files can't be read (Windows has no TGA decoder); save them as PNG.");
         Notice = string.Join(" ", lines);
         OnFilesChanged();
     }
 
-    private sealed record FolderScan(IReadOnlyList<(string Zone, string Map, string Path)> Maps, IReadOnlyList<string> Tga, string? Error);
+    private sealed record FolderScan(IReadOnlyList<(string Zone, string Map, string Path)> Maps, IReadOnlyList<string> Tga, string? Error, bool Converted = false);
 
     private static FolderScan ScanFolder(string folder)
     {
         try
         {
             var files = Directory.EnumerateFiles(folder).ToList();
+            // A folder Convert wrote: its record says which file is which map (T11-10), as the names only say the
+            // source file. The first skin that is all there; its names aren't guessed at.
+            foreach (var (_, record) in ConvertRecord.ReadAll(files))
+            {
+                foreach (var set in record.SkinSets)
+                {
+                    var written = set.Maps.Where(m => TextureSlots.Zones.Contains(m.Tile) && SlotMaps.Contains(m.Map)).DistinctBy(m => (m.Tile, m.Map))
+                        .Select(m => (m.Tile, m.Map, Path: Path.Combine(folder, m.File))).ToList();
+                    if (written.Count > 0 && written.All(m => File.Exists(m.Path)))
+                        return new FolderScan(written, [], null, Converted: true);
+                }
+            }
             var readable = files.Where(f => ReadableExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
             var maps = TextureSetCatalog.FolderMaps(readable.Select(f => (f, (int?)null, (int?)null)), minMaps: 1)
                 .Where(m => SlotMaps.Contains(m.Map))

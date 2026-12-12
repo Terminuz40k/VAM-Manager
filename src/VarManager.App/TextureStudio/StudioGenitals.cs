@@ -601,7 +601,8 @@ public sealed class StudioGenitalsStepViewModel : ObservableObject
 
 /// <summary>
 /// The torso maps a tab's run made (T11-8d), which the genitals tile is built from: Convert's
-/// <c>&lt;name&gt;_torso_D/S/G/N</c> (one set per output set); Body swap's torso from the body-swap report (a
+/// torso from the run's record (T11-10; a torso several sets share counts once), or from its names
+/// <c>&lt;name&gt;_torso_D/S/G/N</c> in a run without one (one set per output set); Body swap's torso from the body-swap report (a
 /// map a step wrote, else the body set's input), from a tone match alone (the toned torso diffuse, or the
 /// body set's with direction face) or from a neck seam alone (each leveled torso map); and a Cleanup run
 /// on the torso (each cleaned map). Read from the job and the files the run wrote, so a run in the
@@ -638,6 +639,15 @@ public static partial class GenitalsTorsos
 
     private static List<IReadOnlyDictionary<string, string>> FromConvert(IReadOnlyList<string> files)
     {
+        var records = ConvertRecord.ReadAll(files);
+        if (records.Count > 0)
+        {
+            return records.SelectMany(r => r.Record.SkinSets.Select(set => (IReadOnlyDictionary<string, string>)set.Maps
+                    .Where(m => m.Tile == TextureSlots.Torso && SuffixMaps.Values.Contains(m.Map)).DistinctBy(m => m.Map)
+                    .ToDictionary(m => m.Map, m => Path.Combine(r.Folder, m.File), StringComparer.OrdinalIgnoreCase)))
+                .Where(t => t.ContainsKey(TextureSlots.Diffuse))
+                .DistinctBy(t => string.Join("|", t.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => m.Value)), StringComparer.OrdinalIgnoreCase).ToList();
+        }
         var sets = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         foreach (var file in files)
         {

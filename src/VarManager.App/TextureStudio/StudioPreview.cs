@@ -94,7 +94,19 @@ public static partial class PreviewSourceBuilder
             }
         }
 
-        // Convert: the tiles it wrote, after only.
+        // Convert: the tiles it wrote, after only. A run that names its files after the sources says which is
+        // which in its record (T11-10): the first skin's tiles show.
+        if (tiles.Count == 0 && ConvertRecord.ReadAll(outputs).LastOrDefault() is { Record: { } record } found)
+        {
+            var maps = record.SkinSets.FirstOrDefault()?.Maps ?? [];
+            foreach (var zone in maps.Select(m => m.Tile).Distinct().Where(TextureSlots.Zones.Contains).OrderBy(z => TextureSlots.Order(z, TextureSlots.Diffuse)))
+            {
+                var ofTile = PreviewMaps.Select(map => (Map: map, File: maps.FirstOrDefault(m => m.Tile == zone && m.Map == map)?.File))
+                    .Where(m => m.File is not null).Select(m => new PreviewMapSource(m.Map, null, Path.Combine(found.Folder, m.File!))).ToList();
+                if (ofTile.Count > 0)
+                    tiles.Add(new PreviewTile(zone, Label(zone), ofTile));
+            }
+        }
         if (tiles.Count == 0)
         {
             foreach (var group in pngs.Select(p => (Path: p, Match: ConvertPattern().Match(Path.GetFileName(p))))
@@ -163,7 +175,8 @@ public static partial class PreviewSourceBuilder
         try
         {
             if (folder is not null && Directory.Exists(folder))
-                return Directory.EnumerateFiles(folder, "*.png", SearchOption.AllDirectories).ToList();
+                return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                    .Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || ConvertRecord.IsRecord(f)).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

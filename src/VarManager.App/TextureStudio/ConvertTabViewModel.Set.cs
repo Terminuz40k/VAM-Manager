@@ -141,7 +141,8 @@ public sealed partial class ConvertTabViewModel
         SetPlan plan;
         try
         {
-            plan = SetPlan.Build(table, set.Classes, set.Names, ConversionOptions.FigureTiles, set.OutputName);
+            plan = SetPlan.Build(table, set.Classes, set.Names, ConversionOptions.FigureTiles, set.OutputName,
+                SourceFileNames.Of(set.Sources), set.Stats);
         }
         catch (ArgumentException e)
         {
@@ -150,15 +151,17 @@ public sealed partial class ConvertTabViewModel
         }
         var changed = set.Given.Count(c => c is not null);
         sources.Add(new StudioSourceRow("Set", $"{Images(set.Sources.Count)} classed{(changed > 0 ? $", {changed} by you" : "")}"));
+        if (plan.Characters.Count > 0)
+            sources.Add(new StudioSourceRow("Characters", $"{string.Join(", ", plan.Characters.Select(c => $"{c.Label} ({set.Names[c.Head]})"))}: each converts with its own head; the maps they share are saved once"));
         foreach (var part in plan.Parts)
         {
             var what = part.Variant is { } v
-                ? $"{set.Classes[v].Label}, diffuse only"
+                ? $"{set.Classes[v].Label}, diffuse only{(part.HeadNote is { } note ? $", {note}" : "")}"
                 : "the base set";
             sources.Add(new StudioSourceRow("Output set", $"{part.Name}: {what}; tiles {string.Join(", ", part.Tiles.Select(t => t.Name))}"));
         }
         foreach (var eye in plan.Eyes)
-            sources.Add(new StudioSourceRow("Output set", $"{eye.Name}: the eye map {set.Names[eye.Input]}, in VaM's eye layout"));
+            sources.Add(new StudioSourceRow("Output set", $"{eye.Name}: the eye map {set.Names[eye.Input]}, in VaM's eye layout{(eye.HeadNote is { } note ? $", {note}" : "")}"));
         for (var i = 0; i < set.Sources.Count; i++)
         {
             // A skipped image says why it was classed so (the list's reason); another says why the plan leaves it out.
@@ -182,6 +185,9 @@ public sealed partial class ConvertTabViewModel
             ["resolution"] = resolution,
             ["name"] = set.OutputName,
             ["cache"] = cache,
+            ["names"] = ConvertJob.NamesSource,
+            ["shareMaps"] = true,
+            ["classRules"] = SetClassifier.LatestRules,
         };
         if (needsUvSet)
             parameters["uvSet"] = uvSet!.Path;

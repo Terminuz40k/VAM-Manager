@@ -283,6 +283,17 @@ public class StudioPreviewTests(ITestOutputHelper output) : IDisposable
         Assert.Equal(["diffuse", "normal"], convert.Tiles[1].Maps.Select(m => m.Map));
         Assert.All(convert.Tiles.SelectMany(t => t.Maps), m => Assert.Null(m.Before));
 
+        // Outputs named after their sources (T11-10): the first set of the run's record.
+        using var temp = new TempDirectory();
+        var record = temp.Combine("pair_outputs_0a1b2c.json");
+        File.WriteAllText(record, new ConvertRecord([
+            new("Ann", ConvertRecord.Skin, [new("torso", "normal", "PairTorsoB_N_000003.png", []), new("torso", "diffuse", "PairTorsoA_000002.png", []), new("face", "diffuse", "AnnHeadA_000001.png", [])]),
+            new("Bea", ConvertRecord.Skin, [new("face", "diffuse", "BeaHeadA_000004.png", []), new("torso", "diffuse", "PairTorsoA_000002.png", [])])]).ToJson());
+        var named = PreviewSourceBuilder.Build(new JobFile { Type = "convert", Inputs = ["skin/a.jpg"] }, [], [record]);
+        Assert.Equal(["face", "torso"], named.Tiles.Select(t => t.Zone));
+        Assert.Equal(temp.Combine("AnnHeadA_000001.png"), named.Tiles[0].Map("diffuse")!.After);
+        Assert.Equal(temp.Combine("PairTorsoB_N_000003.png"), named.Tiles[1].Map("normal")!.After);
+
         var strip = PreviewSourceBuilder.Build(job, known, [@"C:\out\neck-seam_strip_eeeeee.png"], "*neck-seam_strip*.png");
         Assert.Equal(@"C:\out\neck-seam_strip_eeeeee.png", strip.SeamStrip);
     }
