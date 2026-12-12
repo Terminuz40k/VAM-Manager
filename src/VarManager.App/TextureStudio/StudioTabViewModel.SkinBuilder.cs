@@ -22,7 +22,7 @@ public abstract partial class StudioTabViewModel
     public ICommand SendToSkinBuilderCommand => _sendCommand ??= new RelayCommand(SendToSkinBuilder, () => CanSendToSkinBuilder);
 
     /// <summary>The last run wrote at least one map (not only review sheets, masks or reports), and no job runs here.</summary>
-    public bool CanSendToSkinBuilder => !_isRunning && RunOutputs.Any(o => SkinTrayGather.IsMap(o.Path));
+    public bool CanSendToSkinBuilder => !_isRunning && RunOutputs.Any(o => SkinTrayGather.IsMap(o.Path) || ConvertRecord.IsRecord(o.Path));
 
     /// <summary>What the last send did ("Sent 7 maps to the Skin Builder tray: Convert · hana."), or null.</summary>
     public string? SendNotice

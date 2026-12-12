@@ -76,8 +76,8 @@ public class SkinGridTests : IDisposable
         Assert.Equal([(SkinRegion.Face, SkinMap.Diffuse), (SkinRegion.Face, SkinMap.Detail)], fill.Filled);
         Assert.Equal("face.png", File(grid, SkinRegion.Face, SkinMap.Diffuse));
         Assert.Equal("merged.png", File(grid, SkinRegion.Face, SkinMap.Detail));
-        // All of them are offered for the slot, the one that fills it first.
-        Assert.Equal(["face.png", "face_b.png", "mu1.png", "lips.png"],
+        // All of them are offered for the slot, the one that fills it first; not the lip map, black around the mouth.
+        Assert.Equal(["face.png", "face_b.png", "mu1.png"],
             SkinGrid.Candidates(set, SkinRegion.Face, SkinMap.Diffuse).Select(i => Path.GetFileName(i.Path)));
         Assert.Equal(["lip_decal.png"], SkinGrid.Candidates(set, SkinRegion.Face, SkinMap.Decal).Select(i => Path.GetFileName(i.Path)));
 

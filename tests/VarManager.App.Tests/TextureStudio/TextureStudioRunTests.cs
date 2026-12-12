@@ -433,7 +433,7 @@ public sealed class TextureStudioRunBytesTests : IClassFixture<ReleaseAfterClass
         await tab.RunAsync().WaitAsync(TextureStudioRunTests.Limit);
         Assert.StartsWith("Done", tab.RunStatus);
         var screen = tab.RunOutputs.ToDictionary(o => o.Name, o => File.ReadAllBytes(o.Path));
-        Assert.Contains(screen.Keys, n => n.StartsWith("V4 Skin_torso_D_", StringComparison.Ordinal));
+        Assert.Contains(screen.Keys, n => n.StartsWith("skin_TORSO_", StringComparison.Ordinal));
 
         tab.SaveJobCommand.Execute(null);
         // The preview (T9-3) reads the run's tiles in the background; let it finish before the folder goes.

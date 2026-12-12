@@ -786,9 +786,9 @@ public class ConvertOtherMapsCliTests : IDisposable
         Assert.True(run.Code == 0, run.Out + run.Error);
         Assert.Contains("no gloss map for torso, limbs", run.Out);
         Assert.DoesNotContain("only the diffuse maps", run.Out);
-        Assert.Contains("converted_torso_N_", run.Out);
-        Assert.Contains("converted_limbs_S_", run.Out);
-        Assert.DoesNotContain("converted_face_G_", run.Out);
+        Assert.Matches(@"skin_TORSO\w*_N_[0-9a-f]{6}\.png", run.Out);
+        Assert.Matches(@"skin_LIMBS\w*_S_[0-9a-f]{6}\.png", run.Out);
+        Assert.DoesNotContain("_G_", run.Out);
 
         var job = JobFile.Load(_temp.File("job.json"));
         var p = new JobParameters(job.Parameters);

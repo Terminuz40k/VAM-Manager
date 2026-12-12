@@ -64,21 +64,27 @@ public static partial class Program
                         [--res|--resolution 4096] [--cache <folder>] [--preset <material.duf>] [--map <map>[:<type>]=<file>]...
                         [--uvset <name or .dsf>] [--tiles face,torso,limbs] [--name <stem>] [--16] [--no-pad]
                         [--bump-strength <mm>] [--normal-convention auto|directx|opengl] [--no-nail-fix]
-                        [--nail-smoothing <px>] [--eyes <eye map>] [eye options] [--save <job.json>] [--confirm]
+                        [--nail-smoothing <px>] [--eyes <eye map>] [eye options] [--names source|set] [--no-share]
+                        [--save <job.json>] [--confirm]
                      convert a legacy DAZ skin into VaM's tiles (diffuse, and normal, bump, specular, gloss,
                      roughness maps when it has them; on g9 the nails read the fingertip's nail area,
                      --no-nail-fix leaves them as converted): prints which image is which map and type (preset,
                      then file names; --map chooses a file, an empty file means none, * converts every file
                      that fits, one output set each named <stem>_<suffix>), and
                      converts once you add --confirm (which needs --out); --daz names the DAZ files folder(s),
-                     --save keeps the job. --eyes adds the skin's eye map, converted into VaM's eye layout
-                     (<name>_eyes_D_<hash>.png, 2048 px). Eye options: --eye-res <px>, --no-sclera (the iris
+                     --save keeps the job. Each output is named after the file it was made from
+                     (<file>_<hash>.png, _N, _S, _G, _R before the hash for the other map types; --names set names
+                     them <stem>_<tile>_<type>_<hash>.png), and a map that several sets have in common is written
+                     once (--no-share writes it for each set); <stem>_outputs_<hash>.json lists every set's files.
+                     --eyes adds the skin's eye map, converted into VaM's eye layout
+                     (<eye map>_<hash>.png, 2048 px). Eye options: --eye-res <px>, --no-sclera (the iris
                      half only), --sclera <file>=on|off (one eye map), --sclera-fill neutral|transparent (what the
                      sclera half is then), --sclera-color #rrggbb. Exit codes: 0 done (or assignment printed),
                      1 error or the assignment needs your input, 2 refused, 3 converted but coverage FLAGGED
           vmtex convert-set <folder, .var or image>... --route <g2f|v4|g3|g8|g81|g9> --daz <folder>... [--out <folder>]
                         [--class <file>=<class>]... [the convert options: --res, --cache, --uvset, --tiles, --name, --16,
-                        --no-pad, --bump-strength, --normal-convention, --no-nail-fix, --nail-smoothing, the eye options]
+                        --no-pad, --bump-strength, --normal-convention, --no-nail-fix, --nail-smoothing, --names, --no-share, the
+                        eye options]
                         [--makeup-threshold <dE>] [--makeup-close <px>] [--makeup-feather <px>] [--no-makeup-detail]
                         [--lip-alpha lips|rectangle] [--lip-dilate <px>] [--lip-feather <px>] [--lip-slot detail|decal]
                         [--no-lip-detail]
@@ -87,7 +93,8 @@ public static partial class Program
                      layout (diffuse:<map>, makeup:<map>, lips:<map>, normal:, bump:, specular:, gloss:, roughness:<map>,
                      eyes, skip); --class corrects one. The plain maps convert as one set; each make-up face and lip
                      map converts on its own, named after its file; each eye map converts into VaM's eye layout,
-                     named after its file (eye socket from the set's head or face map). Prints the classes and
+                     named after its file (eye socket from the set's head or face map). Several plain heads named for
+                     different characters convert into a base set each, sharing the other maps. Prints the classes and
                      output sets, converts with --confirm, and writes <name>_set_<hash>.txt listing every file with its
                      class and result. Each make-up face also gets a detail map for VaM's face Detail slot
                      (<make-up>_face_detail_<hash>.png, RGBA: alpha where it differs from the plain face by more
@@ -583,6 +590,7 @@ public static partial class Program
             job.Parameters["nailFix"] = false;
         if (options.Value("--nail-smoothing") is { } smoothing)
             job.Parameters["nailSmoothing"] = ParamValue(smoothing);
+        OutputParameters(job, options);
         EyeParameters(job, options, inputs.Select(i => i.File).ToList());
 
         if (options.Value("--save") is { } save)
@@ -611,6 +619,20 @@ public static partial class Program
         if (flagged)
             return Fail("vmtex convert: converted, but coverage is FLAGGED (see the report above); check the review sheet.", ExitFlagged);
         return 0;
+    }
+
+    /// <summary>
+    /// How vmtex convert and convert-set name and share the outputs (T11-10): after the source files, and a
+    /// map several sets have in common once, unless <c>--names set</c> or <c>--no-share</c> says otherwise.
+    /// Both are written into the job, whose own defaults stay what they were.
+    /// </summary>
+    private static void OutputParameters(JobFile job, Options options)
+    {
+        var names = (options.Value("--names") ?? ConvertJob.NamesSource).Trim().ToLowerInvariant();
+        if (names is not (ConvertJob.NamesSource or ConvertJob.NamesSet))
+            throw new JobException($"--names is {ConvertJob.NamesSource} or {ConvertJob.NamesSet}, not {names}.");
+        job.Parameters["names"] = names;
+        job.Parameters["shareMaps"] = !options.Has("--no-share");
     }
 
     /// <summary>
@@ -812,7 +834,7 @@ public static partial class Program
     /// <summary>Positional arguments plus --name value options (some repeatable) and bare flags.</summary>
     private sealed class Options
     {
-        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet", "--no-sclera", "--no-makeup-detail", "--no-lip-detail" };
+        private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "--16", "--no-seams", "--confirm", "--no-pad", "--no-nail-fix", "--stage", "--force", "--detect-only", "--no-sheet", "--no-sclera", "--no-makeup-detail", "--no-lip-detail", "--no-share" };
         private readonly List<(string Name, string? Value)> _named = [];
 
         public List<string> Positional { get; } = [];

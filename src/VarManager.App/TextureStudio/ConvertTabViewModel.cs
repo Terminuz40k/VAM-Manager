@@ -323,6 +323,8 @@ public sealed partial class ConvertTabViewModel : StudioTabViewModel
             }
             assigned.AddRange(forMap);
         }
+        if (LeftOutNote(table, assignment) is { } leftOutNote)
+            sources.Add(new StudioSourceRow("Left out", leftOutNote));
         var convertAll = picks.Where(p => p.Choice == ConvertVariants.All).ToList();
         foreach (var issue in assignment.Issues)
         {
@@ -370,7 +372,7 @@ public sealed partial class ConvertTabViewModel : StudioTabViewModel
         if (plan.Problem is { } tooMany)
             problems.Add(tooMany);
         else if (plan.Variants.Count > 0)
-            sources.Add(new StudioSourceRow("Output sets", plan.Describe(name)));
+            sources.Add(new StudioSourceRow("Output sets", plan.Describe(name) + " Maps the sets have in common are converted and saved once."));
         if (needsUvSet && uvSet is null)
             problems.Add("Pick the character's UV set the skin was painted on.");
         if (!route.Available || scan is null || problems.Count > 0)
@@ -387,6 +389,8 @@ public sealed partial class ConvertTabViewModel : StudioTabViewModel
             ["resolution"] = resolution,
             ["name"] = name,
             ["cache"] = cache,
+            ["names"] = ConvertJob.NamesSource,
+            ["shareMaps"] = true,
         };
         if (needsUvSet)
             parameters["uvSet"] = uvSet!.Path;
@@ -401,6 +405,25 @@ public sealed partial class ConvertTabViewModel : StudioTabViewModel
     }
 
     /// <summary>
+    /// The make-up, lip and eye files of the folder this mode doesn't convert, in one line that points to the
+    /// mode that does (T11-10); null when there are none. Told by name only, as the set classifier names them.
+    /// </summary>
+    private static string? LeftOutNote(TileTable table, SourceMapAssignment assignment)
+    {
+        var kinds = SetClassifier.Classify(table, assignment.Unused.Select(u => new SetImage(u.File, Path.GetFileNameWithoutExtension(u.File), null)).ToList())
+            .GroupBy(c => c.Class.Kind).ToDictionary(g => g.Key, g => g.Count());
+        var parts = new[] { (SetKind.Makeup, "make-up"), (SetKind.Lips, "lip"), (SetKind.Eyes, "eye") }
+            .Where(k => kinds.ContainsKey(k.Item1)).Select(k => (Count: kinds[k.Item1], Name: k.Item2)).ToList();
+        if (parts.Count == 0)
+            return null;
+        var list = string.Join(", ", parts.Select(p => $"{p.Count} {p.Name}"));
+        if (parts.Count > 1)
+            list = list[..list.LastIndexOf(", ", StringComparison.Ordinal)] + " and " + list[(list.LastIndexOf(", ", StringComparison.Ordinal) + 2)..];
+        var total = parts.Sum(p => p.Count);
+        return $"{list} {(total == 1 ? "file isn't" : "files aren't")} converted here. To convert {(total == 1 ? "it" : "them")} too, choose Whole set at the top.";
+    }
+
+    /// <summary>
     /// The row of a slot several files fit: a picker of the files (thumbnails) and, for two or more,
     /// "Convert all"; the last choice for the same files is shown chosen.
     /// </summary>
@@ -409,7 +432,7 @@ public sealed partial class ConvertTabViewModel : StudioTabViewModel
         var items = pick.Files.Select(f => new StudioPickerItem(f, Path.GetFileName(f), f, f)).ToList();
         if (pick.Files.Count >= 2)
             items.Add(new StudioPickerItem(ConvertVariants.All, $"Convert all ({pick.Files.Count})",
-                "Convert once per file: each makes its own set of tiles, named by where the file names differ.", null));
+                "Convert once per file: each makes its own skin. Maps they have in common are saved once.", null));
         var selected = pick.Choice is null ? null : items.FirstOrDefault(i => string.Equals(i.Value, pick.Choice, StringComparison.OrdinalIgnoreCase));
         var picker = new StudioSourcePicker(items, selected, item => choose(pick.Key, item.Value));
         var role = $"{pick.Map} {SkinMaps.Name(pick.Type)}";
