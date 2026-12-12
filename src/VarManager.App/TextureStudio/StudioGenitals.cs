@@ -11,6 +11,7 @@ using VarManager.Core.Settings;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Genitals;
 using VarManager.Textures.Jobs;
+using VarManager.Textures.Tone;
 
 namespace VarManager.App.TextureStudio;
 
@@ -235,14 +236,29 @@ public sealed class GenitalDonorListViewModel : ObservableObject
     /// The genitals-tile job (T11-8c) for one torso set and a donor, without its output folder; null when
     /// the template or VaM's FemaleBase folder isn't known (<see cref="Problem"/>).
     /// </summary>
-    public JobFile? CreateJob(IReadOnlyDictionary<string, string> torso, GenitalDonor donor)
+    /// <param name="featureColour">The <c>featureColour</c> the torso was made with (<see cref="GenitalsTorsos.ColourOf"/>); null when its run isn't known.</param>
+    public JobFile? CreateJob(IReadOnlyDictionary<string, string> torso, GenitalDonor donor, string? featureColour = ToneFeatureStyle.Skin)
     {
         if (_template is null || _femaleBase is null || !torso.ContainsKey(TextureSlots.Diffuse))
             return null;
         var job = GenitalsTileJob.Create(_template, torso, donor, _femaleBase, _studio.Paths.CacheFolder);
         job.Output = "";
+        var colour = TileColour(featureColour);
+        if (colour != ToneFeatureStyle.Skin)
+            job.Parameters["featureColour"] = colour;
+        if (featureColour is null)
+            job.Parameters["featureColourNote"] = "The torso doesn't come from a Body swap run in the history, so the genitals weren't given a colour of their own (As the skin).";
+        else if (featureColour == ToneFeatureStyle.Look)
+            job.Parameters["featureColourNote"] = "The torso was made with Like the look's own; a genitals tile from a donor gets Natural instead.";
         return job;
     }
+
+    /// <summary>
+    /// T5-6: the genitals tile's colour for a torso's: the same, but natural for "like the look's own" (the tile
+    /// comes from a donor, not from the look), and the skin's when the torso's isn't known.
+    /// </summary>
+    internal static string TileColour(string? torsoColour) =>
+        torsoColour is null ? ToneFeatureStyle.Skin : torsoColour == ToneFeatureStyle.Look ? ToneFeatureStyle.Natural : torsoColour;
 
     /// <summary>Adds a genitals diffuse map you pick to the donor list (settings <c>genitals.addedDonors</c>), then checks the list again.</summary>
     private void AddDonor()
@@ -620,6 +636,80 @@ public static partial class GenitalsTorsos
 
     [GeneratedRegex(@"^(?<stem>.+)_torso_(?<map>[DSGN])_[0-9a-f]+\.png$", RegexOptions.CultureInvariant)]
     private static partial Regex ConvertName();
+
+    /// <summary>A file name a step ended with its content's hash: such a name means the same image wherever it was copied (texture rule 2).</summary>
+    [GeneratedRegex(@"_(tone|neckseam|clean)_[0-9a-f]{6,}\.png$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex StepName();
+
+    /// <summary>
+    /// T5-6: the colour of nipples and genitals (<c>featureColour</c>) the torso of a run was made with. A tone
+    /// match says it itself (absent: as the skin); a run that only cleaned or leveled a torso passes on that of
+    /// the run in <paramref name="history"/> that wrote its torso, found by the file, also where the file was
+    /// copied into VaM's folder or a package. Null when no such run is known.
+    /// </summary>
+    public static string? ColourOf(JobFile job, IReadOnlyList<StudioRun> history)
+    {
+        for (var depth = 0; depth < 10; depth++)
+        {
+            if (string.Equals(job.Type, ConvertJob.TypeName, StringComparison.OrdinalIgnoreCase))
+                return ToneFeatureStyle.Skin;
+            var isSwap = string.Equals(job.Type, BodySwapJob.TypeName, StringComparison.OrdinalIgnoreCase);
+            if ((isSwap || string.Equals(job.Type, ToneMatchJob.TypeName, StringComparison.OrdinalIgnoreCase))
+                && !(isSwap && job.Parameters["tone"] is JsonValue tone && tone.TryGetValue<bool>(out var on) && !on)
+                && !string.Equals(Text(job, "direction"), ToneMatchJob.DirectionFace, StringComparison.OrdinalIgnoreCase))
+                return Text(job, "featureColour")?.ToLowerInvariant() ?? ToneFeatureStyle.Skin;
+            if (TorsoInput(job) is not { } torso || WriterOf(torso, history) is not { } writer)
+                return null;
+            job = writer;
+        }
+        return null;
+    }
+
+    /// <summary>The <c>featureColour</c> a genitals-tile job was run with.</summary>
+    public static string TileColour(JobFile job) => Text(job, "featureColour")?.ToLowerInvariant() ?? ToneFeatureStyle.Skin;
+
+    private static string? Text(JobFile job, string name) => job.Parameters[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>The torso diffuse a run that doesn't tone it started from, or null when the job can't say.</summary>
+    private static string? TorsoInput(JobFile job)
+    {
+        int Index(string names, string name) => Split(names).FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        int at;
+        if (string.Equals(job.Type, CleanupTabViewModel.CleanJobType, StringComparison.OrdinalIgnoreCase))
+            at = Index(Text(job, "roles") ?? "", TextureSlots.Diffuse) is >= 0 and var role ? 2 + role : -1;
+        else if (string.Equals(job.Type, NeckSeamJob.TypeName, StringComparison.OrdinalIgnoreCase))
+            at = Index(Text(job, "maps") ?? TextureSlots.Diffuse, TextureSlots.Diffuse) is >= 0 and var map ? 3 + 2 * map : -1;
+        else
+        {
+            // A swap that left the torso as it was: the look's tiles (those not in newOnlyTiles), then the body set's.
+            var tiles = Text(job, "tiles") ?? string.Join(",", ToneMatchJob.BodyTiles);
+            var first = string.Equals(job.Type, BodySwapJob.TypeName, StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+            at = Index(tiles, TextureSlots.Torso) is >= 0 and var tile ? first + Split(tiles).Count - Split(Text(job, "newOnlyTiles") ?? "").Count + tile : -1;
+        }
+        return at >= 0 && at < job.Inputs.Count ? job.Inputs[at] : null;
+    }
+
+    private static JobFile? WriterOf(string file, IReadOnlyList<StudioRun> history)
+    {
+        static string Plain(string path) => path.Replace('\\', '/');
+        static string Name(string path) => Plain(path)[(Plain(path).LastIndexOf('/') + 1)..];
+        var byName = StepName().IsMatch(Name(file));
+        foreach (var run in history.Reverse())
+        {
+            if (run.Result != StudioRunResults.Done || !run.Outputs.Any(o => string.Equals(Plain(o), Plain(file), StringComparison.OrdinalIgnoreCase)
+                || byName && string.Equals(Name(o), Name(file), StringComparison.OrdinalIgnoreCase)))
+                continue;
+            try
+            {
+                return JobFile.Parse(run.Job);
+            }
+            catch (Exception e) when (e is JsonException or JobException or NotSupportedException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
+        return null;
+    }
 
     /// <summary>The torso sets of a run, each by map type (diffuse always there); empty when the run made no torso.</summary>
     public static IReadOnlyList<IReadOnlyDictionary<string, string>> Of(JobFile job, string outputFolder, IReadOnlyList<string> files)

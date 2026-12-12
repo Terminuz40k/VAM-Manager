@@ -94,6 +94,105 @@ public class ToneFeatureRealSamples(ITestOutputHelper output) : IClassFixture<Re
     [FeatureSampleFact("PaleLook2")]
     public void Features_keep_their_contrast_on_the_second_pair() => Check("PaleLook2");
 
+    /// <summary>
+    /// T5-6, featureColour: what the three target sets the user picked span (median Lab of the same places at 2048),
+    /// widened by <see cref="TargetTolerance"/>: nipple L, chroma over the skin round it, hue; inner mucosa and
+    /// opening L, chroma, hue.
+    /// </summary>
+    private static readonly (string What, double From, double To)[] TargetRange =
+    [
+        ("nipple L", 63.8, 74.0), ("nipple dC", 8.8, 16.9), ("nipple hue", 32.2, 39.7),
+        ("inner L", 58.4, 66.4), ("inner C", 27.0, 40.6), ("inner hue", 13.1, 26.7),
+        ("opening L", 45.4, 67.3), ("opening C", 25.1, 53.5), ("opening hue", 23.9, 35.1),
+    ];
+
+    private const double TargetTolerance = 1.5;
+
+    [FeatureSampleFact("PaleLook")]
+    public void The_natural_feature_colour_lies_in_the_targets_range_on_the_first_pair() => CheckColour("PaleLook");
+
+    [FeatureSampleFact("PaleLook2")]
+    public void The_natural_feature_colour_lies_in_the_targets_range_on_the_second_pair() => CheckColour("PaleLook2");
+
+    private void CheckColour(string name)
+    {
+        var (originalFiles, newFiles) = Find(name)!.Value;
+        using var temp = new TempDir();
+        var (figure, uvSet) = ToneMatchReview.Dsf();
+        Directory.CreateDirectory(temp.File("in"));
+        string Save(string path, string prefix, int k)
+        {
+            var png = temp.File(Path.Combine("in", $"{prefix}{k}.png"));
+            ImageIO.SavePng(Load(path), png);
+            return png;
+        }
+        List<string> inputs = [.. originalFiles.Take(3).Select((f, k) => f is null ? null : Save(f, "O", k)).OfType<string>(), .. newFiles.Take(3).Select((f, k) => Save(f!, "N", k)), figure, uvSet];
+        (PlanarImage Torso, PlanarImage Limbs, PlanarImage Genitals, JsonNode Report) Run(string colour)
+        {
+            var job = new JobFile { Type = ToneMatchJob.TypeName, Output = temp.File(colour), Inputs = inputs, Seed = 1 };
+            job.Parameters["featureColour"] = colour;
+            job.Parameters["cache"] = temp.File("cache");
+            if (originalFiles[2] is null)
+                job.Parameters["newOnlyTiles"] = "genitals";
+            var run = JobRunner.Run(job, temp.Path);
+            var pngs = run.Files.Where(f => f.Path.EndsWith(".png", StringComparison.Ordinal)).Select(f => ImageIO.Load(f.Path).Image).ToList();
+            return (pngs[0], pngs[1], pngs[2], JsonNode.Parse(File.ReadAllText(run.Files.Single(f => Path.GetFileName(f.Path).StartsWith("tone-report_")).Path))!);
+        }
+        var plain = Run("skin");
+        var natural = Run("natural");
+        output.WriteLine($"{name}: {natural.Report["featureColour"]!.ToJsonString()}");
+
+        // Where the targets were measured: the half of the texels round each nipple farthest from the skin there,
+        // the middle of the inner piece, and the redder third of the opening.
+        var values = new Dictionary<string, List<double>>();
+        void Add(string part, Lab x, double chromaFrom = 0, string chroma = "C")
+        {
+            foreach (var (what, v) in new[] { ("L", x.L), (chroma, Chroma(x) - chromaFrom), ("hue", Math.Atan2(x.B, x.A) * 180 / Math.PI) })
+                (values.TryGetValue($"{part} {what}", out var list) ? list : values[$"{part} {what}"] = []).Add(v);
+        }
+        foreach (var cx in new[] { 0.4295, 0.5695 })
+        {
+            double R(int i) => Math.Sqrt(Math.Pow(i % Size / (double)Size - cx, 2) + Math.Pow(i / Size / (double)Size - 0.449, 2));
+            var skin = MedianOf(Texels(natural.Torso, i => R(i) is > 0.024 and < 0.0368));
+            var inside = Texels(natural.Torso, i => R(i) < 0.016).OrderByDescending(x => ColorSpace.DeltaE76(x, skin)).ToList();
+            Add("nipple", MedianOf(inside.Take(inside.Count / 2)), Chroma(skin), "dC");
+        }
+        Add("inner", MedianOf(Texels(natural.Genitals, i => Math.Pow((i % Size / (double)Size - 0.5) / 0.05, 2) + Math.Pow((i / Size / (double)Size - 0.675) / 0.065, 2) < 0.49)));
+        var opening = Texels(natural.Genitals, i => Math.Abs(i % Size / (double)Size - 0.5) < 0.012 && Math.Abs(i / Size / (double)Size - 0.855) < 0.02).OrderByDescending(x => x.A).ToList();
+        Add("opening", MedianOf(opening.Take(3 * opening.Count / 10)));
+        foreach (var (what, from, to) in TargetRange)
+            output.WriteLine($"{name} {what}: {string.Join(", ", values[what].Select(v => v.ToString("0.0", CultureInfo.InvariantCulture)))} (targets {from} to {to})");
+        foreach (var (what, from, to) in TargetRange)
+            Assert.All(values[what], v => Assert.InRange(v, from - TargetTolerance, to + TargetTolerance));
+
+        // Everything else is the T5-5 output exactly: the limbs, and the torso away from the areolas, so no seam changes either.
+        for (var c = 0; c < 3; c++)
+            Assert.True(plain.Limbs[c].AsSpan().SequenceEqual(natural.Limbs[c]), "the limbs changed");
+        long changed = 0;
+        for (var i = 0; i < Size * Size; i++)
+        {
+            double x = i % Size / (double)Size, y = i / Size / (double)Size;
+            if (Math.Min(Math.Abs(x - 0.4295), Math.Abs(x - 0.5695)) < 0.05 && Math.Abs(y - 0.449) < 0.05)
+                continue;
+            if (plain.Torso[0][i] != natural.Torso[0][i] || plain.Torso[1][i] != natural.Torso[1][i] || plain.Torso[2][i] != natural.Torso[2][i])
+                changed++;
+        }
+        Assert.Equal(0, changed);
+        Assert.True(natural.Report["seamCheck"]!["passed"]!.GetValue<bool>() && !natural.Report["seamCheck"]!["fellBack"]!.GetValue<bool>());
+    }
+
+    private static double Chroma(Lab x) => Math.Sqrt(x.A * x.A + x.B * x.B);
+
+    private static List<Lab> Texels(PlanarImage image, Func<int, bool> where) => [.. Enumerable.Range(0, image.PixelCount).Where(where)
+        .Select(i => ColorSpace.SrgbToLab(image[0][i], image[1][i], image[2][i]))];
+
+    private static Lab MedianOf(IEnumerable<Lab> texels)
+    {
+        var list = texels.ToList();
+        double Of(Func<Lab, double> channel) => list.Select(channel).Order().ElementAt(list.Count / 2);
+        return new Lab(Of(x => x.L), Of(x => x.A), Of(x => x.B));
+    }
+
     /// <summary>A feature mask's contrast to the tile's ordinary skin: ΔL and Δchroma.</summary>
     internal sealed record Contrast(double DeltaL, double DeltaC, int Texels)
     {

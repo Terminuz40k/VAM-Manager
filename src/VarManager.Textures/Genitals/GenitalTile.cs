@@ -108,6 +108,14 @@ public sealed record GenitalTileOptions
     /// <summary>The Lab spread (root of the summed variances over the window) below which a torso texel is flat paint.</summary>
     public double FlatSpread { get; init; } = 0.2;
 
+    /// <summary>
+    /// T5-6: the colour of the mucosa after the transfer (<see cref="ToneFeatureStyle"/>): <c>skin</c> (default:
+    /// the reduced rule above, unchanged bytes), <c>natural</c> or <c>vibrant</c>. The mucosa (the inner
+    /// islands whole, and what is red or dark in the opening zone) moves to that choice's target for the torso's
+    /// skin, as far as the torso is clearly paler than the donor (<see cref="ToneFeatureColour.Amount"/>).
+    /// </summary>
+    public string FeatureColour { get; init; } = ToneFeatureStyle.Skin;
+
     /// <summary>Light triangular dither on the toned diffuse texels before quantizing (SPEC 3).</summary>
     public bool Dither { get; init; } = true;
 
@@ -117,7 +125,8 @@ public sealed record GenitalTileOptions
     public string Signature => string.Create(CultureInfo.InvariantCulture,
         $"mucosa={MucosaRedness:R}/{MucosaSoftness:R};featureChroma={FeatureChroma:R};featureDarkness={FeatureDarkness:R};mucosaHue={MucosaHueShift:R};scale={MinScale:R}-{MaxScale:R};" +
         $"local={LocalMatch}/{LocalSigma:R}/{InnerBorder:R}/{SeamBand:R};gaps={FillTorsoGaps}/{GapFrom:R}-{GapTo:R};" +
-        $"placeholders={ReplacePlaceholders}/{PlaceholderShare:R}/{FlatSpread:R};dither={Dither};pad={PadRadius?.ToString(CultureInfo.InvariantCulture) ?? "auto"}");
+        $"placeholders={ReplacePlaceholders}/{PlaceholderShare:R}/{FlatSpread:R};dither={Dither};pad={PadRadius?.ToString(CultureInfo.InvariantCulture) ?? "auto"}")
+        + (FeatureColour == ToneFeatureStyle.Skin ? "" : ";featureColour=" + FeatureColour);
 
     public void Validate()
     {
@@ -131,6 +140,8 @@ public sealed record GenitalTileOptions
         Check(FeatureChroma is >= 0 and <= 1, $"featureChroma {FeatureChroma} must be 0 to 1.");
         Check(FeatureDarkness is >= 0 and <= 1, $"featureDarkness {FeatureDarkness} must be 0 to 1.");
         Check(MucosaHueShift is >= 0 and <= 1, $"mucosaHueShift {MucosaHueShift} must be 0 to 1.");
+        Check(FeatureColour is ToneFeatureStyle.Skin or ToneFeatureStyle.Natural or ToneFeatureStyle.Vibrant,
+            $"featureColour is {ToneFeatureStyle.Skin}, {ToneFeatureStyle.Natural} or {ToneFeatureStyle.Vibrant}, not \"{FeatureColour}\".");
         Check(MinScale is >= 0.1 and <= 1, $"minScale {MinScale} must be 0.1 to 1.");
         Check(MaxScale is >= 1 and <= 10, $"maxScale {MaxScale} must be 1 to 10.");
         Check(PadRadius is null or (>= 0 and <= 64), $"padRadius {PadRadius} must be 0 to 64.");
@@ -487,6 +498,10 @@ public static class GenitalTileBuilder
         level = null;
         var local = options.LocalMatch ? LocalOffset(torso, toned, reference, masks, layout, alpha, torsoStats, options) : null;
 
+        var coloured = options.FeatureColour == ToneFeatureStyle.Skin ? null
+            : ColourMucosa(donor, toned, local, masks, alpha, donorStats, torsoStats,
+                (options.FeatureColour == ToneFeatureStyle.Vibrant ? ToneFeatureStyle.VibrantStyle : ToneFeatureStyle.NaturalStyle).Mucosa);
+
         var result = torso.Clone();
         var step = options.Dither ? 1f / (bitDepth > 8 ? 65535f : 255f) : 0f;
         var seedBits = (uint)seed;
@@ -498,7 +513,7 @@ public static class GenitalTileBuilder
                 var k = alpha[i];
                 if (k <= 0f)
                     continue;
-                var lab = Final(toned, local, i);
+                var lab = coloured is null ? Final(toned, local, i) : new Lab(coloured[0][i], coloured[1][i], coloured[2][i]);
                 var (cr, cg, cb) = ColorSpace.LabToSrgb(lab);
                 float nr = (float)Math.Clamp(cr, 0, 1), ng = (float)Math.Clamp(cg, 0, 1), nb = (float)Math.Clamp(cb, 0, 1);
                 if (k < 1f)
@@ -522,6 +537,35 @@ public static class GenitalTileBuilder
 
         var report = Measure(torso, donor, masks, skin, torsoStats, donorStats, full, toned, local, threshold, soft, alpha, mucosa, gaps, gapsOutside, seam, result, paint);
         return new GenitalDiffuseResult(result, report, mucosa, alpha);
+    }
+
+    /// <summary>
+    /// T5-6: the toned donor (Lab planes, the local offset added) with its mucosa moved to the target colour,
+    /// or null when the torso isn't clearly paler than the donor, or no mucosa stands out.
+    /// </summary>
+    private static float[][]? ColourMucosa(PlanarImage donor, float[][] toned, float[][]? local, GenitalMaskSet masks, float[] alpha,
+        ToneStats donorStats, ToneStats torsoStats, ToneFeatureTarget target)
+    {
+        static Lab Median(ToneStats s) => new(s.Median[0], s.Median[1], s.Median[2]);
+        var n = masks.Resolution;
+        var amount = ToneFeatureColour.Amount(Median(donorStats), Median(torsoStats));
+        if (!(amount > 0))
+            return null;
+        // The opening zone's own feather limits the ring's part, so the paste still meets the torso at its edge.
+        var zone = new float[n * n];
+        var lab = new[] { new float[n * n], new float[n * n], new float[n * n] };
+        for (var i = 0; i < zone.Length; i++)
+        {
+            if (!(alpha[i] > 0f))
+                continue;
+            zone[i] = masks.Inner[i] > 0.5f ? 1f : Math.Clamp(masks.Opening[i], 0f, 1f);
+            var v = Final(toned, local, i);
+            lab[0][i] = (float)v.L;
+            lab[1][i] = (float)v.A;
+            lab[2][i] = (float)v.B;
+        }
+        var places = new ToneFeatureColour.MucosaPlaces(zone, zone.Select(z => 0.6f * z).ToArray(), masks.Inner);
+        return ToneFeatureColour.ApplyMucosa(donor, lab, places, null, Median(donorStats), Median(torsoStats), target, amount) is null ? null : lab;
     }
 
     /// <summary>

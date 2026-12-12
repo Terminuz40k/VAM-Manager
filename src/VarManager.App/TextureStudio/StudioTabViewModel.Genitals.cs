@@ -94,7 +94,8 @@ public abstract partial class StudioTabViewModel
         string? sheet = null;
         var tiles = new List<StudioRun>();
         var missing = 0;
-        var otherDonor = false;
+        bool otherDonor = false, otherColour = false;
+        var colour = TryParse(newest.Value.Run.Job) is { } swap ? GenitalsTorsos.ColourOf(swap, Studio.Runs.History.Runs) : null;
         foreach (var torso in newest.Value.Torsos)
         {
             var built = History.Select(h => h.Run)
@@ -102,11 +103,14 @@ public abstract partial class StudioTabViewModel
                 .Select(r => (Run: r, Job: TryParse(r.Job)))
                 .Where(r => r.Job is { } j && SameTorso(TorsoOfTile(j), torso))
                 .ToList();
-            var match = built.FirstOrDefault(r => GenitalDonorKeys.Same(r.Job!.Parameters["donor"]?.GetValue<string>(), donor.Key));
+            var withDonor = built.Where(r => GenitalDonorKeys.Same(r.Job!.Parameters["donor"]?.GetValue<string>(), donor.Key)).ToList();
+            // T5-6: the tile has the colour of nipples and genitals its torso was made with.
+            var match = withDonor.FirstOrDefault(r => GenitalsTorsos.TileColour(r.Job!) == GenitalDonorListViewModel.TileColour(colour));
             if (match.Run is null)
             {
                 missing++;
-                otherDonor |= built.Count > 0;
+                otherDonor |= built.Count > 0 && withDonor.Count == 0;
+                otherColour |= withDonor.Count > 0;
                 continue;
             }
             tiles.Add(match.Run);
@@ -117,6 +121,8 @@ public abstract partial class StudioTabViewModel
             return ($"Built from the newest torso (the run of {when}) with {donor.Name}.", false, sheet, tiles);
         return (otherDonor
             ? $"The newest torso (the run of {when}) has a genitals tile with another donor; build it with {donor.Name}."
+            : otherColour
+            ? $"The newest torso (the run of {when}) has a genitals tile in another colour than the torso's; build it again."
             : $"The newest torso (the run of {when}) has no genitals tile yet.", true, null, tiles);
     }
 
@@ -207,9 +213,11 @@ public abstract partial class StudioTabViewModel
             step.Update();
             return;
         }
+        // The colour the torso was made with, not the one on screen: this may be a re-run or an older run (T5-6).
+        var colour = GenitalsTorsos.ColourOf(ran, Studio.Runs.History.Runs);
         foreach (var torso in torsos)
         {
-            if (step.List.CreateJob(torso, donor) is not { } job)
+            if (step.List.CreateJob(torso, donor, colour) is not { } job)
                 break;
             job.Output = Path.Combine(Studio.Paths.StudioFolder, Key, JobHash(job));
             if (!await RunJobAsync(job, subject, followUp: true, text: (prefix, "genitals tile"), sideJob: true))
