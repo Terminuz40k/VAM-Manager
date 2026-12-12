@@ -1,0 +1,62 @@
+<UserControl x:Class="VarManager.App.TextureStudio.Tabs.StudioTabSectionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+             xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance tabs:StudioTabSections}"
+             Focusable="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="StudioConverters.xaml" />
+                <ResourceDictionary Source="StudioTabTemplates.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- The closed sections of U3-1: Map files, Genital map, Earlier runs, Technical details. -->
+    <StackPanel>
+        <layout:StudioFold Header="Map files" Summary="{Binding MapFilesSummary}" AutomationProperties.AutomationId="MapFilesFold"
+                           Visibility="{Binding HasMapFiles, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Margin="0,4,0,0">
+                <ContentControl Content="{Binding Tab.LookMaps}" Focusable="False" IsEnabled="{Binding Tab.CanRunNow}" />
+                <ContentControl Content="{Binding Tab.BodyMaps}" Focusable="False" IsEnabled="{Binding Tab.CanRunNow}" />
+            </StackPanel>
+        </layout:StudioFold>
+        <layout:StudioFold Header="Genital map" AutomationProperties.AutomationId="GenitalsFold"
+                           Visibility="{Binding HasGenitals, Converter={StaticResource BoolToVisibility}}">
+            <ContentControl Margin="0,4,0,0" Content="{Binding Tab.Genitals}" Focusable="False" IsEnabled="{Binding Tab.CanRunNow}" />
+        </layout:StudioFold>
+        <layout:StudioFold Header="Earlier runs" Summary="{Binding HistorySummary}" AutomationProperties.AutomationId="HistoryFold">
+            <StackPanel Margin="0,4,0,0">
+                <TextBlock Text="Runs of this tool for this look are listed here." Style="{DynamicResource SecondaryText}" TextWrapping="Wrap"
+                           Visibility="{Binding Tab.HasHistory, Converter={StaticResource InverseBoolToVisibility}}" />
+                <ItemsControl ItemsSource="{Binding Tab.History}" Focusable="False" AutomationProperties.Name="History"
+                              Visibility="{Binding Tab.HasHistory, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </layout:StudioFold>
+        <layout:StudioFold Header="Technical details" AutomationProperties.AutomationId="TechnicalDetailsFold">
+            <StackPanel Margin="0,4,0,0">
+                <TextBlock Text="Files the job reads" FontWeight="SemiBold" Margin="0,0,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <ItemsControl ItemsSource="{Binding Tab.Sources}" Focusable="False" AutomationProperties.Name="Sources" />
+                <TextBlock Text="Nothing is listed until the job can be built." Style="{DynamicResource SecondaryText}"
+                           Visibility="{Binding HasSources, Converter={StaticResource InverseBoolToVisibility}}" />
+                <DockPanel Margin="0,10,0,6">
+                    <Button DockPanel.Dock="Right" Padding="{DynamicResource StudioButtonPadding}" Content="Save job.json" Command="{Binding Tab.SaveJobCommand}"
+                            ToolTip="Saves the job in the staging folder, for running it outside the app with vmtex run. Running it here does the same." />
+                    <TextBlock Text="The job" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                </DockPanel>
+                <TextBox Text="{Binding Tab.JobJson, Mode=OneWay}" IsReadOnly="True" FontFamily="{DynamicResource MonoFont}" FontSize="{DynamicResource TextSizeSmall}"
+                         TextWrapping="NoWrap" MinHeight="80" MaxHeight="240" AcceptsReturn="True"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="Job file" AutomationProperties.AutomationId="JobJson"
+                         Visibility="{Binding Tab.CanBuild, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="The job is built once everything it needs is there." Style="{DynamicResource SecondaryText}" TextWrapping="Wrap"
+                           Visibility="{Binding Tab.CanBuild, Converter={StaticResource InverseBoolToVisibility}}" />
+                <TextBlock Margin="0,6,0,0" Text="{Binding Tab.Notice}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}" />
+            </StackPanel>
+        </layout:StudioFold>
+    </StackPanel>
+</UserControl>

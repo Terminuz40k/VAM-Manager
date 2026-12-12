@@ -147,7 +147,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         Func<IReadOnlyList<CharacterUvSet>>? characters = null)
         : base(SectionKey, "Texture Studio", "")
     {
-        Description = "Skin texture tools: body swap that keeps the face, cleanup, eyebrows, DAZ skin conversion and the Skin Builder.";
+        Description = "";
         _buildCatalog = buildCatalog;
         User = user;
         _checkDazAgain = checkDazAgain;
@@ -196,6 +196,14 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         RefreshTabs();
         UpdateDetail();
     }
+
+    /// <summary>U3-2: the tabs have their own title row and one "How to use this" button, so no area label and no separate pane button.</summary>
+    public override bool ShowsAreaLabel => false;
+
+    public override bool ShowsDetailToggle => false;
+
+    /// <summary>U3-2: the guide in the detail pane is opened with "How to use this"; it starts closed.</summary>
+    public override bool StartsWithDetailPaneClosed => true;
 
     public TextureStudioPaths Paths { get; }
 

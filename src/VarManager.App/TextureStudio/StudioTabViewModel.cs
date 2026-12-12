@@ -124,6 +124,17 @@ public abstract partial class StudioTabViewModel : ObservableObject
     private string? _outputFolder;
     private int _generation;
 
+    private Tabs.StudioTabPage? _page;
+
+    /// <summary>
+    /// U3-2: what the tab puts on the page (source bar, parts, picture, bottom bar), made when the tab is first shown. It reads the
+    /// tab's state and changes nothing of what the tab does.
+    /// </summary>
+    public Tabs.StudioTabPage Page => _page ??= CreatePage();
+
+    /// <summary>The tab's page, in its Layout file.</summary>
+    protected abstract Tabs.StudioTabPage CreatePage();
+
     protected StudioTabViewModel(TextureStudioSectionViewModel studio, string key, string title)
     {
         Studio = studio;

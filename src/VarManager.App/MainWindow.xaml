@@ -503,13 +503,14 @@
             <DockPanel Margin="24,20,24,16">
                 <!-- U2-2: the page header: area, title, one line, the screen's main buttons and the detail pane toggle. -->
                 <shell:PageHeader DockPanel.Dock="Top" Margin="{StaticResource PageHeaderMargin}" Style="{StaticResource PageHeader}"
-                                  Label="{Binding SelectedSection.Area}" Title="{Binding SelectedSection.Title}"
+                                  Label="{Binding SelectedSection.HeaderLabel}" Title="{Binding SelectedSection.Title}"
                                   Description="{Binding SelectedSection.Description}">
                     <shell:PageHeader.Actions>
                         <StackPanel Orientation="Horizontal">
                             <ContentControl VerticalAlignment="Center" Content="{Binding SelectedSection}" Focusable="False"
                                             ContentTemplateSelector="{StaticResource HeaderActionsSelector}" />
                             <ToggleButton x:Name="DetailToggle" Margin="8,0,0,0" VerticalAlignment="Center"
+                                          Visibility="{Binding SelectedSection.ShowsDetailToggle, Converter={StaticResource BoolToVisibility}}"
                                           Padding="8,6" IsChecked="{Binding IsDetailPaneOpen, Mode=TwoWay}"
                                           AutomationProperties.Name="Detail pane">
                                 <ToggleButton.Style>

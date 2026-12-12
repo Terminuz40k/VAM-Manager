@@ -1,0 +1,110 @@
+<UserControl x:Class="VarManager.App.TextureStudio.Tabs.CleanupSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+             xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance tabs:CleanupPage}"
+             Focusable="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="StudioConverters.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- U3-2: Cleanup's settings: how much to find, the tools, the masks, the spots found. Nothing is left out of the old tab. -->
+    <StackPanel>
+        <ContentControl Content="{Binding DazNotice}" Focusable="False" AutomationProperties.AutomationId="DazFiles" />
+        <TextBlock Margin="0,0,0,12" Text="{Binding Tab.GenitalsNote}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                   AutomationProperties.AutomationId="CleanupGenitalsNote"
+                   Visibility="{Binding Tab.HasGenitalsNote, Converter={StaticResource BoolToVisibility}}" />
+
+        <layout:StudioField Header="How much to find" Value="{Binding Tab.SensitivityText}" Hint="Clear blemishes only. Move right for fainter spots.">
+            <Slider Minimum="0" Maximum="1" SmallChange="0.1" LargeChange="0.1" TickFrequency="0.1" IsSnapToTickEnabled="True"
+                    Value="{Binding Tab.Sensitivity, Delay=300}" IsEnabled="{Binding Tab.CanRunNow}"
+                    AutomationProperties.Name="Sensitivity" AutomationProperties.AutomationId="CleanupSensitivity"
+                    ToolTip="Low: only clear blemishes (moles, dark or red spots that stand out). High: fainter spots too, and at the top every spot detection finds, skin grain and pores included. Another value finds the spots again." />
+        </layout:StudioField>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+            <Button Padding="{DynamicResource StudioButtonPadding}" Content="Reset" Command="{Binding Tab.ResetCommand}" AutomationProperties.AutomationId="CleanupReset"
+                    ToolTip="Clears this part: the spots found, the spots you unticked and every painted mask. Asks first; Undo reset puts it back until the next run." />
+            <Button Margin="6,0,0,0" Padding="{DynamicResource StudioButtonPadding}" Content="Undo reset" Command="{Binding Tab.UndoResetCommand}" AutomationProperties.AutomationId="CleanupUndoReset"
+                    Visibility="{Binding Tab.HasResetNotice, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+        <TextBlock Margin="0,4,0,0" Text="{Binding Tab.ResetNotice}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}"
+                   Visibility="{Binding Tab.HasResetNotice, Converter={StaticResource BoolToVisibility}}" />
+        <TextBlock Margin="0,8,0,0" Text="{Binding Tab.ChoicesNotice}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                   Visibility="{Binding Tab.HasChoicesNotice, Converter={StaticResource BoolToVisibility}}" />
+
+        <layout:StudioField Margin="0,16,0,0" Header="Tool" IsEnabled="{Binding Tab.CanRunNow}">
+            <layout:StudioChoiceList Style="{DynamicResource StudioTools}" ItemsSource="{Binding Tools}" AutomationProperties.Name="Tool" AutomationProperties.AutomationId="CleanupTools" />
+        </layout:StudioField>
+        <StackPanel IsEnabled="{Binding Tab.CanRunNow}" Visibility="{Binding Tab.IsBrush, Converter={StaticResource BoolToVisibility}}">
+            <layout:StudioField Margin="0,12,0,0" Header="Brush size" Value="{Binding Tab.BrushSizeText}">
+                <Slider Minimum="1" Maximum="256" Value="{Binding Tab.BrushSize}" SmallChange="1" LargeChange="8" AutomationProperties.Name="Brush size"
+                        ToolTip="The brush's width in pixels of the tile. The ring on the tile shows it." />
+            </layout:StudioField>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <Button Padding="{DynamicResource StudioButtonPadding}" Content="Mirror" Command="{Binding Tab.MirrorCommand}" AutomationProperties.AutomationId="CleanupMirror"
+                        ToolTip="Copies the mask to the other side of the body, through the body's surface: mask one side, get both." />
+                <Button Margin="6,0,0,0" Padding="{DynamicResource StudioButtonPadding}" Content="Clear" Command="{Binding Tab.ClearCommand}" ToolTip="Rubs out this mask's painting." />
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Tab.Layers}" Focusable="False" Margin="0,0,0,6" AutomationProperties.Name="Painted masks">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <CheckBox Margin="0,0,10,4" MinWidth="0" IsChecked="{Binding IsVisible}" ToolTip="Show or hide this mask on the tile; hidden masks still go into the job.">
+                            <StackPanel Orientation="Horizontal">
+                                <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{Binding Brush}" VerticalAlignment="Center" />
+                                <TextBlock Margin="5,0,0,0" Text="{Binding Label}" Style="{DynamicResource SecondaryText}" />
+                            </StackPanel>
+                        </CheckBox>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Visibility="{Binding Tab.ActiveLayer.CanUseRegion, Converter={StaticResource BoolToVisibility}}">
+                <layout:StudioField Header="Mask over a generated region" Hint="{Binding Tab.ActiveLayer.Label, StringFormat=For the {0} mask: the region it is combined with}">
+                    <StackPanel>
+                        <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Tab.RegionChoices}" SelectedItem="{Binding Tab.ActiveLayer.RegionChoice}"
+                                  AutomationProperties.Name="Generated region" ToolTip="A region the app makes from the body's shape (the areolae, the pubic area). Your painting changes it." />
+                        <ComboBox Margin="0,6,0,0" HorizontalAlignment="Stretch" ItemsSource="{Binding Tab.RegionOps}" SelectedItem="{Binding Tab.ActiveLayer.Op}"
+                                  IsEnabled="{Binding Tab.ActiveLayer.HasRegion}" AutomationProperties.Name="How the painting changes the region"
+                                  ToolTip="add: the region plus your painting. subtract: the region without what you paint. replace: only your painting." />
+                    </StackPanel>
+                </layout:StudioField>
+            </StackPanel>
+        </StackPanel>
+        <TextBlock Margin="0,0,0,8" Text="{Binding Tab.MaskNotice}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                   Visibility="{Binding Tab.HasMaskNotice, Converter={StaticResource BoolToVisibility}}" />
+
+        <!-- The spots found: a list that holds hundreds, with a height of its own. -->
+        <layout:StudioField Margin="0,8,0,0" Header="{Binding FoundTitle}" Value="{Binding FoundCount}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,6" Text="{Binding Tab.SummaryText}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}"
+                           AutomationProperties.AutomationId="CleanupSummary" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6" Visibility="{Binding Tab.HasCandidates, Converter={StaticResource BoolToVisibility}}">
+                    <Button Padding="{DynamicResource StudioButtonPadding}" Content="Tick all" Command="{Binding Tab.TickAllCommand}" ToolTip="Clean every spot found." />
+                    <Button Margin="6,0,0,0" Padding="{DynamicResource StudioButtonPadding}" Content="Untick all" Command="{Binding Tab.UntickAllCommand}" ToolTip="Keep every spot as it is." />
+                </StackPanel>
+                <layout:StudioSpotList ItemsSource="{Binding Tab.Candidates}" SelectedItem="{Binding Tab.SelectedCandidate}" IsEnabled="{Binding Tab.CanRunNow}"
+                                       AutomationProperties.Name="Spots found" AutomationProperties.AutomationId="CleanupSpots"
+                                       Visibility="{Binding Tab.HasCandidates, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </layout:StudioField>
+
+        <CheckBox Margin="0,12,0,12" Content="Also make the genital map" IsChecked="{Binding Tab.Genitals.IsOn}" AutomationProperties.Name="Build the genitals tile after each run"
+                  Visibility="{Binding ShowsGenitalsTick, Converter={StaticResource BoolToVisibility}}"
+                  ToolTip="After the clean, builds the genitals tile from the cleaned torso. The donors are under Genital map below." />
+        <TextBlock Margin="0,0,0,12" Text="{Binding GenitalsReason}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}"
+                   Visibility="{Binding ShowsGenitalsReason, Converter={StaticResource BoolToVisibility}}" />
+        <TextBlock Margin="0,0,0,12" Text="{Binding Tab.Genitals.Problem}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                   Visibility="{Binding Tab.Genitals.HasProblem, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+    </StackPanel>
+</UserControl>

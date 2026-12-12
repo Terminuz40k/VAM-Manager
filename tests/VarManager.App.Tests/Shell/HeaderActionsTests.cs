@@ -62,6 +62,8 @@ public class HeaderActionsTests
         (PendingSectionViewModel.SectionKey, typeof(PendingSectionViewModel),
             [nameof(PendingSectionViewModel.ClearCommand), nameof(PendingSectionViewModel.DryRunCommand), nameof(PendingSectionViewModel.ApplyCommand)]),
         (LogSectionViewModel.SectionKey, typeof(LogSectionViewModel), [nameof(LogSectionViewModel.UndoLastCommand), nameof(LogSectionViewModel.RefreshCommand)]),
+        // U3-2: Texture Studio's "How to use this" opens the detail pane, which is the shell's.
+        (VarManager.App.TextureStudio.TextureStudioSectionViewModel.SectionKey, typeof(VarManager.App.TextureStudio.TextureStudioSectionViewModel), ["DataContext.ToggleDetailPaneCommand"]),
     ];
 
     [Fact]
@@ -78,7 +80,9 @@ public class HeaderActionsTests
             foreach (var path in bound)
             {
                 // A path on the section must name a command it has; the Refresh path goes through the shell's Scan.
-                if (path.StartsWith("DataContext.", StringComparison.Ordinal))
+                if (path == "DataContext.ToggleDetailPaneCommand")
+                    Assert.NotNull(typeof(ShellViewModel).GetProperty(nameof(ShellViewModel.ToggleDetailPaneCommand)));
+                else if (path.StartsWith("DataContext.", StringComparison.Ordinal))
                 {
                     Assert.Equal("DataContext.Scan.RefreshCommand", path);
                     Assert.NotNull(typeof(ShellViewModel).GetProperty(nameof(ShellViewModel.Scan)));

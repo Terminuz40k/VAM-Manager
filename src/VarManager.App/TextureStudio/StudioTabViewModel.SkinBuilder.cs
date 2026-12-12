@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
+using VarManager.App.TextureStudio.Layout;
 using VarManager.Core.SkinBuilder;
 using VarManager.Core.TextureSets;
 using VarManager.Textures.Cleanup;
@@ -52,6 +53,26 @@ public abstract partial class StudioTabViewModel
             SkinTrayHints(_lastResult?.Job.ToJson()), _lastResult?.Job.ToJson());
         SendNotice = Studio.SkinBuilder.Send(gathered, character: LookCharacter()).Message;
     }
+
+    /// <summary>
+    /// U3-2: what the last run made, for the results view: the maps by skin, then the other files. Takes the tab's state now (on the UI thread)
+    /// and returns the part that reads the disk, which runs off it.
+    /// </summary>
+    internal Func<IReadOnlyList<StudioResultFile>> ResultFiles()
+    {
+        var outputs = RunOutputs.Select(o => o.Path).ToList();
+        if (outputs.Count == 0)
+            return () => [];
+        var folder = _runFolder ?? Path.GetDirectoryName(outputs[0]) ?? "";
+        var jobText = _lastResult?.Job.ToJson();
+        var skin = SourceLabel(HistorySubject()?.Label, folder);
+        var hints = SkinTrayHints(jobText);
+        var skinOf = ResultSkinOf();
+        return () => StudioResultFile.FromRun(SkinTrayTool, skin, folder, outputs, hints, jobText, skinOf);
+    }
+
+    /// <summary>Which skin a map belongs to when a run makes several (Convert's whole set); null puts every map under the look's name.</summary>
+    protected virtual Func<string, string?>? ResultSkinOf() => null;
 
     /// <summary>Sends a history entry's run (<see cref="StudioHistoryItem.SendCommand"/>).</summary>
     internal void SendRun(StudioRun run)

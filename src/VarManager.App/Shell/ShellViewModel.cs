@@ -113,6 +113,7 @@ public sealed class ShellViewModel : ObservableObject
 
         _isDetailPaneOpen = !ui.DetailPaneCollapsed;
         _detailPaneWidth = ClampWidth(ui.DetailPaneWidth);
+        ApplyDetailPaneStart(null, _selectedSection);
         _statusText = statusText;
 
         ToggleDetailPaneCommand = new RelayCommand(() => IsDetailPaneOpen = !IsDetailPaneOpen);
@@ -151,9 +152,35 @@ public sealed class ShellViewModel : ObservableObject
 
             previous.IsSelected = false;
             value.IsSelected = true;
+            ApplyDetailPaneStart(previous, value);
             _ui.LastSection = value.Key;
             TrackSelection(previous, value);
             value.OnActivated();
+        }
+    }
+
+    private bool? _paneBeforeClosedStart;
+
+    /// <summary>
+    /// U3-2: a screen that starts with the detail pane closed (Texture Studio) closes it without changing what is saved, and the pane is as
+    /// the user had it when the screen is left. Opening it on that screen is the user's choice and is remembered again on leaving.
+    /// </summary>
+    private void ApplyDetailPaneStart(SectionViewModel? previous, SectionViewModel next)
+    {
+        if (previous is { StartsWithDetailPaneClosed: true } && !next.StartsWithDetailPaneClosed && _paneBeforeClosedStart is { } was)
+        {
+            _paneBeforeClosedStart = null;
+            IsDetailPaneOpen = was;
+        }
+        if (next.StartsWithDetailPaneClosed && _paneBeforeClosedStart is null)
+        {
+            _paneBeforeClosedStart = _isDetailPaneOpen;
+            if (_isDetailPaneOpen)
+            {
+                _isDetailPaneOpen = false;
+                OnPropertyChanged(nameof(IsDetailPaneOpen));
+                OnPropertyChanged(nameof(DetailPaneColumnWidth));
+            }
         }
     }
 

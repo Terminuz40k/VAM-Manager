@@ -164,7 +164,9 @@ public abstract partial class StudioTabViewModel
         string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Builds the genitals tile for the newest torso of the look on screen (Build now on the card).</summary>
-    public async Task BuildGenitalsNowAsync()
+    public Task BuildGenitalsNowAsync() => Active(BuildGenitalsNowCore);
+
+    private async Task BuildGenitalsNowCore()
     {
         if (Studio.Runs.IsBusy || NewestTorsoRun() is not { } newest)
             return;

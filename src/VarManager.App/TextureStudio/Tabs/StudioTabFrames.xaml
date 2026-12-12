@@ -1,0 +1,64 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+                    xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+                    xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="StudioConverters.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!--
+        U3-2: how a picture tab is drawn: its page's view models in the slots of the U3-1 frame, and the tab's own settings
+        (a template per page type, in the tab's own file). Merge StudioParts.xaml first.
+    -->
+    <DataTemplate DataType="{x:Type studio:StudioTabViewModel}">
+        <layout:StudioFrame SourceBar="{Binding Page.SourceBar}" Settings="{Binding Page.Settings}" Sections="{Binding Page.Sections}"
+                            Parts="{Binding Page.Parts}" Picture="{Binding Page.Picture}" ActionBar="{Binding Page.ActionBar}"
+                            Picker="{Binding Page.SourceBar.OpenPicker}" />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:StudioTabSections}">
+        <tabs:StudioTabSectionsView />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:BodySwapPage}">
+        <tabs:BodySwapSettingsView />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:CleanupPage}">
+        <tabs:CleanupSettingsView />
+    </DataTemplate>
+
+    <!-- Cleanup's Spots view: the tile with the spots and the painted masks, zoom 1 to 32 (the zoom is the tab's own). -->
+    <DataTemplate DataType="{x:Type tabs:CleanupSpotsPane}">
+        <studio:TileView Source="{Binding Tab.TileImage}" Resolution="{Binding Tab.Resolution}" Candidates="{Binding Tab.Candidates}"
+                         Selected="{Binding Tab.SelectedCandidate}" Zoom="{Binding Tab.Zoom}" FocusTarget="{Binding Tab.Focus}"
+                         Layers="{Binding Tab.Layers}" IsBrush="{Binding Tab.IsBrush}" BrushSize="{Binding Tab.BrushSize}"
+                         AutomationProperties.Name="Tile" AutomationProperties.AutomationId="CleanupTile"
+                         ToolTip="Spots: click a spot to tick or untick it, drag to move. A brush: paint, right-drag to move. Scroll to zoom." />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:BrowsPage}">
+        <tabs:BrowsSettingsView />
+    </DataTemplate>
+
+    <!-- Brows' two pictures: the brows found and their hair flow, one image each. -->
+    <DataTemplate DataType="{x:Type tabs:BrowsImagePane}">
+        <Grid>
+            <Image Stretch="Uniform" Margin="6" ToolTip="{Binding Tab.ResultPath}" AutomationProperties.Name="Brows found"
+                   Source="{Binding Tab.OutlineImage}" Visibility="{Binding IsFlow, Converter={StaticResource InverseBoolToVisibility}}" />
+            <Image Stretch="Uniform" Margin="6" ToolTip="{Binding Tab.ResultPath}" AutomationProperties.Name="Hair flow"
+                   Source="{Binding Tab.FlowImage}" Visibility="{Binding IsFlow, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:ConvertPage}">
+        <tabs:ConvertSettingsView />
+    </DataTemplate>
+
+    <!-- Convert's whole set: every image with its class, in the picture area. Up to 400 rows, so the list virtualises. -->
+    <DataTemplate DataType="{x:Type tabs:ConvertSetPane}">
+        <tabs:ConvertSetView />
+    </DataTemplate>
+</ResourceDictionary>

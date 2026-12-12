@@ -17,7 +17,7 @@ namespace VarManager.App.TextureStudio;
 /// the toned maps); one step in the body direction builds <c>tone-match</c> or <c>neck-seam</c> as before,
 /// so those jobs and their output folders stay as they were.
 /// </summary>
-public sealed class BodySwapTabViewModel : StudioTabViewModel
+public sealed partial class BodySwapTabViewModel : StudioTabViewModel
 {
     public const string DirectionBody = BodySwapJob.DirectionBody;
     public const string DirectionFace = BodySwapJob.DirectionFace;

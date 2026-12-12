@@ -1,0 +1,27 @@
+<UserControl x:Class="VarManager.App.TextureStudio.Tabs.BrowsSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+             xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance tabs:BrowsPage}"
+             Focusable="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="StudioConverters.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- U3-2: Brows' settings: what to do with the brows, said in plain words. -->
+    <StackPanel>
+        <ContentControl Content="{Binding DazNotice}" Focusable="False" AutomationProperties.AutomationId="DazFiles" />
+        <layout:StudioField Header="What to do" Hint="{Binding OperationHint}" IsEnabled="{Binding Tab.CanRunNow}">
+            <layout:StudioChoiceList Style="{DynamicResource StudioSegments}" ItemsSource="{Binding Tab.Operations}" AutomationProperties.Name="What to do with the brows"
+                                     AutomationProperties.AutomationId="BrowsOperations" />
+        </layout:StudioField>
+        <TextBlock Margin="0,0,0,12" Text="{Binding RunHint}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}" />
+    </StackPanel>
+</UserControl>
