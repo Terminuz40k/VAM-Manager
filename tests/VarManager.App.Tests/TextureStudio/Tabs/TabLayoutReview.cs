@@ -116,7 +116,7 @@ public class TabLayoutReview
         Shoot(host, "convert_nothing");
         tab.SelectRoute("v4");
         tab.Resolution = 2048;
-        tab.SourceFolder = SyntheticDaz.WriteSkin(fixture.Combine("skins", "Violet Skin"));
+        tab.SourceFolder = SyntheticDaz.WriteSkin(fixture.Combine("skins", "Example Skin"));
         StudioStage.Pump(tab.Pending);
         Shoot(host, "convert_ready");
         tab.SelectMode(ConvertTabViewModel.WholeSetMode);
