@@ -167,7 +167,8 @@ public sealed class ToastViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSticky));
     }
 
-    private static IDisposable StartDispatcherTimer(TimeSpan after, Action elapsed)
+    /// <summary>A one-shot timer on the UI thread; disposing the handle stops it.</summary>
+    internal static IDisposable StartDispatcherTimer(TimeSpan after, Action elapsed)
     {
         var timer = new DispatcherTimer { Interval = after };
         timer.Tick += (_, _) =>

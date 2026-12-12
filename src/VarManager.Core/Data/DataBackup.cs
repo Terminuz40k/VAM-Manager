@@ -93,6 +93,8 @@ public static class DataBackup
         // The Skin Builder's tray (T13-2): which maps the user gathered and the kinds they set can't be rebuilt.
         SkinBuilder.SkinTrayStore.FileName,
         SkinBuilder.SkinGridStore.FileName,
+        // The user's slider profiles and the sets they are attached to (T13-4).
+        SkinBuilder.SkinProfileStore.FileName,
     ];
 
     /// <summary>

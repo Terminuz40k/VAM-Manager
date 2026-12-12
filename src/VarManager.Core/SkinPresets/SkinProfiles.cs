@@ -20,16 +20,22 @@ public sealed class SkinProfile
     public string? Note { get; set; }
 
     /// <summary>Numeric sliders of the skin storable, by VaM's field name (<c>Gloss</c>, …). Values may lie outside the slider's range.</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<float>))]
     public Dictionary<string, float> Sliders { get; set; } = [];
 
     /// <summary>Colours of the skin storable, by VaM's field name (<c>Skin Color</c>, …), as h/s/v in 0..1 the way presets store them.</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<HsvColor>))]
     public Dictionary<string, HsvColor> Colors { get; set; } = [];
+
+    /// <summary>The Face and Nails choices, by <see cref="SkinChoices.Kinds"/>; "" or not listed is the character's own default (T13-4).</summary>
+    [JsonConverter(typeof(LenientDictionaryConverter<string>))]
+    public Dictionary<string, string>? Choices { get; set; }
 
     /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    /// <summary>Writes the profile's sliders and colours into the preset's skin storable; values are written unchanged, never clamped.</summary>
+    /// <summary>Writes the profile's sliders, colours and choices into the preset's skin storable; values are written unchanged, never clamped.</summary>
     public void ApplyTo(SkinPreset preset)
     {
         ArgumentNullException.ThrowIfNull(preset);
@@ -37,9 +43,11 @@ public sealed class SkinProfile
             preset.SetSkinNumber(field, value);
         foreach (var (field, color) in Colors)
             preset.SetSkinColor(field, color);
+        foreach (var (kind, choice) in Choices ?? [])
+            SkinChoices.Write(preset, kind, choice ?? "");
     }
 
-    /// <summary>A profile with the preset's skin sliders (<see cref="SkinPreset.NumberFields"/>) and colours, those it lists.</summary>
+    /// <summary>A profile with the preset's skin sliders (<see cref="SkinPreset.NumberFields"/>), colours and Face and Nails choices, those it lists.</summary>
     public static SkinProfile FromPreset(SkinPreset preset, string id, string name)
     {
         ArgumentNullException.ThrowIfNull(preset);
@@ -50,18 +58,51 @@ public sealed class SkinProfile
         foreach (var field in SkinPreset.ColorFields)
             if (preset.GetSkinColor(field) is { } color)
                 profile.Colors[field] = color;
+        foreach (var kind in SkinChoices.Kinds)
+            if (preset.GetSkin(SkinChoices.FieldFor(preset.Character, kind)) is { Length: > 0 } choice)
+                (profile.Choices ??= [])[kind] = choice;
         return profile;
     }
 }
 
-/// <summary>A file of slider profiles: the built-in <c>skin-profiles.json</c>, and later the user's own (T13-4).</summary>
+/// <summary>
+/// A profile attached to a texture set as its recommended settings (T13-4). The set is known by a map and its
+/// label (<c>SkinSetIdentity</c>), never by a tray entry, so sending the same set again finds it.
+/// </summary>
+public sealed class SkinProfileAttachment
+{
+    /// <summary>The profile's id; a built-in one can be attached too.</summary>
+    public string ProfileId { get; set; } = "";
+
+    /// <summary>The map the set is known by: a file name that carries a content hash, else a full path.</summary>
+    public string Map { get; set; } = "";
+
+    /// <summary>The set's label, "Convert · demo"; empty when it has no name of its own.</summary>
+    public string Source { get; set; } = "";
+
+    public DateTimeOffset Added { get; set; }
+
+    /// <summary>True when the user took the profile off this set: it has none, also where another set of its name has one. <see cref="ProfileId"/> is empty.</summary>
+    public bool Detached { get; set; }
+
+    /// <summary>Fields written by a newer version of the app, kept as they are.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>A file of slider profiles: the built-in <c>skin-profiles.json</c>, and the user's own (<c>SkinProfileStore</c>, T13-4).</summary>
 public sealed class SkinProfileFile : IVersionedData
 {
     public const int CurrentSchemaVersion = 1;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
+    [JsonConverter(typeof(LenientListConverter<SkinProfile>))]
     public List<SkinProfile> Profiles { get; set; } = [];
+
+    /// <summary>Which texture set each profile is attached to, newest last (T13-4); only in the user's file.</summary>
+    [JsonConverter(typeof(LenientListConverter<SkinProfileAttachment>))]
+    public List<SkinProfileAttachment> Attachments { get; set; } = [];
 
     /// <summary>Fields written by a newer version of the app, kept as they are so a save here doesn't drop them.</summary>
     [JsonExtensionData]
@@ -112,13 +153,35 @@ public static class SkinProfiles
         }
         if (file is null)
             throw new InvalidDataException("Not a skin profile file: it is empty.");
-        file.Profiles ??= [];
-        file.Profiles.RemoveAll(p => p is null || string.IsNullOrEmpty(p.Id));
-        foreach (var profile in file.Profiles)
-        {
-            profile.Sliders ??= [];
-            profile.Colors ??= [];
-        }
+        Clean(file);
+        file.Profiles.RemoveAll(p => p.Id.Length == 0);
         return file;
     }
+
+    /// <summary>Drops nulls a hand-edited or damaged file may hold, and numbers no slider can have (they couldn't be saved again).</summary>
+    internal static void Clean(SkinProfileFile file)
+    {
+        file.Profiles ??= [];
+        file.Profiles.RemoveAll(p => p is null);
+        foreach (var profile in file.Profiles)
+        {
+            profile.Id ??= "";
+            profile.Name ??= "";
+            profile.Sliders = Finite(profile.Sliders);
+            profile.Colors = Finite(profile.Colors);
+        }
+        file.Attachments ??= [];
+        file.Attachments.RemoveAll(a => a is null || (string.IsNullOrEmpty(a.ProfileId) && !a.Detached) || string.IsNullOrEmpty(a.Map));
+        foreach (var attachment in file.Attachments)
+        {
+            attachment.ProfileId ??= "";
+                attachment.Source ??= "";
+        }
+    }
+
+    internal static Dictionary<string, float> Finite(Dictionary<string, float>? sliders) =>
+        sliders?.Where(s => float.IsFinite(s.Value)).ToDictionary() ?? [];
+
+    internal static Dictionary<string, HsvColor> Finite(Dictionary<string, HsvColor>? colors) =>
+        colors?.Where(c => float.IsFinite(c.Value.H) && float.IsFinite(c.Value.S) && float.IsFinite(c.Value.V)).ToDictionary() ?? [];
 }

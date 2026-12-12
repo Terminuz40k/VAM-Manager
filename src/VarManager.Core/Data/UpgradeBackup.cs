@@ -41,7 +41,7 @@ public sealed class DataFolderVersion : IVersionedData
 /// <summary>
 /// Before a different version of the app uses an existing VarManagerData folder, copy the files that
 /// can't be rebuilt from the disk (R0-9): settings, your tags and marks, the pending queue, the
-/// action log, the Package Builder's projects, the Cleanup tab's choices and painted masks and the Skin Builder's tray and preset in progress. They go to VarManagerData\backups\&lt;date&gt; &lt;old&gt; to &lt;new&gt;\ and are never deleted
+/// action log, the Package Builder's projects, the Cleanup tab's choices and painted masks and the Skin Builder's tray, preset in progress and slider profiles. They go to VarManagerData\backups\&lt;date&gt; &lt;old&gt; to &lt;new&gt;\ and are never deleted
 /// by the app. The index, thumbnails and caches are left out: a Refresh rebuilds them.
 /// </summary>
 public static class UpgradeBackup
@@ -58,6 +58,8 @@ public static class UpgradeBackup
         SkinBuilder.SkinTrayStore.FileName,
         // The skin preset being built (T13-3): the maps, character and settings the user chose.
         SkinBuilder.SkinGridStore.FileName,
+        // The user's slider profiles and the sets they are attached to (T13-4).
+        SkinBuilder.SkinProfileStore.FileName,
     ];
 
     /// <summary>

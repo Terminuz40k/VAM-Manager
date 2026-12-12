@@ -21,8 +21,8 @@ public sealed record SkinSlotChoice(string Label, ICommand? Command, string? Too
 /// <summary>
 /// The Skin Builder's slot grid, character and genital auto-blend (T13-3), over a <see cref="SkinGrid"/>
 /// kept in <c>skinbuilder.json</c>. The logic is in the model; this shows it, loads thumbnails off the UI
-/// thread and saves after each change. The sliders (T13-4), the preview (T13-5) and the package (T13-7)
-/// work from the same <see cref="Model"/>.
+/// thread and saves after each change. The sliders (<see cref="Sliders"/>, T13-4), the preview (T13-5) and the
+/// package (T13-7) work from the same <see cref="Model"/>.
 /// </summary>
 public sealed class SkinGridViewModel : ObservableObject
 {
@@ -51,7 +51,11 @@ public sealed class SkinGridViewModel : ObservableObject
         ClearAllCommand = new RelayCommand(ClearAll, () => !Model.IsEmpty);
         UseCharacterCommand = new RelayCommand(name => ChooseCharacter(name as string));
         Check = SkinCharacters.Check([], "", _known);
+        Sliders = new SkinSlidersViewModel(this, studio.Paths.SkinProfilesFile, () => studio.Confirm);
     }
+
+    /// <summary>The sliders and their profiles (T13-4).</summary>
+    public SkinSlidersViewModel Sliders { get; }
 
     /// <summary>The preset being built.</summary>
     public SkinGrid Model => _store.Grid;
@@ -117,6 +121,7 @@ public sealed class SkinGridViewModel : ObservableObject
         else if (result.Status == DataFileLoadStatus.LoadedNewerVersion)
             SetNotice("The saved skin preset was written by a newer version of Var Manager. "
                 + (result.PreservedFile is null ? "Something in it may be missing here." : "A copy was kept beside it."), warning: true);
+        Sliders.Load();
         UpdateAll();
     }
 
@@ -158,7 +163,8 @@ public sealed class SkinGridViewModel : ObservableObject
         if (Model.FillFromSend(group, SkinBuilderViewModel.IsMissing) is { } fill)
         {
             SetNotice(null);
-            return Changed() ? $" {Count(fill.Filled.Count, "slot")} of the grid {(fill.Filled.Count == 1 ? "was" : "were")} filled from it." : "";
+            var sliders = Sliders.OnFilled(group);
+            return Changed() ? $" {Count(fill.Filled.Count, "slot")} of the grid {(fill.Filled.Count == 1 ? "was" : "were")} filled from it.{sliders}" : "";
         }
         return SkinGrid.CanFill(group) && !Model.IsEmpty ? " The grid keeps the maps it has; press Fill grid on the new group to use these." : "";
     }
@@ -171,6 +177,8 @@ public sealed class SkinGridViewModel : ObservableObject
         var missing = fill.Missing.Count == 0 ? ""
             : $" Not filled, because the file is missing: {string.Join(", ", fill.Missing.Select(s => $"{s.Region} {s.Map}"))}.";
         SetNotice((fill.Filled.Count == 0 ? $"No slot was filled from {group.Header}." : $"Filled {Count(fill.Filled.Count, "slot")} from {group.Header}.") + missing, fill.Missing.Count > 0);
+        if (fill.Filled.Count > 0)
+            Sliders.OnFilled(group.Model);
         Changed();
     }
 
@@ -337,6 +345,7 @@ public sealed class SkinGridViewModel : ObservableObject
         }
         foreach (var name in new[] { nameof(SelectedCharacter), nameof(Check), nameof(HasUvProblem), nameof(OfferedMatches), nameof(UvText) })
             OnPropertyChanged(name);
+        Sliders.OnGridChanged();
     }
 
     // ---- Genital auto-blend -------------------------------------------------------------------
@@ -436,7 +445,7 @@ public sealed class SkinGridViewModel : ObservableObject
         RelayCommand.RaiseCanExecuteChanged();
     }
 
-    private bool Save()
+    internal bool Save()
     {
         try
         {
