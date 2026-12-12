@@ -911,7 +911,9 @@ GPU rendering allowed for this preview only, never for map processing: needs a C
 
 Acceptance criteria:
 - A known VaM skin preset, viewed next to a VaM screenshot the user supplies, looks plausibly similar (user check)
-- Moving each slider visibly changes the preview the same direction VaM does
+- [x] Moving each slider visibly changes the preview the same direction VaM does
+
+As built: a CPU renderer (`VarManager.Textures/Preview`), not the GPU: it meets the timing, needs no shader compiler, and renders headless for tests, the CLI and the swatch (T13-6). The CLAUDE.md exception to texture rule 8 is recorded for this preview only and isn't used. The G2F figure is read at run time from the user's `.dsf` files (face, torso, limbs, and the eyes in fixed colours; the genitals tile is VaM's own graft, which no `.dsf` has, so it isn't drawn). Two stages: a camera change rasterizes and samples every map once; a slider change only re-shades, 21 to 27 ms at 720 × 960 in Release on the user's machine (logged; asserted under 100 ms with `VM_PERF=1`). Shader and studio in SPEC 16.5. Every numeric slider and the three colours move a measured quantity the expected way, on a procedural sphere (`SkinPreviewTests`) and on the G2F figure with VaM's Lexi maps (`SkinPreviewReview`); Global Illumination Filter isn't shaded (what it does in VaM isn't known), so it changes nothing in the preview. The control (`SkinPreviewView` over `SkinPreviewViewModel`, labelled "Approximate preview: the final check is in VaM.") and `vmtex preview` are built; the Skin Builder tab wasn't merged yet, so T13-3 and T13-4 put the control in the tab and feed it the slots and sliders. Review renders in `out/review/T13-5/`.
 
 ### T13-6 Swatch thumbnail with pack counts (VM-284)
 
