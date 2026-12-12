@@ -162,7 +162,7 @@ public class ConvertSetTests : IDisposable
     public void Two_plain_images_of_one_map_and_variant_names_that_meet_are_handled()
     {
         var twice = new[] { "diffuse:face", "diffuse:face" }.Select(t => SetClass.Parse(t, V4)).ToList();
-        var e = Assert.Throws<ArgumentException>(() => SetPlan.Build(V4, twice, ["a", "b"], ConversionOptions.FigureTiles, "x"));
+        var e = Assert.Throws<ArgumentException>(() => SetPlan.Build(V4, twice, ["a_Face", "a_Face_2"], ConversionOptions.FigureTiles, "x"));
         Assert.Contains("class one of them as makeup", e.Message);
 
         var same = new[] { "diffuse:face", "makeup:face", "makeup:face" }.Select(t => SetClass.Parse(t, V4)).ToList();
@@ -406,7 +406,7 @@ public class ConvertSetCliTests : IDisposable
         Assert.True(run.Code == 0, run.Out + run.Error);
         Assert.Contains("skip             (--class; found makeup:face", run.Out);
         Assert.Contains("skin_set_", run.Out);
-        Assert.DoesNotContain("skin_FACE_MU1_face_D", run.Out);
+        Assert.Empty(Directory.GetFiles(_temp.File("out"), "skin_FACE_MU1_*"));
         var job = JobFile.Load(_temp.File("job.json"));
         var parameters = new JobParameters(job.Parameters);
         Assert.Equal("skin", parameters.GetString("name", null));
@@ -460,7 +460,7 @@ public class ConvertSetCliTests : IDisposable
         var run = Main("convert-set", var, "--route", "v4", "--daz", library.Root, "--res", "64", "--out", _temp.File("out"), "--confirm");
 
         Assert.True(run.Code == 0, run.Out + run.Error);
-        Assert.Contains("skin_face_D_", run.Out);
+        Assert.Matches(@"skin_FACE_[0-9a-f]{6}\.png", run.Out);
         Assert.Contains("3 of 3 file(s) converted", run.Out);
         Assert.Equal(before, File.ReadAllBytes(var));
     }

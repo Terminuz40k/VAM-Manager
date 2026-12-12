@@ -1,4 +1,5 @@
 using VarManager.App.TextureStudio;
+using VarManager.Core.TextureSets;
 using VarManager.Textures.Converter;
 using VarManager.Textures.Jobs;
 
@@ -63,7 +64,7 @@ public class ConvertPickerTests : IDisposable
         Assert.Equal("skin_FACE_Tan.png", PickerRow(view).Picker!.Selected!.Label); // the picker stays, showing the pick
 
         var result = JobRunner.Run(job, _fixture.Data);
-        Assert.Contains(result.Files, f => Path.GetFileName(f.Path).StartsWith("V4 Skin_face_D_", StringComparison.Ordinal));
+        Assert.Contains(result.Files, f => Path.GetFileName(f.Path).StartsWith("skin_FACE_Tan_", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -80,12 +81,14 @@ public class ConvertPickerTests : IDisposable
         Assert.Equal(4, job.Inputs.Count);
         JobRunner.Check(job, _fixture.Data);
 
-        var names = JobRunner.Run(job, _fixture.Data).Files.Select(f => Path.GetFileName(f.Path)).ToList();
-        foreach (var set in new[] { "V4 Skin_Pale", "V4 Skin_Tan" })
-        {
-            foreach (var tile in new[] { "face", "torso", "limbs" })
-                Assert.Contains(names, n => n.StartsWith($"{set}_{tile}_D_", StringComparison.Ordinal));
-        }
+        var written = JobRunner.Run(job, _fixture.Data).Files.Select(f => f.Path).ToList();
+        // One file per image, under its own name; the torso and limbs both sets share are there once.
+        foreach (var file in new[] { "skin_FACE_Pale", "skin_FACE_Tan", "skin_TORSO", "skin_LIMBS" })
+            Assert.Single(written, f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), $"^{file}_[0-9a-f]{{6}}\\.png$"));
+        // Each set is still complete: the run's record lists every map of both.
+        var sets = ConvertRecord.ReadAll(written).Single().Record.Sets;
+        Assert.Equal(["V4 Skin_Pale", "V4 Skin_Tan"], sets.Select(s => s.Name));
+        Assert.All(sets, s => Assert.Equal(["face", "torso", "limbs"], s.Maps.Select(m => m.Tile)));
     }
 
     [Fact]
@@ -116,8 +119,8 @@ public class ConvertPickerTests : IDisposable
         Assert.DoesNotContain(view.Sources, s => s.IsMissing);
 
         var names = JobRunner.Run(JobFile.Parse(view.JobJson), _fixture.Data).Files.Select(f => Path.GetFileName(f.Path)).ToList();
-        Assert.Contains(names, n => n.StartsWith("Face Only_face_D_", StringComparison.Ordinal));
-        Assert.DoesNotContain(names, n => n.Contains("_torso_", StringComparison.Ordinal) || n.Contains("_limbs_", StringComparison.Ordinal));
+        Assert.Contains(names, n => n.StartsWith("skin_FACE_", StringComparison.Ordinal));
+        Assert.DoesNotContain(names, n => n.Contains("torso", StringComparison.OrdinalIgnoreCase) || n.Contains("limbs", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -137,7 +140,23 @@ public class ConvertPickerTests : IDisposable
         Assert.False(job.Parameters.ContainsKey("variants"));
         Assert.DoesNotContain("specular", job.Parameters["types"]!.GetValue<string>());
         var names = JobRunner.Run(job, _fixture.Data).Files.Select(f => Path.GetFileName(f.Path)).ToList();
-        Assert.Contains(names, n => n.StartsWith("Spec Skin_face_D_", StringComparison.Ordinal));
+        Assert.Contains(names, n => n.StartsWith("skin_FACE_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Makeup_lip_and_eye_files_the_mode_leaves_out_are_named_with_the_way_to_convert_them()
+    {
+        var folder = SyntheticDaz.WriteSkin(_fixture.Combine("skins", "Extras"));
+        var view = Convert(folder);
+        Assert.DoesNotContain(view.Sources, s => s.Role == "Left out");
+
+        foreach (var name in new[] { "skinMU01", "skinMU02", "skinLips01", "skinEyes01", "skinTeeth" })
+            File.WriteAllBytes(Path.Combine(folder, name + ".png"), StudioFixture.Skin(64, 0.6f, 0.4f, 0.3f, 9));
+        view.Refresh();
+
+        Assert.Equal("2 make-up, 1 lip and 1 eye files aren't converted here. To convert them too, choose Whole set at the top.",
+            Assert.Single(view.Sources, s => s.Role == "Left out").Value);
+        Assert.True(view.CanBuild, view.ProblemsText); // a hint, not a problem
     }
 
     [Fact]

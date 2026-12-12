@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using VarManager.Core.TextureSets;
 using VarManager.Textures.Converter;
 using VarManager.Textures.Daz;
 using VarManager.Textures.Imaging;
@@ -94,6 +95,19 @@ namespace VarManager.Textures.Jobs;
 /// the edge and carries little of the source's skin; −64 to 128). <c>lipFeather</c>: in texels at 4096 (default 8; 0 to 128). <c>lipSlot</c>:
 /// <c>detail</c> (default) or <c>decal</c>, the slot it is meant for; it names the file (<c>_face_decal_</c>), the pixels
 /// are the same.</item>
+/// <item><c>names</c> (T11-10): <c>set</c> (default, and what every job before it means) names outputs after the set, as
+/// above; <c>source</c> names each after the file it was made from: <c>&lt;source file&gt;_&lt;hash&gt;.png</c> for a diffuse,
+/// <c>_N</c>, <c>_S</c>, <c>_G</c>, <c>_R</c> before the hash for the others (<see cref="ConvertLedger.NameOf"/>). A tile made
+/// from several files alike (G3 limbs: arms and legs) keeps the name after the set.</item>
+/// <item><c>shareMaps</c> (T11-10): true converts and writes a map once when its source files are the same in several
+/// of the job's sets (default false: every set writes all of its maps).</item>
+/// <item>With either, the job writes <c>&lt;name&gt;_outputs_&lt;hash&gt;.json</c> (<see cref="ConvertRecord"/>): every set,
+/// complete, with the file of each of its maps. The names don't say it, so what uses the outputs reads this.</item>
+/// <item><c>classRules</c> (T11-10): which version of the class rules classes the files <c>classes</c> leaves empty
+/// (<see cref="SetClassifier.LatestRules"/>; default 1, the rules before this parameter).</item>
+/// <item>A set job with several plain heads named for different characters (T11-10, <see cref="SetCharacters"/>) converts a
+/// base set per character: its own head with the maps the characters share. Its make-up faces, lip maps and eye maps go
+/// with the head of the same name.</item>
 /// </list>
 /// </remarks>
 public sealed class ConvertJob : IJobHandler
@@ -110,7 +124,10 @@ public sealed class ConvertJob : IJobHandler
             "bumpStrength", "normalConvention", "outputNormalConvention", "rotateNormals", "nailFix", "nailSmoothing", "variants", "classes",
             "eyeResolution", "convertSclera", "scleraFill", "scleraColor", "sclera",
             "makeupDetail", "makeupThreshold", "makeupClose", "makeupFeather",
-            "lipDetail", "lipAlpha", "lipDilate", "lipFeather", "lipSlot"];
+            "lipDetail", "lipAlpha", "lipDilate", "lipFeather", "lipSlot", "names", "shareMaps", "classRules"];
+
+    /// <summary><c>names</c>: outputs named after the set (the default) or after their source files (T11-10).</summary>
+    public const string NamesSet = "set", NamesSource = "source";
 
     /// <summary>The map name an eye map takes in <c>maps</c> (T11-11); the route's own maps never use it.</summary>
     public const string EyeMap = "eyes";
@@ -278,6 +295,17 @@ public sealed class ConvertJob : IJobHandler
                 throw new JobException("convert: " + problem);
         }
 
+        var sourceNames = (p.GetString("names", null) ?? NamesSet).Trim().ToLowerInvariant() switch
+        {
+            NamesSet => false,
+            NamesSource => true,
+            var other => throw new JobException($"convert: names is {NamesSet} or {NamesSource}, not \"{other}\"."),
+        };
+        var shareMaps = p.GetBool("shareMaps", false);
+        var classRules = p.GetInt("classRules", 1);
+        if (classRules is < 1 or > SetClassifier.LatestRules)
+            throw new JobException($"convert: classRules is 1 to {SetClassifier.LatestRules}, not {classRules}.");
+
         var tiles = Tiles(p.GetString("tiles", null));
         var resolution = p.GetInt("resolution", 4096);
         if (resolution is < ConversionOptions.MinResolution or > ConversionOptions.MaxResolution)
@@ -351,24 +379,26 @@ public sealed class ConvertJob : IJobHandler
         var settings = new Settings(route.Route.Id, route.Route.Name, table, source, resolution, bitDepth, padSource, review, bumpStrength,
             givenConvention, outputConvention, rotateNormals, nailFix, nailSmoothing,
             cacheFolder is null ? null : new CorrespondenceCache(cacheFolder), cacheFolder is null ? null : new UvMapCache(cacheFolder),
-            new EyeSettings(eyeResolution, convertSclera, scleraPerInput, scleraFill, scleraColor), makeup, lips);
+            new EyeSettings(eyeResolution, convertSclera, scleraPerInput, scleraFill, scleraColor), makeup, lips,
+            sourceNames, shareMaps, SourceFileNames.Of(context.Job.Inputs));
         if (givenClasses is not null)
         {
-            RunSet(context, settings, givenClasses, tiles, givenName);
+            RunSet(context, settings, givenClasses, classRules, tiles, givenName);
             return;
         }
-        for (var v = 0; v < variants.Count; v++)
+        var sets = variants.Select(v => new ConvertSetInputs(v.Suffix is null ? baseName : $"{baseName}_{v.Suffix}", v.Suffix, v.Inputs,
+            v.Inputs.Select(i => allMaps[i]).ToList(), v.Inputs.Select(i => allTypes[i]).ToList())).ToList();
+        var ledger = new ConvertLedger(sets, settings.Stems);
+        var record = new List<ConvertRecordSet>();
+        for (var v = 0; v < sets.Count; v++)
         {
-            var variant = variants[v];
-            var inputs = variant.Inputs.Select(i => context.Inputs[i]).ToList();
-            var maps = variant.Inputs.Select(i => allMaps[i]).ToList();
-            var types = variant.Inputs.Select(i => allTypes[i]).ToList();
-            var name = variant.Suffix is null ? baseName : $"{baseName}_{variant.Suffix}";
-            string[] header = variant.Suffix is null
+            var set = sets[v];
+            string[] header = set.Label is null
                 ? []
-                : [$"variant {variant.Suffix} ({v + 1} of {variants.Count}): the inputs below; every variant of the job shares the inputs it doesn't replace."];
-            ConvertOne(context, settings, inputs, maps, types, name, tiles, header,
-                variant.Suffix is null ? "Converting the tiles" : $"Converting the tiles ({variant.Suffix})", null);
+                : [$"variant {set.Label} ({v + 1} of {sets.Count}): the inputs below; every variant of the job shares the inputs it doesn't replace."];
+            var converted = ConvertOne(context, settings, set, ledger, tiles, header,
+                set.Label is null ? "Converting the tiles" : $"Converting the tiles ({set.Label})", null);
+            record.Add(new ConvertRecordSet(set.Name, ConvertRecord.Skin, converted.Maps));
         }
         if (eyeInput is { } eyeIndex)
         {
@@ -377,9 +407,22 @@ public sealed class ConvertJob : IJobHandler
                 .Select(m => Enumerable.Range(0, allMaps.Count).FirstOrDefault(i => i != eyeIndex && allTypes[i] == MapType.Diffuse
                     && string.Equals(allMaps[i], m, StringComparison.OrdinalIgnoreCase), -1) is var k and >= 0 ? (Map: m, Input: context.Inputs[k]) : default)
                 .Where(x => x.Map is not null).ToList();
-            ConvertEyes(context, settings, eyeIndex, skin, baseName, "Converting the eye map");
+            var (_, file) = ConvertEyes(context, settings, eyeIndex, skin, baseName, "Converting the eye map");
+            record.Add(EyeRecord(context, eyeIndex, skin, baseName, file));
         }
+        WriteRecord(context, settings, baseName, record);
     }
+
+    /// <summary>The run's record (T11-10), for a job whose names or shared maps need it.</summary>
+    private static void WriteRecord(JobContext context, Settings s, string name, IReadOnlyList<ConvertRecordSet> sets)
+    {
+        if (s.SourceNames || s.ShareMaps)
+            context.Output.Write(name + ConvertRecord.FileStem, ".json", new UTF8Encoding(false).GetBytes(new ConvertRecord(sets).ToJson()));
+    }
+
+    private static ConvertRecordSet EyeRecord(JobContext context, int input, IReadOnlyList<(string Map, JobInput Input)> skin, string name, string file) =>
+        new(name, ConvertRecord.Eyes, [new ConvertRecordMap(ConvertRecord.EyeTile, TextureSlots.Diffuse, file,
+            [Path.GetFileName(context.Inputs[input].Source), .. skin.Select(x => Path.GetFileName(x.Input.Source))])]);
 
     /// <summary>The eye maps' options of one job (T11-11).</summary>
     private sealed record EyeSettings(int Resolution, bool ConvertSclera, IReadOnlyList<bool?> ScleraPerInput, ScleraFill Fill, (float R, float G, float B) Color)
@@ -393,7 +436,7 @@ public sealed class ConvertJob : IJobHandler
     /// result, the result under VaM's eye wireframe) and its report. <paramref name="skin"/> holds the
     /// skin images the eye socket may read (head or face).
     /// </summary>
-    private static ConvertedEyes ConvertEyes(JobContext context, Settings s, int input, IReadOnlyList<(string Map, JobInput Input)> skin, string name, string step)
+    private static (ConvertedEyes Eyes, string File) ConvertEyes(JobContext context, Settings s, int input, IReadOnlyList<(string Map, JobInput Input)> skin, string name, string step)
     {
         var e = s.Eyes;
         var sclera = e.Sclera(input);
@@ -442,11 +485,11 @@ public sealed class ConvertJob : IJobHandler
             sheet.Add("converted, VaM's eye wireframe", EyeConverter.Overlay(s.Source, converted.Image, EyeSheetCell));
             sheetPng = ImageIO.EncodePng(sheet.Render());
         }
-        context.Output.Write($"{name}_eyes_D", ".png", png);
+        var written = context.Output.Write(s.SourceNames ? s.Stems[input] : $"{name}_eyes_D", ".png", png);
         if (sheetPng is not null)
             context.Output.Write($"{name}_eyes_review", ".png", sheetPng);
         context.Output.Write($"{name}_eyes_report", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
-        return converted;
+        return (converted, Path.GetFileName(written.Path));
     }
 
     private const int EyeSheetCell = 768;
@@ -472,52 +515,83 @@ public sealed class ConvertJob : IJobHandler
     private sealed record Settings(string RouteId, string RouteName, TileTable Table, ConverterSource Source, int Resolution, int BitDepth,
         bool PadSource, bool Review, double BumpStrength, NormalConvention? GivenConvention, NormalConvention OutputConvention,
         bool RotateNormals, bool NailFix, double NailSmoothing, CorrespondenceCache? Correspondences, UvMapCache? UvMaps, EyeSettings Eyes,
-        MakeupDetailOptions? Makeup, LipDetailOptions? Lips);
+        MakeupDetailOptions? Makeup, LipDetailOptions? Lips, bool SourceNames, bool ShareMaps, IReadOnlyList<string> Stems);
+
+    /// <summary>What a converted set came to: the converter's summary, the tiles converted now, and every map of the set with its file.</summary>
+    private sealed record SetResult(ConversionSummary Summary, List<ConvertedTile> Written, IReadOnlyList<ConvertRecordMap> Maps);
 
     /// <summary>
     /// Converts one output set: reads its inputs, runs the converter on <paramref name="tiles"/> and
     /// writes <c>&lt;name&gt;_&lt;tile&gt;_&lt;type&gt;</c> per tile, the review sheets and the report.
     /// <paramref name="keep"/> (a set job's variant) sees each converted tile before it is encoded: it
     /// returns why to leave the tile out, or null to write it (and may change its image, as a lip map
-    /// does); <paramref name="onTile"/> sees each tile written. Returns the converter's summary and the tiles written.
+    /// does); <paramref name="onTile"/> sees each tile written. <paramref name="variant"/> is the variant's own input.
     /// </summary>
-    private static (ConversionSummary Summary, List<ConvertedTile> Written) ConvertOne(JobContext context, Settings s, List<JobInput> inputs,
-        List<string> maps, List<MapType> types, string name, IReadOnlyList<VamTile> tiles, IReadOnlyList<string> header, string step,
-        Func<ConvertedTile, string?>? keep, Action<ConvertedTile>? onTile = null)
+    /// <remarks>
+    /// With <c>shareMaps</c>, a set after the first converts only the maps <paramref name="ledger"/> hasn't
+    /// got: the images those need are read, and the rest of the set is the earlier sets' files.
+    /// </remarks>
+    private static SetResult ConvertOne(JobContext context, Settings s, ConvertSetInputs set, ConvertLedger ledger, IReadOnlyList<VamTile> tiles,
+        IReadOnlyList<string> header, string step, Func<ConvertedTile, string?>? keep, Action<ConvertedTile>? onTile = null, int? variant = null)
     {
+        var (name, maps, types) = (set.Name, set.Maps, set.Types);
+        var inputs = set.Inputs.Select(i => context.Inputs[i]).ToList();
+        var sharing = s.ShareMaps && variant is null && ledger.HasSets;
         var sourceConvention = s.GivenConvention;
-        // Images are read again for each set: the converter pads them in place.
-        var skin = new SkinMaps();
         var report = new StringBuilder();
         report.AppendLine(Invariant($"vmtex convert: route {s.RouteId} ({s.RouteName}), {s.Resolution} px, {s.BitDepth}-bit"));
         foreach (var line in header)
             report.AppendLine(line);
-        foreach (var type in types.Distinct().Order())
+        // The set's images: all of them for a set converted whole, only those the tiles left to do need otherwise.
+        var sizes = new Dictionary<int, (int Width, int Height)>();
+        PlanarImage LoadInput(int i)
         {
-            report.AppendLine($"source maps ({SkinMaps.Name(type)}):");
-            for (var i = 0; i < maps.Count; i++)
-            {
-                if (types[i] != type)
-                    continue;
-                context.Report($"Reading {Path.GetFileName(inputs[i].Source)}");
-                var image = inputs[i].LoadImage().Image;
-                skin.Add(type, maps[i], image);
-                report.AppendLine(Invariant($"  {maps[i],-6} {Path.GetFileName(inputs[i].Source)}  ({image.Width}x{image.Height})"));
-            }
+            context.Report($"Reading {Path.GetFileName(inputs[i].Source)}");
+            var image = inputs[i].LoadImage().Image;
+            sizes[i] = (image.Width, image.Height);
+            return image;
         }
+        SkinMaps LoadSkin(Func<int, bool> wanted)
+        {
+            // Images are read again for each set: the converter pads them in place.
+            var skin = new SkinMaps();
+            foreach (var type in types.Distinct().Order())
+            {
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    if (types[i] == type && wanted(i))
+                        skin.Add(type, maps[i], LoadInput(i));
+                }
+            }
+            return skin;
+        }
+        var whole = sharing ? null : LoadSkin(_ => true);
+        var sourcesAt = report.Length; // the source map list, written below once every size is known
         var hasNormal = types.Contains(MapType.Normal) || types.Contains(MapType.Bump);
         if (types.Contains(MapType.Normal) && sourceConvention is null)
         {
-            var detection = NormalConventionDetector.DetectEach(skin.Of(MapType.Normal)
-                .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, (PlanarImage?)kv.Value)));
-            foreach (var (mapName, each) in detection.Maps)
-                report.AppendLine($"  normal map {mapName,-6} convention check: {each}");
-            var vote = detection.Pooled;
-            sourceConvention = vote.Convention ?? NormalDefaults.VaM;
-            report.AppendLine(vote.Convention is { } found
-                ? $"normal maps: convention detected as {Name(found)}, all maps pooled ({vote})."
-                : $"normal maps: convention UNCERTAIN, {vote.Doubt} (all maps pooled: {vote}); read as VaM's {Name(NormalDefaults.VaM)}, a fallback, not a finding. Set normalConvention if that is wrong.");
+            // Read once per set of normal maps: a set sharing them all with an earlier one has the same answer.
+            var key = string.Join(",", Enumerable.Range(0, maps.Count).Where(i => types[i] == MapType.Normal).Select(i => $"{maps[i]}:{set.Inputs[i]}").Order(StringComparer.Ordinal));
+            if (!ledger.Conventions.TryGetValue(key, out var known))
+            {
+                var normals = whole?.Of(MapType.Normal).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)
+                    ?? Enumerable.Range(0, maps.Count).Where(i => types[i] == MapType.Normal).ToDictionary(i => maps[i], LoadInput, StringComparer.OrdinalIgnoreCase);
+                var lines = new List<string>();
+                var detection = NormalConventionDetector.DetectEach(normals
+                    .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, (PlanarImage?)kv.Value)));
+                foreach (var (mapName, each) in detection.Maps)
+                    lines.Add($"  normal map {mapName,-6} convention check: {each}");
+                var vote = detection.Pooled;
+                lines.Add(vote.Convention is { } found
+                    ? $"normal maps: convention detected as {Name(found)}, all maps pooled ({vote})."
+                    : $"normal maps: convention UNCERTAIN, {vote.Doubt} (all maps pooled: {vote}); read as VaM's {Name(NormalDefaults.VaM)}, a fallback, not a finding. Set normalConvention if that is wrong.");
+                known = (vote.Convention ?? NormalDefaults.VaM, lines);
+                ledger.Conventions[key] = known;
+            }
+            sourceConvention = known.Convention;
+            known.Lines.ForEach(line => report.AppendLine(line));
         }
+        var convention = (sourceConvention ?? NormalDefaults.VaM).ToString();
         if (types.Contains(MapType.Normal))
             report.AppendLine(Invariant($"normal maps: read as {Name(sourceConvention!.Value)}, turned into the target's tangent frames: {(s.RotateNormals ? "yes" : "NO (control)")}"));
         if (types.Contains(MapType.Bump))
@@ -531,10 +605,10 @@ public sealed class ConvertJob : IJobHandler
         var normalSheet = s.Review && hasNormal
             ? new ConversionSheet($"convert {s.RouteId} ({s.RouteName}), {s.Resolution} px: {name}, normal map relit on grey, {Relight.Describe(Relight.CompareAzimuth)}")
             : null;
-        var options = new ConversionOptions
+        ConversionOptions Options(IReadOnlyList<VamTile> these) => new()
         {
             Resolution = s.Resolution,
-            Tiles = tiles,
+            Tiles = these,
             PadSource = s.PadSource,
             RotateNormals = s.RotateNormals,
             SourceNormalConvention = sourceConvention ?? NormalDefaults.VaM,
@@ -545,12 +619,12 @@ public sealed class ConvertJob : IJobHandler
         };
         // Tiles are encoded as they finish but written only once every tile has succeeded, so a
         // failing tile (a kit check, a damaged file) never leaves a partial set on disk.
-        var encoded = new List<(string Name, byte[] Png)>();
+        var encoded = new List<(string Tile, MapType Layer, byte[] Png)>();
         var frameLines = new List<string>();
         var leftOut = new List<string>();
         var written = new List<ConvertedTile>();
         context.Report(step);
-        var summary = SkinConverter.Convert(s.Source, skin, options, tile =>
+        void OnConverted(ConvertedTile tile, IReadOnlyList<MapType>? layers)
         {
             context.Report($"Converted {tile.Tile.Name}");
             if (keep?.Invoke(tile) is { } why)
@@ -558,12 +632,16 @@ public sealed class ConvertJob : IJobHandler
                 leftOut.Add($"  {tile.Tile.Name}: {why}");
                 return;
             }
+            if (s.SourceNames || s.ShareMaps)
+                ledger.Learn(tile);
             // Without the correspondence: the list lives until every tile is done, and only the
             // callback (T11-15) needs where each texel read its source.
             written.Add(tile with { Correspondence = null, SourceOffsets = null });
-            encoded.Add(($"{name}_{tile.Tile.Name}_D", ImageIO.EncodePng(tile.Image, s.BitDepth)));
+            // The converter always samples the diffuse; a set that only has another map of its own doesn't write it again.
+            if (layers is null || layers.Contains(MapType.Diffuse))
+                encoded.Add((tile.Tile.Name, MapType.Diffuse, ImageIO.EncodePng(tile.Image, s.BitDepth)));
             foreach (var (type, layer) in tile.Layers.OrderBy(kv => kv.Key))
-                encoded.Add(($"{name}_{tile.Tile.Name}_{SkinMaps.Suffix(type)}", ImageIO.EncodePng(layer, s.BitDepth)));
+                encoded.Add((tile.Tile.Name, type, ImageIO.EncodePng(layer, s.BitDepth)));
             if (tile.Frames is { } frames)
                 frameLines.Add($"  {tile.Tile.Name}: {frames}");
             if (sheet is not null)
@@ -578,7 +656,47 @@ public sealed class ConvertJob : IJobHandler
                 }
             }
             onTile?.Invoke(tile);
-        }, s.Correspondences, s.UvMaps);
+        }
+
+        ConversionSummary summary;
+        if (whole is not null)
+        {
+            summary = SkinConverter.Convert(s.Source, whole, Options(tiles), tile => OnConverted(tile, null), s.Correspondences, s.UvMaps);
+        }
+        else
+        {
+            summary = new ConversionSummary(s.Source.RouteId, s.Resolution, [], []);
+            var work = ledger.Work(set, tiles, s.Table, convention, out var lacking);
+            foreach (var w in work)
+            {
+                bool Wanted(int i) => types[i] == MapType.Diffuse ? ReadsMap(i) : w.Layers.Contains(types[i] == MapType.Bump ? MapType.Normal : types[i]) && ReadsMap(i);
+                bool ReadsMap(int i) => w.Maps.Contains(maps[i], StringComparer.OrdinalIgnoreCase);
+                bool IsNormal(int i) => types[i] is MapType.Normal or MapType.Bump;
+                // A flat normal tile (none of the maps it reads has one) still needs the set's normal maps to be there.
+                var flat = w.Layers.Contains(MapType.Normal) && !Enumerable.Range(0, maps.Count).Any(i => IsNormal(i) && ReadsMap(i));
+                var part = SkinConverter.Convert(s.Source, LoadSkin(i => Wanted(i) || (flat && IsNormal(i))), Options(w.Tiles), tile => OnConverted(tile, w.Layers), s.Correspondences, s.UvMaps);
+                summary = summary with
+                {
+                    Coverage = [.. summary.Coverage, .. part.Coverage],
+                    Warnings = summary.Warnings.Union(part.Warnings).ToList(),
+                    Nails = [.. summary.Nails, .. part.Nails],
+                    Skipped = [.. summary.Skipped, .. part.Skipped],
+                };
+            }
+            summary = summary with { Skipped = [.. summary.Skipped, .. lacking] };
+        }
+
+        var sources = new StringBuilder();
+        foreach (var type in types.Distinct().Order())
+        {
+            sources.AppendLine($"source maps ({SkinMaps.Name(type)}):");
+            for (var i = 0; i < maps.Count; i++)
+            {
+                if (types[i] == type)
+                    sources.AppendLine(Invariant($"  {maps[i],-6} {Path.GetFileName(inputs[i].Source)}  ") + (sizes.TryGetValue(i, out var size) ? Invariant($"({size.Width}x{size.Height})") : "(read for an earlier set)"));
+            }
+        }
+        report.Insert(sourcesAt, sources.ToString());
 
         if (frameLines.Count > 0)
         {
@@ -608,7 +726,8 @@ public sealed class ConvertJob : IJobHandler
             report.AppendLine("tiles converted but not written:");
             leftOut.ForEach(line => report.AppendLine(line));
         }
-        report.AppendLine("coverage (texels that found no source are filled by padding):");
+        report.AppendLine(sharing ? "coverage of the tiles converted for this set (texels that found no source are filled by padding):"
+            : "coverage (texels that found no source are filled by padding):");
         foreach (var c in summary.Coverage)
             report.AppendLine("  " + c);
         if (summary.Flagged)
@@ -618,16 +737,49 @@ public sealed class ConvertJob : IJobHandler
         foreach (var warning in summary.Warnings)
             report.AppendLine("warning: " + warning);
 
+        // A set whose every map is an earlier one's has nothing of its own to show.
+        if (written.Count == 0 && sharing)
+            sheet = null;
+        if (sharing && !written.Any(t => t.Layers.ContainsKey(MapType.Normal)))
+            normalSheet = null;
         var sheetPng = sheet is null ? null : ImageIO.EncodePng(sheet.Render());
         var normalSheetPng = normalSheet is null ? null : ImageIO.EncodePng(normalSheet.Render());
-        foreach (var (pngName, png) in encoded)
-            context.Output.Write(pngName, ".png", png);
+        var own = new Dictionary<(string Tile, MapType Layer), ConvertRecordMap>();
+        foreach (var (tile, layer, png) in encoded)
+        {
+            var mapName = s.SourceNames ? ledger.NameOf(set, tile, layer, variant) : $"{name}_{tile}_{SkinMaps.Suffix(layer)}";
+            var file = context.Output.Write(mapName, ".png", png);
+            if (s.SourceNames || s.ShareMaps)
+                own[(tile, layer)] = ledger.Wrote(set, tile, layer, convention, Path.GetFileName(file.Path), context.Inputs);
+        }
+        // Every map of the set: its own files, and the ones an earlier set wrote.
+        var complete = new List<ConvertRecordMap>();
+        if (s.SourceNames || s.ShareMaps)
+        {
+            report.AppendLine("files of this set:");
+            foreach (var tile in tiles.Where(t => !summary.Skipped.Any(x => string.Equals(x.Tile, t.Name, StringComparison.OrdinalIgnoreCase))))
+            {
+                foreach (var layer in set.Layers)
+                {
+                    if (own.TryGetValue((tile.Name, layer), out var mine))
+                    {
+                        complete.Add(mine);
+                        report.AppendLine($"  {tile.Name} {SkinMaps.Name(layer)}: {mine.File}");
+                    }
+                    else if (sharing && ledger.Shared(set, tile.Name, layer, convention) is { } shared)
+                    {
+                        complete.Add(shared.Map);
+                        report.AppendLine($"  {tile.Name} {SkinMaps.Name(layer)}: {shared.Map.File} (the same file as {shared.Set}'s)");
+                    }
+                }
+            }
+        }
         if (sheetPng is not null)
             context.Output.Write($"{name}_review", ".png", sheetPng);
         if (normalSheetPng is not null)
             context.Output.Write($"{name}_review_N", ".png", normalSheetPng);
         context.Output.Write($"{name}_report", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
-        return (summary, written);
+        return new SetResult(summary, written, complete);
     }
 
     /// <summary>
@@ -637,29 +789,32 @@ public sealed class ConvertJob : IJobHandler
     /// (<c>&lt;name&gt;_set_&lt;hash&gt;.txt</c>: every file with its class and result) and the set review
     /// sheet (<c>&lt;name&gt;_set_review_&lt;hash&gt;.png</c>: every file with its class, then the outputs).
     /// </summary>
-    private static void RunSet(JobContext context, Settings s, List<SetClass?> given, IReadOnlyList<VamTile> tiles, string? givenName)
+    private static void RunSet(JobContext context, Settings s, List<SetClass?> given, int classRules, IReadOnlyList<VamTile> tiles, string? givenName)
     {
         var inputs = context.Inputs;
         var count = inputs.Count;
         var auto = given.Any(c => c is null);
+        // T11-10: with several plain heads given, the images say which one a make-up face of neither's name goes on.
+        var faceMap = SetClassifier.FaceMap(s.Table);
+        var measure = auto || given.Count(c => c is { Kind: SetKind.Diffuse } && string.Equals(c.Map, faceMap, StringComparison.OrdinalIgnoreCase)) > 1;
         var sheet = s.Review ? new ReviewSheet($"convert set {s.RouteId} ({s.RouteName}), {s.Resolution} px: every file with its class and result, then the outputs", SetSheetColumns, SetSheetCell) : null;
         var thumbs = new PlanarImage?[count];
         var images = new SetImage[count];
         for (var i = 0; i < count; i++)
         {
             SetImageStats? stats = null;
-            if (auto || sheet is not null)
+            if (measure || sheet is not null)
             {
                 context.Report($"Reading {Path.GetFileName(inputs[i].Source)}");
                 var image = inputs[i].LoadImage().Image;
-                if (auto)
+                if (measure)
                     stats = SetImageStats.Measure(image);
                 if (sheet is not null)
                     thumbs[i] = SheetImages.Fit(image, SetSheetCell, SetSheetCell);
             }
             images[i] = new SetImage(inputs[i].Source, inputs[i].Name, stats);
         }
-        var found = auto ? SetClassifier.Classify(s.Table, images) : null;
+        var found = auto ? SetClassifier.Classify(s.Table, images, rules: classRules) : null;
         var classes = new SetClass[count];
         var reasons = new string[count];
         for (var i = 0; i < count; i++)
@@ -672,7 +827,8 @@ public sealed class ConvertJob : IJobHandler
         SetPlan plan;
         try
         {
-            plan = SetPlan.Build(s.Table, classes, inputs.Select(i => i.Name).ToList(), tiles, name);
+            plan = SetPlan.Build(s.Table, classes, inputs.Select(i => i.Name).ToList(), tiles, name,
+                s.SourceNames ? s.Stems : null, images.Select(i => i.Stats).ToList());
         }
         catch (ArgumentException e)
         {
@@ -688,15 +844,25 @@ public sealed class ConvertJob : IJobHandler
         var lipWanted = s.Lips is not null && plan.Parts.Any(x => x.Variant is { } l && classes[l].Kind == SetKind.Lips);
         // Only its image: the base tile's other layers (normal, specular, ...) aren't held.
         PlanarImage? plainFace = null;
+        var several = plan.Characters.Count > 0;
+        var sets = plan.Parts.Select(part => new ConvertSetInputs(part.Name, several && part.Variant is null ? plan.Characters[part.Character].Label : null,
+            part.Inputs.Select(x => x.Input).ToList(), part.Inputs.Select(x => x.Map).ToList(), part.Inputs.Select(x => x.Type).ToList())).ToList();
+        // The base sets share their maps; a variant converts only its own face.
+        var ledger = new ConvertLedger(sets.Where((_, k) => plan.Parts[k].Variant is null).ToList(), s.Stems);
+        var record = new List<ConvertRecordSet>();
         for (var k = 0; k < plan.Parts.Count; k++)
         {
             var part = plan.Parts[k];
-            var partInputs = part.Inputs.Select(x => inputs[x.Input]).ToList();
-            var maps = part.Inputs.Select(x => x.Map).ToList();
-            var types = part.Inputs.Select(x => x.Type).ToList();
             string[] header = part.Variant is { } v
                 ? [$"set job: {SetClass.Name(classes[v].Kind)} {Path.GetFileName(inputs[v].Source)} in place of the plain {classes[v].Map} image; the tiles that read it, diffuse only ({k + 1} of {plan.Count})."]
-                : [$"set job: the base set, every plain map and its other map types ({k + 1} of {plan.Count})."];
+                : several
+                    ? [$"set job: the base set of {plan.Characters[part.Character].Label}, its own plain maps and the ones the set's {plan.Characters.Count} characters share ({k + 1} of {plan.Count})."]
+                    : [$"set job: the base set, every plain map and its other map types ({k + 1} of {plan.Count})."];
+            if (part.HeadNote is { } note)
+                header = [.. header, note + "."];
+            // The plain face to compare with is the part's own character's.
+            if (part.Variant is null)
+                plainFace = null;
             if (part.Variant is { } lip && classes[lip].Kind == SetKind.Lips)
                 header = [.. header, "a lip map: the texels the tile reads from other maps are black, as the lip map is outside the mouth."];
             Func<ConvertedTile, string?>? keep = part.Variant is { } variant ? tile =>
@@ -718,7 +884,8 @@ public sealed class ConvertJob : IJobHandler
                 var lipImage = inputs[part.Variant!.Value].LoadImage().Image;
                 lipSource = new LipSource(LipDetail.FindRectangle(lipImage), lipImage.Width, lipImage.Height);
             }
-            var (summary, written) = ConvertOne(context, s, partInputs, maps, types, part.Name, part.Tiles, header,
+            var partLedger = part.Variant is null ? ledger : new ConvertLedger([sets[k]], s.Stems);
+            var setResult = ConvertOne(context, s, sets[k], partLedger, part.Tiles, header,
                 $"Converting {part.Name} ({k + 1} of {plan.Count})", keep, tile =>
                 {
                     if ((detailWanted || lipWanted) && part.Variant is null && IsFaceTile(tile))
@@ -732,15 +899,23 @@ public sealed class ConvertJob : IJobHandler
                     outputs.Add(($"{part.Name}: {tile.Tile.Name} D", SheetImages.Fit(tile.Image, SetSheetCell, SetSheetCell)));
                     foreach (var (type, layer) in tile.Layers.OrderBy(kv => kv.Key))
                         outputs.Add(($"{part.Name}: {tile.Tile.Name} {SkinMaps.Suffix(type)}", SheetImages.Fit(layer, SetSheetCell, SetSheetCell)));
-                });
+                }, part.Variant);
+            var (summary, written) = (setResult.Summary, setResult.Written);
+            var recordMaps = setResult.Maps.ToList();
             foreach (var x in part.Inputs)
             {
                 // A base input is reported with the base set; one a variant borrows isn't reported again.
                 if (part.Variant is { } own && own != x.Input)
                     continue;
                 var read = written.Where(t => Reads(t, x.Map)).Select(t => t.Tile.Name).ToList();
+                if (several && part.Variant is null && results[x.Input] is { } shared && shared.StartsWith("converted", StringComparison.Ordinal))
+                {
+                    // A map the characters share: reported with the first, and that the others use it too.
+                    results[x.Input] = $"{shared}; also in {part.Name}";
+                    continue;
+                }
                 results[x.Input] = read.Count > 0
-                    ? $"converted: {part.Name}, tiles {string.Join(", ", read)} ({SkinMaps.Name(x.Type)}{(x.Type == MapType.Bump ? ", written as the normal map" : "")})"
+                    ? $"converted: {part.Name}, tiles {string.Join(", ", read)} ({SkinMaps.Name(x.Type)}{(x.Type == MapType.Bump ? ", written as the normal map" : "")})" + (part.Variant is not null && part.HeadNote is { } on ? "; " + on : "")
                     : $"not converted: no tile reading the {x.Map} map was converted ({string.Join("; ", summary.Skipped)})";
             }
 
@@ -749,7 +924,7 @@ public sealed class ConvertJob : IJobHandler
             {
                 if (detail is { } d)
                 {
-                    context.Output.Write(d.Name, ".png", d.Png);
+                    AddDetail(d, s.Lips is null ? TextureSlots.Detail : LipDetailOptions.Name(s.Lips.Slot));
                     if (d.SheetPng is not null)
                         context.Output.Write(d.Name + "_review", ".png", d.SheetPng);
                     results[part.Variant.Value] = lipDone + "; " + d.Summary;
@@ -770,7 +945,7 @@ public sealed class ConvertJob : IJobHandler
                 var map = classes[part.Variant.Value].Map!;
                 if (detail is { } d)
                 {
-                    context.Output.Write(d.Name, ".png", d.Png);
+                    AddDetail(d, TextureSlots.Detail);
                     if (d.SheetPng is not null)
                         context.Output.Write(d.Name + "_review", ".png", d.SheetPng);
                     results[part.Variant.Value] = done + "; " + d.Summary;
@@ -787,6 +962,14 @@ public sealed class ConvertJob : IJobHandler
                     results[part.Variant.Value] = done + "; no make-up detail map: " + why;
                 }
             }
+            record.Add(new ConvertRecordSet(part.Name, part.Variant is { } own2 ? SetClass.Name(classes[own2].Kind) : ConvertRecord.Skin, recordMaps));
+
+            void AddDetail(MakeupDetailWrite d, string slot)
+            {
+                var file = context.Output.Write(d.Name, ".png", d.Png);
+                ledger.Made(part.Variant!.Value, Path.GetFileName(file.Path));
+                recordMaps.Add(new ConvertRecordMap(FaceTile, slot, Path.GetFileName(file.Path), [Path.GetFileName(inputs[part.Variant!.Value].Source)]));
+            }
         }
 
         // Eye maps (T11-11): each on its own, into VaM's eye layout, named after its file.
@@ -794,15 +977,23 @@ public sealed class ConvertJob : IJobHandler
         {
             var eye = plan.Eyes[k];
             var skin = eye.SkinInputs.Select(x => (x.Map, inputs[x.Input])).ToList();
-            var eyeResult = ConvertEyes(context, s, eye.Input, skin, eye.Name, $"Converting {eye.Name} ({plan.Parts.Count + k + 1} of {plan.Count})");
+            var (eyeResult, eyeFile) = ConvertEyes(context, s, eye.Input, skin, eye.Name, $"Converting {eye.Name} ({plan.Parts.Count + k + 1} of {plan.Count})");
             results[eye.Input] = $"converted: {eye.Name}, the eye map{(s.Eyes.Sclera(eye.Input) ? "" : ", iris half only (sclera not converted)")}"
-                + (skin.Count > 0 ? $"; the eye socket reads {string.Join(", ", skin.Select(x => Path.GetFileName(x.Item2.Source)))}" : "");
+                + (skin.Count > 0 ? $"; the eye socket reads {string.Join(", ", skin.Select(x => Path.GetFileName(x.Item2.Source)))}" : "")
+                + (eye.HeadNote is { } eyeNote ? "; " + eyeNote : "");
+            record.Add(EyeRecord(context, eye.Input, skin, eye.Name, eyeFile));
+            ledger.Made(eye.Input, eyeFile);
             if (sheet is not null)
                 outputs.Add(($"{eye.Name}: eyes D", SheetImages.ToRgb(SheetImages.Fit(eyeResult.Image, SetSheetCell, SetSheetCell))));
         }
 
         var report = new StringBuilder();
         report.AppendLine(Invariant($"vmtex convert (set job): route {s.RouteId} ({s.RouteName}), {s.Resolution} px, {count} file(s), {plan.Count} output set(s), name {name}"));
+        if (several)
+            report.AppendLine($"{plan.Characters.Count} characters, each with its own plain head and the maps they share: "
+                + string.Join(", ", plan.Characters.Select(c => $"{c.Label} ({Path.GetFileName(inputs[c.Head].Source)})")));
+        if (plan.CharactersNote is { } charactersNote)
+            report.AppendLine(charactersNote);
         report.AppendLine("every file, its class (and how it was found) and its result:");
         var converted = 0;
         for (var i = 0; i < count; i++)
@@ -813,6 +1004,8 @@ public sealed class ConvertJob : IJobHandler
             report.AppendLine(Invariant($"{i + 1,3}. {Path.GetFileName(inputs[i].Source)}"));
             report.AppendLine($"     class:  {classes[i]} ({reasons[i]})");
             report.AppendLine($"     result: {result}");
+            if (record.Count > 0 && (s.SourceNames || s.ShareMaps) && string.Join(", ", ledger.FilesOf(i)) is { Length: > 0 } files)
+                report.AppendLine($"     files:  {files}");
             sheet?.Add($"{i + 1}. {classes[i]} | {Short(result)} | {Path.GetFileName(inputs[i].Source)}", thumbs[i]!);
         }
         report.AppendLine(Invariant($"{converted} of {count} file(s) converted; each output set's own report has its coverage."));
@@ -825,6 +1018,8 @@ public sealed class ConvertJob : IJobHandler
             context.Output.Write($"{name}_set_review", ".png", ImageIO.EncodePng(sheet.Render()));
         }
         context.Output.Write($"{name}_set", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
+
+        WriteRecord(context, s, name, record);
 
         static string Short(string result) => result.StartsWith("converted", StringComparison.Ordinal) ? "converted"
             : result.StartsWith("skipped", StringComparison.Ordinal) ? "skipped" : "not converted";

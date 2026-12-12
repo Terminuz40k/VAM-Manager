@@ -160,6 +160,39 @@ public class LooseMapFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_Convert_wrote_fills_the_slots_from_its_record_whatever_the_names_say()
+    {
+        var fixture = Fixture();
+        var studio = fixture.Studio;
+        var face = Outside("AnnHeadA_000001.png", StudioFixture.Skin(StudioFixture.Size, 0.8f, 0.6f, 0.5f, 13), "Converted");
+        Outside("BeaHeadA_000002.png", StudioFixture.Skin(StudioFixture.Size, 0.7f, 0.5f, 0.4f, 14), "Converted");
+        Outside("PairHeadB_N_000003.png", StudioFixture.FlatNormal(StudioFixture.Size), "Converted");
+        Outside("PairTorsoA_000004.png", StudioFixture.Skin(64, 0.8f, 0.6f, 0.5f, 15), "Converted");
+        ConvertRecordMap Map(string tile, string map, string file) => new(tile, map, file, []);
+        ConvertRecordSet Set(string name) => new(name, ConvertRecord.Skin, [Map("face", "diffuse", name == "Ann" ? "AnnHeadA_000001.png" : "BeaHeadA_000002.png"),
+            Map("face", "normal", "PairHeadB_N_000003.png"), Map("torso", "diffuse", "PairTorsoA_000004.png")]);
+        Outside("pair_outputs_0a1b2c.json", System.Text.Encoding.UTF8.GetBytes(new ConvertRecord([Set("Ann"), Set("Bea")]).ToJson()), "Converted");
+        TextureStudioJobTests.Arrange(fixture, "brows", BrowsTabViewModel.Remove);
+
+        _folders.Enqueue(Path.GetDirectoryName(face));
+        studio.LookMaps.PickFolderCommand.Execute(null);
+        await studio.Brows.Pending.WaitAsync(TextureStudioRunTests.Limit);
+
+        Assert.Equal(["face diffuse", "face normal", "torso diffuse"], studio.LookMaps.Files.Select(f => $"{f.Zone} {f.Map}"));
+        Assert.Equal(face, studio.Brows.Job!.Inputs[2]);
+        Assert.Contains("what Convert wrote them as", studio.LookMaps.Notice);
+        Assert.StartsWith("This folder holds 2 skins (Ann, Bea). Ann's maps are used; change the face with … next to Face.", studio.LookMaps.Notice);
+
+        // A damaged record: one plain line, and the maps on screen stay.
+        Outside("AnnHeadA_000001.png", [1], "Damaged");
+        var damaged = Outside("pair_outputs_0a1b2c.json", "{"u8.ToArray(), "Damaged");
+        _folders.Enqueue(Path.GetDirectoryName(damaged));
+        studio.LookMaps.PickFolderCommand.Execute(null);
+        Assert.Equal(ConvertRecord.UnreadableText + " Nothing changed.", studio.LookMaps.Notice);
+        Assert.Equal(3, studio.LookMaps.Files.Count);
+    }
+
+    [Fact]
     public async Task A_folder_is_the_whole_set_by_file_name_and_slots_can_be_changed_by_hand()
     {
         var fixture = Fixture();

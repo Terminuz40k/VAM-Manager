@@ -94,6 +94,24 @@ public class ConvertSetListReview
         Dispatcher.PushFrame(frame);
         run.GetAwaiter().GetResult();
         Snap(root, Path.Combine(outDir, "set_list_results.png"));
+
+        // T11-10: two characters who share a body: the Characters row, and after the run the preview's line.
+        var pair = SyntheticDaz.WriteSkin(fixture.Combine("skins", "Pair"), 256);
+        File.Move(Path.Combine(pair, "skin_FACE.png"), Path.Combine(pair, "AnnHeadA.png"));
+        File.WriteAllBytes(Path.Combine(pair, "BeaHeadA.png"), StudioFixture.Skin(256, 0.5f, 0.35f, 0.3f, 21));
+        File.WriteAllBytes(Path.Combine(pair, "BeaMU01.png"), StudioFixture.Skin(256, 0.52f, 0.35f, 0.32f, 21));
+        view.SourceFolder = pair;
+        var pairFrame = new DispatcherFrame();
+        var pairRun = view.RunAsync();
+        pairRun.ContinueWith(_ => pairFrame.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(pairFrame);
+        pairRun.GetAwaiter().GetResult();
+        Snap(root, Path.Combine(outDir, "set_list_characters.png"));
+
+        // Map by map on the same folder: the line about what is left out.
+        view.SelectMode(ConvertTabViewModel.MapByMapMode);
+        view.SourceFolder = pair;
+        Snap(root, Path.Combine(outDir, "map_by_map_left_out.png"));
     }
 
     private static void Snap(FrameworkElement root, string path)

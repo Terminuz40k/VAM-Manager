@@ -488,7 +488,7 @@ public class ConvertCliTests : IDisposable
 
         var run = Main([.. common, "--confirm", "--save", _temp.File("job.json")]);
         Assert.Equal(0, run.Code);
-        Assert.Contains("converted_limbs_D_", run.Out);
+        Assert.Matches(@"skin_LIMBS_[0-9a-f]{6}\.png", run.Out); // named after its source file
         Assert.Contains("coverage", run.Out);
         var job = JobFile.Load(_temp.File("job.json"));
         Assert.Equal("convert", job.Type);

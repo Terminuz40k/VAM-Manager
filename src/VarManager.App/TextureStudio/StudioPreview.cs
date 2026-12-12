@@ -40,6 +40,9 @@ public sealed record PreviewTile(string Zone, string Label, IReadOnlyList<Previe
 /// <param name="SeamStrip">The last run's seam strip sheet (Body swap), or null.</param>
 public sealed record PreviewSources(IReadOnlyList<PreviewTile> Tiles, string? SeamStrip, NormalConvention Convention)
 {
+    /// <summary>A line about what is shown (whose skin, when the run made several; a record that can't be read), or null.</summary>
+    public string? Note { get; init; }
+
     public static readonly PreviewSources Empty = new([], null, NormalDefaults.VaM);
 }
 
@@ -94,9 +97,27 @@ public static partial class PreviewSourceBuilder
             }
         }
 
-        // Convert: the tiles it wrote, after only.
+        // Convert: the tiles it wrote, after only. A run that names its files after the sources says which is
+        // which in its record (T11-10): the first skin's tiles show, those whose files are still there.
+        string? note = null;
+        if (tiles.Count == 0 && ConvertRecord.ReadAll(outputs).LastOrDefault() is { Record: { } record } found)
+        {
+            var there = record.SkinSets.Select((set, i) => (Maps: set.Maps.Where(m => File.Exists(Path.Combine(found.Folder, m.File))).ToList(), Index: i)).FirstOrDefault(s => s.Maps.Count > 0);
+            var maps = there.Maps ?? [];
+            if (maps.Count > 0 && record.SeveralSkins() is { } several)
+                note = $"This run made {several}. {record.SkinLabels()[there.Index]}'s maps are shown.";
+            foreach (var zone in maps.Select(m => m.Tile).Distinct().Where(TextureSlots.Zones.Contains).OrderBy(z => TextureSlots.Order(z, TextureSlots.Diffuse)))
+            {
+                var ofTile = PreviewMaps.Select(map => (Map: map, File: maps.FirstOrDefault(m => m.Tile == zone && m.Map == map)?.File))
+                    .Where(m => m.File is not null).Select(m => new PreviewMapSource(m.Map, null, Path.Combine(found.Folder, m.File!))).ToList();
+                if (ofTile.Count > 0)
+                    tiles.Add(new PreviewTile(zone, Label(zone), ofTile));
+            }
+        }
         if (tiles.Count == 0)
         {
+            if (ConvertRecord.HasUnreadable(outputs))
+                note = ConvertRecord.UnreadableText;
             foreach (var group in pngs.Select(p => (Path: p, Match: ConvertPattern().Match(Path.GetFileName(p))))
                          .Where(x => x.Match.Success)
                          .GroupBy(x => x.Match.Groups["zone"].Value.ToLowerInvariant())
@@ -122,7 +143,7 @@ public static partial class PreviewSourceBuilder
             strip = pngs.Where(p => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(seamStripPattern, Path.GetFileName(p)))
                 .OrderByDescending(Newest).FirstOrDefault();
         }
-        return new PreviewSources(tiles, strip, convention);
+        return new PreviewSources(tiles, strip, convention) { Note = note };
     }
 
     /// <summary>
@@ -163,7 +184,8 @@ public static partial class PreviewSourceBuilder
         try
         {
             if (folder is not null && Directory.Exists(folder))
-                return Directory.EnumerateFiles(folder, "*.png", SearchOption.AllDirectories).ToList();
+                return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                    .Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || ConvertRecord.IsRecord(f)).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

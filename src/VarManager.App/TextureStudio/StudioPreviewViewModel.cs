@@ -80,6 +80,11 @@ public sealed class StudioPreviewViewModel : ObservableObject
 
     public bool HasTiles => Tiles.Count > 0;
 
+    /// <summary>Whose skin is shown when the run made several, or that the run's record can't be read; null otherwise.</summary>
+    public string? Note => _sources.Note;
+
+    public bool HasNote => Note is not null;
+
     public string? SelectedTile => Tiles.FirstOrDefault(t => t.IsSelected)?.Id;
 
     public string? SelectedMap => Maps.FirstOrDefault(m => m.IsSelected)?.Id;
@@ -200,6 +205,8 @@ public sealed class StudioPreviewViewModel : ObservableObject
             _suspended = false;
         }
         OnPropertyChanged(nameof(HasTiles));
+        OnPropertyChanged(nameof(Note));
+        OnPropertyChanged(nameof(HasNote));
         OnPropertyChanged(nameof(SelectedTile));
         Render();
     }

@@ -102,7 +102,7 @@ public class SkinGridViewModelTests : IDisposable
         Assert.Equal("skin_face_D_000001.png", face.FileName);
         var choices = face.Choices();
         Assert.Equal(["Set job · skin", "Face D: skin_face_D_000001.png", "Makeup face: skin_FACE_MU1_face_D_000006.png",
-            "Lip map (face): skin_LIPS_Red_face_D_000009.png", "Pick a file…", "Empty this slot"], choices.Select(c => c.Label));
+            "Pick a file…", "Empty this slot"], choices.Select(c => c.Label));
         Assert.Null(choices[0].Command); // a heading
 
         choices[2].Command!.Execute(null);

@@ -300,8 +300,9 @@ public class ConvertAllCliTests : IDisposable
         var run = Main([.. common, "--map", "face=*", "--confirm", "--save", _temp.File("job.json")]);
         Assert.Equal(0, run.Code);
         Assert.Contains("converted_Dark, converted_Light", run.Out);
-        Assert.Contains("converted_Dark_face_D_", run.Out);
-        Assert.Contains("converted_Light_face_D_", run.Out);
+        Assert.Matches(@"skin_FACE_Dark_[0-9a-f]{6}\.png", run.Out);
+        Assert.Matches(@"skin_FACE_Light_[0-9a-f]{6}\.png", run.Out);
+        Assert.Single(Directory.GetFiles(_temp.File("out"), "skin_TORSO_*.png")); // shared by both sets: once
         var job = JobFile.Load(_temp.File("job.json"));
         var parameters = new JobParameters(job.Parameters);
         Assert.Equal("torso,limbs,face,face", parameters.GetString("maps", null));
@@ -320,7 +321,7 @@ public class ConvertAllCliTests : IDisposable
         Assert.True(specular.Code == 0, specular.Out + specular.Error);
         Assert.Contains("the specular maps are not converted", specular.Out);
         Assert.DoesNotContain(Directory.GetFiles(_temp.File("out-spec")), f => Path.GetFileName(f).Contains("_S_", StringComparison.Ordinal));
-        Assert.Contains(Directory.GetFiles(_temp.File("out-spec")), f => Path.GetFileName(f).StartsWith("converted_face_D_", StringComparison.Ordinal));
+        Assert.Contains(Directory.GetFiles(_temp.File("out-spec")), f => Path.GetFileName(f).StartsWith("skin_FACE_Dark_", StringComparison.Ordinal));
 
         // A folder with only a face image converts the face alone (T11-10).
         var faceOnly = _temp.File("faceonly");
@@ -329,8 +330,8 @@ public class ConvertAllCliTests : IDisposable
         var face = Main("convert", faceOnly, "--route", "v4", "--daz", library.Root, "--out", _temp.File("out-face"), "--res", "64", "--confirm");
         Assert.Equal(0, face.Code);
         Assert.Contains("No torso image", face.Out);
-        Assert.Contains("converted_face_D_", face.Out);
-        Assert.DoesNotContain("converted_torso_D_", face.Out);
+        Assert.Matches(@"skin_FACE_[0-9a-f]{6}\.png", face.Out);
+        Assert.DoesNotContain("skin_TORSO_", face.Out);
         Assert.Contains("torso: not converted", face.Out);
 
         // A slot only one file fits: nothing to convert all of, a plain run.

@@ -392,7 +392,6 @@ public static class PubicHairDetector
             detailPlane[i] = valid[i] > 0 ? fine[i] - light[i] : 0f;
         var fade = options.OnGenitals ? PubicHairOptions.DetailFade(s) : 1f;
         var spread = MathF.Max(options.OnGenitals && NoSkinAround(valid, inSearch) ? CalmSpread(detailPlane, valid, w, h, s) : RobustSpread(detailPlane, valid, inSearch), 0.25f * fade);
-        if (Environment.GetEnvironmentVariable("VM_DBG") is not null) Console.Error.WriteLine($"DBG {tile.Name} {n} spread {spread} all {RobustSpread(detailPlane, valid, new float[count])} search {RobustSpread(detailPlane, inSearch, new float[count])}");
         var floor = options.NoiseFactor * spread;
         var strands = new float[count];
         var energySquared = new float[count];

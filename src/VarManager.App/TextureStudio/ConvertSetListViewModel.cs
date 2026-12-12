@@ -143,6 +143,7 @@ public sealed class ConvertSetRow : ObservableObject
 /// <param name="Reasons">Why each has its class, as the list shows it.</param>
 /// <param name="Unreadable">The images left out because they couldn't be read, with why.</param>
 /// <param name="OutputName">The set's name: the base set's output name stem.</param>
+/// <param name="Stats">The images' layout statistics.</param>
 public sealed record ConvertSetSnapshot(
     IReadOnlyList<string> Sources,
     IReadOnlyList<string> Names,
@@ -150,7 +151,8 @@ public sealed record ConvertSetSnapshot(
     IReadOnlyList<SetClass?> Given,
     IReadOnlyList<string> Reasons,
     IReadOnlyList<(string Name, string Why)> Unreadable,
-    string OutputName);
+    string OutputName,
+    IReadOnlyList<SetImageStats?> Stats);
 
 /// <summary>
 /// The Convert tab's review list of a whole set (T11-13b): the images of a folder (with its subfolders)
@@ -470,7 +472,8 @@ public sealed class ConvertSetListViewModel : ObservableObject
             readable.Select(r => r.IsChanged ? r.Selected : null).ToList(),
             readable.Select(r => r.Reason).ToList(),
             Rows.Where(r => !r.IsReadable).Select(r => (r.FileName, r.Unreadable!)).ToList(),
-            name);
+            name,
+            readable.Select(r => r.Stats).ToList());
     }
 
     /// <summary>The set's name from its folder or package name, as a file name stem; null when nothing is left.</summary>

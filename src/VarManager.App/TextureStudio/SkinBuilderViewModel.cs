@@ -146,7 +146,7 @@ public sealed class SkinBuilderViewModel : ObservableObject
     {
         var store = Store;
         if (gathered.Items.Count == 0)
-            return (false, "The run wrote no maps to send (only review sheets, masks and reports).");
+            return (false, gathered.Problem ?? "The run wrote no maps to send (only review sheets, masks and reports).");
         var label = Label(gathered.Tool, gathered.Source);
         if (store.FindSame(gathered.Items.Select(i => i.Path)) is { } same)
         {
@@ -179,7 +179,9 @@ public sealed class SkinBuilderViewModel : ObservableObject
         }
         Rebuild();
         result += Grid.OnSent(group);
-        SetNotice(result, warning: !saved);
+        if (gathered.Problem is { } problem)
+            result += " " + problem;
+        SetNotice(result, warning: !saved || gathered.Problem is not null);
         return (true, result);
     }
 

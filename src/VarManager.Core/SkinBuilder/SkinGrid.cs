@@ -69,7 +69,7 @@ public sealed class SkinGrid(SkinGridFile file)
     /// <summary>Lower fills first; null for an extra, which only the user puts in a slot.</summary>
     private static int? Rank(string kind) => kind switch
     {
-        SkinTrayKinds.LipMap or SkinTrayKinds.LipDetail or SkinTrayKinds.LipDecal or SkinTrayKinds.MakeupDetail => null,
+        SkinTrayKinds.LipDetail or SkinTrayKinds.LipDecal or SkinTrayKinds.MakeupDetail => null,
         SkinTrayKinds.MakeupFace or SkinTrayKinds.FaceDetail => 1,
         _ => 0,
     };
