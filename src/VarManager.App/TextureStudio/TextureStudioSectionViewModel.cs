@@ -68,6 +68,9 @@ public sealed class TextureStudioPaths
 
     /// <summary>The skin preset being built (T13-3): <c>skinbuilder.json</c> next to the tray.</summary>
     public string SkinGridFile => Path.Combine(Path.GetDirectoryName(HistoryFile)!, VarManager.Core.SkinBuilder.SkinGridStore.FileName);
+
+    /// <summary>The user's slider profiles (T13-4): <c>skinprofiles.json</c> next to the tray.</summary>
+    public string SkinProfilesFile => Path.Combine(Path.GetDirectoryName(HistoryFile)!, VarManager.Core.SkinBuilder.SkinProfileStore.FileName);
 }
 
 /// <summary>
@@ -162,6 +165,9 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
         {
             if (e.PropertyName == nameof(IsSelected) && !IsSelected)
                 PreviewRenderer.Cache.Clear();
+            // T13-4: a slider changed in the last moment is saved when its tab or the screen is left.
+            if ((e.PropertyName == nameof(IsSelected) && !IsSelected) || (e.PropertyName == nameof(IsSkinBuilderSelected) && !IsSkinBuilderSelected))
+                SkinBuilder?.Grid.Sliders.Flush();
         };
         // A look is the character whose face is kept: a preset or a scene's Person. A body set can be any set.
         Looks = new TextureSetPickerViewModel(() => _sets.Where(s => s.Kind != TextureSetKind.Folder).ToList(), user, loadThumbnail);
@@ -356,7 +362,7 @@ public sealed class TextureStudioSectionViewModel : SectionViewModel
     /// <summary>What the detail pane shows now: the selected tab's guide and its own detail.</summary>
     public StudioDetailViewModel StudioDetail => (StudioDetailViewModel)Detail!;
 
-    /// <summary>Asks the user a yes/no question (Cleanup's Reset); null answers yes (tests).</summary>
+    /// <summary>Asks the user a yes/no question (Cleanup's Reset, deleting a slider profile); null answers yes (tests).</summary>
     public Func<string, bool>? Confirm
     {
         get => Cleanup.Confirm;

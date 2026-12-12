@@ -9,7 +9,7 @@ public sealed record SkinGridFill(IReadOnlyList<(SkinRegion Region, SkinMap Map)
 
 /// <summary>
 /// The skin preset being built (T13-3): which map is in each of the 24 slots (4 regions by 6 maps), the
-/// character, and VaM's genital auto-blend. <see cref="WriteTo"/> puts all of it in a
+/// character, VaM's genital auto-blend, and the skin sliders (<see cref="Sliders"/>, T13-4). <see cref="WriteTo"/> puts all of it in a
 /// <see cref="SkinPreset"/>; nothing here touches the disk (<see cref="SkinGridStore"/> saves it).
 /// </summary>
 /// <remarks>
@@ -28,6 +28,9 @@ public sealed class SkinGrid(SkinGridFile file)
 
     /// <summary>The stored form.</summary>
     public SkinGridFile File { get; } = file;
+
+    /// <summary>The skin sliders, colours and Face and Nails choices (T13-4).</summary>
+    public SkinSliders Sliders { get; } = new(file);
 
     /// <summary>The map in a slot, or null when the slot is empty.</summary>
     public SkinSlotEntry? this[SkinRegion region, SkinMap map]
@@ -170,10 +173,16 @@ public sealed class SkinGrid(SkinGridFile file)
     {
         Path = item.Path,
         Kind = item.Kind,
-        Source = group.Source.Length > 0 ? $"{SkinTrayTools.Label(group.Tool)} · {group.Source}" : SkinTrayTools.Label(group.Tool),
+        Source = SourceLabel(group),
         UvSet = IsConverted(group) ? SkinCharacters.ConvertedUvSet : "",
         Character = IsConverted(group) ? "" : group.Character,
     };
+
+    internal const string SourceSeparator = " · ";
+
+    /// <summary>Where a send came from, for the user: "Convert · demo", or the tool alone.</summary>
+    internal static string SourceLabel(SkinTrayGroup group) =>
+        group.Source.Length > 0 ? SkinTrayTools.Label(group.Tool) + SourceSeparator + group.Source : SkinTrayTools.Label(group.Tool);
 
     /// <summary>A Convert run or a bulk set job: a whole skin, made for VaM's base female layout.</summary>
     private static bool IsConverted(SkinTrayGroup group) => group.Tool is SkinTrayTools.Convert or SkinTrayTools.SetJob;
@@ -196,7 +205,8 @@ public sealed class SkinGrid(SkinGridFile file)
     // ---- Preset -------------------------------------------------------------------------------
 
     /// <summary>
-    /// Writes the grid into a preset: the character, the 24 slots and the genital auto-blend; everything else
+    /// Writes the whole work into a preset, for the preview, the package and saving: the character, the 24 slots,
+    /// the genital auto-blend, and the sliders with the Face and Nails choices; everything else
     /// in the preset stays as it is. A value that is already right isn't touched, so an unchanged preset stays
     /// byte-identical. An empty slot is written as "" (VaM's empty slot), or left out when the preset doesn't
     /// list it and resets what it doesn't list. Without a character the preset's own is kept.
@@ -227,5 +237,6 @@ public sealed class SkinGrid(SkinGridFile file)
             preset.AutoBlendGenitalHueOffset = File.AutoBlendGenitalHueOffset;
         if (preset.AutoBlendGenitalSaturationOffset != File.AutoBlendGenitalSaturationOffset)
             preset.AutoBlendGenitalSaturationOffset = File.AutoBlendGenitalSaturationOffset;
+        Sliders.WriteTo(preset);
     }
 }

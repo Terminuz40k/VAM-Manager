@@ -222,6 +222,13 @@ public static class DataFile
     private static string? PreserveNewer(string path, int? version) =>
         MoveOrCopyAside(path, $"{path}.schema-v{version}", move: false);
 
+    /// <summary>
+    /// Keeps a copy of a file that loaded but holds values that couldn't be read, before a save drops them; the same
+    /// content isn't copied twice. Null when there is nothing to copy or it can't be.
+    /// </summary>
+    internal static string? PreserveDamaged(string path) =>
+        MoveOrCopyAside(path, $"{path}.corrupt-{File.GetLastWriteTime(path):yyyyMMdd-HHmmss}", move: false);
+
     private static string? MoveOrCopyAside(string path, string target, bool move)
     {
         var candidate = target;

@@ -343,9 +343,11 @@ Note, as built: the V4 sample holds a face, torso and limbs map, an eye bump map
 ### T11-13b Convert tab: review list of a set's classes
 
 Acceptance criteria:
-- The Convert tab can convert a whole set (a folder or a package): one row per image with its thumbnail and a class picker (the classes of the route), preselected with the classifier's class and its reason; a changed class goes into the job's `classes`
-- Theme values only from Theme.xaml; the Convert tab guide and docs/UI.md describe the steps
-- View model test: a class changed in the list ends up in the job
+- [x] The Convert tab can convert a whole set (a folder or a package): one row per image with its thumbnail and a class picker (the classes of the route), preselected with the classifier's class and its reason; a changed class goes into the job's `classes`
+- [x] Theme values only from Theme.xaml; the Convert tab guide and docs/UI.md describe the steps
+- [x] View model test: a class changed in the list ends up in the job
+
+Note, as built: the Convert tab has two modes, **Map by map** (as before) and **Whole set**. In whole-set mode the source box takes a folder (with its subfolders) or a .var package (**Package…**); the images are collected with `SetSources` (preset and scene thumbnails in a package left out) and read through the job input reader (a package entry is read in memory, the package never changed). Each image is decoded once per source, off the UI thread: its layout statistics and a thumbnail of at most 96 px, frozen, shown at 64 px. A route change classes the kept statistics again (a class the user changed stays when the new route has it). The list (`ConvertSetListViewModel`, `ConvertSetListView.xaml`) shows the file name, the classifier's reason (or "Changed by you. Found: ..."), and a picker of `SetClass.All(route)`; a changed row is outlined in the accent colour; **Reset classes** goes back to the classifier's. The job is the T11-13a set job: the readable images as inputs, `classes` with the user's changed classes and the others empty (classed at run time the same way, so the set report keeps the classifier's reasons), `name` as `vmtex convert-set` names it (the words the plain maps' names share, else the folder's or package's name). An image that can't be read is listed with why and left out of the job. Sources lists the output sets (`SetPlan`) and what is left out. Run, results and history are those of any Convert run (history per source path); the review sheet shown is the set review sheet, and after a run each row shows its file's result from the set report (cleared when a class changes). A source with more than 400 images is refused (a drive or library chosen by mistake), and choosing another source while one is read cancels the old read. On the V4 sample, the list classes the face, torso and limbs as plain diffuse and leaves out the eye bump and the teeth map, as T11-13a's `vmtex convert-set` does. Review renders: `out/review/T11-13b/` (synthetic skins).
 
 ### T11-14 Makeup outputs (VM-274)
 
@@ -880,8 +882,10 @@ As built: the **Skin preset** card above the tray on the Skin Builder tab (`Skin
 ### T13-4 Sliders and slider profiles (VM-282)
 
 Acceptance criteria:
-- Every slider writes the right preset field
-- A profile attached to a set loads with it
+- [x] Every slider writes the right preset field
+- [x] A profile attached to a set loads with it
+
+As built: the **Sliders** card below the tray on the Skin Builder tab (`SkinSlidersView` over `SkinSlidersViewModel`), a thin view of `SkinSliders`, which is part of `SkinGrid`; `SkinGrid.WriteTo` writes the whole work, sliders included (SPEC 16.7). Three colour pickers, the nine numeric sliders, and Face and Nails with the choices each character really has in VaM. The user's profiles, and the sets they are attached to, are in `skinprofiles.json`. A set's profile loads when the set fills the slots, unless the sliders hold changes no profile has: those stay, and the set's profile is offered. Deferred: there is no button to import slider ranges (the shipped ranges are used; `skinsliderranges.json` still overrides them). The look in VaM is checked at the T13-9 gate.
 
 ### T13-5 Desktop preview, approximate (VM-283)
 

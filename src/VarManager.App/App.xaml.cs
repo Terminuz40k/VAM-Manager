@@ -47,6 +47,7 @@ public partial class App : Application
     private bool _skipSettingsSaveOnExit;
     private System.Windows.Threading.DispatcherTimer? _dailyBackupTimer;
     private PackageBuilderSectionViewModel? _packageBuilder;
+    private SkinBuilderViewModel? _skinBuilder;
 
     /// <summary>The argument a restarted app gets after a restore: wait for the old process to close first.</summary>
     private const string AfterRestoreArgument = "--after-restore";
@@ -1001,10 +1002,12 @@ public partial class App : Application
                 lock (characterUvSets)
                     return characterUvSets.Known;
             });
-        skinBuilderRef = studioSection.SkinBuilder;
+        skinBuilderRef = _skinBuilder = studioSection.SkinBuilder;
         studioSection.SetDazScanState(settingsSection.IsDazScanning, settingsSection.DazScanError);
         // T7-7: Cleanup's Reset asks first.
         studioSection.Confirm = Confirm;
+        // T11-13b: Convert's whole set can be a package; it is only read, never changed.
+        studioSection.Convert.PickPackage = current => PickImageFile("Choose a package", current, "VaM packages (*.var)|*.var");
         _studioRuns = studioSection.Runs;
         studioSection.SetDazScan(settingsSection.DazScan);
         settingsSection.PropertyChanged += (_, args) =>
@@ -1080,7 +1083,11 @@ public partial class App : Application
         // D17-2: a name typed in the Package Builder in the last moment before closing. Not after a restore,
         // which has just put the backed-up projects back.
         if (!_skipSettingsSaveOnExit)
+        {
             _packageBuilder?.Flush();
+            // T13-4: a Skin Builder slider changed in the last moment.
+            _skinBuilder?.Grid.Sliders.Flush();
+        }
         if (_settingsStore is not null && _settings is not null && !_skipSettingsSaveOnExit)
         {
             try
@@ -1198,9 +1205,11 @@ public partial class App : Application
     }
 
     /// <summary>An image file dialog for a loose map (T9-6), opening where the current file is.</summary>
-    private static string? PickImageFile(string title, string? current)
+    private static string? PickImageFile(string title, string? current) => PickImageFile(title, current, LooseMapsViewModel.FileFilter);
+
+    private static string? PickImageFile(string title, string? current, string filter)
     {
-        var dialog = new OpenFileDialog { Title = title, Filter = LooseMapsViewModel.FileFilter, CheckFileExists = true };
+        var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true };
         var folder = string.IsNullOrEmpty(current) ? null : Path.GetDirectoryName(current);
         if (folder is not null && Directory.Exists(folder))
             dialog.InitialDirectory = folder;
