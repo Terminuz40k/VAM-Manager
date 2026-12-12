@@ -14,13 +14,14 @@ namespace VarManager.App.Tests.TextureStudio.Layout;
 public class StudioFrameTests
 {
     [Theory]
-    [InlineData(1330, 800, 344, false, false, false)]
-    [InlineData(884, 800, 344, false, true, false)]
-    [InlineData(830, 600, 290, false, true, true)]
-    [InlineData(687, 700, 264, false, true, false)]
-    [InlineData(505, 700, 264, true, true, true)]
-    public void The_size_rule(double width, double height, double settings, bool stacked, bool narrow, bool low) =>
-        Assert.Equal(new StudioFrameShape(stacked, narrow, low, settings), StudioFrameLayout.For(width, height));
+    [InlineData(1330, 800, 344, false, false, false, false)]
+    [InlineData(884, 800, 344, false, true, false, false)]
+    [InlineData(830, 600, 290, false, true, true, false)]
+    [InlineData(687, 700, 264, false, true, false, false)]
+    [InlineData(505, 700, 264, true, true, true, false)]
+    [InlineData(505, 400, 264, true, true, true, true)]
+    public void The_size_rule(double width, double height, double settings, bool stacked, bool narrow, bool isShort, bool low) =>
+        Assert.Equal(new StudioFrameShape(stacked, narrow, isShort, low, settings), StudioFrameLayout.For(width, height));
 
     [Fact]
     public void Part_chips_that_dont_fit_are_cut_widest_first()
@@ -38,6 +39,8 @@ public class StudioFrameTests
         { 1100, 800, false },
         { 1100, 800, true },
         { 900, 560, false },
+        { 1100, 560, true },
+        { 900, 560, true },
     };
 
     /// <summary>Nothing is cut off at the sides, the bottom bar is at the bottom, and the picture can be seen.</summary>
@@ -45,12 +48,14 @@ public class StudioFrameTests
     [MemberData(nameof(Windows))]
     public void Every_part_is_inside_the_page(double width, double height, bool details) => StudioStage.OnSta(() =>
     {
-        foreach (var cleanup in new[] { false, true })
+        // Body swap after a run, Cleanup with its spots, and Cleanup after a run: four buttons in the bottom bar.
+        foreach (var page in new[] { 0, 1, 2 })
         {
+            var cleanup = page > 0;
             using var stage = new StudioStage(20);
             if (!cleanup)
                 stage.SwapDone();
-            var frame = cleanup ? stage.CleanupFrame(true) : stage.SwapFrame();
+            var frame = cleanup ? stage.CleanupFrame(true, after: page == 2) : stage.SwapFrame();
             var root = StudioStage.Window(frame, cleanup ? 1 : 0, withShell: true, details);
             stage.Layout(root, width, height);
 
@@ -68,8 +73,14 @@ public class StudioFrameTests
                 Assert.True(At(button, root).Bottom <= height - 28);
 
             var picture = cleanup ? (FrameworkElement)StudioStage.Find<TileView>(frame).Single() : StudioStage.Find<PreviewView>(frame).Single();
+            // At 900 x 560 with the details pane the column is 307 px wide: there the picture shows after a turn of the wheel.
+            if (right - left < 400)
+            {
+                StudioStage.Find<StudioScrollViewer>(frame).First().ScrollToVerticalOffset(160);
+                stage.Layout(root, width, height);
+            }
             var seen = Rect.Intersect(At(picture, root), new Rect(left, 0, right - left, At(bar, root).Top));
-            Assert.True(seen is { Width: >= 300, Height: >= 110 }, $"picture {seen}");
+            Assert.True(seen is { Width: >= 270, Height: >= 110 }, $"picture {seen} page {page}");
         }
     });
 
@@ -110,7 +121,7 @@ public class StudioFrameTests
         var list = StudioStage.Find<StudioPickerList>(panel).Single();
         Assert.All(StudioStage.Find<ListBoxItem>(panel), r => Assert.True(At(r, root).Right <= At(list, root).Right + 6.5));
 
-        stage.FaceCard.Picker.CloseCommand.Execute(null);
+        stage.FaceCard.Picker!.CloseCommand.Execute(null);
         stage.Layout(root, 1100, 800);
         Assert.Empty(StudioStage.Find<StudioPickerPanel>(frame));
         Assert.Contains(StudioStage.Find<Slider>(frame), StudioStage.IsShown);

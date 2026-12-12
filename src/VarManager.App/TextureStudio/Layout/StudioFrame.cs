@@ -1,6 +1,35 @@
+// HOW TO BUILD A TEXTURE STUDIO TAB ON THESE PARTS (U3-1). A full example: StudioStage.cs in the App tests (Cleanup, Convert, Body swap).
+//
+// The page: merge StudioParts.xaml, put a StudioFrame in the tab and bind its slots to view models; each draws itself.
+//   SourceBar, Settings (your own StackPanel), Sections (StudioFold rows at the bottom), Parts, Picture, ActionBar,
+//   and Picker bound to the source bar's OpenPicker, which covers the settings while a card's picker is open. No sizes to set: the frame
+//   follows the room it gets. Inside the settings: StudioField (label, value, help), StudioChoiceList (segments and tools),
+//   StudioSpotList (ItemsSource = CleanupCandidate), StudioNoticeViewModel (something is missing, with buttons).
+//
+// Source: new StudioSourceBarViewModel(cards).
+//   StudioSourceCardViewModel.ForStudio(caption, what, looks, looseMaps)      a look or a folder; follows both by itself, Back works
+//   StudioSourceCardViewModel.ForFolder(caption, what, actions, emptyText)    Convert: own buttons; UseFolder(folder, name), FileCount, Problem
+//   card.IsLocked = true while a run goes on. Problem is an error, Notice a one-line remark.
+//
+// Parts: new StudioPartStripViewModel(changed, zones). Parts start unavailable: part.Show("5 found") or part.Block("not in this look").
+//   Change several in one go with strip.Update(() => ...): "changed" comes once, at the end. strip.Select(zone) keeps the wish
+//   until that part is there. In "changed", call picture.ShowPart(part.Id).
+//
+// Picture: new StudioPreviewPicture(preview, results, ownViews). Own views: new StudioPictureView(id, label, content) with IsFirst,
+//   IsOfPart, IsAvailable, HasPicture, Problem, Note, Zoom/ZoomStep/Fit hooks, Actions and Toggles. ShowPart(zone) may come before the
+//   pictures; ShowView(id) switches (StudioPreviewPicture.ResultsView = the finished maps). BeforeNote is the note before a run.
+//
+// Bottom bar: new StudioActionBarViewModel(new StudioAction(label, command, Id: "automation id"), cancelCommand); Secondary = other buttons.
+//   ShowReady, ShowBlocked(problems), ShowWaiting(why), ShowRunning(status, fraction), ShowCancelling, ShowCancelled, ShowDone, ShowFailed.
+//   StoppedText says what a stopped run leaves behind.
+//
+// Results: new StudioResultsViewModel(open); Show(StudioResultFile.FromRun(...)). FromRun may read the disk: call it off the UI thread.
+
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace VarManager.App.TextureStudio.Layout;
 
@@ -8,8 +37,9 @@ namespace VarManager.App.TextureStudio.Layout;
 /// <param name="IsStacked">The picture above the settings, in one page that scrolls.</param>
 /// <param name="IsNarrow">Less than the full width: smaller chips, a narrower settings column.</param>
 /// <param name="IsShort">Little height for the picture (150% scaling, or one column): the source cards and part chips take less.</param>
+/// <param name="IsLow">Hardly any height (a window of 560 px): also the bottom bar goes down to one line of text, except to say what is wrong.</param>
 /// <param name="SettingsWidth">The settings column's width; unused while stacked.</param>
-public readonly record struct StudioFrameShape(bool IsStacked, bool IsNarrow, bool IsShort, double SettingsWidth);
+public readonly record struct StudioFrameShape(bool IsStacked, bool IsNarrow, bool IsShort, bool IsLow, double SettingsWidth);
 
 /// <summary>
 /// The size rule of the Texture Studio page (U3-1). The room a tab gets is the window less the sidebar
@@ -19,7 +49,7 @@ public readonly record struct StudioFrameShape(bool IsStacked, bool IsNarrow, bo
 /// <item>The settings have their full width while the picture keeps <see cref="PictureKeeps"/>; below that the settings narrow first, down to <see cref="SettingsMin"/>.</item>
 /// <item>Below <see cref="WideFrom"/>: smaller chips and segments, and the zoom sits on the picture instead of in the toolbar.</item>
 /// <item>Below <see cref="StackBelow"/>: one column, picture first, then the settings; the page scrolls.</item>
-/// <item>Lower than <see cref="ShortBelow"/>: the compact source cards and part chips.</item>
+/// <item>Lower than <see cref="ShortBelow"/>: the compact source cards and part chips. Lower than <see cref="LowBelow"/>: a bottom bar with one line of text too.</item>
 /// </list>
 /// The bottom bar is pinned in every case.
 /// </summary>
@@ -28,6 +58,7 @@ public static class StudioFrameLayout
     public const double WideFrom = 960;
     public const double StackBelow = 620;
     public const double ShortBelow = 640;
+    public const double LowBelow = 480;
     public const double SettingsFull = 344;
     public const double SettingsMin = 264;
     public const double Gap = 20;
@@ -46,7 +77,7 @@ public static class StudioFrameLayout
         if (double.IsNaN(width) || double.IsInfinity(width))
             width = WideFrom;
         var isShort = width < StackBelow || (!double.IsNaN(height) && height < ShortBelow);
-        return new StudioFrameShape(width < StackBelow, width < WideFrom, isShort, Math.Clamp(width - Gap - PictureKeeps, SettingsMin, SettingsFull));
+        return new StudioFrameShape(width < StackBelow, width < WideFrom, isShort, !double.IsNaN(height) && height < LowBelow, Math.Clamp(width - Gap - PictureKeeps, SettingsMin, SettingsFull));
     }
 
     /// <summary>The picture panel's height while stacked: all of it fits under the source cards, and the first setting shows below it.</summary>
@@ -81,12 +112,18 @@ public sealed class StudioFrame : Control
     public static readonly DependencyProperty HasPickerProperty = HasPickerPropertyKey.DependencyProperty;
 
     public static readonly DependencyProperty PickerProperty = DependencyProperty.Register(
-        nameof(Picker), typeof(object), typeof(StudioFrame), new PropertyMetadata(null, (d, e) => d.SetValue(HasPickerPropertyKey, e.NewValue is not null)));
+        nameof(Picker), typeof(object), typeof(StudioFrame), new PropertyMetadata(null, (d, e) =>
+        {
+            d.SetValue(HasPickerPropertyKey, e.NewValue is not null);
+            if (e.NewValue is null)
+                ((StudioFrame)d)._pickerClosed = Environment.TickCount64;
+        }));
 
     /// <summary>The shape, inherited by everything in the frame, so a part's template can be compact.</summary>
     public static readonly DependencyProperty IsStackedProperty = Shape("IsStacked");
     public static readonly DependencyProperty IsNarrowProperty = Shape("IsNarrow");
     public static readonly DependencyProperty IsShortProperty = Shape("IsShort");
+    public static readonly DependencyProperty IsLowProperty = Shape("IsLow");
 
     private static readonly DependencyPropertyKey SettingsColumnPropertyKey = DependencyProperty.RegisterReadOnly(
         nameof(SettingsColumn), typeof(GridLength), typeof(StudioFrame), new PropertyMetadata(new GridLength(StudioFrameLayout.SettingsFull)));
@@ -98,7 +135,18 @@ public sealed class StudioFrame : Control
 
     public static readonly DependencyProperty PictureHeightProperty = PictureHeightPropertyKey.DependencyProperty;
 
+    /// <summary>Fluent's accent in a drop-down list (its focus line, the mark of the chosen row), and what it is in the frame.</summary>
+    private static readonly (string Fluent, string Ours)[] NeutralKeys =
+    [
+        ("ComboBoxBorderBrushFocused", "StudioTrackFillBrush"),
+        ("ComboBoxItemPillFillBrush", "StudioTrackFillBrush"),
+    ];
+
+    /// <summary>Longer than any double-click time Windows allows (900 ms).</summary>
+    private const long DoubleClickMs = 1000;
+
     private ScrollViewer? _scroll;
+    private long _pickerClosed = -DoubleClickMs;
     private FrameworkElement? _body;
     private FrameworkElement? _source;
 
@@ -142,6 +190,10 @@ public sealed class StudioFrame : Control
 
     public static void SetIsShort(DependencyObject o, bool value) => o.SetValue(IsShortProperty, value);
 
+    public static bool GetIsLow(DependencyObject o) => (bool)o.GetValue(IsLowProperty);
+
+    public static void SetIsLow(DependencyObject o, bool value) => o.SetValue(IsLowProperty, value);
+
     public override void OnApplyTemplate()
     {
         if (_scroll is not null)
@@ -149,6 +201,11 @@ public sealed class StudioFrame : Control
         if (_source is not null)
             _source.SizeChanged -= OnPartSized;
         base.OnApplyTemplate();
+        foreach (var (fluent, ours) in NeutralKeys)
+        {
+            if (TryFindResource(ours) is { } brush)
+                Resources[fluent] = brush;
+        }
         _scroll = GetTemplateChild(ScrollPart) as ScrollViewer;
         _body = GetTemplateChild(BodyPart) as FrameworkElement;
         _source = GetTemplateChild(SourcePart) as FrameworkElement;
@@ -166,10 +223,22 @@ public sealed class StudioFrame : Control
         SetIsStacked(this, shape.IsStacked);
         SetIsNarrow(this, shape.IsNarrow);
         SetIsShort(this, shape.IsShort);
+        SetIsLow(this, shape.IsLow);
         SetValue(SettingsColumnPropertyKey, new GridLength(shape.SettingsWidth));
         if (wasStacked != shape.IsStacked)
             SizeBody();
         return base.MeasureOverride(constraint);
+    }
+
+    /// <summary>
+    /// A click on a row closes the picker, so the second click of a double-click would land on the setting that was
+    /// under it. It does nothing instead.
+    /// </summary>
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (e.ClickCount > 1 && Environment.TickCount64 - _pickerClosed < DoubleClickMs)
+            e.Handled = true;
     }
 
     private void OnPartSized(object sender, SizeChangedEventArgs e) => SizeBody();
@@ -216,6 +285,262 @@ public sealed class StudioScrollViewer : ScrollViewer
         if (ScrollableHeight <= 0 || (e.Delta > 0 && VerticalOffset <= 0) || (e.Delta < 0 && VerticalOffset >= ScrollableHeight))
             return;
         base.OnMouseWheel(e);
+    }
+}
+
+/// <summary>
+/// Around the picture (U3-1). In one column the page scrolls under the mouse wheel, also over the picture, which
+/// then zooms with Ctrl+wheel; a list in the picture's place scrolls itself first. Over the preview it also takes the
+/// keyboard: Left and Right move the line between before and after, Plus and Minus zoom, Home shows the whole part.
+/// </summary>
+public sealed class StudioPictureHost : Decorator
+{
+    /// <summary>How far one press of Left or Right moves the line.</summary>
+    public const double SplitStep = 0.05;
+
+    public static readonly DependencyProperty HasKeysProperty = DependencyProperty.Register(
+        nameof(HasKeys), typeof(bool), typeof(StudioPictureHost), new PropertyMetadata(false, (d, e) => ((StudioPictureHost)d).Focusable = (bool)e.NewValue));
+
+    /// <summary>It is the preview's host and takes the keys.</summary>
+    public bool HasKeys { get => (bool)GetValue(HasKeysProperty); set => SetValue(HasKeysProperty, value); }
+
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (e.Handled || HasKeys || !StudioFrame.GetIsStacked(this) || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || ScrollsItself(e.OriginalSource))
+            return;
+        e.Handled = true;
+        (VisualTreeHelper.GetParent(this) as UIElement)?.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = this });
+    }
+
+    private bool ScrollsItself(object source)
+    {
+        for (var at = source as DependencyObject; at is not null && at != this; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+        {
+            if (at is ScrollViewer)
+                return true;
+        }
+        return false;
+    }
+
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (HasKeys)
+            Focus();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || !HasKeys || DataContext is not StudioPreviewViewModel preview || Keyboard.Modifiers != ModifierKeys.None)
+            return;
+        switch (e.Key)
+        {
+            case Key.Left or Key.Right when preview is { IsSeamStrip: false, Before: not null, After: not null }:
+                preview.Split += e.Key == Key.Left ? -SplitStep : SplitStep;
+                break;
+            case Key.Add or Key.OemPlus when !preview.IsSeamStrip:
+                preview.ZoomAt(1.25, 0.5, 0.5);
+                break;
+            case Key.Subtract or Key.OemMinus when !preview.IsSeamStrip:
+                preview.ZoomAt(0.8, 0.5, 0.5);
+                break;
+            case Key.Home when !preview.IsSeamStrip:
+                preview.ResetView();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    /// <summary>Without one the picture doesn't exist for a screen reader.</summary>
+    protected override AutomationPeer? OnCreateAutomationPeer() => HasKeys ? new PicturePeer(this) : null;
+
+    private sealed class PicturePeer(StudioPictureHost owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Image;
+
+        protected override string GetClassNameCore() => nameof(StudioPictureHost);
+    }
+}
+
+/// <summary>
+/// The joined choices (U3-1), each as wide: on one line, or on two or more when a word wouldn't fit its part (four
+/// choices in a narrow settings column). The last line's choices share its width.
+/// </summary>
+public sealed class StudioSegmentsPanel : Panel
+{
+    /// <summary>Kept free in each part, because the chosen word is bold and a little wider.</summary>
+    private const double Slack = 6;
+
+    private int _columns = 1;
+
+    /// <summary>How many choices fit on a line of <paramref name="width"/> when the widest needs <paramref name="widest"/>: all, or half of them, and so on.</summary>
+    public static int Columns(int count, double widest, double width)
+    {
+        var columns = Math.Max(1, count);
+        while (columns > 1 && widest + Slack > width / columns)
+            columns = (columns + 1) / 2;
+        return columns;
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        var children = InternalChildren.Cast<UIElement>().ToList();
+        if (children.Count == 0)
+            return default;
+        foreach (var child in children)
+            child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var widest = children.Max(c => c.DesiredSize.Width);
+        if (double.IsInfinity(available.Width))
+        {
+            _columns = children.Count;
+            return new Size((widest + Slack) * _columns, children.Max(c => c.DesiredSize.Height));
+        }
+        _columns = Columns(children.Count, widest, available.Width);
+        double height = 0;
+        foreach (var line in children.Chunk(_columns))
+        {
+            foreach (var child in line)
+                child.Measure(new Size(available.Width / line.Length, double.PositiveInfinity));
+            height += line.Max(c => c.DesiredSize.Height);
+        }
+        return new Size(available.Width, height);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        double y = 0;
+        foreach (var line in InternalChildren.Cast<UIElement>().Chunk(_columns))
+        {
+            var height = line.Max(c => c.DesiredSize.Height);
+            for (var i = 0; i < line.Length; i++)
+                line[i].Arrange(new Rect(final.Width / line.Length * i, y, final.Width / line.Length, height));
+            y += height;
+        }
+        return final;
+    }
+}
+
+/// <summary>
+/// The bottom bar's two sides (U3-1): the text, then the buttons at the right end of the same line. When that would
+/// leave the text less than <see cref="TextKeeps"/>, the buttons get a line of their own under it, and wrap there.
+/// </summary>
+public sealed class StudioActionBarPanel : Panel
+{
+    private const double Gap = 14;
+
+    public static readonly DependencyProperty LineGapProperty = DependencyProperty.Register(
+        nameof(LineGap), typeof(double), typeof(StudioActionBarPanel), new FrameworkPropertyMetadata(8.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    public static readonly DependencyProperty TextKeepsProperty = DependencyProperty.Register(
+        nameof(TextKeeps), typeof(double), typeof(StudioActionBarPanel), new FrameworkPropertyMetadata(260.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    private bool _twoLines;
+
+    /// <summary>The text keeps this width beside the buttons; less in a low window, where a second line costs more.</summary>
+    public double TextKeeps { get => (double)GetValue(TextKeepsProperty); set => SetValue(TextKeepsProperty, value); }
+
+    /// <summary>Between the text and the buttons under it.</summary>
+    public double LineGap { get => (double)GetValue(LineGapProperty); set => SetValue(LineGapProperty, value); }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        if (InternalChildren is not [UIElement text, UIElement buttons])
+            return default;
+        buttons.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        _twoLines = buttons.DesiredSize.Width + Gap + TextKeeps > available.Width;
+        if (_twoLines)
+            buttons.Measure(new Size(available.Width, double.PositiveInfinity));
+        var width = _twoLines ? available.Width : Math.Max(0, available.Width - buttons.DesiredSize.Width - Gap);
+        text.Measure(new Size(width, double.PositiveInfinity));
+        return new Size(
+            double.IsInfinity(available.Width) ? text.DesiredSize.Width + Gap + buttons.DesiredSize.Width : available.Width,
+            _twoLines ? text.DesiredSize.Height + LineGap + buttons.DesiredSize.Height : Math.Max(text.DesiredSize.Height, buttons.DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        if (InternalChildren is not [UIElement text, UIElement buttons])
+            return final;
+        var need = buttons.DesiredSize;
+        if (_twoLines)
+        {
+            text.Arrange(new Rect(0, 0, final.Width, text.DesiredSize.Height));
+            buttons.Arrange(new Rect(0, text.DesiredSize.Height + LineGap, final.Width, need.Height));
+        }
+        else
+        {
+            text.Arrange(new Rect(0, (final.Height - text.DesiredSize.Height) / 2, Math.Max(0, final.Width - need.Width - Gap), text.DesiredSize.Height));
+            buttons.Arrange(new Rect(Math.Max(0, final.Width - need.Width), (final.Height - need.Height) / 2, need.Width, need.Height));
+        }
+        return final;
+    }
+}
+
+/// <summary>The bottom bar's buttons from the right end (U3-1), the main one last; on more lines when they don't fit on one.</summary>
+public sealed class StudioButtonsPanel : Panel
+{
+    private const double LineGap = 6;
+
+    public static readonly DependencyProperty SpacingProperty = DependencyProperty.Register(
+        nameof(Spacing), typeof(double), typeof(StudioButtonsPanel), new FrameworkPropertyMetadata(14.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    public double Spacing { get => (double)GetValue(SpacingProperty); set => SetValue(SpacingProperty, value); }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        foreach (UIElement child in InternalChildren)
+            child.Measure(new Size(available.Width, double.PositiveInfinity));
+        var lines = Lines(available.Width);
+        return lines.Count == 0 ? default
+            : new Size(Math.Min(lines.Max(LineWidth), available.Width), lines.Sum(l => l.Max(c => c.DesiredSize.Height)) + (lines.Count - 1) * LineGap);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        foreach (UIElement child in InternalChildren)
+        {
+            if (child.DesiredSize.Width <= 0)
+                child.Arrange(default);
+        }
+        double y = 0;
+        foreach (var line in Lines(final.Width))
+        {
+            var height = line.Max(c => c.DesiredSize.Height);
+            var x = Math.Max(0, final.Width - LineWidth(line));
+            foreach (var child in line)
+            {
+                var size = child.DesiredSize;
+                child.Arrange(new Rect(x, y + (height - size.Height) / 2, Math.Min(size.Width, final.Width), size.Height));
+                x += size.Width + Spacing;
+            }
+            y += height + LineGap;
+        }
+        return final;
+    }
+
+    private double LineWidth(List<UIElement> line) => line.Sum(c => c.DesiredSize.Width) + (line.Count - 1) * Spacing;
+
+    private List<List<UIElement>> Lines(double width)
+    {
+        var lines = new List<List<UIElement>>();
+        double used = 0;
+        foreach (var child in InternalChildren.Cast<UIElement>().Where(c => c.DesiredSize.Width > 0))
+        {
+            var needs = child.DesiredSize.Width;
+            if (lines.Count > 0 && used + Spacing + needs <= width + 0.01)
+            {
+                lines[^1].Add(child);
+                used += Spacing + needs;
+                continue;
+            }
+            lines.Add([child]);
+            used = needs;
+        }
+        return lines;
     }
 }
 

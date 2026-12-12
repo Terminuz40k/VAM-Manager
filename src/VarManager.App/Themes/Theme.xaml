@@ -283,6 +283,39 @@
     <sys:Double x:Key="StudioPickerRowHeight">52</sys:Double>
     <sys:Double x:Key="StudioResultSize">112</sys:Double>
     <sys:Double x:Key="StudioResultTileWidth">124</sys:Double>
+    <!-- The other sizes of the parts. The bottom bar's texts are cut off after two lines (status) and four (detail; two in a low window). -->
+    <Thickness x:Key="StudioQuietPadding">8,6</Thickness>
+    <Thickness x:Key="StudioSegmentPadding">6,5</Thickness>
+    <Thickness x:Key="StudioToolbarSegmentPadding">13,4</Thickness>
+    <Thickness x:Key="StudioToolbarSegmentPaddingNarrow">8,4</Thickness>
+    <Thickness x:Key="StudioToolPadding">4,8,4,7</Thickness>
+    <Thickness x:Key="StudioCardPadding">12,9</Thickness>
+    <Thickness x:Key="StudioCardPaddingShort">10,5</Thickness>
+    <Thickness x:Key="StudioCardPaddingLow">10,2</Thickness>
+    <Thickness x:Key="StudioPickerPadding">12,8,8,12</Thickness>
+    <Thickness x:Key="StudioPartPadding">5,5,14,5</Thickness>
+    <Thickness x:Key="StudioPartPaddingShort">4,2,10,2</Thickness>
+    <Thickness x:Key="StudioNotePadding">9,3</Thickness>
+    <sys:Double x:Key="StudioTickSize">18</sys:Double>
+    <sys:Double x:Key="StudioSliderThumbSize">16</sys:Double>
+    <sys:Double x:Key="StudioPickerThumbSize">40</sys:Double>
+    <sys:Double x:Key="StudioMessageWidth">420</sys:Double>
+    <sys:Double x:Key="StudioZoomTextWidth">48</sys:Double>
+    <sys:Double x:Key="StudioProgressHeight">3</sys:Double>
+    <sys:Double x:Key="StudioTrackHeight">4</sys:Double>
+    <CornerRadius x:Key="RadiusStudioTrack">2</CornerRadius>
+    <Thickness x:Key="StudioButtonPadding">13,6</Thickness>
+    <Thickness x:Key="StudioMainButtonPadding">22,9</Thickness>
+    <Thickness x:Key="StudioMainButtonPaddingShort">18,7</Thickness>
+    <Thickness x:Key="StudioResultsPadding">16,8,10,10</Thickness>
+    <sys:Double x:Key="StudioOtherFileWidth">150</sys:Double>
+    <Thickness x:Key="StudioNoticePadding">12,10</Thickness>
+    <Thickness x:Key="StudioSpotRowPadding">2,7</Thickness>
+    <sys:Double x:Key="StudioSpotListHeight">300</sys:Double>
+    <sys:Double x:Key="StudioSpotRingSize">12</sys:Double>
+    <sys:Double x:Key="StudioBarStatusHeight">38</sys:Double>
+    <sys:Double x:Key="StudioBarDetailHeight">64</sys:Double>
+    <sys:Double x:Key="StudioBarDetailHeightShort">32</sys:Double>
 
     <!-- ============================== Fluent overrides ============================== -->
 

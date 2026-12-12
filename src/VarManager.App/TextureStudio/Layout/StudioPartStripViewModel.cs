@@ -7,14 +7,19 @@ namespace VarManager.App.TextureStudio.Layout;
 
 /// <summary>
 /// The part strip above the picture (U3-1): Face, Torso, Limbs and Genitals as picture chips with a status
-/// line. Exactly one available part is selected, if there is one; the picture shows it.
+/// line. As soon as one part is available exactly one is selected, and the picture shows it. The part the user
+/// picked is remembered: a look without it shows the first part it has, and the next look that has it shows it again.
 /// </summary>
+/// <remarks>Change the parts of a new look inside one <see cref="Update"/>, so nothing hears of the parts on the way.</remarks>
 public sealed class StudioPartStripViewModel : ObservableObject
 {
     private readonly Action<StudioPart>? _changed;
+    private string? _wanted;
+    private StudioPart? _told;
+    private int _updating;
 
-    /// <param name="changed">Runs when another part is picked, by the user or with <see cref="Select"/>.</param>
-    /// <param name="zones">The parts, in order; all four when null.</param>
+    /// <param name="changed">Runs when another part is selected, by the user, by <see cref="Select"/> or because the one before can't be shown.</param>
+    /// <param name="zones">The parts, in order; all four when null. They can't be picked until <see cref="StudioPart.Show"/>.</param>
     public StudioPartStripViewModel(Action<StudioPart>? changed = null, IReadOnlyList<string>? zones = null)
     {
         _changed = changed;
@@ -27,23 +32,48 @@ public sealed class StudioPartStripViewModel : ObservableObject
 
     public StudioPart this[string zone] => Parts.First(p => p.Id == zone);
 
-    /// <summary>Picks a part; one that isn't available is left alone.</summary>
-    public void Select(string zone) => this[zone].IsSelected = true;
-
-    internal void Picked(StudioPart part)
+    /// <summary>Picks a part; one that isn't available is picked when it becomes so.</summary>
+    public void Select(string zone)
     {
-        foreach (var other in Parts.Where(p => p != part))
-            other.Clear();
-        OnPropertyChanged(nameof(Selected));
-        _changed?.Invoke(part);
+        _wanted = this[zone].Id;
+        Settle();
     }
 
-    internal void Lost()
+    /// <summary>
+    /// Several changes as one: <c>strip.Update(() => { strip["face"].Show("stays"); strip["torso"].Block("not in this look"); })</c>.
+    /// The selection moves, and the tab hears of it, at most once, at the end.
+    /// </summary>
+    public void Update(Action change)
     {
-        if (Parts.FirstOrDefault(p => p.IsAvailable) is { } next)
-            next.IsSelected = true;
-        else
-            OnPropertyChanged(nameof(Selected));
+        _updating++;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _updating--;
+            Settle();
+        }
+    }
+
+    /// <summary>The selected part is the wanted one, or the one selected now, or the first, of those that are available.</summary>
+    internal void Settle()
+    {
+        if (_updating > 0)
+            return;
+        var pick = Parts.FirstOrDefault(p => p.IsAvailable && p.Id == _wanted)
+            ?? Parts.FirstOrDefault(p => p is { IsAvailable: true, IsSelected: true })
+            ?? Parts.FirstOrDefault(p => p.IsAvailable);
+        foreach (var part in Parts.Where(p => p != pick))
+            part.Mark(false);
+        pick?.Mark(true);
+        if (pick == _told)
+            return;
+        _told = pick;
+        OnPropertyChanged(nameof(Selected));
+        if (pick is not null)
+            _changed?.Invoke(pick);
     }
 }
 
@@ -52,7 +82,7 @@ public sealed class StudioPart : ObservableObject, IStudioSelectable
 {
     private readonly StudioPartStripViewModel _strip;
     private bool _isSelected;
-    private bool _isAvailable = true;
+    private bool _isAvailable;
     private string _status = "";
     private ThumbnailViewModel? _thumbnail;
 
@@ -103,8 +133,7 @@ public sealed class StudioPart : ObservableObject, IStudioSelectable
             // Only picking does something: the strip clears the part picked before.
             if (!value || _isSelected || !_isAvailable)
                 return;
-            SetProperty(ref _isSelected, true);
-            _strip.Picked(this);
+            _strip.Select(Id);
         }
     }
 
@@ -113,6 +142,7 @@ public sealed class StudioPart : ObservableObject, IStudioSelectable
     {
         Status = status;
         IsAvailable = true;
+        _strip.Settle();
     }
 
     /// <summary>The part can't be picked; <paramref name="why"/> says so on the chip. A selected one hands over to the first that can.</summary>
@@ -120,11 +150,8 @@ public sealed class StudioPart : ObservableObject, IStudioSelectable
     {
         Status = why;
         IsAvailable = false;
-        if (!_isSelected)
-            return;
-        Clear();
-        _strip.Lost();
+        _strip.Settle();
     }
 
-    internal void Clear() => SetProperty(ref _isSelected, false, nameof(IsSelected));
+    internal void Mark(bool selected) => SetProperty(ref _isSelected, selected, nameof(IsSelected));
 }

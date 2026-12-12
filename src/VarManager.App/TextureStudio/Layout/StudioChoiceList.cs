@@ -1,4 +1,5 @@
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace VarManager.App.TextureStudio.Layout;
 
@@ -48,4 +49,29 @@ public sealed class StudioChoiceList : ListBox
         IStudioSelectable selectable => selectable.IsSelected,
         _ => false,
     };
+}
+
+/// <summary>
+/// The spots found on a part (U3-1). Space ticks and unticks the selected spot, and a spot selected on the picture is
+/// scrolled into sight.
+/// </summary>
+public sealed class StudioSpotList : ListBox
+{
+    protected override void OnSelectionChanged(SelectionChangedEventArgs e)
+    {
+        base.OnSelectionChanged(e);
+        if (SelectedItem is { } spot && !IsKeyboardFocusWithin)
+            ScrollIntoView(spot);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Space && e.OriginalSource is ListBoxItem && SelectedItem is CleanupCandidate spot)
+        {
+            spot.IsEnabled = !spot.IsEnabled;
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
 }

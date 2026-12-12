@@ -12,7 +12,8 @@ namespace VarManager.App.TextureStudio.Layout;
 /// <param name="Command">What it does; the button is off while it can't run.</param>
 /// <param name="ToolTip">More about it, or null.</param>
 /// <param name="Glyph">An icon of the theme's icon font before the label, or null.</param>
-public sealed record StudioAction(string Label, ICommand Command, string? ToolTip = null, string? Glyph = null);
+/// <param name="Id">Its automation id, for the buttons the tests and screen reader scripts look for ("RunJob", "SendToSkinBuilder"), or null.</param>
+public sealed record StudioAction(string Label, ICommand Command, string? ToolTip = null, string? Glyph = null, string? Id = null);
 
 /// <summary>Where the tab's run stands, as the bottom bar shows it.</summary>
 public enum StudioRunState
@@ -22,6 +23,9 @@ public enum StudioRunState
 
     /// <summary>Something is missing: the bar says what, and the button is off.</summary>
     Blocked,
+
+    /// <summary>The job can't start right now, and the user has nothing to fix: another job runs, or the files are being read.</summary>
+    Waiting,
     Running,
     Cancelling,
 
@@ -50,6 +54,7 @@ public sealed class StudioActionBarViewModel : ObservableObject
     private string _detail = SafeText;
     private double? _fraction;
     private IReadOnlyList<string> _problems = [];
+    private readonly ICommand _cancel;
     private StudioAction _run;
     private StudioAction? _runAgain;
     private StudioAction? _next;
@@ -61,8 +66,11 @@ public sealed class StudioActionBarViewModel : ObservableObject
     public StudioActionBarViewModel(StudioAction run, ICommand cancel)
     {
         _run = run;
-        CancelAction = new StudioAction("Cancel", cancel, "Stops the run. Nothing it made is kept.");
+        _cancel = cancel;
     }
+
+    /// <summary>What happens to the files of a run that is stopped. It is said on Cancel, while stopping and after it; change it for a job that keeps some.</summary>
+    public string StoppedText { get; init; } = "Nothing the run made is kept.";
 
     public StudioRunState State => _state;
 
@@ -72,14 +80,35 @@ public sealed class StudioActionBarViewModel : ObservableObject
 
     public bool IsBlocked => _state == StudioRunState.Blocked;
 
+    public bool IsWaiting => _state == StudioRunState.Waiting;
+
     public bool IsFailed => _state == StudioRunState.Failed;
 
-    public string StatusText { get => _status; private set => SetProperty(ref _status, value); }
+    /// <summary>The second line says something the user must know; otherwise a very low window leaves it to the tooltip.</summary>
+    public bool NeedsDetail => IsBlocked || IsFailed || IsWaiting || _state == StudioRunState.Cancelled;
 
-    public string DetailText { get => _detail; private set => SetProperty(ref _detail, value); }
+    public string StatusText
+    {
+        get => _status;
+        private set
+        {
+            if (SetProperty(ref _status, value))
+                OnPropertyChanged(nameof(FullText));
+        }
+    }
 
-    /// <summary>Every problem, one per line, when the bar doesn't list them all.</summary>
-    public string? DetailToolTip => _problems.Count > ProblemsShown ? string.Join("\n", _problems) : null;
+    public string DetailText
+    {
+        get => _detail;
+        private set
+        {
+            if (SetProperty(ref _detail, value))
+                OnPropertyChanged(nameof(FullText));
+        }
+    }
+
+    /// <summary>All of both lines, with every problem: the bar's tooltip, since a small window cuts long text off.</summary>
+    public string FullText => _status + "\n" + (_problems.Count > 0 ? string.Join("\n", _problems) : _detail);
 
     /// <summary>0 to 100; 0 while the job doesn't say how far it is.</summary>
     public double Percent => (_fraction ?? 0) * 100;
@@ -108,7 +137,10 @@ public sealed class StudioActionBarViewModel : ObservableObject
         }
     }
 
-    /// <summary>The step after a finished run: "Send to Skin Builder". Null keeps the job as the main button.</summary>
+    /// <summary>
+    /// The step after a finished run: "Send to Skin Builder". Null keeps the job as the main button: set it to null when
+    /// the run made nothing to send.
+    /// </summary>
     public StudioAction? Next
     {
         get => _next;
@@ -145,10 +177,10 @@ public sealed class StudioActionBarViewModel : ObservableObject
     public StudioAction Primary => IsDone && _next is not null ? _next : _run;
 
     /// <summary>Off while something is missing, whatever its command says.</summary>
-    public bool CanPressPrimary => !IsBlocked;
+    public bool CanPressPrimary => !IsBlocked && !IsWaiting;
 
     /// <summary>The main button's tooltip; while it is off, what is missing.</summary>
-    public string? PrimaryToolTip => IsBlocked ? string.Join("\n", _problems) : Primary.ToolTip;
+    public string? PrimaryToolTip => IsBlocked ? string.Join("\n", _problems) : IsWaiting ? _detail : Primary.ToolTip;
 
     /// <summary>The plain buttons, before the main one; none while the job runs.</summary>
     public IReadOnlyList<StudioAction> Secondary =>
@@ -157,7 +189,7 @@ public sealed class StudioActionBarViewModel : ObservableObject
         : IsDone ? [.. _afterRun, .. _extra]
         : _extra;
 
-    public StudioAction CancelAction { get; }
+    public StudioAction CancelAction => new("Cancel", _cancel, "Stops the run. " + StoppedText, Id: "CancelJob");
 
     /// <summary>Everything is there: "Ready", or what the run will do ("4 spots and areas will be cleaned").</summary>
     public void ShowReady(string status = "Ready", string? detail = null) => Show(StudioRunState.Ready, status, detail ?? SafeText);
@@ -166,21 +198,28 @@ public sealed class StudioActionBarViewModel : ObservableObject
     /// <param name="status">"Not ready yet", or what can't be done.</param>
     public void ShowBlocked(IReadOnlyList<string> problems, string status = "Not ready yet")
     {
+        if (problems.Count == 0)
+            problems = ["Something this needs is still missing."];
         var lines = problems.Take(ProblemsShown).ToList();
         if (problems.Count > ProblemsShown)
             lines[^1] += $" (and {problems.Count - ProblemsShown} more)";
         Show(StudioRunState.Blocked, status, string.Join("\n", lines), problems);
     }
 
-    /// <summary>The job runs; call again as it goes on.</summary>
+    /// <summary>The job can't start right now: "Another job is running", "Reading the files…". The button is off, with no warning.</summary>
+    public void ShowWaiting(string why, string status = "One moment…") => Show(StudioRunState.Waiting, status, why);
+
+    /// <summary>The job runs; call again as it goes on. Progress that comes in after <see cref="ShowCancelling"/> is left out.</summary>
     /// <param name="fraction">0 to 1; null when the job doesn't say.</param>
     public void ShowRunning(string status, double? fraction = null, string? detail = null)
     {
+        if (_state == StudioRunState.Cancelling)
+            return;
         _fraction = fraction is { } f && !double.IsNaN(f) ? Math.Clamp(f, 0, 1) : null;
         Show(StudioRunState.Running, status, detail ?? SafeText);
     }
 
-    public void ShowCancelling() => Show(StudioRunState.Cancelling, "Stopping…", "The run stops at its next step. Nothing it made is kept.");
+    public void ShowCancelling() => Show(StudioRunState.Cancelling, "Stopping…", "The run stops at its next step. " + StoppedText);
 
     public void ShowDone(string status, string detail = "Nothing is in VaM yet. The Skin Builder turns the parts into a skin preset.") =>
         Show(StudioRunState.Done, status, detail);
@@ -188,7 +227,8 @@ public sealed class StudioActionBarViewModel : ObservableObject
     /// <param name="why">What went wrong, in plain words.</param>
     public void ShowFailed(string why, string status = "That didn't work") => Show(StudioRunState.Failed, status, why);
 
-    public void ShowCancelled() => Show(StudioRunState.Cancelled, "Stopped", "Nothing the run made was kept. " + SafeText);
+    /// <param name="detail">What is left of the run; <see cref="StoppedText"/> when null.</param>
+    public void ShowCancelled(string? detail = null) => Show(StudioRunState.Cancelled, "Stopped", detail ?? StoppedText + " " + SafeText);
 
     private void Show(StudioRunState state, string status, string detail, IReadOnlyList<string>? problems = null)
     {
@@ -207,7 +247,9 @@ public sealed class StudioActionBarViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDone));
         OnPropertyChanged(nameof(IsBlocked));
         OnPropertyChanged(nameof(IsFailed));
-        OnPropertyChanged(nameof(DetailToolTip));
+        OnPropertyChanged(nameof(NeedsDetail));
+        OnPropertyChanged(nameof(IsWaiting));
+        OnPropertyChanged(nameof(FullText));
         ActionsChanged();
     }
 
@@ -227,12 +269,16 @@ public sealed class StudioActionBarViewModel : ObservableObject
 /// </summary>
 [TemplatePart(Name = PrimaryPart, Type = typeof(Button))]
 [TemplatePart(Name = CancelPart, Type = typeof(Button))]
+[TemplatePart(Name = ButtonsPart, Type = typeof(Panel))]
 public sealed class StudioActionBar : Control
 {
     private const string PrimaryPart = "PART_Primary";
     private const string CancelPart = "PART_Cancel";
+    private const string ButtonsPart = "PART_Buttons";
 
     private bool _wasRunning;
+    private bool _hadFocus;
+    private IReadOnlyList<StudioAction> _shown = [];
 
     static StudioActionBar()
     {
@@ -244,12 +290,42 @@ public sealed class StudioActionBar : Control
         DataContextChanged += (_, e) =>
         {
             if (e.OldValue is StudioActionBarViewModel old)
+            {
                 PropertyChangedEventManager.RemoveHandler(old, OnRunningChanged, nameof(StudioActionBarViewModel.IsRunning));
+                PropertyChangedEventManager.RemoveHandler(old, OnSecondaryChanged, nameof(StudioActionBarViewModel.Secondary));
+            }
+            ShowSecondary();
             if (e.NewValue is not StudioActionBarViewModel bar)
                 return;
             _wasRunning = bar.IsRunning;
             PropertyChangedEventManager.AddHandler(bar, OnRunningChanged, nameof(StudioActionBarViewModel.IsRunning));
+            PropertyChangedEventManager.AddHandler(bar, OnSecondaryChanged, nameof(StudioActionBarViewModel.Secondary));
         };
+    }
+
+    public override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        _shown = [];
+        ShowSecondary();
+    }
+
+    private void OnSecondaryChanged(object? sender, PropertyChangedEventArgs e) => ShowSecondary();
+
+    /// <summary>The plain buttons stand in one panel with the main one, so all of them wrap together.</summary>
+    private void ShowSecondary()
+    {
+        var actions = (DataContext as StudioActionBarViewModel)?.Secondary ?? [];
+        if (GetTemplateChild(ButtonsPart) is not Panel panel || actions.SequenceEqual(_shown))
+            return;
+        panel.Children.RemoveRange(0, _shown.Count);
+        _shown = actions;
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var button = new Button { DataContext = actions[i] };
+            button.SetResourceReference(StyleProperty, "StudioBarButton");
+            panel.Children.Insert(i, button);
+        }
     }
 
     private void OnRunningChanged(object? sender, PropertyChangedEventArgs e)
@@ -257,9 +333,23 @@ public sealed class StudioActionBar : Control
         if (sender is not StudioActionBarViewModel bar || bar.IsRunning == _wasRunning)
             return;
         _wasRunning = bar.IsRunning;
-        if (!IsKeyboardFocusWithin)
+        // Pressing Cancel can turn it off and drop the focus long before the run has stopped, so whether the focus
+        // belongs here is kept from the start of the run. A user who went elsewhere meanwhile keeps the focus there.
+        if (bar.IsRunning)
+            _hadFocus = IsKeyboardFocusWithin;
+        else
+            _hadFocus |= IsKeyboardFocusWithin;
+        if (!_hadFocus)
             return;
         // Once the buttons have changed places.
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => (GetTemplateChild(bar.IsRunning ? CancelPart : PrimaryPart) as Button)?.Focus());
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (GetTemplateChild(bar.IsRunning ? CancelPart : PrimaryPart) is not Button button)
+                return;
+            if (IsKeyboardFocusWithin && button.IsEnabled)
+                button.Focus();
+            else
+                StudioFocus.GiveWhenLost(button);
+        });
     }
 }

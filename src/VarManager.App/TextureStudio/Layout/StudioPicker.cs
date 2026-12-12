@@ -178,8 +178,8 @@ public sealed class StudioSourceCard : Control
         // Only when the focus was in the picker that just went away: another card's picker may have opened instead.
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (IsLoaded && Keyboard.FocusedElement is null or Window && GetTemplateChild(ChangePart) is Button change)
-                change.Focus();
+            if (IsLoaded && !IsPicking && GetTemplateChild(ChangePart) is Button change)
+                StudioFocus.GiveWhenLost(change);
         });
     }
 }

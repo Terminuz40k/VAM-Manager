@@ -65,9 +65,9 @@ public class StudioPartsTests
         stage.PickBoth();
         stage.FaceCard.UseFolder(@"X:\Some folder");
         stage.FaceCard.IsPicking = true;
-        Assert.DoesNotContain(stage.FaceCard.Picker.Rows, r => r.IsCurrent);
-        var row = stage.FaceCard.Picker.Rows.First(r => r.Item.Label == "Cobalt 2");
-        stage.FaceCard.Picker.ChooseCommand.Execute(row);
+        Assert.DoesNotContain(stage.FaceCard.Picker!.Rows, r => r.IsCurrent);
+        var row = stage.FaceCard.Picker!.Rows.First(r => r.Item.Label == "Cobalt 2");
+        stage.FaceCard.Picker!.ChooseCommand.Execute(row);
         Assert.Equal("Cobalt 2", stage.FaceCard.Name);
         Assert.Null(stage.FaceCard.Folder);
         Assert.False(stage.FaceCard.IsPicking);
@@ -83,7 +83,7 @@ public class StudioPartsTests
         stage.BodyCard.ChangeCommand.Execute(null);
         Assert.Same(stage.BodyCard.Picker, stage.SwapSource.OpenPicker);
         Assert.False(stage.FaceCard.IsPicking);
-        stage.BodyCard.Picker.CloseCommand.Execute(null);
+        stage.BodyCard.Picker!.CloseCommand.Execute(null);
         Assert.Null(stage.SwapSource.OpenPicker);
     }
 
@@ -108,7 +108,7 @@ public class StudioPartsTests
         using var stage = new StudioStage(12);
         stage.PickBoth();
         stage.FaceCard.IsPicking = true;
-        var rows = stage.FaceCard.Picker.Rows;
+        var rows = stage.FaceCard.Picker!.Rows;
         Assert.Equal(["Cobalt 2", "Example look"], rows.Take(2).Select(r => r.Item.Label).Order());
         Assert.All(rows.Take(2), r => Assert.True(r.Item.IsFavorite));
         Assert.All(rows.Skip(2), r => Assert.False(r.Item.IsFavorite));
@@ -125,7 +125,7 @@ public class StudioPartsTests
         using var stage = new StudioStage(312);
         stage.PickBoth();
         stage.BodyCard.IsPicking = true;
-        var picker = stage.BodyCard.Picker;
+        var picker = stage.BodyCard.Picker!;
         Assert.Equal("Choose a body", picker.Title);
         Assert.Equal("Search bodies", picker.SearchPlaceholder);
         Assert.Equal("312 bodies", picker.CountText);
@@ -149,9 +149,9 @@ public class StudioPartsTests
     {
         using var stage = new StudioStage(0);
         stage.FaceCard.IsPicking = true;
-        Assert.Contains("You can use a folder", stage.FaceCard.Picker.EmptyText);
-        stage.FaceCard.Picker.IsLoading = true;
-        Assert.Equal("Reading your library…", stage.FaceCard.Picker.EmptyText);
+        Assert.Contains("You can use a folder", stage.FaceCard.Picker!.EmptyText);
+        stage.FaceCard.Picker!.IsLoading = true;
+        Assert.Equal("Reading your library…", stage.FaceCard.Picker!.EmptyText);
     }
 
     // ------------------------------ part strip ------------------------------
@@ -161,6 +161,10 @@ public class StudioPartsTests
     {
         var picked = new List<string>();
         var strip = new StudioPartStripViewModel(p => picked.Add(p.Id));
+        Assert.Null(strip.Selected);
+        foreach (var part in strip.Parts)
+            part.Show("ready");
+        Assert.Equal(TextureSlots.Face, strip.Selected?.Id);
         strip.Select(TextureSlots.Torso);
         strip.Select(TextureSlots.Limbs);
         Assert.Equal(TextureSlots.Limbs, strip.Selected?.Id);
@@ -292,10 +296,10 @@ public class StudioPartsTests
         bar.ShowBlocked(["One.", "Two."]);
         Assert.False(bar.CanPressPrimary);
         Assert.Equal("One.\nTwo.", bar.DetailText.ReplaceLineEndings("\n"));
-        Assert.Null(bar.DetailToolTip);
+        Assert.Equal("Not ready yet\nOne.\nTwo.", bar.FullText);
         bar.ShowBlocked(["One.", "Two.", "Three.", "Four."]);
         Assert.DoesNotContain("Four.", bar.DetailText);
-        Assert.Contains("Four.", bar.DetailToolTip);
+        Assert.Contains("Four.", bar.FullText);
         bar.ShowFailed("A picture can't be read.");
         Assert.True(bar.IsFailed);
         Assert.True(bar.CanPressPrimary);

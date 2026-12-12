@@ -49,7 +49,7 @@ public static class StudioThumbnails
             image.Freeze();
             return image;
         }
-        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OverflowException
+        catch (Exception e) when (e is IOException or FileFormatException or NotSupportedException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OverflowException
             or System.Runtime.InteropServices.COMException)
         {
             return null;

@@ -1,4 +1,8 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using VarManager.App.Mvvm;
 using VarManager.App.Thumbnails;
@@ -70,11 +74,16 @@ public sealed class StudioResultsViewModel : ObservableObject
     public bool IsOtherOpen { get => _isOtherOpen; set => SetProperty(ref _isOtherOpen, value); }
 
     /// <summary>Shows a run's files, in the order given within each skin; an empty list clears the view.</summary>
-    public void Show(IReadOnlyList<StudioResultFile> files)
+    /// <param name="bySkin">
+    /// One heading per skin. False for a set of very many skins with a map or two each: one run of pictures, each with its skin's name.
+    /// </param>
+    public void Show(IReadOnlyList<StudioResultFile> files, bool bySkin = true)
     {
-        Groups = [.. files.Where(f => f.Kind is not null)
-            .GroupBy(f => f.Skin, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new StudioResultGroup(g.Key, [.. g.Select(f => new StudioResultItem(f, _open))]))];
+        var maps = files.Where(f => f.Kind is not null).ToList();
+        Groups = maps.Count == 0 ? []
+            : bySkin ? [.. maps.GroupBy(f => f.Skin, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new StudioResultGroup(g.Key, [.. g.Select(f => new StudioResultItem(f, _open))]))]
+            : [new StudioResultGroup("Finished maps", [.. maps.Select(f => new StudioResultItem(f, _open, withSkin: true))])];
         Others = [.. files.Where(f => f.Kind is null).Select(f => new StudioResultItem(f, _open))];
         IsOtherOpen = false;
         OnPropertyChanged(nameof(Groups));
@@ -85,6 +94,101 @@ public sealed class StudioResultsViewModel : ObservableObject
         OnPropertyChanged(nameof(EmptyText));
         OnPropertyChanged(nameof(OthersCount));
         OnPropertyChanged(nameof(HasResults));
+    }
+
+    /// <summary>The view as lines of at most <paramref name="columns"/> maps under their headings, so only those in sight are made.</summary>
+    internal IEnumerable<object> Lines(int columns)
+    {
+        if (IsEmpty)
+            yield return EmptyText;
+        foreach (var group in Groups)
+        {
+            yield return group;
+            foreach (var line in group.Items.Chunk(Math.Max(1, columns)))
+                yield return new StudioResultLine(line);
+        }
+        if (HasOthers)
+            yield return this;
+    }
+}
+
+/// <summary>One line of maps in the results.</summary>
+internal sealed record StudioResultLine(IReadOnlyList<StudioResultItem> Items);
+
+/// <summary>
+/// The results' list (U3-1), over a <see cref="StudioResultsViewModel"/>: a virtualized list of lines, so a run with
+/// thousands of maps opens at once and only the pictures in sight are read. Tab enters and leaves it; the arrow
+/// keys move in it.
+/// </summary>
+public sealed class StudioResultsList : ItemsControl
+{
+    /// <summary>The gap to the right of a tile; the same as its margin in StudioParts.xaml.</summary>
+    private const double TileGap = 4;
+
+    public static readonly DependencyProperty TileWidthProperty = DependencyProperty.Register(
+        nameof(TileWidth), typeof(double), typeof(StudioResultsList), new PropertyMetadata(124.0, (d, _) => ((StudioResultsList)d).Build(false)));
+
+    private readonly ObservableCollection<object> _lines = [];
+    private int _columns;
+
+    public StudioResultsList()
+    {
+        ItemsSource = _lines;
+        Focusable = false;
+        SizeChanged += (_, _) => Build(false);
+        VirtualizingStackPanel.AddCleanUpVirtualizedItemHandler(this, (_, e) =>
+        {
+            // Out of sight before its turn came: it is read when it comes back.
+            foreach (var item in (e.Value as StudioResultLine)?.Items ?? [])
+                item.Thumbnail?.Cancel();
+        });
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is StudioResultsViewModel old)
+                PropertyChangedEventManager.RemoveHandler(old, OnResultsChanged, "");
+            if (e.NewValue is StudioResultsViewModel results)
+                PropertyChangedEventManager.AddHandler(results, OnResultsChanged, "");
+            Build(true);
+        };
+    }
+
+    public double TileWidth { get => (double)GetValue(TileWidthProperty); set => SetValue(TileWidthProperty, value); }
+
+    private void OnResultsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(StudioResultsViewModel.HasResults))
+            Build(true);
+        else if (e.PropertyName == nameof(StudioResultsViewModel.IsOtherOpen))
+            ShowOthers();
+    }
+
+    private void Build(bool changed)
+    {
+        // Room for the scroll bar is kept, so it never takes a column away again.
+        var room = ActualWidth - Padding.Left - Padding.Right - SystemParameters.VerticalScrollBarWidth;
+        var columns = ActualWidth <= 0 ? 0 : Math.Max(1, (int)(room / (TileWidth + TileGap)));
+        if (columns == _columns && !changed)
+            return;
+        _columns = columns;
+        _lines.Clear();
+        if (columns == 0 || DataContext is not StudioResultsViewModel results)
+            return;
+        foreach (var line in results.Lines(columns))
+            _lines.Add(line);
+        ShowOthers();
+    }
+
+    /// <summary>The other files come after their heading, which stays in place (and keeps the focus).</summary>
+    private void ShowOthers()
+    {
+        if (DataContext is not StudioResultsViewModel results || _lines.IndexOf(results) is not (>= 0 and var head))
+            return;
+        while (_lines.Count > head + 1)
+            _lines.RemoveAt(_lines.Count - 1);
+        if (!results.IsOtherOpen)
+            return;
+        foreach (var other in results.Others)
+            _lines.Add(other);
     }
 }
 
@@ -97,7 +201,8 @@ public sealed record StudioResultGroup(string Skin, IReadOnlyList<StudioResultIt
 /// <summary>One file of the results: a map with its picture, or another file with what it is for.</summary>
 public sealed class StudioResultItem
 {
-    internal StudioResultItem(StudioResultFile file, ICommand open)
+    /// <param name="withSkin">Says whose map it is, for a view without a heading per skin.</param>
+    internal StudioResultItem(StudioResultFile file, ICommand open, bool withSkin = false)
     {
         Path = file.Path;
         FileName = System.IO.Path.GetFileName(file.Path);
@@ -109,6 +214,8 @@ public sealed class StudioResultItem
             return;
         }
         (Title, Detail) = StudioNames.Kind(file.Kind);
+        if (withSkin)
+            (Title, Detail) = (file.Skin, $"{Title}, {Detail.ToLowerInvariant()}");
         Thumbnail = StudioThumbnails.ForFile(file.Path, StudioThumbnails.ResultPixels);
     }
 

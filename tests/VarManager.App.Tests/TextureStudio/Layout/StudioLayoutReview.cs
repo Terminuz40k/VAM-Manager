@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using VarManager.App.TextureStudio;
 using VarManager.App.TextureStudio.Layout;
 using VarManager.Core.TextureSets;
 
@@ -38,7 +39,7 @@ public class StudioLayoutReview
 
     private static readonly WindowSize Stacked = new("1100x800_details", 1100, 800, 1, true);
 
-    private static readonly WindowSize[] More = [new("1600x1000_details", 1600, 1000, 1, true), new("1280x800_details", 1280, 800, 1, true), Stacked, new("900x560_smallest", 900, 560)];
+    private static readonly WindowSize[] More = [new("1600x1000_details", 1600, 1000, 1, true), new("1280x800_details", 1280, 800, 1, true), Stacked, new("900x560_smallest", 900, 560), new("1100x560_details", 1100, 560, 1, true), new("900x560_details", 900, 560, 1, true)];
 
     [ReviewFact]
     public void Write_review_renders() => StudioStage.OnSta(() =>
@@ -117,18 +118,40 @@ public class StudioLayoutReview
         {
             s.SwapReady();
             s.BodyCard.IsPicking = true;
-            s.BodyCard.Picker.Search = "body";
+            s.BodyCard.Picker!.Search = "body";
             return s.SwapFrame();
         });
         Render("picker_no_match", [Wide], s =>
         {
             s.SwapReady();
             s.FaceCard.IsPicking = true;
-            s.FaceCard.Picker.Search = "zzz";
+            s.FaceCard.Picker!.Search = "zzz";
             return s.SwapFrame();
         });
         Render("cleanup_found", [.. Sizes, .. More], s => s.CleanupFrame(true), 1);
         Render("cleanup_empty", Sizes, s => s.CleanupFrame(false), 1);
+        Render("cleanup_done", [.. Sizes, .. More], s => s.CleanupFrame(true, after: true), 1);
+        Render("convert", [Wide, new("1100x800", 1100, 800), Stacked], s => s.ConvertFrame(), 3);
+        Render("light_it", [Wide, Stacked], s =>
+        {
+            s.SwapDone();
+            s.SwapPicture.ShowView(PreviewModes.Relit);
+            return s.SwapFrame();
+        });
+        Render("part_missing", [Wide], s =>
+        {
+            s.SwapReady();
+            var all = StudioStage.Sources(false);
+            s.Preview.Update(all with { Tiles = [.. all.Tiles.Where(t => t.Zone != TextureSlots.Torso)] });
+            return s.SwapFrame();
+        });
+        Render("folder_failed", [Wide], s =>
+        {
+            s.SwapReady();
+            s.FaceCard.IsPicking = true;
+            s.FaceCard.Problem = @"No skin maps found by name in X:\Empty folder, so nothing changed.";
+            return s.SwapFrame();
+        });
 
         foreach (var state in new[] { "default", "hover", "pressed", "focus", "disabled" })
         {

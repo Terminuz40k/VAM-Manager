@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -55,7 +54,12 @@ internal sealed class StudioStage : IDisposable
         {
             EmptyTitle = "No look chosen yet",
             EmptyText = "Choose the look whose face you keep, and the one whose body you want.",
+            BeforeNote = "Before. Press Swap the body to see the result.",
         };
+        ConvertCard = StudioSourceCardViewModel.ForFolder("Convert the skin in", "skin",
+            [new StudioAction("Browse…", Nothing, "Pick the folder with the skin's map files"), new StudioAction("Package…", Nothing, "Pick a package with the map files in it")],
+            "Pick the folder with the skin's map files, or a package.");
+        ConvertSource = new StudioSourceBarViewModel(ConvertCard);
         SwapParts = new StudioPartStripViewModel(p => SwapPicture.ShowPart(p.Id));
         CleanupParts = new StudioPartStripViewModel();
         SwapBar = new StudioActionBarViewModel(new StudioAction("Swap the body", Nothing), Nothing)
@@ -81,6 +85,11 @@ internal sealed class StudioStage : IDisposable
 
     public StudioSourceCardViewModel WorkCard { get; }
 
+    /// <summary>Convert's card: a folder or a package, no library.</summary>
+    public StudioSourceCardViewModel ConvertCard { get; }
+
+    public StudioSourceBarViewModel ConvertSource { get; }
+
     public StudioSourceBarViewModel SwapSource { get; }
 
     public StudioSourceBarViewModel CleanupSource { get; }
@@ -93,7 +102,7 @@ internal sealed class StudioStage : IDisposable
 
     public StudioPartStripViewModel SwapParts { get; }
 
-    public StudioPartStripViewModel CleanupParts { get; }
+    public StudioPartStripViewModel CleanupParts { get; private set; }
 
     public StudioActionBarViewModel SwapBar { get; }
 
@@ -152,25 +161,28 @@ internal sealed class StudioStage : IDisposable
     public void SwapReady()
     {
         PickBoth();
-        foreach (var part in SwapParts.Parts)
+        SwapParts.Update(() =>
         {
-            part.Thumbnail = new("", _ => Task.FromResult<ImageSource?>(Skin(96, 0, false)));
-            part.Show(part.Id == TextureSlots.Face ? "stays" : "will change");
-        }
-        SwapParts.Select(TextureSlots.Torso);
+            foreach (var part in SwapParts.Parts)
+            {
+                part.Thumbnail = new("", _ => Task.FromResult<ImageSource?>(Skin(96, 0, false)));
+                part.Show(part.Id == TextureSlots.Face ? "stays" : "will change");
+            }
+            SwapParts.Select(TextureSlots.Torso);
+        });
         Preview.Update(Sources(false));
-        SwapPicture.ShowPart(TextureSlots.Torso);
-        SwapPicture.Note = "Press Swap the body to see the result.";
         SwapBar.ShowReady();
     }
 
     public void SwapDone()
     {
         SwapReady();
-        foreach (var part in SwapParts.Parts)
-            part.Show(part.Id == TextureSlots.Face ? "kept" : "new");
+        SwapParts.Update(() =>
+        {
+            foreach (var part in SwapParts.Parts)
+                part.Show(part.Id == TextureSlots.Face ? "kept" : "new");
+        });
         Preview.Update(Sources(true));
-        SwapPicture.Note = null;
         SwapBar.ShowDone("Done in 41 s. 4 parts are ready.");
         Results.Show(Files());
     }
@@ -262,19 +274,8 @@ internal sealed class StudioStage : IDisposable
         panel.Children.Add(Field("Tool", list));
         if (spots.Count == 0)
             return panel;
-        var rows = (DataTemplate)XamlReader.Parse("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-              <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource LineBrush}" Padding="2,7">
-                <CheckBox IsChecked="{Binding IsEnabled}">
-                  <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="12" Height="12" StrokeThickness="2.5" Stroke="{Binding KindBrush}" Margin="0,0,10,0" />
-                    <TextBlock Text="{Binding Id}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                  </StackPanel>
-                </CheckBox>
-              </Border>
-            </DataTemplate>
-            """);
-        panel.Children.Add(Field("Found on the torso", new ItemsControl { ItemsSource = spots, ItemTemplate = rows }, $"{spots.Count(s => s.IsEnabled)} of {spots.Count} will be cleaned"));
+        var found = new StudioSpotList { ItemsSource = spots };
+        panel.Children.Add(Field("Found on the torso", found, $"{spots.Count(x => x.IsEnabled)} of {spots.Count} will be cleaned"));
         return panel;
     }
 
@@ -302,42 +303,37 @@ internal sealed class StudioStage : IDisposable
     private static void BindPicker(StudioFrame frame, StudioSourceBarViewModel source) =>
         frame.SetBinding(StudioFrame.PickerProperty, new System.Windows.Data.Binding(nameof(StudioSourceBarViewModel.OpenPicker)) { Source = source });
 
-    public StudioFrame SwapFrame()
-    {
-        var frame = new StudioFrame
-        {
-            SourceBar = SwapSource,
-            Settings = SwapSettings(),
-            Sections = Sections(),
-            Parts = SwapParts,
-            Picture = SwapPicture,
-            ActionBar = SwapBar,
-        };
-        BindPicker(frame, SwapSource);
-        return frame;
-    }
+    public StudioFrame SwapFrame() => Frame(SwapSource, SwapSettings(), SwapParts, SwapPicture, SwapBar);
 
     /// <summary>The Cleanup page over the real tile canvas; without <paramref name="found"/> as it is before a look is picked.</summary>
-    public StudioFrame CleanupFrame(bool found)
+    /// <param name="after">As it is after a run, with four buttons in the bottom bar.</param>
+    public StudioFrame CleanupFrame(bool found, bool after = false)
     {
         var spots = new ObservableCollection<CleanupCandidate>();
-        var picture = new StudioPictureViewModel
+        var tile = new StudioPictureView("spots", "Spots", toolTip: "The spots found. Click one to keep it as it is.") { IsFirst = true, HasPicture = false, ZoomStep = 2 };
+        var preview = new StudioPreviewViewModel(false, Render);
+        var picture = new StudioPreviewPicture(preview, null, tile)
         {
             EmptyTitle = "No look chosen yet",
             EmptyText = "Choose a look above. Then press Find spots to look for blemishes.",
         };
+        CleanupParts = new StudioPartStripViewModel(p => picture.ShowPart(p.Id));
         if (found)
         {
             Looks.Selected = Looks.Items.First(i => i.Label == "Example look");
             WorkCard.UseFolder(@"X:\VaM\Custom\Textures\Example", "Example look");
-            foreach (var part in CleanupParts.Parts)
+            preview.Update(Sources(after));
+            CleanupParts.Update(() =>
             {
-                part.Show("none yet");
-                part.Thumbnail = new("", _ => Task.FromResult<ImageSource?>(Skin(96, 0, true)));
-            }
-            CleanupParts.Select(TextureSlots.Torso);
-            CleanupParts[TextureSlots.Torso].Show("5 found");
-            CleanupParts[TextureSlots.Genitals].Block("not in this look");
+                foreach (var part in CleanupParts.Parts)
+                {
+                    part.Show("none yet");
+                    part.Thumbnail = new("", _ => Task.FromResult<ImageSource?>(Skin(96, 0, true)));
+                }
+                CleanupParts[TextureSlots.Torso].Show("5 found");
+                CleanupParts[TextureSlots.Genitals].Block("not in this look");
+                CleanupParts.Select(TextureSlots.Torso);
+            });
             (string Id, string Task, string Source, int X, int Y, int R)[] at =
             [
                 ("Spot 1", "blemish", "diffuse", 190, 350, 17), ("Spot 2", "blemish", "diffuse", 392, 158, 15), ("Bump 1", "blemish", "normal", 440, 372, 16),
@@ -346,31 +342,67 @@ internal sealed class StudioStage : IDisposable
             foreach (var (id, task, source, x, y, r) in at)
                 spots.Add(new CleanupCandidate(id, task, source, x, y, r, (x - r, y - r, 2 * r, 2 * r), 1, r * r));
             spots[4].IsEnabled = false;
-            picture.Views = Group(new("spots", "Spots"), new("compare", "Before / after"), new("relit", "Light it"));
-            picture.Content = new TileView { Source = Skin(600, 0, true), Resolution = 600, Candidates = spots };
-            picture.HasPicture = true;
-            picture.Zoom = 1;
-            picture.Actions = [new StudioAction("Undo", Nothing, Glyph: "\uE7A7")];
+            tile.Content = new TileView { Source = Skin(600, 0, true), Resolution = 600, Candidates = spots };
+            tile.HasPicture = true;
+            tile.Zoom = 1;
+            tile.Actions = [new StudioAction("Undo", Nothing, Glyph: "\uE7A7")];
             CleanupBar.ShowReady("4 spots and areas will be cleaned");
+            if (after)
+            {
+                CleanupBar.RunAgain = new StudioAction("Clean again", Nothing);
+                CleanupBar.AfterRun = [new StudioAction("Open folder", Nothing)];
+                CleanupBar.Next = new StudioAction("Send to Skin Builder", Nothing, Id: "SendToSkinBuilder");
+                CleanupBar.ShowDone("Done in 8 s. The torso is ready.");
+            }
         }
         else
         {
-            foreach (var part in CleanupParts.Parts)
-                part.Block("no look yet");
+            CleanupParts.Update(() =>
+            {
+                foreach (var part in CleanupParts.Parts)
+                    part.Block("no look yet");
+            });
             CleanupBar.Run = new StudioAction("Find spots", Nothing);
             CleanupBar.Extra = [];
             CleanupBar.ShowBlocked(["Choose a look first."]);
         }
-        var frame = new StudioFrame
+        return Frame(CleanupSource, CleanupSettings(spots), CleanupParts, picture, CleanupBar);
+    }
+
+    /// <summary>The Convert page: a folder card with two buttons, drop-down lists, and a message about missing files.</summary>
+    public StudioFrame ConvertFrame()
+    {
+        ConvertCard.UseFolder(@"X:\Skins\Example skin");
+        ConvertCard.FileCount = 24;
+        var settings = new StackPanel();
+        settings.Children.Add(new ContentControl
         {
-            SourceBar = CleanupSource,
-            Settings = CleanupSettings(spots),
-            Sections = Sections(),
-            Parts = CleanupParts,
-            Picture = picture,
-            ActionBar = CleanupBar,
-        };
-        BindPicker(frame, CleanupSource);
+            Focusable = false,
+            Content = new StudioNoticeViewModel
+            {
+                Title = "2 DAZ files are missing", Text = "The converter needs them for this figure. Put them in the DAZ files folder.", IsShown = true,
+                Actions = [new StudioAction("Open folder", Nothing), new StudioAction("Check again", Nothing)],
+            },
+        });
+        settings.Children.Add(Field("Convert", Segments("Map by map", "The whole set")));
+        settings.Children.Add(Field("The skin is made for", new ComboBox { ItemsSource = new[] { "Genesis 8 Female", "Genesis 3 Female" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch }));
+        settings.Children.Add(Field("Size of the new maps", Segments("As the skin", "2048 px", "4096 px", "8192 px")));
+        var list = new StudioPictureView("set", "All files", new TextBlock { Text = "24 files", Margin = new Thickness(20) }) { IsFirst = true, IsOfPart = false };
+        var bar = new StudioActionBarViewModel(new StudioAction("Convert the skin", Nothing, Id: "RunJob"), Nothing);
+        bar.ShowBlocked(["The route from Genesis 8 Female needs two files that are missing. They are listed on the left."]);
+        var parts = new StudioPartStripViewModel();
+        parts.Update(() =>
+        {
+            foreach (var part in parts.Parts)
+                part.Block("after a run");
+        });
+        return Frame(ConvertSource, settings, parts, new StudioPreviewPicture(new StudioPreviewViewModel(false, Render), null, list), bar);
+    }
+
+    private static StudioFrame Frame(StudioSourceBarViewModel source, object settings, StudioPartStripViewModel parts, StudioPictureViewModel picture, StudioActionBarViewModel bar)
+    {
+        var frame = new StudioFrame { SourceBar = source, Settings = settings, Sections = Sections(), Parts = parts, Picture = picture, ActionBar = bar };
+        BindPicker(frame, source);
         return frame;
     }
 
@@ -399,7 +431,9 @@ internal sealed class StudioStage : IDisposable
 
         var title = new TextBlock { Text = "Texture Studio", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         title.SetResourceReference(TextBlock.FontSizeProperty, "TextSizePageTitle");
-        var help = new Button { Content = "How to use this", Padding = new Thickness(13, 6, 13, 6) };
+        var help = new Button { Content = "How to use this", VerticalAlignment = VerticalAlignment.Center };
+        help.SetResourceReference(Control.PaddingProperty, "StudioButtonPadding");
+        help.SetResourceReference(ContentControl.ContentTemplateProperty, "StudioHelpLabel");
         DockPanel.SetDock(help, Dock.Right);
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
         header.Children.Add(help);

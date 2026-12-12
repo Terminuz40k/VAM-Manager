@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
-                    xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout">
+                    xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
     <!--
         U3-1: the parts of the new Texture Studio page. A screen merges this file into its own resources; a view
@@ -25,10 +26,22 @@
         </Setter>
     </Style>
 
+    <!-- The same just inside, for the picture and the rows of a list. -->
+    <Style x:Key="StudioInnerFocusRing" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border Margin="2" CornerRadius="{DynamicResource RadiusSmall}" BorderThickness="2" SnapsToDevicePixels="True"
+                            BorderBrush="{DynamicResource FocusStrokeColorOuterBrush}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- A button without a frame: zoom, Fit, Undo, Back to library look, close. -->
     <Style x:Key="StudioQuietButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="Padding" Value="{DynamicResource StudioQuietPadding}" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource StudioFocusRing}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Template">
@@ -68,6 +81,20 @@
         </DataTemplate.Triggers>
     </DataTemplate>
 
+    <!-- A plain button for a StudioAction, 8 px from the one before: on a source card, in a notice. -->
+    <DataTemplate x:Key="StudioPlainAction" DataType="{x:Type layout:StudioAction}">
+        <Button Margin="8,0,0,0" Padding="{DynamicResource StudioButtonPadding}" VerticalAlignment="Center" Command="{Binding Command}" Content="{Binding}" ContentTemplate="{StaticResource StudioActionLabel}"
+                ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Label}" AutomationProperties.AutomationId="{Binding Id}" />
+    </DataTemplate>
+
+    <!-- The label of "How to use this", at the right end of the page's title: a plain Button with this ContentTemplate and its name as Content. -->
+    <DataTemplate x:Key="StudioHelpLabel">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{DynamicResource IconText}" Margin="0,0,8,0" Text="&#xE897;" />
+            <TextBlock VerticalAlignment="Center" Text="{Binding}" />
+        </StackPanel>
+    </DataTemplate>
+
     <!-- A check box whose tick sits in a light box: on is not the accent here. -->
     <Style x:Key="StudioCheckBox" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -82,7 +109,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="Box" Width="18" Height="18" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" CornerRadius="{DynamicResource RadiusSmall}"
+                        <Border x:Name="Box" Width="{DynamicResource StudioTickSize}" Height="{DynamicResource StudioTickSize}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" CornerRadius="{DynamicResource RadiusSmall}"
                                 BorderThickness="1" Background="Transparent" BorderBrush="{DynamicResource TextFillColorTertiaryBrush}">
                             <TextBlock x:Name="Tick" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{DynamicResource IconFont}"
                                        FontSize="{DynamicResource TextSizeCaption}" Text="&#xE73E;" Foreground="{DynamicResource StudioTickBrush}" />
@@ -148,7 +175,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Slider">
                     <Grid Background="Transparent">
-                        <Border Height="4" VerticalAlignment="Center" CornerRadius="2" Background="{DynamicResource StudioTrackBrush}" />
+                        <Border Height="{DynamicResource StudioTrackHeight}" VerticalAlignment="Center" CornerRadius="{DynamicResource RadiusStudioTrack}" Background="{DynamicResource StudioTrackBrush}" />
                         <Track x:Name="PART_Track">
                             <Track.DecreaseRepeatButton>
                                 <!-- Fluent's buttons hug the left; these two fill the track. -->
@@ -157,7 +184,7 @@
                                     <RepeatButton.Template>
                                         <ControlTemplate TargetType="RepeatButton">
                                             <Grid Background="Transparent">
-                                                <Border Height="4" Margin="0,0,-4,0" VerticalAlignment="Center" CornerRadius="2" Background="{TemplateBinding Background}" />
+                                                <Border Height="{DynamicResource StudioTrackHeight}" Margin="0,0,-4,0" VerticalAlignment="Center" CornerRadius="{DynamicResource RadiusStudioTrack}" Background="{TemplateBinding Background}" />
                                             </Grid>
                                         </ControlTemplate>
                                     </RepeatButton.Template>
@@ -173,7 +200,7 @@
                                 </RepeatButton>
                             </Track.IncreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb x:Name="Thumb" Width="16" Height="16" Focusable="False" Background="{DynamicResource TextFillColorPrimaryBrush}">
+                                <Thumb x:Name="Thumb" Width="{DynamicResource StudioSliderThumbSize}" Height="{DynamicResource StudioSliderThumbSize}" Focusable="False" Background="{DynamicResource TextFillColorPrimaryBrush}">
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
                                             <Grid Background="Transparent">
@@ -207,7 +234,7 @@
     </Style>
 
     <Style x:Key="StudioProgressBar" TargetType="ProgressBar">
-        <Setter Property="Height" Value="3" />
+        <Setter Property="Height" Value="{DynamicResource StudioProgressHeight}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ProgressBar">
@@ -254,7 +281,7 @@
         <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource StudioFocusRing}" />
-        <Setter Property="Padding" Value="6,5" />
+        <Setter Property="Padding" Value="{DynamicResource StudioSegmentPadding}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
@@ -290,10 +317,11 @@
         <Setter Property="ItemsPanel">
             <Setter.Value>
                 <ItemsPanelTemplate>
-                    <UniformGrid Rows="1" />
+                    <layout:StudioSegmentsPanel />
                 </ItemsPanelTemplate>
             </Setter.Value>
         </Setter>
+        <Setter Property="TextSearch.TextPath" Value="Label" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="layout:StudioChoiceList">
@@ -313,10 +341,10 @@
         <Setter Property="ItemContainerStyle">
             <Setter.Value>
                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource StudioSegment}">
-                    <Setter Property="Padding" Value="13,4" />
+                    <Setter Property="Padding" Value="{DynamicResource StudioToolbarSegmentPadding}" />
                     <Style.Triggers>
                         <Trigger Property="layout:StudioFrame.IsNarrow" Value="True">
-                            <Setter Property="Padding" Value="8,4" />
+                            <Setter Property="Padding" Value="{DynamicResource StudioToolbarSegmentPaddingNarrow}" />
                         </Trigger>
                     </Style.Triggers>
                 </Style>
@@ -333,6 +361,7 @@
 
     <!-- Tool tiles, three in a row: an icon over a word. ItemsSource: StudioToolChoice. -->
     <Style x:Key="StudioTools" TargetType="layout:StudioChoiceList">
+        <Setter Property="TextSearch.TextPath" Value="Choice.Label" />
         <Setter Property="ItemsPanel">
             <Setter.Value>
                 <ItemsPanelTemplate>
@@ -369,7 +398,7 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="Bg" CornerRadius="{DynamicResource RadiusMedium}" BorderThickness="1" Padding="4,8,4,7"
+                                <Border x:Name="Bg" CornerRadius="{DynamicResource RadiusMedium}" BorderThickness="1" Padding="{DynamicResource StudioToolPadding}"
                                         Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource LineBrush}">
                                     <ContentPresenter />
                                 </Border>
@@ -549,7 +578,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="layout:StudioSourceCard">
-                    <Border x:Name="Card" CornerRadius="{DynamicResource RadiusLarge}" BorderThickness="1" Padding="12,9"
+                    <Border x:Name="Card" CornerRadius="{DynamicResource RadiusLarge}" BorderThickness="1" Padding="{DynamicResource StudioCardPadding}"
                             Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource LineBrush}">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -570,6 +599,10 @@
                                 </Grid>
                             </Border>
                             <DockPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center" LastChildFill="True" ToolTip="{Binding FullSource}">
+                                <TextBlock x:Name="Problem" DockPanel.Dock="Bottom" Text="{Binding Problem}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource NeedsReviewBrush}" Visibility="{Binding HasProblem, Converter={StaticResource StudioVisible}}" />
+                                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Notice}" ToolTip="{Binding Notice}" FontSize="{DynamicResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" Visibility="{Binding HasNotice, Converter={StaticResource StudioVisible}}" />
                                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Detail}" FontSize="{DynamicResource TextSizeSmall}" TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" x:Name="Detail" />
                                 <TextBlock x:Name="Caption" DockPanel.Dock="Top" VerticalAlignment="Center" Text="{Binding Caption}" FontSize="{DynamicResource TextSizeSmall}"
@@ -584,8 +617,17 @@
                                     <TextBlock x:Name="BackIcon" Style="{DynamicResource IconText}" Text="&#xE7A7;" Visibility="Collapsed" />
                                 </Grid>
                             </Button>
-                            <Button x:Name="PART_Change" Grid.Column="3" Padding="13,6" VerticalAlignment="Center" Content="{Binding ChangeText}" Command="{Binding ChangeCommand}"
-                                    AutomationProperties.Name="{Binding ChangeName}" />
+                            <Button x:Name="PART_Change" Grid.Column="3" Padding="{DynamicResource StudioButtonPadding}" VerticalAlignment="Center" Content="{Binding ChangeText}" Command="{Binding ChangeCommand}" IsEnabled="{Binding CanChange}"
+                                    AutomationProperties.Name="{Binding ChangeName}" Visibility="{Binding HasLibrary, Converter={StaticResource StudioVisible}}" />
+                            <!-- A card without a library: Browse… and Package…. -->
+                            <ItemsControl Grid.Column="3" ItemsSource="{Binding Actions}" Focusable="False" VerticalAlignment="Center" Margin="-8,0,0,0" IsEnabled="{Binding CanChange}"
+                                          ItemTemplate="{StaticResource StudioPlainAction}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -601,9 +643,13 @@
                             <Setter TargetName="BackIcon" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="layout:StudioFrame.IsShort" Value="True">
-                            <Setter TargetName="Card" Property="Padding" Value="10,5" />
+                            <Setter TargetName="Card" Property="Padding" Value="{DynamicResource StudioCardPaddingShort}" />
                             <Setter TargetName="Thumb" Property="Width" Value="{DynamicResource StudioCardThumbSizeShort}" />
                             <Setter TargetName="Thumb" Property="Height" Value="{DynamicResource StudioCardThumbSizeShort}" />
+                        </Trigger>
+                        <Trigger Property="layout:StudioFrame.IsLow" Value="True">
+                            <Setter TargetName="Card" Property="Padding" Value="{DynamicResource StudioCardPaddingLow}" />
+                            <Setter TargetName="Card" Property="Margin" Value="0,0,0,-4" />
                         </Trigger>
                         <!-- A low window: what it is for and the name on one line, where the card is wide enough for both. -->
                         <MultiTrigger>
@@ -617,6 +663,8 @@
                         <!-- Its picker is open. -->
                         <Trigger Property="IsPicking" Value="True">
                             <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource StrongLineBrush}" />
+                            <!-- The picker says it. -->
+                            <Setter TargetName="Problem" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="Card" Property="Background" Value="{DynamicResource RaisedBackgroundBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -702,7 +750,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Border Width="40" Height="40" CornerRadius="{DynamicResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <Border Width="{DynamicResource StudioPickerThumbSize}" Height="{DynamicResource StudioPickerThumbSize}" CornerRadius="{DynamicResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
                 <Grid>
                     <TextBlock x:Name="Initials" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding Item.Thumbnail.Initials}" FontWeight="SemiBold"
                                FontSize="{DynamicResource TextSizeSmall}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -743,7 +791,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="layout:StudioPickerPanel">
-                    <Border CornerRadius="{DynamicResource RadiusLarge}" BorderThickness="1" Padding="12,8,8,12"
+                    <Border CornerRadius="{DynamicResource RadiusLarge}" BorderThickness="1" Padding="{DynamicResource StudioPickerPadding}"
                             Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource StrongLineBrush}">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top">
@@ -764,13 +812,15 @@
                             </Grid>
                             <TextBlock DockPanel.Dock="Top" Margin="1,8,0,4" Text="{Binding CountText}" FontSize="{DynamicResource TextSizeSmall}"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <Button DockPanel.Dock="Bottom" Margin="0,10,4,0" Padding="13,6" HorizontalAlignment="Stretch" Command="{Binding PickFolderCommand}" KeyboardNavigation.TabIndex="3"
+                            <Button DockPanel.Dock="Bottom" Margin="0,10,4,0" Padding="{DynamicResource StudioButtonPadding}" HorizontalAlignment="Stretch" Command="{Binding PickFolderCommand}" KeyboardNavigation.TabIndex="3"
                                     ToolTip="Use a folder with map files from anywhere on your disk. The files are only read.">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Style="{DynamicResource IconText}" Margin="0,0,8,0" Text="&#xE838;" />
                                     <TextBlock Text="Pick folder…" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
+                            <layout:StudioLiveText DockPanel.Dock="Bottom" Margin="1,8,0,0" Text="{Binding Problem}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource NeedsReviewBrush}" Visibility="{Binding HasProblem, Converter={StaticResource StudioVisible}}" />
                             <TextBlock DockPanel.Dock="Bottom" Margin="1,8,0,0" Text="{Binding HiddenText}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" Visibility="{Binding HasHidden, Converter={StaticResource StudioVisible}}" />
                             <Grid>
@@ -779,7 +829,7 @@
                                                          Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch"
                                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                                                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
-                                                         AutomationProperties.Name="{Binding Title}">
+                                                         AutomationProperties.Name="{Binding Title}" AutomationProperties.AutomationId="StudioPickerList" TextSearch.TextPath="Item.Label">
                                     <layout:StudioPickerList.Template>
                                         <ControlTemplate TargetType="layout:StudioPickerList">
                                             <ScrollViewer Focusable="False" Margin="0,0,-6,0" CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
@@ -821,7 +871,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bg" Padding="5,5,14,5" CornerRadius="{DynamicResource RadiusMedium}" BorderThickness="1" Background="Transparent" BorderBrush="Transparent">
+                    <Border x:Name="Bg" Padding="{DynamicResource StudioPartPadding}" CornerRadius="{DynamicResource RadiusMedium}" BorderThickness="1" Background="Transparent" BorderBrush="Transparent">
                         <DockPanel>
                             <Border x:Name="Thumb" DockPanel.Dock="Left" Margin="0,0,10,0" Width="{DynamicResource StudioPartThumbSize}" Height="{DynamicResource StudioPartThumbSize}" CornerRadius="{DynamicResource RadiusSmall}"
                                     Background="{DynamicResource SubtleFillColorSecondaryBrush}">
@@ -835,14 +885,14 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="layout:StudioFrame.IsShort" Value="True">
-                            <Setter TargetName="Bg" Property="Padding" Value="4,2,10,2" />
+                            <Setter TargetName="Bg" Property="Padding" Value="{DynamicResource StudioPartPaddingShort}" />
                             <Setter Property="Margin" Value="0,0,6,0" />
                             <Setter TargetName="Thumb" Property="Width" Value="{DynamicResource StudioPartThumbSizeShort}" />
                             <Setter TargetName="Thumb" Property="Margin" Value="0,0,8,0" />
                             <Setter TargetName="Thumb" Property="Height" Value="{DynamicResource StudioPartThumbSizeShort}" />
                         </Trigger>
                         <Trigger Property="layout:StudioFrame.IsNarrow" Value="True">
-                            <Setter TargetName="Bg" Property="Padding" Value="4,2,10,2" />
+                            <Setter TargetName="Bg" Property="Padding" Value="{DynamicResource StudioPartPaddingShort}" />
                             <Setter Property="Margin" Value="0,0,6,0" />
                             <Setter TargetName="Thumb" Property="Width" Value="{DynamicResource StudioPartThumbSizeShort}" />
                             <Setter TargetName="Thumb" Property="Margin" Value="0,0,8,0" />
@@ -876,7 +926,7 @@
 
     <DataTemplate DataType="{x:Type layout:StudioPartStripViewModel}">
         <Border x:Name="Strip" Padding="12,10,2,10" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
-            <layout:StudioChoiceList ItemsSource="{Binding Parts}" ItemContainerStyle="{StaticResource StudioPartChip}" AutomationProperties.Name="Part of the skin">
+            <layout:StudioChoiceList ItemsSource="{Binding Parts}" ItemContainerStyle="{StaticResource StudioPartChip}" TextSearch.TextPath="Label" AutomationProperties.Name="Part of the skin">
                 <layout:StudioChoiceList.ItemsPanel>
                     <ItemsPanelTemplate>
                         <layout:StudioPartsPanel />
@@ -903,7 +953,7 @@
             <Button Style="{StaticResource StudioQuietButton}" Command="{Binding ZoomOutCommand}" ToolTip="Smaller" AutomationProperties.Name="Zoom out">
                 <TextBlock Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Text="&#xE738;" />
             </Button>
-            <TextBlock MinWidth="48" VerticalAlignment="Center" TextAlignment="Center" Text="{Binding ZoomText}" AutomationProperties.Name="{Binding ZoomText, StringFormat=Zoom {0}}"
+            <TextBlock MinWidth="{DynamicResource StudioZoomTextWidth}" VerticalAlignment="Center" TextAlignment="Center" Text="{Binding ZoomText}" AutomationProperties.Name="{Binding ZoomText, StringFormat=Zoom {0}}"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             <Button Style="{StaticResource StudioQuietButton}" Command="{Binding ZoomInCommand}" ToolTip="Bigger" AutomationProperties.Name="Zoom in">
                 <TextBlock Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Text="&#xE710;" />
@@ -922,6 +972,18 @@
                     <layout:StudioChoiceList Style="{StaticResource StudioToolbarSegments}" ItemsSource="{Binding Maps}" AutomationProperties.Name="Colour or relief"
                                              Visibility="{Binding ShowsMaps, Converter={StaticResource StudioVisible}}" />
                     <StackPanel Orientation="Horizontal">
+                        <ItemsControl ItemsSource="{Binding Toggles}" Focusable="False" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type layout:StudioToggle}">
+                                    <CheckBox Margin="0,0,12,0" Style="{StaticResource StudioCheckBox}" IsChecked="{Binding IsOn}" Content="{Binding Label}" ToolTip="{Binding ToolTip}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ItemsControl ItemsSource="{Binding Actions}" Focusable="False" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -931,7 +993,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type layout:StudioAction}">
                                     <Button Margin="0,0,6,0" Style="{StaticResource StudioQuietButton}" Command="{Binding Command}" Content="{Binding}"
-                                            ContentTemplate="{StaticResource StudioActionLabel}" ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Label}" />
+                                            ContentTemplate="{StaticResource StudioActionLabel}" ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Label}" AutomationProperties.AutomationId="{Binding Id}" />
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -941,28 +1003,34 @@
             </Border>
             <Border CornerRadius="{DynamicResource RadiusStudioCanvas}" Background="{DynamicResource StudioCanvasBrush}" ClipToBounds="True">
                 <Grid>
-                    <ContentPresenter Content="{Binding Content}" Visibility="{Binding ShowsContent, Converter={StaticResource StudioVisible}}">
-                        <ContentPresenter.Resources>
-                            <!-- The preview paints its own backdrop; see-through here, so the canvas colour and its round corners show. -->
-                            <SolidColorBrush x:Key="ImageBackdropBrush" Color="Transparent" />
-                            <DataTemplate DataType="{x:Type studio:StudioPreviewViewModel}">
-                                <studio:PreviewView AutomationProperties.Name="Picture" AutomationProperties.AutomationId="StudioPicture"
-                                                    ToolTip="Before / after: drag to move the line between them. Light it: drag to move the light. The wheel zooms, the right button moves the picture, a double-click shows all of it." />
-                            </DataTemplate>
-                        </ContentPresenter.Resources>
-                    </ContentPresenter>
+                    <!-- The host hides, not the presenter: that one's DataContext is the content. -->
+                    <layout:StudioPictureHost Visibility="{Binding ShowsContent, Converter={StaticResource StudioVisible}}">
+                        <ContentPresenter Content="{Binding Content}">
+                            <ContentPresenter.Resources>
+                                <!-- The preview paints its own backdrop; see-through here, so the canvas colour and its round corners show. -->
+                                <SolidColorBrush x:Key="ImageBackdropBrush" Color="Transparent" />
+                                <DataTemplate DataType="{x:Type studio:StudioPreviewViewModel}">
+                                    <layout:StudioPictureHost HasKeys="True" FocusVisualStyle="{StaticResource StudioInnerFocusRing}" AutomationProperties.Name="Picture" AutomationProperties.AutomationId="StudioPicture"
+                                                              AutomationProperties.HelpText="Left and Right move the line between before and after. Plus and Minus zoom. Home shows the whole part."
+                                                              ToolTip="Before / after: drag, or press Left and Right, to move the line between them. Light it: drag to move the light. The wheel zooms (with Ctrl when the whole page scrolls), the right button moves the picture, a double-click shows all of it.">
+                                        <studio:PreviewView Focusable="False" />
+                                    </layout:StudioPictureHost>
+                                </DataTemplate>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
+                    </layout:StudioPictureHost>
                     <DockPanel VerticalAlignment="Bottom" Margin="8" LastChildFill="False">
                         <!-- With little width the zoom moves here, so the toolbar stays on one line. -->
                         <Border x:Name="ZoomOnPicture" DockPanel.Dock="Right" VerticalAlignment="Bottom" Margin="8,0,0,0" CornerRadius="{DynamicResource RadiusMedium}" Visibility="Collapsed"
                                 Background="{DynamicResource StudioNoteBrush}">
                             <ContentControl Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource StudioZoomTools}" />
                         </Border>
-                        <Border DockPanel.Dock="Left" VerticalAlignment="Bottom" Margin="4" Padding="9,3" CornerRadius="{DynamicResource RadiusSmall}" IsHitTestVisible="False"
+                        <Border DockPanel.Dock="Left" VerticalAlignment="Bottom" Margin="4" Padding="{DynamicResource StudioNotePadding}" CornerRadius="{DynamicResource RadiusSmall}" IsHitTestVisible="False"
                                 Background="{DynamicResource StudioNoteBrush}" Visibility="{Binding ShowsNote, Converter={StaticResource StudioVisible}}">
-                            <TextBlock Text="{Binding Note}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding NoteText}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         </Border>
                     </DockPanel>
-                    <StackPanel MaxWidth="420" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    <StackPanel MaxWidth="{DynamicResource StudioMessageWidth}" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"
                                 Visibility="{Binding ShowsMessage, Converter={StaticResource StudioVisible}}">
                         <TextBlock x:Name="Icon" Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeTitle}" HorizontalAlignment="Center" Margin="0,0,0,12" Text="&#xEB9F;"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
@@ -1048,52 +1116,200 @@
         </DataTemplate.Triggers>
     </DataTemplate>
 
+    <!-- The lines of the results: a skin's heading, its maps, "Other files" and each of those; a text when there are no maps. -->
+    <Style TargetType="layout:StudioResultsList">
+        <Style.Resources>
+            <DataTemplate DataType="{x:Type sys:String}">
+                <TextBlock Margin="0,18" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type layout:StudioResultGroup}">
+                <StackPanel Orientation="Horizontal" Margin="6,6,0,4">
+                    <TextBlock Text="{Binding Skin}" FontSize="{DynamicResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Margin="10,0,0,1" VerticalAlignment="Bottom" Text="{Binding CountText}" FontSize="{DynamicResource TextSizeSmall}"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type layout:StudioResultLine}">
+                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource StudioResultTile}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type layout:StudioResultsViewModel}">
+                <layout:StudioFold Margin="0,12,0,0" Header="Other files" Summary="{Binding OthersCount}" IsExpanded="{Binding IsOtherOpen, Mode=TwoWay}" />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type layout:StudioResultItem}">
+                <Button Margin="18,0,0,0" HorizontalAlignment="Stretch" Style="{StaticResource StudioResultButton}">
+                    <DockPanel>
+                        <TextBlock Width="{DynamicResource StudioOtherFileWidth}" Text="{Binding Title}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource TextSizeSmall}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </DockPanel>
+                </Button>
+            </DataTemplate>
+        </Style.Resources>
+        <Setter Property="TileWidth" Value="{DynamicResource StudioResultTileWidth}" />
+        <Setter Property="Padding" Value="{DynamicResource StudioResultsPadding}" />
+        <Setter Property="AutomationProperties.Name" Value="Finished maps" />
+        <Setter Property="KeyboardNavigation.TabNavigation" Value="Once" />
+        <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Contained" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="layout:StudioResultsList">
+                    <layout:StudioScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="{TemplateBinding Padding}">
+                        <ItemsPresenter />
+                    </layout:StudioScrollViewer>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <DataTemplate DataType="{x:Type layout:StudioResultsViewModel}">
-        <layout:StudioScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="16,14,16,10">
+        <layout:StudioResultsList />
+    </DataTemplate>
+
+    <!-- ============================== A message, the spots found ============================== -->
+
+    <DataTemplate DataType="{x:Type layout:StudioNoticeViewModel}">
+        <Border Margin="0,0,0,20" Padding="{DynamicResource StudioNoticePadding}" CornerRadius="{DynamicResource RadiusMedium}" BorderThickness="1" Background="{DynamicResource PanelBackgroundBrush}"
+                BorderBrush="{DynamicResource LineBrush}" Visibility="{Binding IsShown, Converter={StaticResource StudioVisible}}">
             <StackPanel>
-                <TextBlock Margin="0,18,0,18" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding EmptyText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Visibility="{Binding IsEmpty, Converter={StaticResource StudioVisible}}" />
-                <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" AutomationProperties.Name="Finished maps">
+                <DockPanel>
+                    <TextBlock x:Name="Icon" Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Margin="0,0,8,0" Text="&#xE946;" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <layout:StudioLiveText Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                </DockPanel>
+                <layout:StudioLiveText Margin="0,4,0,0" Text="{Binding Text}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <ItemsControl Margin="-8,4,0,0" ItemsSource="{Binding Actions}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type layout:StudioResultGroup}">
-                            <StackPanel Margin="0,0,0,12">
-                                <StackPanel Orientation="Horizontal" Margin="6,0,0,4">
-                                    <TextBlock Text="{Binding Skin}" FontSize="{DynamicResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    <TextBlock Margin="10,0,0,1" VerticalAlignment="Bottom" Text="{Binding CountText}" FontSize="{DynamicResource TextSizeSmall}"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource StudioResultTile}" Focusable="False">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                </ItemsControl>
-                            </StackPanel>
+                        <DataTemplate DataType="{x:Type layout:StudioAction}">
+                            <ContentControl Margin="0,6,0,0" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource StudioPlainAction}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <layout:StudioFold Header="Other files" Summary="{Binding OthersCount}" IsExpanded="{Binding IsOtherOpen, Mode=TwoWay}"
-                                   Visibility="{Binding HasOthers, Converter={StaticResource StudioVisible}}">
-                    <ItemsControl ItemsSource="{Binding Others}" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type layout:StudioResultItem}">
-                                <Button Style="{StaticResource StudioResultButton}">
-                                    <DockPanel>
-                                        <TextBlock Width="150" Text="{Binding Title}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                        <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource TextSizeSmall}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                    </DockPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </layout:StudioFold>
             </StackPanel>
-        </layout:StudioScrollViewer>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
     </DataTemplate>
 
+    <!--
+        The spots found on a part (Cleanup): a tick, the ring in the colour it has on the picture (grey and dashed for a spot
+        that stays), the name, and what it is on the right. ItemsSource: CleanupCandidate. There can be hundreds: the list has a
+        height of its own and makes only the rows in sight. Bind SelectedItem to the tab's, so list and picture keep in step.
+    -->
+    <Style x:Key="StudioSpotRow" TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource StudioInnerFocusRing}" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Id}" />
+        <Setter Property="AutomationProperties.HelpText" Value="{Binding What}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bg" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Padding="{DynamicResource StudioSpotRowPadding}">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource StudioChosenPartBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="layout:StudioSpotList">
+        <Setter Property="MaxHeight" Value="{DynamicResource StudioSpotListHeight}" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource StudioSpotRow}" />
+        <Setter Property="TextSearch.TextPath" Value="Id" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="ItemTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <DockPanel>
+                        <CheckBox DockPanel.Dock="Left" Style="{StaticResource StudioCheckBox}" VerticalAlignment="Center" IsTabStop="False" IsChecked="{Binding IsEnabled}"
+                                  AutomationProperties.Name="{Binding Id, StringFormat=Clean {0}}" />
+                        <Ellipse x:Name="Ring" DockPanel.Dock="Left" Width="{DynamicResource StudioSpotRingSize}" Height="{DynamicResource StudioSpotRingSize}" StrokeThickness="2.5" Margin="0,0,10,0" Stroke="{Binding KindBrush}" />
+                        <TextBlock x:Name="What" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="{Binding What}" FontSize="{DynamicResource TextSizeSmall}"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding Id}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    </DockPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Kind}" Value="diffuse">
+                            <Setter TargetName="What" Property="Text" Value="colour" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="normal">
+                            <Setter TargetName="What" Property="Text" Value="relief" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="both">
+                            <Setter TargetName="What" Property="Text" Value="colour and relief" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="hair">
+                            <Setter TargetName="What" Property="Text" Value="area" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                            <Setter TargetName="What" Property="Text" Value="stays" />
+                            <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <Setter TargetName="Ring" Property="StrokeDashArray" Value="1.2 1" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="layout:StudioSpotList">
+                    <layout:StudioScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <ItemsPresenter />
+                    </layout:StudioScrollViewer>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ============================== The bottom bar ============================== -->
+
+    <Style x:Key="StudioBarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Padding" Value="{DynamicResource StudioButtonPadding}" />
+        <Setter Property="Command" Value="{Binding Command}" />
+        <Setter Property="Content" Value="{Binding}" />
+        <Setter Property="ContentTemplate" Value="{StaticResource StudioActionLabel}" />
+        <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+        <Setter Property="AutomationProperties.AutomationId" Value="{Binding Id}" />
+    </Style>
 
     <Style TargetType="layout:StudioActionBar">
         <Setter Property="Margin" Value="{DynamicResource StudioActionBarMargin}" />
@@ -1106,44 +1322,42 @@
                             <ProgressBar VerticalAlignment="Top" Margin="0,-1,0,0" Style="{StaticResource StudioProgressBar}" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
                                          IsIndeterminate="{Binding IsIndeterminate}" AutomationProperties.Name="Progress"
                                          Visibility="{Binding IsRunning, Converter={StaticResource StudioVisible}}" />
-                            <Grid Margin="{TemplateBinding Padding}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0" ToolTip="{Binding DetailToolTip}">
+                            <layout:StudioActionBarPanel x:Name="Sides" Margin="{TemplateBinding Padding}">
+                                <StackPanel Background="Transparent" ToolTip="{Binding FullText}">
                                     <DockPanel>
-                                        <TextBlock x:Name="Icon" Visibility="Collapsed" Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Margin="0,0,8,0" />
-                                        <layout:StudioLiveText Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        <TextBlock x:Name="Icon" Visibility="Collapsed" VerticalAlignment="Top" Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Margin="0,3,8,0" />
+                                        <!-- Long texts are cut off after these heights; the tooltip has all of it. -->
+                                        <layout:StudioLiveText x:Name="Status" Text="{Binding StatusText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="{DynamicResource StudioBarStatusHeight}"
+                                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" AutomationProperties.AutomationId="RunStatus" />
                                     </DockPanel>
-                                    <layout:StudioLiveText Margin="0,1,0,0" Text="{Binding DetailText}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap"
-                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <layout:StudioLiveText x:Name="Detail" Margin="0,1,0,0" Text="{Binding DetailText}" FontSize="{DynamicResource TextSizeSmall}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                           MaxHeight="{DynamicResource StudioBarDetailHeight}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="RunDetail">
+                                        <layout:StudioLiveText.Style>
+                                            <!-- A very low window: one line of text, unless the second says what is wrong. -->
+                                            <Style TargetType="layout:StudioLiveText">
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding Path=(layout:StudioFrame.IsLow), RelativeSource={RelativeSource Self}}" Value="True" />
+                                                            <Condition Binding="{Binding NeedsDetail}" Value="False" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </layout:StudioLiveText.Style>
+                                    </layout:StudioLiveText>
                                 </StackPanel>
-                                <StackPanel x:Name="Buttons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <ItemsControl ItemsSource="{Binding Secondary}" Focusable="False" VerticalAlignment="Center">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type layout:StudioAction}">
-                                                <Button Margin="0,0,14,0" Padding="13,6" Command="{Binding Command}" Content="{Binding}" ContentTemplate="{StaticResource StudioActionLabel}"
-                                                        ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Label}" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <Button x:Name="PART_Cancel" Padding="22,9" Visibility="Collapsed" Content="{Binding CancelAction.Label}" Command="{Binding CancelAction.Command}"
-                                            ToolTip="{Binding CancelAction.ToolTip}" />
-                                    <Button x:Name="PART_Primary" Padding="22,9" FontWeight="SemiBold" Style="{DynamicResource AccentButtonStyle}" Command="{Binding Primary.Command}"
+                                <layout:StudioButtonsPanel x:Name="PART_Buttons">
+                                    <!-- StudioActionBar puts the plain buttons here, before these two. -->
+                                    <Button x:Name="PART_Cancel" Padding="{DynamicResource StudioMainButtonPadding}" Visibility="Collapsed" Content="{Binding CancelAction.Label}" Command="{Binding CancelAction.Command}"
+                                            ToolTip="{Binding CancelAction.ToolTip}" AutomationProperties.AutomationId="CancelJob" />
+                                    <Button x:Name="PART_Primary" Padding="{DynamicResource StudioMainButtonPadding}" FontWeight="SemiBold" Style="{DynamicResource AccentButtonStyle}" Command="{Binding Primary.Command}"
                                             IsEnabled="{Binding CanPressPrimary}" Content="{Binding Primary}" ContentTemplate="{StaticResource StudioActionLabel}"
-                                            ToolTip="{Binding PrimaryToolTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{Binding Primary.Label}" />
-                                </StackPanel>
-                            </Grid>
+                                            ToolTip="{Binding PrimaryToolTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{Binding Primary.Label}"
+                                            AutomationProperties.AutomationId="{Binding Primary.Id}" />
+                                </layout:StudioButtonsPanel>
+                            </layout:StudioActionBarPanel>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -1160,6 +1374,7 @@
                             <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Icon" Property="Text" Value="&#xE946;" />
                             <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource NeedsReviewBrush}" />
+                            <Setter TargetName="Detail" Property="AutomationProperties.AutomationId" Value="Problems" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding IsFailed}" Value="True">
                             <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
@@ -1169,15 +1384,14 @@
                         <Trigger Property="layout:StudioFrame.IsShort" Value="True">
                             <Setter Property="Margin" Value="{DynamicResource StudioActionBarMarginShort}" />
                             <Setter Property="Padding" Value="{DynamicResource StudioActionBarPaddingShort}" />
-                            <Setter TargetName="PART_Primary" Property="Padding" Value="20,7" />
-                            <Setter TargetName="PART_Cancel" Property="Padding" Value="20,7" />
+                            <Setter TargetName="PART_Primary" Property="Padding" Value="{DynamicResource StudioMainButtonPaddingShort}" />
+                            <Setter TargetName="PART_Cancel" Property="Padding" Value="{DynamicResource StudioMainButtonPaddingShort}" />
+                            <Setter TargetName="Detail" Property="MaxHeight" Value="{DynamicResource StudioBarDetailHeightShort}" />
+                            <Setter TargetName="Sides" Property="LineGap" Value="6" />
+                            <Setter TargetName="Sides" Property="TextKeeps" Value="170" />
                         </Trigger>
-                        <!-- One column: the buttons on a line of their own, so the text keeps its width. -->
                         <Trigger Property="layout:StudioFrame.IsStacked" Value="True">
-                            <Setter TargetName="Buttons" Property="Grid.Row" Value="1" />
-                            <Setter TargetName="Buttons" Property="Grid.Column" Value="0" />
-                            <Setter TargetName="Buttons" Property="Grid.ColumnSpan" Value="2" />
-                            <Setter TargetName="Buttons" Property="Margin" Value="0,8,0,0" />
+                            <Setter TargetName="PART_Buttons" Property="Spacing" Value="8" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1198,6 +1412,8 @@
             <Style TargetType="Slider" BasedOn="{StaticResource StudioSlider}" />
             <Style TargetType="ProgressBar" BasedOn="{StaticResource StudioProgressBar}" />
         </Style.Resources>
+        <!-- Windows' own tab control makes the text in it black. -->
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="layout:StudioFrame">
@@ -1217,7 +1433,18 @@
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter x:Name="PART_Source" Grid.ColumnSpan="3" Margin="0,14,0,6" Content="{TemplateBinding SourceBar}" />
                                 <layout:StudioScrollViewer x:Name="SettingsSide" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                                    <Grid MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=layout:StudioScrollViewer}}">
+                                    <Grid>
+                                        <Grid.Style>
+                                            <!-- As high as the column, so the closed sections sit at its bottom. In one column the column is as high as this grid: it would only ever grow. -->
+                                            <Style TargetType="Grid">
+                                                <Setter Property="MinHeight" Value="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=layout:StudioScrollViewer}}" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="layout:StudioFrame.IsStacked" Value="True">
+                                                        <Setter Property="MinHeight" Value="0" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Grid.Style>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="*" />
                                             <RowDefinition Height="Auto" />
