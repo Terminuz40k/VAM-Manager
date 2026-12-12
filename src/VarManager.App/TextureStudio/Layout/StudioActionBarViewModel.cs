@@ -54,6 +54,7 @@ public sealed class StudioActionBarViewModel : ObservableObject
     private string _detail = SafeText;
     private double? _fraction;
     private IReadOnlyList<string> _problems = [];
+    private string? _technical;
     private readonly ICommand _cancel;
     private StudioAction _run;
     private StudioAction? _runAgain;
@@ -68,6 +69,9 @@ public sealed class StudioActionBarViewModel : ObservableObject
         _run = run;
         _cancel = cancel;
     }
+
+    /// <summary>False leaves the main button out: a page with nothing to run yet (the Skin Builder) only says where it stands.</summary>
+    public bool HasPrimary { get; init; } = true;
 
     /// <summary>What happens to the files of a run that is stopped. It is said on Cancel, while stopping and after it; change it for a job that keeps some.</summary>
     public string StoppedText { get; init; } = "Nothing the run made is kept.";
@@ -108,7 +112,7 @@ public sealed class StudioActionBarViewModel : ObservableObject
     }
 
     /// <summary>All of both lines, with every problem: the bar's tooltip, since a small window cuts long text off.</summary>
-    public string FullText => _status + "\n" + (_problems.Count > 0 ? string.Join("\n", _problems) : _detail);
+    public string FullText => _status + "\n" + (_problems.Count > 0 ? string.Join("\n", _problems) : _detail) + (_technical is null ? "" : "\n" + _technical);
 
     /// <summary>0 to 100; 0 while the job doesn't say how far it is.</summary>
     public double Percent => (_fraction ?? 0) * 100;
@@ -225,7 +229,13 @@ public sealed class StudioActionBarViewModel : ObservableObject
         Show(StudioRunState.Done, status, detail);
 
     /// <param name="why">What went wrong, in plain words.</param>
-    public void ShowFailed(string why, string status = "That didn't work") => Show(StudioRunState.Failed, status, why);
+    /// <param name="technical">The full text of the error, kept for the tooltip; null when <paramref name="why"/> says it all.</param>
+    public void ShowFailed(string why, string status = "That didn't work", string? technical = null)
+    {
+        _technical = technical;
+        Show(StudioRunState.Failed, status, why);
+        OnPropertyChanged(nameof(FullText));
+    }
 
     /// <param name="detail">What is left of the run; <see cref="StoppedText"/> when null.</param>
     public void ShowCancelled(string? detail = null) => Show(StudioRunState.Cancelled, "Stopped", detail ?? StoppedText + " " + SafeText);
@@ -233,6 +243,8 @@ public sealed class StudioActionBarViewModel : ObservableObject
     private void Show(StudioRunState state, string status, string detail, IReadOnlyList<string>? problems = null)
     {
         var moved = _state != state || problems is not null || _problems.Count > 0;
+        if (state != StudioRunState.Failed)
+            _technical = null;
         _state = state;
         _problems = problems ?? [];
         StatusText = status;

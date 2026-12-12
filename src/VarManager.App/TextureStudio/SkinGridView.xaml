@@ -4,31 +4,33 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
              mc:Ignorable="d"
-             d:DataContext="{d:DesignInstance studio:SkinGridViewModel}">
-    <!-- T13-3: the skin preset being built. The character with its UV set check, the 4 by 6 slot grid, and
-         VaM's genital blend. The sliders are in SkinSlidersView; the preview comes in a later step. -->
+             d:DataContext="{d:DesignInstance studio:SkinGridViewModel}"
+             Focusable="False">
+    <!-- T13-3, U3-3: the skin preset's slots, small enough for the settings column: four rows (face, torso, limbs, genitals) of
+         thumbnails, four maps wide, six with "More maps" (Detail and Decal, open by itself when one is filled). A slot opens its menu
+         when pressed, takes a tray map dropped on it, and the Delete key empties it. -->
     <UserControl.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Tabs/StudioConverters.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <DataTemplate x:Key="SlotTemplate" DataType="{x:Type studio:SkinSlotViewModel}">
-            <Button x:Name="Slot" Margin="0,0,6,6" Padding="6" MinWidth="0" Height="96" HorizontalAlignment="Stretch"
+            <Button x:Name="Slot" Margin="0,0,4,4" Padding="3" MinWidth="0" Height="50" HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                     AllowDrop="True" Click="OnSlotClick" KeyDown="OnSlotKeyDown" DragEnter="OnSlotDragOver" DragOver="OnSlotDragOver" Drop="OnSlotDrop"
                     ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding AutomationText}">
-                <DockPanel>
-                    <TextBlock x:Name="File" DockPanel.Dock="Bottom" Margin="0,4,0,0" Text="{Binding FileName}" FontSize="{StaticResource TextSizeTiny}"
-                               TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <Grid>
-                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <TextBlock x:Name="Icon" Style="{StaticResource IconText}" HorizontalAlignment="Center" Visibility="Collapsed" />
-                    </Grid>
-                </DockPanel>
+                <Grid>
+                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Icon" Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" HorizontalAlignment="Center" Visibility="Collapsed" />
+                </Grid>
             </Button>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsEmpty}" Value="True">
                     <Setter TargetName="Icon" Property="Text" Value="&#xE710;" />
                     <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
                     <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
-                    <Setter TargetName="File" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="Slot" Property="Background" Value="Transparent" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsMissing}" Value="True">
@@ -39,121 +41,57 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <ItemsPanelTemplate x:Key="SixColumns">
-            <UniformGrid Columns="6" />
+        <ItemsPanelTemplate x:Key="OneRow">
+            <UniformGrid Rows="1" />
         </ItemsPanelTemplate>
-        <Style x:Key="BlendLabel" TargetType="TextBlock">
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-        </Style>
+        </ResourceDictionary>
     </UserControl.Resources>
 
-    <Border Padding="16" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-        <StackPanel>
-            <DockPanel Margin="0,0,0,8">
-                <Button DockPanel.Dock="Right" Padding="12,5" Content="Empty the grid" Command="{Binding ClearAllCommand}" AutomationProperties.AutomationId="SkinGridClear"
-                        ToolTip="Takes every map out of the slots, to start another skin. The files, the tray and the sliders stay as they are." />
-                <TextBlock VerticalAlignment="Center" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-                    <Run Text="Skin preset" /><Run Text="   " /><Run Text="{Binding SummaryText, Mode=OneWay}" FontWeight="Normal" FontSize="{StaticResource TextSizeSmall}"
-                                                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </TextBlock>
-            </DockPanel>
-            <TextBlock Margin="0,0,0,8" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.AutomationId="SkinGridNotice" AutomationProperties.LiveSetting="Polite"
-                       Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
+    <StackPanel>
+        <DockPanel Margin="0,0,0,6">
+            <Button DockPanel.Dock="Right" Padding="{DynamicResource StudioButtonPadding}" Content="Empty the grid" Command="{Binding ClearAllCommand}" AutomationProperties.AutomationId="SkinGridClear"
+                    ToolTip="Takes every map out of the slots, to start another skin. The files, the tray and the sliders stay as they are." />
+            <TextBlock VerticalAlignment="Center" Text="Skin slots" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="{DynamicResource TextSizeCompact}" />
+        </DockPanel>
+        <TextBlock Margin="0,0,0,6" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.AutomationId="SkinGridNotice" AutomationProperties.LiveSetting="Polite"
+                   Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
 
-            <!-- The character: only those whose UV set fits the maps. -->
-            <DockPanel Margin="0,0,0,12">
-                <TextBlock DockPanel.Dock="Left" Width="76" Margin="0,7,0,0" Text="Character" VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <ComboBox DockPanel.Dock="Left" Width="200" VerticalAlignment="Top" ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter}" DisplayMemberPath="Label"
-                          AutomationProperties.Name="Character" AutomationProperties.AutomationId="SkinGridCharacter"
-                          ToolTip="The VaM character the preset loads. It decides how the maps lie on the body (its UV set), so the list holds only characters that fit the maps." />
-                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+        <!-- The column headings, over the slots. -->
+        <ItemsControl Margin="58,0,0,2" ItemsSource="{Binding Headings}" ItemsPanel="{StaticResource OneRow}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type studio:SkinMapHeading}">
+                    <TextBlock Margin="0,0,4,0" Text="{Binding Text}" ToolTip="{Binding Full}" HorizontalAlignment="Center" FontSize="{DynamicResource TextSizeTiny}"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" AutomationProperties.Name="Skin preset slots" AutomationProperties.AutomationId="SkinBuilderSlots">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type studio:SkinGridRowViewModel}">
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" Margin="0,0,8,0" VerticalAlignment="Top" Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE7BA;"
-                                   Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="{Binding HasUvProblem, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Text="{Binding UvText}" TextWrapping="Wrap" AutomationProperties.AutomationId="SkinGridUvSet" AutomationProperties.LiveSetting="Polite">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasUvProblem}" Value="True">
-                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                        <TextBlock DockPanel.Dock="Left" Width="58" Text="{Binding Title}" VerticalAlignment="Center" FontSize="{DynamicResource TextSizeSmall}"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ItemsControl ItemsSource="{Binding Shown}" ItemTemplate="{StaticResource SlotTemplate}" ItemsPanel="{StaticResource OneRow}" Focusable="False"
+                                      AutomationProperties.Name="{Binding Title}" />
                     </DockPanel>
-                    <ItemsControl ItemsSource="{Binding OfferedMatches}" Focusable="False" AutomationProperties.Name="Characters that fit">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Margin="0,6,6,0" Padding="10,4" MinWidth="0" Content="{Binding}" CommandParameter="{Binding}"
-                                        Command="{Binding DataContext.UseCharacterCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                        AutomationProperties.Name="{Binding StringFormat=Use {0}}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </DockPanel>
-
-            <!-- The slots. -->
-            <ItemsControl Margin="76,0,0,0" ItemsSource="{Binding MapTitles}" ItemsPanel="{StaticResource SixColumns}" Focusable="False">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Margin="0,0,6,4" Text="{Binding}" HorizontalAlignment="Center" FontSize="{StaticResource TextSizeSmall}"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" AutomationProperties.Name="Skin preset slots" AutomationProperties.AutomationId="SkinBuilderSlots">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="{x:Type studio:SkinGridRowViewModel}">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Left" Width="76" Text="{Binding Title}" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <ItemsControl ItemsSource="{Binding Slots}" ItemTemplate="{StaticResource SlotTemplate}" ItemsPanel="{StaticResource SixColumns}" Focusable="False"
-                                          AutomationProperties.Name="{Binding Title}" />
-                        </DockPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Margin="76,2,0,12" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
-                       Text="Drag a map from the tray onto a slot, or press a slot to choose a map from the tray or a file. The Delete key empties a slot. An empty slot shows the character's own map." />
-
-            <!-- VaM's genital blend: its settings show while the genitals slots are empty. -->
-            <DockPanel>
-                <TextBlock DockPanel.Dock="Left" Width="76" Text="Genitals blend" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <StackPanel>
-                    <TextBlock Margin="0,0,0,4" Text="{Binding BlendText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" AutomationProperties.AutomationId="SkinGridBlend" />
-                    <WrapPanel>
-                        <CheckBox Margin="0,0,20,0" Content="Blend the torso's color into the genitals" IsChecked="{Binding AutoBlendTextures}" IsEnabled="{Binding CanBlendTextures}" />
-                        <CheckBox Content="Blend specular, gloss and normal too" IsChecked="{Binding AutoBlendSurface}" IsEnabled="{Binding CanBlendSurface}" />
-                    </WrapPanel>
-                    <WrapPanel Margin="0,6,0,0" IsEnabled="{Binding AutoBlendTextures}" Visibility="{Binding CanBlendTextures, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Style="{StaticResource BlendLabel}" Text="Lighten or darken" />
-                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding LightenDarken}" ToolTip="-1 (darker) to 1 (lighter); 0 changes nothing." AutomationProperties.Name="Genitals blend: lighten or darken" />
-                        <TextBlock Style="{StaticResource BlendLabel}" Text="Hue" />
-                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding HueOffset}" ToolTip="-1 to 1; 0 changes nothing." AutomationProperties.Name="Genitals blend: hue" />
-                        <TextBlock Style="{StaticResource BlendLabel}" Text="Saturation" />
-                        <TextBox Width="72" MinWidth="0" Margin="8,0,20,0" Text="{Binding SaturationOffset}" ToolTip="-1 (less color) to 1 (more color); 0 changes nothing." AutomationProperties.Name="Genitals blend: saturation" />
-                    </WrapPanel>
-                </StackPanel>
-            </DockPanel>
-        </StackPanel>
-    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <CheckBox Margin="0,2,0,6" Content="More maps (Detail and Decal)" IsChecked="{Binding ShowsMoreMaps}" IsEnabled="{Binding CanCloseMoreMaps}"
+                  AutomationProperties.AutomationId="SkinGridMore"
+                  ToolTip="Shows the Detail and Decal slots too. They stay open while one of them has a map." />
+        <TextBlock TextWrapping="Wrap" Style="{DynamicResource SecondaryText}"
+                   Text="Drag a map from the sent maps onto a slot, or press a slot to pick a map or a file. Delete empties a slot. An empty slot shows the character's own map." />
+    </StackPanel>
 </UserControl>

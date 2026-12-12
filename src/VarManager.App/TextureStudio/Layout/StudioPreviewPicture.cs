@@ -45,6 +45,15 @@ public sealed class StudioPreviewPicture : StudioPictureViewModel
         }
     }
 
+    /// <summary>
+    /// False hides the preview's own views ("Before / after", "Light it", "Neck border") for now: a tab that has nothing to compare
+    /// until a run has made it (Convert). Call <see cref="Rebuild"/> when the answer may have changed.
+    /// </summary>
+    public Func<bool>? ModesReady { get; set; }
+
+    /// <summary>Makes the list of views again, after <see cref="ModesReady"/> changed its mind.</summary>
+    public void Rebuild() => BuildViews();
+
     /// <summary>The note while there is only a before: say which button makes the result ("Press Swap the body to see the result.").</summary>
     public string BeforeNote { get; init; } = "This is how it is now. The result shows after a run.";
 
@@ -108,14 +117,20 @@ public sealed class StudioPreviewPicture : StudioPictureViewModel
     private void BuildViews()
     {
         var views = _own.Where(v => v is { IsAvailable: true, IsFirst: true }).Select(Choice)
-            .Concat(_preview.Modes.Select(ViewOf))
+            .Concat(ModesReady is null || ModesReady() ? _preview.Modes.Select(ViewOf) : [])
             .Concat(_own.Where(v => v is { IsAvailable: true, IsFirst: false }).Select(Choice)).ToList();
         if (_results?.HasResults == true)
             views.Add(new StudioChoice(ResultsView, "Finished maps", "Every map the last run made, as pictures."));
         if (Views.Select(v => v.Id).SequenceEqual(views.Select(v => v.Id)))
             return;
+        if (views.Count == 0)
+        {
+            Views = [];
+            OnViewPicked();
+            return;
+        }
         var shown = views.FirstOrDefault(v => v.Id == View) ?? views.FirstOrDefault(v => v.Id == _view)
-            ?? (_view is null ? views[0] : views.First(v => v.Id == _preview.Mode));
+            ?? (_view is null || views.All(v => v.Id != _preview.Mode) ? views[0] : views.First(v => v.Id == _preview.Mode));
         StudioChoice.Group(OnViewPicked, [.. views]);
         Quietly(() => shown.IsSelected = true);
         Views = views;

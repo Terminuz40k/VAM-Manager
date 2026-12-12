@@ -44,6 +44,9 @@ public sealed class ConvertPage : StudioTabPage
             EmptyText = "Choose the folder with the skin's images, then press the button. The converted tiles show here.",
             BeforeNote = "",
         };
+        // Before / after and Light it need a converted tile to compare with (U3-3).
+        _picture.ModesReady = () => tab.Preview.Sources.Tiles.Any(t => t.HasAfter);
+        _picture.Rebuild();
         Picture = _picture;
         Parts = new StudioPartStripViewModel(p => _picture.ShowPart(p.Id));
         tab.PropertyChanged += OnConvertChanged;
@@ -139,6 +142,7 @@ public sealed class ConvertPage : StudioTabPage
         if (Parts is not { } strip)
             return;
         var tiles = _tab.Preview.Sources.Tiles;
+        _picture.Rebuild();
         strip.Update(() =>
         {
             foreach (var part in strip.Parts)

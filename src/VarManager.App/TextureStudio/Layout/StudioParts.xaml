@@ -90,7 +90,7 @@
     <!-- The label of "How to use this", at the right end of the page's title: a plain Button with this ContentTemplate and its name as Content. -->
     <DataTemplate x:Key="StudioHelpLabel">
         <StackPanel Orientation="Horizontal">
-            <TextBlock Style="{DynamicResource IconText}" Margin="0,0,8,0" Text="&#xE897;" />
+            <TextBlock Margin="0,0,8,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="?" />
             <TextBlock VerticalAlignment="Center" Text="{Binding}" />
         </StackPanel>
     </DataTemplate>
@@ -1220,7 +1220,8 @@
     <Style x:Key="StudioSpotRow" TargetType="ListBoxItem">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource StudioInnerFocusRing}" />
-        <Setter Property="AutomationProperties.Name" Value="{Binding Id}" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+        <Setter Property="ToolTip" Value="{Binding Id}" />
         <Setter Property="AutomationProperties.HelpText" Value="{Binding What}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -1244,7 +1245,7 @@
     <Style TargetType="layout:StudioSpotList">
         <Setter Property="MaxHeight" Value="{DynamicResource StudioSpotListHeight}" />
         <Setter Property="ItemContainerStyle" Value="{StaticResource StudioSpotRow}" />
-        <Setter Property="TextSearch.TextPath" Value="Id" />
+        <Setter Property="TextSearch.TextPath" Value="Name" />
         <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
         <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
@@ -1260,11 +1261,11 @@
                 <DataTemplate>
                     <DockPanel>
                         <CheckBox DockPanel.Dock="Left" Style="{StaticResource StudioCheckBox}" VerticalAlignment="Center" IsTabStop="False" IsChecked="{Binding IsEnabled}"
-                                  AutomationProperties.Name="{Binding Id, StringFormat=Clean {0}}" />
+                                  AutomationProperties.Name="{Binding Name, StringFormat=Clean {0}}" />
                         <Ellipse x:Name="Ring" DockPanel.Dock="Left" Width="{DynamicResource StudioSpotRingSize}" Height="{DynamicResource StudioSpotRingSize}" StrokeThickness="2.5" Margin="0,0,10,0" Stroke="{Binding KindBrush}" />
                         <TextBlock x:Name="What" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="{Binding What}" FontSize="{DynamicResource TextSizeSmall}"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="{Binding Id}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="{Binding Id}" />
                     </DockPanel>
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Kind}" Value="diffuse">
@@ -1361,6 +1362,9 @@
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding HasPrimary}" Value="False">
+                            <Setter TargetName="PART_Primary" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding IsRunning}" Value="True">
                             <Setter TargetName="PART_Cancel" Property="Visibility" Value="Visible" />
                             <Setter TargetName="PART_Primary" Property="Visibility" Value="Collapsed" />

@@ -87,8 +87,6 @@
         <!-- The spots found: a list that holds hundreds, with a height of its own. -->
         <layout:StudioField Margin="0,8,0,0" Header="{Binding FoundTitle}" Value="{Binding FoundCount}">
             <StackPanel>
-                <TextBlock Margin="0,0,0,6" Text="{Binding Tab.SummaryText}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}"
-                           AutomationProperties.AutomationId="CleanupSummary" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,6" Visibility="{Binding Tab.HasCandidates, Converter={StaticResource BoolToVisibility}}">
                     <Button Padding="{DynamicResource StudioButtonPadding}" Content="Tick all" Command="{Binding Tab.TickAllCommand}" ToolTip="Clean every spot found." />
                     <Button Margin="6,0,0,0" Padding="{DynamicResource StudioButtonPadding}" Content="Untick all" Command="{Binding Tab.UntickAllCommand}" ToolTip="Keep every spot as it is." />

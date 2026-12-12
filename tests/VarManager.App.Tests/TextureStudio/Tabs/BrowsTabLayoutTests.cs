@@ -82,7 +82,7 @@ public class BrowsTabLayoutTests
 
         Assert.True(bar.IsBlocked);
         Assert.False(bar.CanPressPrimary);
-        Assert.Equal("Run: find the brows", bar.Primary.Label);
+        Assert.Equal("Find the brows", bar.Primary.Label);
         Assert.Equal("RunJob", bar.Primary.Id);
         // Brows are on the face only: no row of parts.
         Assert.Null(tab.Page.Parts);
@@ -135,7 +135,7 @@ public class BrowsTabLayoutTests
         var picture = (StudioPreviewPicture)tab.Page.Picture;
         tab.SelectOperation(BrowsTabViewModel.Remove);
         StudioStage.Pump(tab.Pending);
-        Assert.Equal("Run: remove the brows", bar.Primary.Label);
+        Assert.Equal("Remove the brows", bar.Primary.Label);
         Assert.Equal(PreviewModes.Compare, picture.View);
         Assert.Contains("normal map", ((BrowsPage)tab.Page).OperationHint);
 

@@ -18,6 +18,25 @@
                             Picker="{Binding Page.SourceBar.OpenPicker}" />
     </DataTemplate>
 
+    <!-- U3-3: the Skin Builder on the same frame: the character and slots, the sent maps, sliders and blend in closed sections, the parts and the preview. -->
+    <DataTemplate DataType="{x:Type studio:SkinBuilderViewModel}">
+        <layout:StudioFrame Settings="{Binding Page.Settings}" Sections="{Binding Page.Sections}"
+                            Parts="{Binding Page.Parts}" Picture="{Binding Page.Picture}" ActionBar="{Binding Page.ActionBar}" />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:SkinBuilderPage}">
+        <tabs:SkinBuilderSettingsView />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type tabs:SkinBuilderSections}">
+        <tabs:SkinBuilderSectionsView />
+    </DataTemplate>
+
+    <!-- The skin preview, in the picture area: its Face, Torso and Body buttons are in the area's toolbar. -->
+    <DataTemplate DataType="{x:Type studio:SkinPreviewViewModel}">
+        <studio:SkinPreviewView ShowsFrameButtons="False" AutomationProperties.AutomationId="SkinPreview" />
+    </DataTemplate>
+
     <DataTemplate DataType="{x:Type tabs:StudioTabSections}">
         <tabs:StudioTabSectionsView />
     </DataTemplate>

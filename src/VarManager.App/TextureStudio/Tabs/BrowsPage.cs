@@ -25,7 +25,7 @@ public sealed class BrowsPage : StudioTabPage
     private readonly StudioPreviewPicture _picture;
 
     public BrowsPage(BrowsTabViewModel tab, TextureStudioSectionViewModel studio)
-        : base(tab, studio, () => tab.RunLabel, null,
+        : base(tab, studio, () => tab.Operation switch { BrowsTabViewModel.Detect => "Find the brows", BrowsTabViewModel.Remove => "Remove the brows", _ => "Remove and regrow" }, null,
             "Runs the step. The results go to the staging folder in VarManagerData; nothing goes into VaM.", "RunJob",
             StudioSourceCardViewModel.ForStudio("Work on the face of", "look", studio.Looks, studio.LookMaps))
     {

@@ -1577,14 +1577,14 @@ As built (U2-6): `InboxDrop.Plan` takes `move` and `copyOnlyFolders` (AddonPacka
 User-approved design (2026-12-12): the settings on the left, the picture always in view on the right, and the main button pinned at the bottom, for every Texture Studio tab. The colours and fonts are the U2 theme's; only the arrangement and the words change. Three steps: the parts first, in new files, because other items were changing the tabs at the same time; then the four picture tabs; then the Skin Builder.
 
 Acceptance criteria for the whole item (met by U3-2 and U3-3):
-- [ ] Settings on the left, the picture always visible on the right, and Run, progress and Cancel pinned at the bottom
-- [ ] The look a tab works on is one line at the top, with Change… and, when a folder is used instead, Back to library look
-- [ ] Sources, Job and Save job.json are in one closed "Technical details" section
-- [ ] Results show as pictures per skin, with Send to Skin Builder as the next step; reports and check files are under "Other files"
-- [ ] Solid orange is used for the main button only
-- [ ] Search boxes have an icon and a text saying what they search, choice rows have a label, and Cleanup has one colour key
-- [ ] The DAZ files card shows only when something is missing
-- [ ] Everything fits at 1100 px and at 150% scaling
+- [x] Settings on the left, the picture always visible on the right, and Run, progress and Cancel pinned at the bottom
+- [x] The look a tab works on is one line at the top, with Change… and, when a folder is used instead, Back to library look
+- [x] Sources, Job and Save job.json are in one closed "Technical details" section
+- [x] Results show as pictures per skin, with Send to Skin Builder as the next step; reports and check files are under "Other files"
+- [x] Solid orange is used for the main button only
+- [x] Search boxes have an icon and a text saying what they search, choice rows have a label, and Cleanup has one colour key
+- [x] The DAZ files card shows only when something is missing
+- [x] Everything fits at 1100 px and at 150% scaling
 - [ ] User checks in the app
 
 #### U3-1 The parts and the page frame
@@ -1618,6 +1618,8 @@ Acceptance criteria:
 After U3-2.
 
 Acceptance criteria:
-- [ ] The Skin Builder uses the same frame, cards, choices and bottom bar
-- [ ] Parts sent from the other tabs arrive as before
+- [x] The Skin Builder uses the same frame, cards, choices and bottom bar
+- [x] Parts sent from the other tabs arrive as before
 - [ ] User checks in the app
+
+As built (U3-3): settings left (**Character**, the slots four maps wide with **More maps** for Detail and Decal), the sent maps (the tray) as a fold under them that opens by itself when maps arrive, with the column scrolling while a map is dragged near its edge; closed folds **Skin sliders** and **Genitals blend**. Right: the part strip with how many maps each part has, and the skin preview (`SkinBuilderPage`, `SkinPreviewFeed`: slot, character and slider changes wait 90 ms; a slider only shades again). No main button yet (T13-7). Not done: map views and a light control in the preview toolbar (the T13-5 preview has none). Also, from U3-2: Cleanup's spots are named "Spot 1", "Bump 1", "Hair area 1" (the id is the tooltip), Cleanup's summary shows only in the bar, Brows' button says "Find the brows" / "Remove the brows" / "Remove and regrow", a failed run shows its first sentence (the full text in the bar's tooltip), the help button has a "?", and Convert shows Before / after and Light it only once there is a converted tile.

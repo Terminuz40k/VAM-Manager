@@ -9,6 +9,10 @@
     <!-- T13-4: the skin sliders. The profile they come from, the profile attached to the set in the slots, then
          the three colors with one picker open below them, the nine numbers, and the Face and Nails lists. -->
     <UserControl.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Tabs/StudioConverters.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <Style x:Key="FieldName" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextWrapping" Value="Wrap" />
@@ -37,34 +41,34 @@
         </Style>
 
         <DataTemplate x:Key="NumberTemplate" DataType="{x:Type studio:SkinNumberViewModel}">
-            <Grid Background="Transparent" PreviewMouseLeftButtonDown="OnNumberMouseDown">
+            <Grid Margin="0,0,0,8" Background="Transparent" PreviewMouseLeftButtonDown="OnNumberMouseDown">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="176" />
                     <ColumnDefinition />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
-                    <RowDefinition MinHeight="36" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBlock Style="{StaticResource FieldName}" Text="{Binding Field}" ToolTip="{Binding ToolTip}" />
-                <Slider Grid.Column="1" VerticalAlignment="Center" Minimum="{Binding Minimum, Mode=OneWay}" Maximum="{Binding Maximum, Mode=OneWay}" Value="{Binding Position}"
+                <TextBox Grid.Column="1" Width="76" MinWidth="0" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding Text}" KeyDown="OnFieldKeyDown"
+                         AutomationProperties.Name="{Binding Field, StringFormat={}{0} as a number}" ToolTip="{Binding ToolTip}" />
+                <Button Grid.Column="2" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" ToolTip="{Binding ResetToolTip}"
+                        AutomationProperties.Name="{Binding Field, StringFormat=Reset {0}}">
+                    <TextBlock Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Text="&#xE7A7;" />
+                </Button>
+                <Slider Grid.Row="1" Grid.ColumnSpan="3" Margin="0,2,0,0" VerticalAlignment="Center" Minimum="{Binding Minimum, Mode=OneWay}" Maximum="{Binding Maximum, Mode=OneWay}" Value="{Binding Position}"
                         SmallChange="{Binding SmallStep, Mode=OneWay}" LargeChange="{Binding LargeStep, Mode=OneWay}" IsMoveToPointEnabled="True"
                         AutomationProperties.Name="{Binding Field}" ToolTip="{Binding ToolTip}" />
-                <TextBox Grid.Column="2" Width="84" MinWidth="0" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Text}" KeyDown="OnFieldKeyDown"
-                         AutomationProperties.Name="{Binding Field, StringFormat={}{0} as a number}" ToolTip="{Binding ToolTip}" />
-                <Button Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" ToolTip="{Binding ResetToolTip}"
-                        AutomationProperties.Name="{Binding Field, StringFormat=Reset {0}}">
-                    <TextBlock Style="{StaticResource IconText}" FontSize="{StaticResource TextSizeBody}" Text="&#xE7A7;" />
-                </Button>
-                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,0,0,4" Text="{Binding OutsideText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="{Binding OutsideText}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}"
                            Visibility="{Binding IsOutside, Converter={StaticResource BoolToVisibility}}" />
             </Grid>
         </DataTemplate>
 
         <DataTemplate x:Key="ColorTemplate" DataType="{x:Type studio:SkinColorViewModel}">
-            <ToggleButton Style="{StaticResource SubtleToggleButton}" Margin="0,0,8,8" Padding="8,6" MinWidth="0" IsChecked="{Binding IsOpen}" AutomationProperties.Name="{Binding AutomationText}"
+            <ToggleButton Style="{DynamicResource SubtleToggleButton}" Margin="0,0,8,8" Padding="8,6" MinWidth="0" IsChecked="{Binding IsOpen}" AutomationProperties.Name="{Binding AutomationText}"
                           ToolTip="Opens or closes the picker for this color.">
                 <StackPanel Orientation="Horizontal">
                     <Border Width="28" Height="28" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
@@ -72,24 +76,24 @@
                     </Border>
                     <StackPanel Margin="8,0,4,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Field}" />
-                        <TextBlock Text="{Binding Hex}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource TextSizeSmall}" />
+                        <TextBlock Text="{Binding Hex}" FontFamily="{DynamicResource MonoFont}" FontSize="{DynamicResource TextSizeSmall}" />
                     </StackPanel>
                 </StackPanel>
             </ToggleButton>
         </DataTemplate>
 
         <DataTemplate x:Key="PickerTemplate" DataType="{x:Type studio:SkinColorViewModel}">
-            <Border Margin="0,0,0,12" Padding="12" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                <DockPanel>
-                    <studio:SkinColorSquare DockPanel.Dock="Left" Width="200" Height="150" Margin="0,0,16,0" VerticalAlignment="Top"
+            <Border Margin="0,0,0,12" Padding="10" CornerRadius="{DynamicResource RadiusMedium}" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <StackPanel>
+                    <studio:SkinColorSquare Width="200" Height="150" Margin="0,0,0,10" HorizontalAlignment="Left"
                                             Source="{Binding Square}" Saturation="{Binding Saturation}" Value="{Binding Value}"
                                             AutomationProperties.Name="{Binding Field, StringFormat={}{0}: saturation and value}"
                                             ToolTip="Click or drag: more color to the right, lighter upwards. The arrow keys move it too." />
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="80" />
+                            <ColumnDefinition Width="72" />
                             <ColumnDefinition />
-                            <ColumnDefinition Width="48" />
+                            <ColumnDefinition Width="44" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -110,20 +114,18 @@
                         <TextBlock Grid.Row="3" Grid.Column="2" Style="{StaticResource FieldName}" HorizontalAlignment="Right" Text="{Binding ValueText}" />
                         <TextBlock Grid.Row="4" Style="{StaticResource FieldName}" Text="Hex code" />
                         <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,6,0,0" Orientation="Horizontal">
-                            <TextBox Width="110" MinWidth="0" FontFamily="{StaticResource MonoFont}" Text="{Binding Hex}" KeyDown="OnFieldKeyDown"
+                            <TextBox Width="110" MinWidth="0" FontFamily="{DynamicResource MonoFont}" Text="{Binding Hex}" KeyDown="OnFieldKeyDown"
                                      AutomationProperties.Name="{Binding Field, StringFormat={}{0}: hex code}" ToolTip="Six digits for red, green and blue, as a website or image editor shows them." />
                             <Button Margin="8,0,0,0" Padding="12,5" Content="Reset color" Command="{Binding ResetCommand}" ToolTip="{Binding ResetToolTip}" ToolTipService.ShowOnDisabled="True" />
                         </StackPanel>
                     </Grid>
-                </DockPanel>
+                </StackPanel>
             </Border>
         </DataTemplate>
+      </ResourceDictionary>
     </UserControl.Resources>
 
-    <Border Padding="16" CornerRadius="{StaticResource RadiusMedium}" BorderThickness="1"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-        <StackPanel>
-            <TextBlock Margin="0,0,0,8" Text="Sliders" FontSize="{StaticResource TextSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+    <StackPanel>
             <TextBlock Margin="0,0,0,8" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.AutomationId="SkinSlidersNotice" AutomationProperties.LiveSetting="Polite"
                        Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock.Style>
@@ -139,14 +141,12 @@
             </TextBlock>
 
             <!-- The profile the sliders come from, and what can be done with it. -->
-            <DockPanel Margin="0,0,0,4">
-                <TextBlock DockPanel.Dock="Left" Width="76" Margin="0,7,0,0" Text="Profile" VerticalAlignment="Top" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <ComboBox DockPanel.Dock="Left" Width="200" VerticalAlignment="Top" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="Name"
-                          AutomationProperties.Name="Slider profile" AutomationProperties.AutomationId="SkinProfile"
-                          ToolTip="A named set of slider settings. Picking one puts its settings in every slider below." />
-                <TextBlock Margin="12,7,0,0" Text="{Binding ProfileText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
-            </DockPanel>
-            <WrapPanel Margin="76,0,0,8">
+            <TextBlock Margin="0,0,0,4" Text="Profile" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="{DynamicResource TextSizeCompact}" />
+            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="Name"
+                      AutomationProperties.Name="Slider profile" AutomationProperties.AutomationId="SkinProfile"
+                      ToolTip="A named set of slider settings. Picking one puts its settings in every slider below." />
+            <TextBlock Margin="0,6,0,0" Text="{Binding ProfileText}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}" />
+            <WrapPanel Margin="0,0,0,8">
                 <Button Margin="0,6,8,0" Padding="12,5" Content="Save as new&#x2026;" Command="{Binding SaveAsCommand}" ToolTip="Keeps the sliders as they are now in a profile of your own." />
                 <Button Margin="0,6,8,0" Padding="12,5" Content="Save changes" Command="{Binding OverwriteCommand}" ToolTip="Writes the sliders over this profile. Only for your own profiles." ToolTipService.ShowOnDisabled="True" />
                 <Button Margin="0,6,8,0" Padding="12,5" Content="Reset all" Command="{Binding ResetAllCommand}" ToolTip="Puts every slider back to this profile." ToolTipService.ShowOnDisabled="True" />
@@ -155,14 +155,14 @@
                 <Button Margin="0,6,8,0" Padding="12,5" Content="Undo" Command="{Binding UndoCommand}" ToolTip="Puts back the sliders that a profile or Reset all replaced."
                         Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}" />
             </WrapPanel>
-            <StackPanel Margin="76,0,0,8" Visibility="{Binding IsNaming, Converter={StaticResource BoolToVisibility}}" IsVisibleChanged="OnNameFieldVisible">
+            <StackPanel Margin="0,0,0,8" Visibility="{Binding IsNaming, Converter={StaticResource BoolToVisibility}}" IsVisibleChanged="OnNameFieldVisible">
                 <StackPanel.InputBindings>
                     <KeyBinding Key="Enter" Command="{Binding SaveNameCommand}" />
                     <KeyBinding Key="Escape" Command="{Binding CancelNameCommand}" />
                 </StackPanel.InputBindings>
                 <WrapPanel>
                     <TextBlock Margin="0,0,8,0" Style="{StaticResource FieldName}" Text="{Binding NameLabel}" />
-                    <TextBox x:Name="NameField" Width="240" MinWidth="0" Text="{Binding NameText, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox x:Name="NameField" Width="170" MinWidth="0" Text="{Binding NameText, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.Name="{Binding NameLabel}" AutomationProperties.AutomationId="SkinProfileName" />
                     <Button Margin="8,0,0,0" Padding="12,5" Content="Save" Command="{Binding SaveNameCommand}" />
                     <Button Margin="8,0,0,0" Padding="12,5" Content="Cancel" Command="{Binding CancelNameCommand}" />
@@ -181,20 +181,18 @@
             </StackPanel>
 
             <!-- The profile attached to the set in the slots. -->
-            <DockPanel Margin="0,0,0,12">
-                <TextBlock DockPanel.Dock="Left" Width="76" Text="This set" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <StackPanel>
-                    <TextBlock Text="{Binding SetText}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" AutomationProperties.AutomationId="SkinProfileSet" />
-                    <WrapPanel>
-                        <Button Margin="0,6,8,0" Padding="12,5" Content="Attach this profile to the set" Command="{Binding AttachCommand}" ToolTipService.ShowOnDisabled="True"
-                                ToolTip="The profile becomes the set's recommended settings: it loads by itself when the set fills the slots." />
-                        <Button Margin="0,6,8,0" Padding="12,5" Content="Detach" Command="{Binding DetachCommand}" Visibility="{Binding HasAttached, Converter={StaticResource BoolToVisibility}}"
-                                ToolTip="The set no longer loads a profile. The profile and the sliders stay." />
-                        <Button Margin="0,6,8,0" Padding="12,5" Content="Load the set's profile" Command="{Binding LoadAttachedCommand}" Visibility="{Binding CanLoadAttached, Converter={StaticResource BoolToVisibility}}"
-                                ToolTip="Puts the settings of the profile attached to this set in the sliders." />
-                    </WrapPanel>
-                </StackPanel>
-            </DockPanel>
+            <StackPanel Margin="0,0,0,12">
+                <TextBlock Margin="0,0,0,2" Text="This set" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="{DynamicResource TextSizeCompact}" />
+                <TextBlock Text="{Binding SetText}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}" AutomationProperties.AutomationId="SkinProfileSet" />
+                <WrapPanel>
+                    <Button Margin="0,6,8,0" Padding="12,5" Content="Attach this profile to the set" Command="{Binding AttachCommand}" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="The profile becomes the set's recommended settings: it loads by itself when the set fills the slots." />
+                    <Button Margin="0,6,8,0" Padding="12,5" Content="Detach" Command="{Binding DetachCommand}" Visibility="{Binding HasAttached, Converter={StaticResource BoolToVisibility}}"
+                            ToolTip="The set no longer loads a profile. The profile and the sliders stay." />
+                    <Button Margin="0,6,8,0" Padding="12,5" Content="Load the set's profile" Command="{Binding LoadAttachedCommand}" Visibility="{Binding CanLoadAttached, Converter={StaticResource BoolToVisibility}}"
+                            ToolTip="Puts the settings of the profile attached to this set in the sliders." />
+                </WrapPanel>
+            </StackPanel>
 
             <ItemsControl ItemsSource="{Binding Colors}" ItemTemplate="{StaticResource ColorTemplate}" Focusable="False" AutomationProperties.Name="Skin colors">
                 <ItemsControl.ItemsPanel>
@@ -205,9 +203,6 @@
             </ItemsControl>
             <!-- As wide as the tab up to 720, at the left. -->
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition MaxWidth="720" />
-                </Grid.ColumnDefinitions>
                 <StackPanel>
                     <ContentControl Content="{Binding OpenColor}" ContentTemplate="{StaticResource PickerTemplate}" Focusable="False"
                                     Visibility="{Binding HasOpenColor, Converter={StaticResource BoolToVisibility}}" />
@@ -218,15 +213,14 @@
             <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Choices}" Focusable="False">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type studio:SkinChoiceViewModel}">
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock DockPanel.Dock="Left" Width="176" Style="{StaticResource FieldName}" Text="{Binding Kind}" />
-                            <ComboBox DockPanel.Dock="Left" Width="200" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" DisplayMemberPath="Label" IsEnabled="{Binding CanChoose}"
+                        <StackPanel Margin="0,0,0,8">
+                            <TextBlock Margin="0,0,0,2" Style="{StaticResource FieldName}" Text="{Binding Kind}" />
+                            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" DisplayMemberPath="Label" IsEnabled="{Binding CanChoose}"
                                       AutomationProperties.Name="{Binding Kind}" ToolTip="The versions VaM has for this character. Every character has its own." ToolTipService.ShowOnDisabled="True" />
-                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Hint}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
-                        </DockPanel>
+                            <TextBlock Margin="0,2,0,0" Text="{Binding Hint}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}" />
+                        </StackPanel>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-        </StackPanel>
-    </Border>
+    </StackPanel>
 </UserControl>

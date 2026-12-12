@@ -67,6 +67,31 @@ public sealed class SkinPreviewViewModel : ObservableObject
             return PreviewMesh.FromDsf(DsfReader.LoadGeometry(files.Figure), DsfReader.LoadUvSet(files.UvSet));
         }, url => PreviewMaps.OpenUrl(url, vamRoot, packagesFolder));
 
+    /// <summary>
+    /// A preview over the G2F files as they are when the figure is first needed (U3-3): the DAZ scan may end after the screen is made,
+    /// and <see cref="Retry"/> draws again when it has.
+    /// </summary>
+    public static SkinPreviewViewModel ForG2f(Func<G2fFiles> files, string? vamRoot, string? packagesFolder) =>
+        new(_ =>
+        {
+            var found = files();
+            if (found.Figure is null || found.UvSet is null)
+                throw new InvalidOperationException("The preview needs the G2F figure: " + found.Text);
+            return PreviewMesh.FromDsf(DsfReader.LoadGeometry(found.Figure), DsfReader.LoadUvSet(found.UvSet));
+        }, url => PreviewMaps.OpenUrl(url, vamRoot, packagesFolder));
+
+    /// <summary>Draws again, for example after the figure's files turned up.</summary>
+    public void Retry() => Request();
+
+    /// <summary>How close the camera is compared with the last frame: 1 after Face, Torso or Body; the wheel and the zoom buttons change it.</summary>
+    public double Magnification
+    {
+        get => _magnification;
+        private set => SetProperty(ref _magnification, value);
+    }
+
+    private double _magnification = 1;
+
     public ICommand ShowFaceCommand { get; }
 
     public ICommand ShowTorsoCommand { get; }
@@ -167,6 +192,7 @@ public sealed class SkinPreviewViewModel : ObservableObject
         if (_camera is null)
             return;
         _camera = _camera.Zoom((float)factor);
+        Magnification = Math.Round(_magnification / factor, 4);
         Request();
     }
 
@@ -175,6 +201,7 @@ public sealed class SkinPreviewViewModel : ObservableObject
         if (_mesh is { IsCompletedSuccessfully: true } mesh)
         {
             _camera = frame(mesh.Result);
+            Magnification = 1;
             Request();
         }
     }

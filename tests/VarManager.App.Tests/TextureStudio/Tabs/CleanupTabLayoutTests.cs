@@ -320,7 +320,7 @@ public class CleanupTabLayoutTests
 
         var elements = StudioStage.Find<System.Windows.FrameworkElement>(host.Root).ToList();
         string Id(System.Windows.FrameworkElement e) => AutomationProperties.GetAutomationId(e);
-        foreach (var id in new[] { "CleanupRun", "CleanupSensitivity", "CleanupTools", "CleanupReset", "CleanupSpots", "CleanupSummary", "CleanupTile", "CleanupFindAgain" })
+        foreach (var id in new[] { "CleanupRun", "CleanupSensitivity", "CleanupTools", "CleanupReset", "CleanupSpots", "CleanupTile", "CleanupFindAgain" })
             Assert.Contains(elements, e => Id(e) == id);
 
         // Sensitivity snaps to tenths, as before.
