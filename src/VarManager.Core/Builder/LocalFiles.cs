@@ -91,27 +91,29 @@ public static class LocalFiles
     }
 
     /// <summary>The local files <paramref name="relative"/> uses, sorted by kind and path, without the file itself.</summary>
-    public static IReadOnlyList<LocalFileUse> Find(string vamRoot, string relative, CancellationToken cancellationToken = default)
+    /// <param name="kept">Originals kept in the archive (D17-6): found and read like loose files.</param>
+    public static IReadOnlyList<LocalFileUse> Find(string vamRoot, string relative, CancellationToken cancellationToken = default, KeptOriginals? kept = null)
     {
+        var disk = new ProjectDisk(vamRoot, kept);
         var start = ProjectFiles.Normalize(relative);
         var found = new Dictionary<string, LocalFileUse>(StringComparer.OrdinalIgnoreCase);
         var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { start };
         var queue = new Queue<string>();
         queue.Enqueue(start);
-        AddCompanions(vamRoot, start, found, queue, read);
+        AddCompanions(disk, start, found, queue, read);
 
         while (queue.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var source = queue.Dequeue();
-            foreach (var value in StringValues(ProjectFiles.ToFull(vamRoot, source)))
+            foreach (var value in StringValues(disk.Locate(source)))
             {
-                if (Resolve(vamRoot, source, value) is not { } path || string.Equals(path, start, StringComparison.OrdinalIgnoreCase) || found.ContainsKey(path))
+                if (Resolve(disk, source, value) is not { } path || string.Equals(path, start, StringComparison.OrdinalIgnoreCase) || found.ContainsKey(path))
                     continue;
                 found[path] = new LocalFileUse(path, LocalFileKinds.Of(path), source);
                 if (IsReadable(path) && read.Add(path))
                     queue.Enqueue(path);
-                AddCompanions(vamRoot, path, found, queue, read);
+                AddCompanions(disk, path, found, queue, read);
             }
         }
 
@@ -132,17 +134,21 @@ public static class LocalFiles
         if (!IsReadable(source))
             return [];
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var disk = new ProjectDisk(vamRoot);
         foreach (var value in StringValues(ProjectFiles.ToFull(vamRoot, source)))
-            if (Resolve(vamRoot, source, value) is { } path && !string.Equals(path, source, StringComparison.OrdinalIgnoreCase))
+            if (Resolve(disk, source, value) is { } path && !string.Equals(path, source, StringComparison.OrdinalIgnoreCase))
                 found.Add(path);
         return found.Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>The same for loose files only.</summary>
+    public static string? Resolve(string vamRoot, string source, string value) => Resolve(new ProjectDisk(vamRoot), source, value);
+
     /// <summary>
     /// The local file a string value names, relative to the VaM folder, if it is one that exists under
-    /// Custom or Saves; null otherwise. "Path.vam:Item" (a wearable with its item id) gives the path.
+    /// Custom or Saves, or whose original is kept in the archive; null otherwise. "Path.vam:Item" (a wearable with its item id) gives the path.
     /// </summary>
-    public static string? Resolve(string vamRoot, string source, string value)
+    public static string? Resolve(ProjectDisk disk, string source, string value)
     {
         if (value.Length < 5 || value.Length > 400 || value.IndexOfAny(['\n', '\r', '\t', '"', '<', '>', '|', '*', '?']) >= 0)
             return null;
@@ -163,7 +169,7 @@ public static class LocalFiles
             return null;
         try
         {
-            return File.Exists(ProjectFiles.ToFull(vamRoot, path)) ? path : null;
+            return disk.Locate(path) is null ? null : path;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -171,13 +177,13 @@ public static class LocalFiles
         }
     }
 
-    private static void AddCompanions(string vamRoot, string path, Dictionary<string, LocalFileUse> found, Queue<string> queue, HashSet<string> read)
+    private static void AddCompanions(ProjectDisk disk, string path, Dictionary<string, LocalFileUse> found, Queue<string> queue, HashSet<string> read)
     {
         var ext = Path.GetExtension(path);
         var stem = path[..^ext.Length];
         if (!Companions.TryGetValue(ext, out var extensions))
             return;
-        var companions = extensions.Select(e => stem + e).Where(c => File.Exists(ProjectFiles.ToFull(vamRoot, c)));
+        var companions = extensions.Select(e => stem + e).Where(c => disk.Locate(c) is not null);
 
         foreach (var companion in companions)
         {
@@ -196,8 +202,10 @@ public static class LocalFiles
         ReadExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Every string value in the file's JSON; none when it isn't readable JSON.</summary>
-    private static IEnumerable<string> StringValues(string fullPath)
+    private static IEnumerable<string> StringValues(string? fullPath)
     {
+        if (fullPath is null)
+            yield break;
         JsonDocument document;
         try
         {

@@ -18,6 +18,8 @@ public sealed partial class PackageProjectEditorViewModel
     /// <summary>The tabs of the files card: Files, Check before building, Build.</summary>
     public const int BuildTab = 2;
 
+    public const int FilesTab = 0;
+
     private readonly PackageBuildService? _builds;
     private readonly Func<IEnumerable<IndexRecord>> _records;
     private bool _isBuilding;
@@ -36,6 +38,18 @@ public sealed partial class PackageProjectEditorViewModel
     private int _changesRun;
     /// <summary>The message says a build waits in Pending; cleared once it doesn't.</summary>
     private bool _messageIsStagedBuild;
+    /// <summary>The message says files were put in Pending; out of date once the library was read again after Apply.</summary>
+    private bool _messageIsStagedFiles;
+    private bool _confirmingMissing;
+    /// <summary>The missing files the user was asked about; building without them passes them on (D17-6).</summary>
+    private IReadOnlyList<string> _leaveOut = [];
+    /// <summary>The files put back and then removed whose archived copy the user chose for this build (D17-6).</summary>
+    private IReadOnlyList<string> _useArchived = [];
+    private CancellationTokenSource _workCancel = new();
+    private int _works;
+    private string _workText = "";
+    /// <summary>The project changed after the last comparison; it is made again when the Build tab opens (D17-6).</summary>
+    private bool _changesStale;
 
     /// <summary>Builds the next version and stages it into AddonPackages through Pending.</summary>
     public ICommand BuildCommand { get; private set; } = null!;
@@ -51,11 +65,34 @@ public sealed partial class PackageProjectEditorViewModel
     /// <summary>Works out which loose originals the installed package holds, for the cleanup card.</summary>
     public ICommand CleanUpCommand { get; private set; } = null!;
 
+    /// <summary>Builds the next version without the files that can't be found (D17-6).</summary>
+    public ICommand BuildWithoutMissingCommand { get; private set; } = null!;
+
+    /// <summary>Builds with the archived copies of the files that were put back and then removed (D17-6).</summary>
+    public ICommand UseArchivedCommand { get; private set; } = null!;
+
+    /// <summary>Stops what <see cref="WorkText"/> says is running (D17-6).</summary>
+    public ICommand CancelWorkCommand { get; private set; } = null!;
+
+    /// <summary>Opens the Files tab, to change a project that was built (D17-6).</summary>
+    public ICommand ChangeFilesCommand { get; private set; } = null!;
+
+    /// <summary>Stages copying the cleaned-up files back into Custom and Saves (D17-6).</summary>
+    public ICommand PutBackCommand { get; private set; } = null!;
+
     /// <summary>The files card's tab; Build switches to <see cref="BuildTab"/> to show what happened.</summary>
     public int SelectedTab
     {
         get => _selectedTab;
-        set => SetProperty(ref _selectedTab, value);
+        set
+        {
+            if (!SetProperty(ref _selectedTab, value))
+                return;
+            if (value == BuildTab && _changesStale && !_isBuilding)
+                LastWork = ChangesAsync();
+            else if (value == FilesTab && _countStopped)
+                LastWork = RecountAsync();
+        }
     }
 
     public bool HasBuilder => _builds is not null;
@@ -85,6 +122,12 @@ public sealed partial class PackageProjectEditorViewModel
         : _project.License == "PC EA" ? "PC EA needs an end date and a following licence, which the builder doesn't offer yet. Choose another licence to build."
         : null;
 
+    /// <summary>The Build button: "Build version 2", or "Build" until the names are filled in (D17-6).</summary>
+    public string BuildText => NamesAreValid ? $"Build version {NextVersion}" : "Build";
+
+    /// <summary>After a build: how the next version is made (D17-6).</summary>
+    public string NextVersionText => $"To change it, add or remove files on the Files tab. Then press {BuildText}.";
+
     public string BuildToolTip => BuildHint ?? $"Build {_project.Creator}.{_project.PackageName}.{NextVersion}.var and put it in Pending. Apply there puts it in AddonPackages; nothing is overwritten.";
 
     /// <summary>The check found problems: the card asks "Build anyway?".</summary>
@@ -104,6 +147,111 @@ public sealed partial class PackageProjectEditorViewModel
     public string ConfirmBuildText => BuildProblems.Count == 1
         ? "The check found 1 problem. Build anyway? It is written to the package's meta.json, as VaM does."
         : $"The check found {BuildProblems.Count:N0} problems. Build anyway? They are written to the package's meta.json, as VaM does.";
+
+    /// <summary>Included files were found neither loose nor in the archive: the card asks whether to build without them (D17-6).</summary>
+    public bool ConfirmingMissing
+    {
+        get => _confirmingMissing;
+        private set
+        {
+            if (SetProperty(ref _confirmingMissing, value))
+                RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>The files (and folders) that can't be found, each with why.</summary>
+    public ObservableCollection<MissingFile> MissingFiles { get; } = [];
+
+    public string ConfirmMissingText
+    {
+        get
+        {
+            var one = MissingFiles.Count == 1;
+            if (CanUseArchived && MissingFiles.All(m => m.InArchive))
+                return one
+                    ? $"1 file was put back from the archive and is gone again. {BuildText} with the archived copy, or without it?"
+                    : $"{MissingFiles.Count:N0} files were put back from the archive and are gone again. {BuildText} with the archived copies, or without them?";
+            return one
+                ? $"1 file of this project can't be found. {BuildText} without it?"
+                : $"{MissingFiles.Count:N0} files of this project can't be found. {BuildText} without them?";
+        }
+    }
+
+    public string BuildWithoutText => MissingFiles.Count == 1 ? "Build without it" : "Build without them";
+
+    /// <summary>Some of the listed files were put back and then removed: their archived copies can be used (D17-6).</summary>
+    public bool CanUseArchived => MissingFiles.Any(m => m.InArchive);
+
+    public string UseArchivedText => MissingFiles.Count(m => m.InArchive) == 1 ? "Use the archived copy" : "Use the archived copies";
+
+    /// <summary>How to keep, or decide about, the listed files one by one.</summary>
+    public string MissingHint => CanUseArchived
+        ? MissingFiles.Count == 1 ? "Renamed or deleted it on purpose? Then build without it."
+            : "Renamed or deleted them on purpose? Then build without them. To decide file by file, cancel and take the ones you don't want out on the Files tab."
+        : "To keep what is listed, cancel, put it back in your VaM folder and build again.";
+
+    /// <summary>"Checking the files kept in the archive: 12 of 340", "Building…"; empty when nothing the user waits for runs (D17-6).</summary>
+    public string WorkText
+    {
+        get => _workText;
+        private set
+        {
+            if (!SetProperty(ref _workText, value))
+                return;
+            OnPropertyChanged(nameof(IsWorking));
+            RelayCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public bool IsWorking => _workText.Length > 0;
+
+    private void CancelWork()
+    {
+        _workCancel.Cancel();
+        _workCancel = new CancellationTokenSource();
+    }
+
+    /// <summary>
+    /// Runs work that may have to check archived files off the UI thread: <see cref="WorkText"/> shows how far it is
+    /// and Cancel stops it. The check of a file is remembered while its size and date stay the same.
+    /// </summary>
+    /// <param name="text">Shown from the start; null shows something only once files have to be checked.</param>
+    /// <param name="also">A second way to stop it, for work a newer run replaces.</param>
+    private async Task<T> WorkAsync<T>(Func<IProgress<ArchiveProgress>, CancellationToken, T> job, string? text = null, CancellationToken also = default)
+    {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_workCancel.Token, also);
+        var token = cancel.Token;
+        var finished = false;
+        var progress = new Progress<ArchiveProgress>(p =>
+        {
+            if (!finished)
+                WorkText = $"Checking the files kept in the archive: {p.Done + 1:N0} of {p.Total:N0}";
+        });
+        Interlocked.Increment(ref _works);
+        if (text is not null)
+            WorkText = text;
+        try
+        {
+            return await Task.Run(() => job(progress, token), token);
+        }
+        finally
+        {
+            finished = true;
+            if (Interlocked.Decrement(ref _works) == 0)
+                WorkText = "";
+        }
+    }
+
+    /// <summary>Files of the project are kept in the archive after a cleanup (D17-6).</summary>
+    public bool HasArchived => _builds is not null && _resolved.Archived.Count > 0;
+
+    /// <summary>None of the project's files is loose any more: there is nothing to clean up.</summary>
+    public bool AllArchived => HasArchived && _resolved.Archived.Count == _resolved.Files.Count;
+
+    /// <summary>"3 files were cleaned up and are kept in the archive. Version 2 still contains them."</summary>
+    public string ArchivedText => _resolved.Archived.Count == 1
+        ? $"1 file of this project was cleaned up and is kept in the archive. Version {NextVersion} still contains it."
+        : $"{_resolved.Archived.Count:N0} files of this project were cleaned up and are kept in the archive. Version {NextVersion} still contains them.";
 
     /// <summary>What the last Build, cleanup or plan did, or why it couldn't.</summary>
     public string BuildMessage
@@ -193,16 +341,23 @@ public sealed partial class PackageProjectEditorViewModel
     private void CancelBuild()
     {
         ConfirmingBuild = false;
+        ConfirmingMissing = false;
         BuildProblems.Clear();
+        MissingFiles.Clear();
         ShowBuildMessage("Not built.", isError: false);
     }
 
-    private async Task BuildAsync(bool allowProblems)
+    /// <param name="leaveOut">The files that can't be found which the user agreed to build without.</param>
+    /// <param name="useArchived">The files put back and then removed whose archived copy the user chose.</param>
+    private async Task BuildAsync(bool allowProblems, IReadOnlyList<string> leaveOut, IReadOnlyList<string> useArchived)
     {
-        if (_builds is null || VamRoot is not { } root || (!allowProblems && !CanBuild) || (allowProblems && (BuildHint is not null || _isBuilding)))
+        if (_builds is null || VamRoot is not { } root || !CanBuild)
             return;
         Flush();
         ConfirmingBuild = false;
+        ConfirmingMissing = false;
+        _leaveOut = leaveOut;
+        _useArchived = useArchived;
         SelectedTab = BuildTab;
         BuildCatalogue catalogue;
         BuildContext context;
@@ -216,24 +371,63 @@ public sealed partial class PackageProjectEditorViewModel
             ShowBuildMessage("The library is being refreshed. Build again when it's done.", isError: true);
             return;
         }
+        // Kept until the build is staged, also when it fails or asks first: an Apply pressed meanwhile waits for it.
+        using (var hold = _builds.TryHold())
+        {
+            if (hold is null)
+            {
+                ShowBuildMessage(PackageBuildService.Busy, isError: true);
+                return;
+            }
+            if (await BuildAndStageAsync(hold, root, catalogue, context, allowProblems, leaveOut, useArchived) is not { } outcome)
+                return;
+            ShowStaged(outcome);
+        }
+        await Task.WhenAll(RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
+    }
+
+    /// <summary>Builds, then queues the package's move. Null when nothing was staged: the message or the question says why.</summary>
+    private async Task<BuildOutcome?> BuildAndStageAsync(IDisposable hold, string root, BuildCatalogue catalogue, BuildContext context, bool allowProblems,
+        IReadOnlyList<string> leaveOut, IReadOnlyList<string> useArchived)
+    {
         var snapshot = Snapshot();
         IsBuilding = true;
         ShowBuildMessage("Building…", isError: false);
         BuildOutcome outcome;
         try
         {
-            outcome = await Task.Run(() => _builds.Build(snapshot, root, catalogue, context, allowProblems));
+            outcome = await WorkAsync((progress, token) => _builds!.Build(snapshot, root, catalogue, context, allowProblems, token, leaveOut, useArchived, progress, hold), "Building…");
+        }
+        catch (OperationCanceledException)
+        {
+            ShowBuildMessage("Stopped. Nothing was built.", isError: false);
+            return null;
         }
         catch (Exception ex)
         {
             ShowBuildMessage($"The package couldn't be built: {ex.Message}", isError: true);
-            return;
+            return null;
         }
         finally
         {
             IsBuilding = false;
         }
 
+        if (outcome.Missing.Count > 0)
+        {
+            MissingFiles.Clear();
+            foreach (var missing in outcome.Missing)
+                MissingFiles.Add(missing);
+            _leaveOut = outcome.Missing.Select(m => m.Path).ToList();
+            OnPropertyChanged(nameof(ConfirmMissingText));
+            OnPropertyChanged(nameof(BuildWithoutText));
+            OnPropertyChanged(nameof(CanUseArchived));
+            OnPropertyChanged(nameof(UseArchivedText));
+            OnPropertyChanged(nameof(MissingHint));
+            ShowBuildMessage("", isError: false);
+            ConfirmingMissing = true;
+            return null;
+        }
         if (outcome.NeedsConfirmation)
         {
             BuildProblems.Clear();
@@ -242,18 +436,32 @@ public sealed partial class PackageProjectEditorViewModel
             OnPropertyChanged(nameof(ConfirmBuildText));
             ShowBuildMessage("", isError: false);
             ConfirmingBuild = true;
-            return;
+            return null;
         }
         if (!outcome.Built)
         {
             ShowBuildMessage(outcome.Error ?? "The package couldn't be built.", isError: true);
-            return;
+            return null;
         }
-        if (_builds.Stage(_project, outcome) is { } error)
+        string? error;
+        try
+        {
+            error = _builds!.Stage(_project, outcome);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"The package was built, but pending.json couldn't be saved, so it isn't in Pending: {ex.Message} Build again.";
+        }
+        if (error is not null)
         {
             ShowBuildMessage(error, isError: true);
-            return;
+            return null;
         }
+        return outcome;
+    }
+
+    private void ShowStaged(BuildOutcome outcome)
+    {
         BuildProblems.Clear();
         _save(_project);
         _changed?.Invoke();
@@ -261,10 +469,11 @@ public sealed partial class PackageProjectEditorViewModel
         var message = $"Built and checked {name}. It waits in Pending: Apply there puts it in AddonPackages.";
         if (outcome.Warnings.Count > 0)
             message += "\n" + string.Join("\n", outcome.Warnings);
+        if (outcome.Notes.Count > 0)
+            message += "\n" + string.Join("\n", outcome.Notes);
         ShowBuildMessage(message, isError: false);
         _messageIsStagedBuild = true;
         _nextVersion = null;
-        await Task.WhenAll(RefreshBuildStatusAsync(), RefreshBuildInfoAsync());
     }
 
     private PackageProject Snapshot() => new()
@@ -283,6 +492,7 @@ public sealed partial class PackageProjectEditorViewModel
         StandardReferenceOption = _project.StandardReferenceOption,
         ScriptReferenceOption = _project.ScriptReferenceOption,
         ReferenceFixes = new Dictionary<string, string>(_project.ReferenceFixes),
+        PutBack = _project.PutBack,
         LastBuildVersion = _project.LastBuildVersion,
         LastBuilt = _project.LastBuilt,
         Builds = [.. _project.Builds],
@@ -314,6 +524,9 @@ public sealed partial class PackageProjectEditorViewModel
         if (run != _statusRun)
             return;
         _buildStatus = status;
+        // Normally known since the Apply itself (PackageBuildService.Applied); here if the app closed in between.
+        if (status?.State == BuildStates.Installed && _project.LastBuild is { } built && PackageBuildService.MarkApplied(_project, built))
+            _save(_project);
         OnPropertyChanged(nameof(HasLastBuild));
         OnPropertyChanged(nameof(LastBuildDetail));
         OnPropertyChanged(nameof(LastBuildState));
@@ -349,9 +562,7 @@ public sealed partial class PackageProjectEditorViewModel
             if (run != _infoRun)
                 return;
             _nextVersion = next;
-            OnPropertyChanged(nameof(NextVersion));
-            OnPropertyChanged(nameof(FullNameText));
-            OnPropertyChanged(nameof(BuildToolTip));
+            NextVersionChanged();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -368,6 +579,7 @@ public sealed partial class PackageProjectEditorViewModel
     private async Task ChangesAsync()
     {
         var run = ++_changesRun;
+        _changesStale = false;
         if (_builds is not { } builds || VamRoot is not { } root || _project.LastBuild is not { } last)
         {
             Changes.Clear();
@@ -390,10 +602,10 @@ public sealed partial class PackageProjectEditorViewModel
         }
         try
         {
-            var (baseline, changes) = await Task.Run(() =>
+            var (baseline, changes) = await WorkAsync((progress, token) =>
             {
                 var b = builds.Baseline(snapshot, context) ?? last;
-                return (b, builds.Changes(snapshot, b, root));
+                return (b, builds.Changes(snapshot, b, root, token, progress));
             });
             if (run != _changesRun)
                 return;
@@ -402,6 +614,11 @@ public sealed partial class PackageProjectEditorViewModel
                 Changes.Add(new BuildChangeViewModel(change));
             OnPropertyChanged(nameof(HasChanges));
             ChangesSummary = SummarizeChanges(baseline.Version, changes, installedOlder: !ReferenceEquals(baseline, last));
+        }
+        catch (OperationCanceledException)
+        {
+            if (run == _changesRun)
+                ChangesSummary = "Stopped. Press Look again to compare with the last build.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -439,6 +656,8 @@ public sealed partial class PackageProjectEditorViewModel
         Part(BuildChangeKinds.Changed, "changed");
         Part(BuildChangeKinds.Added, "added");
         Part(BuildChangeKinds.Removed, "removed");
+        Part(BuildChangeKinds.RemovedAfterPutBack, "removed after being put back");
+        Part(BuildChangeKinds.Missing, "not found");
         return string.Join(", ", parts);
     }
 
@@ -453,7 +672,12 @@ public sealed partial class PackageProjectEditorViewModel
         LooseCleanupPlan plan;
         try
         {
-            plan = await Task.Run(() => _builds!.PlanCleanup(snapshot, last, package, root));
+            plan = await WorkAsync((_, token) => _builds!.PlanCleanup(snapshot, last, package, root, token), "Comparing the loose files with the package…");
+        }
+        catch (OperationCanceledException)
+        {
+            ShowBuildMessage("Stopped. Nothing was put in Pending.", isError: false);
+            return;
         }
         catch (Exception ex)
         {
@@ -483,13 +707,47 @@ public sealed partial class PackageProjectEditorViewModel
         ShowBuildMessage(staged == 0
             ? "Nothing new was put in Pending: those files are queued already."
             : $"{Files(staged)} put in Pending to move to the archive. Nothing moves until you Apply there.", isError: false);
+        _messageIsStagedFiles = true;
     }
 
     internal void CancelCleanup() => Cleanup = null;
 
+    /// <summary>Stages copying the project's archived files back to where they were in Custom and Saves (D17-6).</summary>
+    private void PutBack()
+    {
+        if (_builds is null || VamRoot is not { } root || !HasArchived)
+            return;
+        var staged = _builds.StagePutBack(_project, _resolved.Archived.Values, root);
+        ShowBuildMessage(staged == 0
+            ? "Nothing new was put in Pending: those files are queued already."
+            : $"{Files(staged)} put in Pending to copy back to Custom and Saves. Nothing is copied until you Apply there.", isError: false);
+        _messageIsStagedFiles = true;
+    }
+
+    /// <summary>The files kept in the archive changed (D17-6).</summary>
+    private void ArchivedChanged()
+    {
+        OnPropertyChanged(nameof(HasArchived));
+        OnPropertyChanged(nameof(AllArchived));
+        OnPropertyChanged(nameof(ArchivedText));
+        RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    private void NextVersionChanged()
+    {
+        OnPropertyChanged(nameof(NextVersion));
+        OnPropertyChanged(nameof(FullNameText));
+        OnPropertyChanged(nameof(BuildText));
+        OnPropertyChanged(nameof(NextVersionText));
+        OnPropertyChanged(nameof(ArchivedText));
+        OnPropertyChanged(nameof(ConfirmMissingText));
+        OnPropertyChanged(nameof(BuildToolTip));
+    }
+
     private void ShowBuildMessage(string message, bool isError)
     {
         _messageIsStagedBuild = false;
+        _messageIsStagedFiles = false;
         BuildMessageIsError = isError;
         BuildMessage = message;
     }
@@ -498,7 +756,7 @@ public sealed partial class PackageProjectEditorViewModel
     private void NamesChanged()
     {
         _nextVersion = null;
-        OnPropertyChanged(nameof(NextVersion));
+        NextVersionChanged();
         BuildStateChanged();
         LastWork = RefreshBuildInfoAsync();
     }
@@ -530,17 +788,21 @@ public sealed class BuildChangeViewModel(BuildFileChange change)
 
     public string Kind { get; } = change.Kind;
 
-    /// <summary>"Changed", "Added" or "Removed".</summary>
+    /// <summary>"Changed", "Added", "Removed" or "Not found".</summary>
     public string KindText => Kind switch
     {
         BuildChangeKinds.Changed => "Changed",
         BuildChangeKinds.Added => "Added",
+        BuildChangeKinds.Missing => "Not found",
         _ => "Removed",
     };
 
     public string Name => Path[(Path.LastIndexOf('/') + 1)..];
 
     public string Folder => Path.LastIndexOf('/') is var slash and > 0 ? Path[..slash] : "";
+
+    /// <summary>The folder, with what happened to a file that was put back and is gone again.</summary>
+    public string Detail => Kind == BuildChangeKinds.RemovedAfterPutBack ? $"After it was put back · {Folder}" : Folder;
 }
 
 /// <summary>
@@ -608,11 +870,12 @@ public sealed class LooseCleanupViewModel : ObservableObject
     {
         get
         {
-            var first = Plan.Items.FirstOrDefault(i => i.Destination is not null);
+            // Not one that goes against a copy an earlier version's cleanup left in the archive: that has its own folder.
+            var first = Plan.Items.FirstOrDefault(i => i.Destination is not null && !i.AlreadyArchived);
             if (first?.Destination is not { } destination)
                 return "";
             var folder = destination[..^(first.Path.Length + 1)];
-            return $"They move to {folder}, keeping their paths. To update the package later, copy them back from there first.";
+            return $"They move to {folder}, keeping their paths. They stay part of this project: the next version still contains them.";
         }
     }
 

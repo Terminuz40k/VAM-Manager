@@ -51,6 +51,21 @@ public sealed class PendingSectionViewModel : SectionViewModel
 
     public bool HasBackupWarning => _backupWarning is not null;
 
+    private string? _runError;
+
+    /// <summary>What went wrong with the last Dry-run or Apply itself, or with noting what it did (D17-6); null when nothing did.</summary>
+    public string? RunError
+    {
+        get => _runError;
+        private set
+        {
+            if (SetProperty(ref _runError, value))
+                OnPropertyChanged(nameof(HasRunError));
+        }
+    }
+
+    public bool HasRunError => _runError is not null;
+
     private string? _undoNotice;
     private bool _isUndoing;
     private readonly Func<string, string> _shorten;
@@ -83,6 +98,7 @@ public sealed class PendingSectionViewModel : SectionViewModel
         _cancelCommand = new RelayCommand(() => _cancellation?.Cancel(), () => IsRunning);
         _clearCommand = new RelayCommand(_queue.Clear, () => !IsRunning && _queue.Count > 0);
         DismissResultsCommand = new RelayCommand(() => LastRun = null);
+        DismissErrorCommand = new RelayCommand(() => RunError = null);
         UndoLastApplyCommand = new RelayCommand(() => _ = UndoLastApplyAsync(), () => CanUndoLastRun && !IsRunning && !_isUndoing);
         OpenMissingCommand = new RelayCommand(() => Navigate(MissingSectionViewModel.SectionKey));
 
@@ -107,6 +123,8 @@ public sealed class PendingSectionViewModel : SectionViewModel
     public ICommand ClearCommand => _clearCommand;
 
     public ICommand DismissResultsCommand { get; }
+
+    public ICommand DismissErrorCommand { get; }
 
     public ICommand OpenMissingCommand { get; }
 
@@ -197,13 +215,17 @@ public sealed class PendingSectionViewModel : SectionViewModel
         ? $"Applying {p.Done + 1:N0} of {p.Total:N0}: {p.Current}"
         : "Applying…";
 
-    /// <summary>Runs Dry-run or Apply off the UI thread and shows the results.</summary>
+    /// <summary>
+    /// Runs Dry-run or Apply off the UI thread and shows the results. Never throws: an error is shown in
+    /// <see cref="RunError"/>, and the app still notes what was applied and refreshes.
+    /// </summary>
     public async Task RunAsync(bool dryRun, bool allowWhileVamRunning)
     {
         if (IsRunning || _queue.Count == 0)
             return;
         _cancellation = new CancellationTokenSource();
         _progress = null;
+        RunError = null;
         IsRunning = true;
         try
         {
@@ -221,8 +243,23 @@ public sealed class PendingSectionViewModel : SectionViewModel
                 report = await Task.Run(() => _queue.Apply(allowWhileVamRunning, progress, token));
             }
             var run = LastRun = new PendingRunViewModel(report, _shorten);
-            if (!dryRun && report.Entries.Any(e => e.Status == EntryRunStatus.Done) && _applied is not null)
-                run.FollowUp = await _applied(report);
+            if (report.SaveError is { } unsaved)
+                AddError($"The changes were made, but the list of pending changes couldn't be saved. If finished changes are listed here again after a restart, remove them. The reason: {unsaved}");
+            if (!dryRun && report.Entries.Any(e => e.Status == EntryRunStatus.Done))
+                run.FollowUp = await NoteAppliedAsync(report);
+        }
+        catch (Exception ex)
+        {
+            LastRun = null;
+            if (dryRun)
+            {
+                AddError($"The dry-run stopped, nothing was changed: {ex.Message}");
+            }
+            else
+            {
+                AddError($"Apply stopped: {ex.Message} What was already done is on the Log screen; the changes still listed here can be applied again.");
+                await NoteAppliedAsync(new QueueRunReport(false, [], new SpaceChange(0, 0, 0, 0))); // refresh: files may have moved
+            }
         }
         finally
         {
@@ -232,6 +269,23 @@ public sealed class PendingSectionViewModel : SectionViewModel
             Rebuild();
         }
     }
+
+    private async Task<string?> NoteAppliedAsync(QueueRunReport report)
+    {
+        if (_applied is null)
+            return null;
+        try
+        {
+            return await _applied(report);
+        }
+        catch (Exception ex)
+        {
+            AddError($"Var Manager couldn't finish updating itself after the Apply: {ex.Message} The files are where the results say. Press Refresh.");
+            return null;
+        }
+    }
+
+    private void AddError(string text) => RunError = RunError is { } earlier ? earlier + "\n" + text : text;
 
     private void OnProgress(QueueProgress progress)
     {

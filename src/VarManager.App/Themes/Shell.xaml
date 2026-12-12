@@ -671,6 +671,83 @@
         </Setter>
     </Style>
 
+    <!--
+        D17-6: the main tabs of a section, for a page's own steps (the Package Builder's Files, Check, Build). Large
+        boxes on a line: the open tab is filled, joined to its page and has a thick bar on top, so it doesn't rest on
+        colour alone. Hover lifts a tab, keyboard focus draws a ring. A TabItem's Tag, when set, shows as a small
+        badge behind the header (a count); give such a tab its own AutomationProperties.Name.
+    -->
+    <Style x:Key="SectionTabItem" TargetType="TabItem">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Grid Margin="{StaticResource SectionTabMargin}" Background="Transparent">
+                        <Border x:Name="Box" CornerRadius="{StaticResource RadiusSmallTop}" BorderThickness="{StaticResource SectionTabBorder}"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource LineBrush}" />
+                        <Border x:Name="Bar" VerticalAlignment="Top" Height="{StaticResource SectionTabBarHeight}" CornerRadius="{StaticResource RadiusSmallTop}"
+                                Background="{DynamicResource AccentBrush}" Visibility="Hidden" />
+                        <Border x:Name="Focus" Margin="{StaticResource SectionTabFocusMargin}" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="2"
+                                BorderBrush="{DynamicResource FocusStrokeColorOuterBrush}" Visibility="Collapsed" />
+                        <!-- The text style sits here, not on the TabItem: the tab's page would inherit it. -->
+                        <StackPanel x:Name="Words" Orientation="Horizontal" Margin="{StaticResource SectionTabPadding}" TextElement.FontSize="{StaticResource TextSizeSubtitle}"
+                                    TextElement.FontWeight="SemiBold" TextElement.Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="False" />
+                            <Border x:Name="Badge" Margin="{StaticResource SectionTabBadgeMargin}" Padding="{StaticResource SectionTabBadgePadding}" VerticalAlignment="Center"
+                                    CornerRadius="{StaticResource RadiusBadge}" Background="{DynamicResource NeutralSoftBrush}">
+                                <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontSize="{StaticResource TextSizeSmall}"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Tag" Value="{x:Null}">
+                            <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="Tag" Value="">
+                            <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource RaisedBackgroundBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource StrongLineBrush}" />
+                            <Setter TargetName="Words" Property="TextElement.Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource StrongLineBrush}" />
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Words" Property="TextElement.Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SectionTabControl" TargetType="TabControl">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource SectionTabItem}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabControl">
+                    <DockPanel KeyboardNavigation.TabNavigation="Local">
+                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource StrongLineBrush}" BorderThickness="0,0,0,1" KeyboardNavigation.TabIndex="1">
+                            <!-- A WrapPanel keeps the tabs in order in a narrow window; a TabPanel moves the open one's row. -->
+                            <WrapPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                        <ContentPresenter Margin="{StaticResource SectionTabContentMargin}" ContentSource="SelectedContent" KeyboardNavigation.TabIndex="2"
+                                          KeyboardNavigation.DirectionalNavigation="Contained" />
+                    </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- U2-4: a heading inside a detail tab ("Note", "Used by · 3"). -->
     <Style x:Key="DetailSectionHeader" TargetType="TextBlock">
         <Setter Property="Margin" Value="{StaticResource DetailSectionHeaderMargin}" />

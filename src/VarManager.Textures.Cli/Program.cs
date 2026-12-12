@@ -173,6 +173,12 @@ public static partial class Program
                      <creator>\<look>; --out must be under it, or under --dev-out when given); --stage stages the
                      copies into VaM in <data>\pending.json, refused while Var Manager runs (--force overrides).
                      VaM folder and AddonPackages come from <data>\settings.json unless given
+          vmtex preview <skin preset .vap> --figure <Genesis2Female.dsf> --uv <UV set .dsf> [--vam <VaM folder>]
+                        [--packages <folder>] [--view body|face|torso] [--yaw <deg>] [--pitch <deg>] [--size 720x960]
+                        [--supersample 2] [--out <folder>]
+                     render a skin preset with the Skin Builder's approximate preview (T13-5) to
+                     preview_<preset>_<view>_<hash>.png (default folder out/review/preview); slot URLs relative
+                     to VaM are read from --vam, package references from --packages
 
           vmtex swatch <face diffuse> (--figure <Genesis2Female.dsf> --uv <UV set .dsf> | --region x,y,w,h) --out <folder>
                        [--skin-color h,s,v|#rrggbb | --preset <skin .vap>] [--contents <contents.json>] [--item <kind>=<variant>]...
@@ -213,6 +219,7 @@ public static partial class Program
                 "genitals" when options.Positional.Count == 1 && options.Positional[0].Equals("tile", StringComparison.OrdinalIgnoreCase) => GenitalsTile(options),
                 "merge-layers" when options.Positional.Count >= 1 => MergeLayers(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("compare", StringComparison.OrdinalIgnoreCase) => MeshCompare(options),
+                "preview" when options.Positional.Count == 1 => SkinPreview(options),
                 "mesh" when options.Positional.Count == 2 && options.Positional[0].Equals("graft-compare", StringComparison.OrdinalIgnoreCase) => GraftCompare(options),
                 _ => Fail(Usage.Replace("{types}", string.Join(", ", JobRegistry.CreateDefault().Types))),
             };
