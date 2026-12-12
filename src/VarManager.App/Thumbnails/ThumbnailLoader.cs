@@ -183,7 +183,7 @@ public sealed class ThumbnailLoader
             image.Freeze();
             return image;
         }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or FileFormatException or NotSupportedException or UnauthorizedAccessException or InvalidOperationException)
         {
             // A broken .jpg in a package shows the placeholder instead.
             return null;

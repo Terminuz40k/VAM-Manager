@@ -241,6 +241,82 @@
     <!-- U2-5: between the Library toolbar's items, which wrap on a narrow window: a gap to the right and below. -->
     <Thickness x:Key="ToolbarItemMargin">0,2,8,2</Thickness>
 
+    <!-- ============================== Texture Studio layout (U3) ============================== -->
+
+    <!--
+        The new Texture Studio page (TextureStudio/Layout): settings on the left, the picture on the right. Its choices,
+        ticks and sliders are neutral; the accent is kept for the main button and the line under the open tab.
+        Contrast: muted text on a chosen segment 5.5:1, on a chosen part 6.4:1; the dark tick on its light box 13:1.
+    -->
+    <Color x:Key="StudioCanvasColor">#0D0E10</Color>
+    <Color x:Key="StudioChosenColor">#33373D</Color>
+    <Color x:Key="StudioChosenPartColor">#2A2D32</Color>
+    <Color x:Key="StudioChosenPartLineColor">#565A61</Color>
+    <Color x:Key="StudioTrackColor">#45494F</Color>
+    <Color x:Key="StudioTrackFillColor">#C9CBCF</Color>
+    <Color x:Key="StudioTickBoxColor">#D9DADC</Color>
+    <SolidColorBrush x:Key="StudioCanvasBrush" Color="{StaticResource StudioCanvasColor}" />
+    <SolidColorBrush x:Key="StudioChosenBrush" Color="{StaticResource StudioChosenColor}" />
+    <SolidColorBrush x:Key="StudioChosenPartBrush" Color="{StaticResource StudioChosenPartColor}" />
+    <SolidColorBrush x:Key="StudioChosenPartLineBrush" Color="{StaticResource StudioChosenPartLineColor}" />
+    <SolidColorBrush x:Key="StudioTrackBrush" Color="{StaticResource StudioTrackColor}" />
+    <SolidColorBrush x:Key="StudioTrackFillBrush" Color="{StaticResource StudioTrackFillColor}" />
+    <SolidColorBrush x:Key="StudioTickBoxBrush" Color="{StaticResource StudioTickBoxColor}" />
+    <SolidColorBrush x:Key="StudioTickBoxHoverBrush" Color="{StaticResource TextColor}" />
+    <SolidColorBrush x:Key="StudioTickBrush" Color="{StaticResource OnAccentColor}" />
+    <SolidColorBrush x:Key="StudioNoteBrush" Color="{StaticResource StudioCanvasColor}" Opacity="0.8" />
+    <sys:Double x:Key="TextSizeStudioTab">15</sys:Double>
+    <!-- The picture's lower corners, inside the panel's line. -->
+    <CornerRadius x:Key="RadiusStudioCanvas">0,0,7,7</CornerRadius>
+    <!-- The tabs: words on a line, 26 px apart. -->
+    <Thickness x:Key="StudioTabMargin">0,0,26,-1</Thickness>
+    <Thickness x:Key="StudioTabPadding">0,9,0,10</Thickness>
+    <!-- The bottom bar reaches the edges of the page: the window's page margins (24 at the sides, 16 below), taken back. -->
+    <Thickness x:Key="StudioActionBarMargin">-24,14,-24,-16</Thickness>
+    <Thickness x:Key="StudioActionBarPadding">24,12</Thickness>
+    <Thickness x:Key="StudioActionBarMarginShort">-24,8,-24,-16</Thickness>
+    <Thickness x:Key="StudioActionBarPaddingShort">24,7</Thickness>
+    <sys:Double x:Key="StudioCardThumbSize">44</sys:Double>
+    <sys:Double x:Key="StudioCardThumbSizeShort">32</sys:Double>
+    <sys:Double x:Key="StudioPartThumbSize">46</sys:Double>
+    <sys:Double x:Key="StudioPartThumbSizeShort">30</sys:Double>
+    <sys:Double x:Key="StudioPickerRowHeight">52</sys:Double>
+    <sys:Double x:Key="StudioResultSize">112</sys:Double>
+    <sys:Double x:Key="StudioResultTileWidth">124</sys:Double>
+    <!-- The other sizes of the parts. The bottom bar's texts are cut off after two lines (status) and four (detail; two in a low window). -->
+    <Thickness x:Key="StudioQuietPadding">8,6</Thickness>
+    <Thickness x:Key="StudioSegmentPadding">6,5</Thickness>
+    <Thickness x:Key="StudioToolbarSegmentPadding">13,4</Thickness>
+    <Thickness x:Key="StudioToolbarSegmentPaddingNarrow">8,4</Thickness>
+    <Thickness x:Key="StudioToolPadding">4,8,4,7</Thickness>
+    <Thickness x:Key="StudioCardPadding">12,9</Thickness>
+    <Thickness x:Key="StudioCardPaddingShort">10,5</Thickness>
+    <Thickness x:Key="StudioCardPaddingLow">10,2</Thickness>
+    <Thickness x:Key="StudioPickerPadding">12,8,8,12</Thickness>
+    <Thickness x:Key="StudioPartPadding">5,5,14,5</Thickness>
+    <Thickness x:Key="StudioPartPaddingShort">4,2,10,2</Thickness>
+    <Thickness x:Key="StudioNotePadding">9,3</Thickness>
+    <sys:Double x:Key="StudioTickSize">18</sys:Double>
+    <sys:Double x:Key="StudioSliderThumbSize">16</sys:Double>
+    <sys:Double x:Key="StudioPickerThumbSize">40</sys:Double>
+    <sys:Double x:Key="StudioMessageWidth">420</sys:Double>
+    <sys:Double x:Key="StudioZoomTextWidth">48</sys:Double>
+    <sys:Double x:Key="StudioProgressHeight">3</sys:Double>
+    <sys:Double x:Key="StudioTrackHeight">4</sys:Double>
+    <CornerRadius x:Key="RadiusStudioTrack">2</CornerRadius>
+    <Thickness x:Key="StudioButtonPadding">13,6</Thickness>
+    <Thickness x:Key="StudioMainButtonPadding">22,9</Thickness>
+    <Thickness x:Key="StudioMainButtonPaddingShort">18,7</Thickness>
+    <Thickness x:Key="StudioResultsPadding">16,8,10,10</Thickness>
+    <sys:Double x:Key="StudioOtherFileWidth">150</sys:Double>
+    <Thickness x:Key="StudioNoticePadding">12,10</Thickness>
+    <Thickness x:Key="StudioSpotRowPadding">2,7</Thickness>
+    <sys:Double x:Key="StudioSpotListHeight">300</sys:Double>
+    <sys:Double x:Key="StudioSpotRingSize">12</sys:Double>
+    <sys:Double x:Key="StudioBarStatusHeight">38</sys:Double>
+    <sys:Double x:Key="StudioBarDetailHeight">64</sys:Double>
+    <sys:Double x:Key="StudioBarDetailHeightShort">32</sys:Double>
+
     <!-- ============================== Fluent overrides ============================== -->
 
     <!--
