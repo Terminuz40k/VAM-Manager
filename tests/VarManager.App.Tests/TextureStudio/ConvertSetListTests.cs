@@ -90,6 +90,7 @@ public class ConvertSetListTests : IDisposable
 
         Assert.True(view.CanBuild, view.ProblemsText);
         Assert.Contains(view.Sources, s => s.Role == "Characters" && s.Value.StartsWith("Ann (AnnHeadA), Bea (BeaHeadA)", StringComparison.Ordinal));
+        Assert.Contains(view.Sources, s => s.Role == "Note" && s.Value.StartsWith("If BeaHeadA is the same face with make-up, class it as make-up", StringComparison.Ordinal));
         Assert.Contains(view.Sources, s => s.Role == "Output set" && s.Value.Contains("on BeaHeadA", StringComparison.Ordinal));
         await view.RunAsync();
 

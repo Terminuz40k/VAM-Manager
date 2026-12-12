@@ -153,6 +153,8 @@ public sealed partial class ConvertTabViewModel
         sources.Add(new StudioSourceRow("Set", $"{Images(set.Sources.Count)} classed{(changed > 0 ? $", {changed} by you" : "")}"));
         if (plan.Characters.Count > 0)
             sources.Add(new StudioSourceRow("Characters", $"{string.Join(", ", plan.Characters.Select(c => $"{c.Label} ({set.Names[c.Head]})"))}: each converts with its own head; the maps they share are saved once"));
+        if (plan.CharactersNote is { } hint)
+            sources.Add(new StudioSourceRow("Note", hint));
         foreach (var part in plan.Parts)
         {
             var what = part.Variant is { } v

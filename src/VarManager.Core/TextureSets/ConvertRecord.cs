@@ -75,6 +75,36 @@ public sealed partial record ConvertRecord(IReadOnlyList<ConvertRecordSet> Sets)
             .ToJsonString(new JsonSerializerOptions { WriteIndented = true }).Replace("\r\n", "\n");
     }
 
+    /// <summary>What to tell the user when a run's record is there but can't be read.</summary>
+    public const string UnreadableText = "The _outputs file can't be read, so which file is which map isn't known. Run the conversion again.";
+
+    /// <summary>True when a record among a run's files is there but can't be read (a damaged file).</summary>
+    public static bool HasUnreadable(IEnumerable<string> files) => files.Any(f => IsRecord(f) && System.IO.File.Exists(f) && Read(f) is null);
+
+    /// <summary>
+    /// Short names of the skin sets for a line to the user: the sets' names without the start they share
+    /// ("pair_Ann", "pair_Bea" give "Ann", "Bea").
+    /// </summary>
+    public IReadOnlyList<string> SkinLabels()
+    {
+        var names = SkinSets.Select(s => s.Name).ToList();
+        if (names.Count < 2)
+            return names;
+        var start = names.Min(n => n.Length);
+        for (var i = 0; i < start; i++)
+        {
+            if (names.Any(n => char.ToLowerInvariant(n[i]) != char.ToLowerInvariant(names[0][i])))
+                start = i;
+        }
+        // Back to a word's start in every name, and never a whole name.
+        while (start > 0 && (names[0][start - 1] is not ('_' or ' ' or '-') || names.Any(n => n.Length <= start)))
+            start--;
+        return names.Select(n => n[start..]).ToList();
+    }
+
+    /// <summary>"2 skins (Ann, Bea)" when the run made several, for a notice; null when it made one.</summary>
+    public string? SeveralSkins() => SkinLabels() is { Count: > 1 } labels ? $"{labels.Count} skins ({string.Join(", ", labels)})" : null;
+
     /// <summary>The records among a run's files, each with its folder; files that can't be read are passed over.</summary>
     public static IReadOnlyList<(string Folder, ConvertRecord Record)> ReadAll(IEnumerable<string> files)
     {

@@ -264,6 +264,11 @@ public sealed class LooseMapsViewModel : ObservableObject
         if (scan.Maps.Count == 0)
         {
             // Nothing to use: the look on screen stays as it is.
+            if (scan.Note is not null)
+            {
+                Notice = $"{scan.Note} Nothing changed.";
+                return;
+            }
             var none = $"No skin maps found by name in {full}, so nothing changed. Pick the files one by one with … next to each slot.";
             Notice = scan.Tga.Count > 0 ? none + $" Skipped {string.Join(", ", scan.Tga)}: TGA files can't be read (Windows has no TGA decoder); save them as PNG." : none;
             return;
@@ -275,6 +280,8 @@ public sealed class LooseMapsViewModel : ObservableObject
             _files[(zone, map)] = path;
         Folder = _files.Count > 0 ? full : null;
         var lines = new List<string>();
+        if (scan.Note is not null)
+            lines.Add(scan.Note);
         lines.Add($"{scan.Maps.Count} map{(scan.Maps.Count == 1 ? "" : "s")} assigned by {(scan.Converted ? "what Convert wrote them as" : "file name")} from {full}. Change any slot with … next to it.");
         if (scan.Tga.Count > 0)
             lines.Add($"Skipped {string.Join(", ", scan.Tga)}: TGA files can't be read (Windows has no TGA decoder); save them as PNG.");
@@ -282,7 +289,7 @@ public sealed class LooseMapsViewModel : ObservableObject
         OnFilesChanged();
     }
 
-    private sealed record FolderScan(IReadOnlyList<(string Zone, string Map, string Path)> Maps, IReadOnlyList<string> Tga, string? Error, bool Converted = false);
+    private sealed record FolderScan(IReadOnlyList<(string Zone, string Map, string Path)> Maps, IReadOnlyList<string> Tga, string? Error, bool Converted = false, string? Note = null);
 
     private static FolderScan ScanFolder(string folder)
     {
@@ -293,12 +300,15 @@ public sealed class LooseMapsViewModel : ObservableObject
             // source file. The first skin that is all there; its names aren't guessed at.
             foreach (var (_, record) in ConvertRecord.ReadAll(files))
             {
-                foreach (var set in record.SkinSets)
+                foreach (var (set, label) in record.SkinSets.Zip(record.SkinLabels()))
                 {
                     var written = set.Maps.Where(m => TextureSlots.Zones.Contains(m.Tile) && SlotMaps.Contains(m.Map)).DistinctBy(m => (m.Tile, m.Map))
                         .Select(m => (m.Tile, m.Map, Path: Path.Combine(folder, m.File))).ToList();
                     if (written.Count > 0 && written.All(m => File.Exists(m.Path)))
-                        return new FolderScan(written, [], null, Converted: true);
+                    {
+                        return new FolderScan(written, [], null, Converted: true,
+                            Note: record.SeveralSkins() is { } several ? $"This folder holds {several}. {label}'s maps are used; change the face with … next to Face." : null);
+                    }
                 }
             }
             var readable = files.Where(f => ReadableExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
@@ -309,7 +319,7 @@ public sealed class LooseMapsViewModel : ObservableObject
             var tga = files.Where(f => string.Equals(Path.GetExtension(f), ".tga", StringComparison.OrdinalIgnoreCase)
                     && TextureFileNames.TryClassify(Path.GetFileName(f), out _, out _, out _))
                 .Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList();
-            return new FolderScan(maps, tga, null);
+            return new FolderScan(maps, tga, null, Note: ConvertRecord.HasUnreadable(files) ? ConvertRecord.UnreadableText : null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

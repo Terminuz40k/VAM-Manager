@@ -181,6 +181,15 @@ public class LooseMapFilesTests : IDisposable
         Assert.Equal(["face diffuse", "face normal", "torso diffuse"], studio.LookMaps.Files.Select(f => $"{f.Zone} {f.Map}"));
         Assert.Equal(face, studio.Brows.Job!.Inputs[2]);
         Assert.Contains("what Convert wrote them as", studio.LookMaps.Notice);
+        Assert.StartsWith("This folder holds 2 skins (Ann, Bea). Ann's maps are used; change the face with … next to Face.", studio.LookMaps.Notice);
+
+        // A damaged record: one plain line, and the maps on screen stay.
+        Outside("AnnHeadA_000001.png", [1], "Damaged");
+        var damaged = Outside("pair_outputs_0a1b2c.json", "{"u8.ToArray(), "Damaged");
+        _folders.Enqueue(Path.GetDirectoryName(damaged));
+        studio.LookMaps.PickFolderCommand.Execute(null);
+        Assert.Equal(ConvertRecord.UnreadableText + " Nothing changed.", studio.LookMaps.Notice);
+        Assert.Equal(3, studio.LookMaps.Files.Count);
     }
 
     [Fact]

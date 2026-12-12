@@ -967,6 +967,7 @@ public sealed class ConvertJob : IJobHandler
             void AddDetail(MakeupDetailWrite d, string slot)
             {
                 var file = context.Output.Write(d.Name, ".png", d.Png);
+                ledger.Made(part.Variant!.Value, Path.GetFileName(file.Path));
                 recordMaps.Add(new ConvertRecordMap(FaceTile, slot, Path.GetFileName(file.Path), [Path.GetFileName(inputs[part.Variant!.Value].Source)]));
             }
         }
@@ -981,6 +982,7 @@ public sealed class ConvertJob : IJobHandler
                 + (skin.Count > 0 ? $"; the eye socket reads {string.Join(", ", skin.Select(x => Path.GetFileName(x.Item2.Source)))}" : "")
                 + (eye.HeadNote is { } eyeNote ? "; " + eyeNote : "");
             record.Add(EyeRecord(context, eye.Input, skin, eye.Name, eyeFile));
+            ledger.Made(eye.Input, eyeFile);
             if (sheet is not null)
                 outputs.Add(($"{eye.Name}: eyes D", SheetImages.ToRgb(SheetImages.Fit(eyeResult.Image, SetSheetCell, SetSheetCell))));
         }
@@ -990,6 +992,8 @@ public sealed class ConvertJob : IJobHandler
         if (several)
             report.AppendLine($"{plan.Characters.Count} characters, each with its own plain head and the maps they share: "
                 + string.Join(", ", plan.Characters.Select(c => $"{c.Label} ({Path.GetFileName(inputs[c.Head].Source)})")));
+        if (plan.CharactersNote is { } charactersNote)
+            report.AppendLine(charactersNote);
         report.AppendLine("every file, its class (and how it was found) and its result:");
         var converted = 0;
         for (var i = 0; i < count; i++)
@@ -1000,7 +1004,7 @@ public sealed class ConvertJob : IJobHandler
             report.AppendLine(Invariant($"{i + 1,3}. {Path.GetFileName(inputs[i].Source)}"));
             report.AppendLine($"     class:  {classes[i]} ({reasons[i]})");
             report.AppendLine($"     result: {result}");
-            if (record.Count > 0 && (s.SourceNames || s.ShareMaps) && FilesFrom(inputs[i]) is { Length: > 0 } files)
+            if (record.Count > 0 && (s.SourceNames || s.ShareMaps) && string.Join(", ", ledger.FilesOf(i)) is { Length: > 0 } files)
                 report.AppendLine($"     files:  {files}");
             sheet?.Add($"{i + 1}. {classes[i]} | {Short(result)} | {Path.GetFileName(inputs[i].Source)}", thumbs[i]!);
         }
@@ -1016,9 +1020,6 @@ public sealed class ConvertJob : IJobHandler
         context.Output.Write($"{name}_set", ".txt", new UTF8Encoding(false).GetBytes(report.ToString().Replace("\r\n", "\n")));
 
         WriteRecord(context, s, name, record);
-
-        string FilesFrom(JobInput input) => string.Join(", ", record.SelectMany(x => x.Maps)
-            .Where(m => m.From.Count > 0 && string.Equals(m.From[0], Path.GetFileName(input.Source), StringComparison.OrdinalIgnoreCase)).Select(m => m.File).Distinct(StringComparer.OrdinalIgnoreCase));
 
         static string Short(string result) => result.StartsWith("converted", StringComparison.Ordinal) ? "converted"
             : result.StartsWith("skipped", StringComparison.Ordinal) ? "skipped" : "not converted";

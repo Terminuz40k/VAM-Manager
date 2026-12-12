@@ -54,6 +54,9 @@ public sealed record SetPlan(IReadOnlyList<SetPart> Parts, IReadOnlyList<string?
     /// </summary>
     public IReadOnlyList<SetPlanCharacter> Characters { get; init; } = [];
 
+    /// <summary>When the names can't tell the characters from one with a make-up face (<see cref="SetCharacters.MayBeOne"/>): what to do then; else null.</summary>
+    public string? CharactersNote { get; init; }
+
     /// <summary>Output sets in all: the skin parts and the eye maps.</summary>
     public int Count => Parts.Count + Eyes.Count;
 
@@ -79,7 +82,7 @@ public sealed record SetPlan(IReadOnlyList<SetPart> Parts, IReadOnlyList<string?
         var skipped = new string?[classes.Count];
         var faceMap = SetClassifier.FaceMap(route);
         var heads = all.Where(i => classes[i].Kind == SetKind.Diffuse && string.Equals(classes[i].Map, faceMap, StringComparison.OrdinalIgnoreCase)).ToList();
-        var characters = SetCharacters.Find(route, heads.Select(i => stems[i]));
+        var characters = SetCharacters.Find(route, heads.Select(i => stems[i]), all.Select(i => (stems[i], classes[i]))) is { IsSeveral: true } several ? several : null;
         int? OwnerOf(int i) => characters?.OwnerOf(stems[i]);
 
         // Every plain diffuse image, per map and owner (a character, or -1: shared).
@@ -186,7 +189,12 @@ public sealed record SetPlan(IReadOnlyList<SetPart> Parts, IReadOnlyList<string?
                 eyes.Add(new SetEyePart(NameOf(i, "eyes"), i, skin) { HeadNote = skin.Count > 0 ? note : null });
             }
         }
-        return new SetPlan(parts, skipped) { Eyes = eyes, Characters = planned };
+        return new SetPlan(parts, skipped) 
+        {
+            Eyes = eyes,
+            Characters = planned,
+            CharactersNote = characters is { MayBeOne: true } ? SetCharacters.MayBeOneNote(stems[planned[1].Head]) : null,
+        };
 
         string NameOf(int i, string fallback)
         {

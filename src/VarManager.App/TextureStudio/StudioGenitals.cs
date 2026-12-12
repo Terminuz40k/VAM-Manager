@@ -643,7 +643,7 @@ public static partial class GenitalsTorsos
         if (records.Count > 0)
         {
             return records.SelectMany(r => r.Record.SkinSets.Select(set => (IReadOnlyDictionary<string, string>)set.Maps
-                    .Where(m => m.Tile == TextureSlots.Torso && SuffixMaps.Values.Contains(m.Map)).DistinctBy(m => m.Map)
+                    .Where(m => m.Tile == TextureSlots.Torso && SuffixMaps.Values.Contains(m.Map) && File.Exists(Path.Combine(r.Folder, m.File))).DistinctBy(m => m.Map)
                     .ToDictionary(m => m.Map, m => Path.Combine(r.Folder, m.File), StringComparer.OrdinalIgnoreCase)))
                 .Where(t => t.ContainsKey(TextureSlots.Diffuse))
                 .DistinctBy(t => string.Join("|", t.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => m.Value)), StringComparer.OrdinalIgnoreCase).ToList();

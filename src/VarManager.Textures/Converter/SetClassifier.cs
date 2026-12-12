@@ -529,7 +529,8 @@ public static class SetClassifier
         // images become variants, other typed images are left out. A set with the heads of several
         // characters (T11-10) has one plain image per map, type and character.
         var heads = Enumerable.Range(0, images.Count).Where(i => result[i]!.Class == new SetClass(SetKind.Diffuse, faceMap)).ToList();
-        var characters = rules < 2 ? null : SetCharacters.Find(route, heads.Select(i => images[i].Name), keywords);
+        var found = rules < 2 ? null : SetCharacters.Find(route, heads.Select(i => images[i].Name), result.Select(r => (r!.Image.Name, r.Class)), keywords);
+        var characters = found is { IsSeveral: true } ? found : null;
         foreach (var group in Enumerable.Range(0, images.Count)
                      .Where(i => result[i]!.Class.Kind is SetKind.Diffuse or SetKind.Normal or SetKind.Bump or SetKind.Specular or SetKind.Gloss or SetKind.Roughness)
                      .GroupBy(i => (result[i]!.Class, Owner: characters?.OwnerOf(images[i].Name))))
@@ -537,7 +538,8 @@ public static class SetClassifier
             var members = group.ToList();
             if (members.Count < 2)
                 continue;
-            var plain = members.OrderBy(i => stated[i] ? 0 : 1).ThenBy(i => images[i].Name.Length)
+            // A head without a body is a variant of the head the body is named for, however short its name.
+            var plain = members.OrderBy(i => found is { IsSeveral: false } && found.OwnerOf(images[i].Name) is null ? 1 : 0).ThenBy(i => stated[i] ? 0 : 1).ThenBy(i => images[i].Name.Length)
                 .ThenBy(i => images[i].Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i).First();
             foreach (var i in members.Where(i => i != plain))
             {
@@ -550,7 +552,12 @@ public static class SetClassifier
         if (characters is not null)
         {
             foreach (var i in heads.Where(i => result[i]!.Class.Kind == SetKind.Diffuse))
-                result[i] = result[i]! with { Reason = $"{result[i]!.Reason}; the plain head of {characters.All[characters.OwnerOf(images[i].Name)!.Value].Label}, one of {characters.All.Count} characters in the set" };
+            {
+                var c = result[i]!;
+                result[i] = characters.OwnerOf(images[i].Name) is { } owner
+                    ? c with { Reason = $"{c.Reason}; the plain head of {characters.All[owner].Label}, one of {characters.All.Count} characters in the set" }
+                    : c with { Class = c.Class with { Kind = SetKind.Makeup }, Reason = $"{c.Reason}; no body in the set goes with this head, so it is a variant" };
+            }
         }
         return result.Select(r => r!).ToList();
     }

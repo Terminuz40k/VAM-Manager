@@ -24,8 +24,8 @@ A set is everything that came with a skin: the plain maps, make-up faces, lip ma
 - Next to **Folder or package**, press **Browse…** to choose a folder, or **Package…** to choose a .var package.
 - Choose **Made for** (and the **UV set** for "G2F character UVs") and the **Tile size**, as above.
 - Check **Images and classes**. Each image has a small picture, what it was taken for and why (its file name or how it looks), and a picker. Where the class is wrong, choose the right one: for example a make-up face, a lip map, an eye map, or skip for an image that shouldn't be converted. Your change is marked, and **Reset classes** puts every class back.
-- **Sources** lists the skins the run makes (the base skin, one per make-up face or lip map, one per eye map) and what is left out, and why.
-- When the set holds two characters who share a body, each gets a skin with their own head. Make-up and lips go on the head with the same name, and the list says which head each one uses.
+- **Sources** lists the skins the run makes (the base skin, one per make-up face or lip map, one per eye map) and what is left out, and why. A lip map on its own is black around the mouth; use the file ending in _face_detail, in the face Detail slot.
+- When the set holds two characters who share a body, each gets a skin with their own head. Make-up and lips go on the head with the same name, and the list says which head each one uses. If the second head is the same face with make-up, choose the make-up class for it in **Images and classes**.
 - Press **Run**. The results, the review sheets and **History** work as for a single skin; the set's own review sheet shows every file with its class, and each row of **Images and classes** says what happened to its file: converted (into which skin) or skipped, and why.
 
 ## A good result

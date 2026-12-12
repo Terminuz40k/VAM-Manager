@@ -12,7 +12,11 @@ namespace VarManager.Core.SkinBuilder;
 public sealed record SkinTrayHint(string Stem, string Zone, string Map);
 
 /// <summary>A send, ready for the tray: the tool, a short source label, the folder, and the maps with their kinds.</summary>
-public sealed record SkinTrayGathered(string Tool, string Source, string Folder, bool IsSet, IReadOnlyList<SkinTrayItem> Items);
+public sealed record SkinTrayGathered(string Tool, string Source, string Folder, bool IsSet, IReadOnlyList<SkinTrayItem> Items)
+{
+    /// <summary>What to tell the user about the send (a convert run's record that can't be read), or null.</summary>
+    public string? Problem { get; init; }
+}
 
 /// <summary>
 /// Picks the maps out of a tool's outputs and says what each is (T13-2). A run writes maps and also
@@ -175,7 +179,10 @@ public static class SkinTrayGather
         var known = KnownKinds(outputs, out var skip);
         if (string.Equals(type, "merge-layers", StringComparison.OrdinalIgnoreCase) && tool != SkinTrayTools.SetJob)
             tool = SkinTrayTools.MergeLayers;
-        return new SkinTrayGathered(tool, source, folder, isSet, Items(outputs, hints, known, skip));
+        return new SkinTrayGathered(tool, source, folder, isSet, Items(outputs, hints, known, skip))
+        {
+            Problem = ConvertRecord.HasUnreadable(outputs) ? ConvertRecord.UnreadableText : null,
+        };
     }
 
     /// <summary>
@@ -246,9 +253,9 @@ public static class SkinTrayGather
         var names = outputs.Select(System.IO.Path.GetFileName).Where(n => n is not null).Select(n => n!).ToList();
 
         // A convert run's record (T11-10): every set with the file of each map. Its names are the sources', so
-        // nothing is read from them, nor from the set report below, which older runs have alone.
-        var records = ConvertRecord.ReadAll(outputs);
-        foreach (var (_, record) in records)
+        // nothing is read from them. It wins over the set report below, which says it for the files of an
+        // older run in the same folder.
+        foreach (var (_, record) in ConvertRecord.ReadAll(outputs))
         {
             foreach (var set in record.Sets)
             {
@@ -257,12 +264,14 @@ public static class SkinTrayGather
             }
         }
 
+        var recorded = new HashSet<string>(known.Keys, StringComparer.OrdinalIgnoreCase);
+
         // Set report: which output names are make-up faces, lip maps and eye maps.
-        foreach (var report in records.Count > 0 ? [] : SetReports(outputs))
+        foreach (var report in SetReports(outputs))
         {
             foreach (var (part, cls) in ReadSetReport(report))
             {
-                foreach (var name in names.Where(n => IsMap(n) && Stem(n).StartsWith(part + "_", StringComparison.OrdinalIgnoreCase)))
+                foreach (var name in names.Where(n => !recorded.Contains(n) && IsMap(n) && Stem(n).StartsWith(part + "_", StringComparison.OrdinalIgnoreCase)))
                 {
                     var rest = Stem(name)[(part.Length + 1)..];
                     var kind = SetKind(cls, rest);

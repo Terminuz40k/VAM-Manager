@@ -52,6 +52,14 @@ internal sealed class ConvertLedger(IReadOnlyList<ConvertSetInputs> sets, IReadO
     /// <summary>How the normal maps of a set are read, per set of normal maps, with the report's lines about it.</summary>
     public Dictionary<string, (NormalConvention Convention, List<string> Lines)> Conventions { get; } = new(StringComparer.Ordinal);
 
+    private readonly List<(int Input, string File)> _made = [];
+
+    /// <summary>Notes that a file was made from an input (by its index: two inputs can have the same file name).</summary>
+    public void Made(int input, string file) => _made.Add((input, file));
+
+    /// <summary>The files made from an input, in the order they were written.</summary>
+    public IEnumerable<string> FilesOf(int input) => _made.Where(m => m.Input == input).Select(m => m.File).Distinct(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>True once a set has been converted.</summary>
     public bool HasSets => _reads.Count > 0;
 
@@ -163,7 +171,10 @@ internal sealed class ConvertLedger(IReadOnlyList<ConvertSetInputs> sets, IReadO
     /// <summary>Notes the file a tile's map was written to.</summary>
     public ConvertRecordMap Wrote(ConvertSetInputs set, string tile, MapType layer, string convention, string file, IReadOnlyList<JobInput> inputs)
     {
-        var map = new ConvertRecordMap(tile, MapName(layer), file, Sources(set, tile, layer).All.Select(i => Path.GetFileName(inputs[i].Source)).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        var sources = Sources(set, tile, layer).All;
+        if (sources.Count > 0)
+            Made(sources[0], file);
+        var map = new ConvertRecordMap(tile, MapName(layer), file, sources.Select(i => Path.GetFileName(inputs[i].Source)).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         _written.TryAdd(Key(set, tile, layer, convention), (map, set.Name));
         return map;
     }

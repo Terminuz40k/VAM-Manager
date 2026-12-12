@@ -181,16 +181,80 @@ public class ConvertOutputNamesTests : IDisposable
     [InlineData("01_Face,02_Face", null)]         // numbers are no names
     [InlineData("AnnHeadA", null)]
     public void Heads_named_differently_before_the_map_word_are_characters(string heads, string? expected) =>
-        Assert.Equal(expected, SetCharacters.Find(V4, heads.Split(','))?.All is { } all ? string.Join(",", all.Select(c => c.Label)) : null);
+        Assert.Equal(expected, SetCharacters.Find(V4, heads.Split(','), [])?.All is { } all ? string.Join(",", all.Select(c => c.Label)) : null);
 
     [Fact]
     public void A_file_belongs_to_the_character_it_names_and_else_to_both()
     {
-        var pair = SetCharacters.Find(V4, ["Pair_Ann_Face", "Pair_Bea_Face"])!;
+        var pair = SetCharacters.Find(V4, ["Pair_Ann_Face", "Pair_Bea_Face"], [])!;
         Assert.Equal(0, pair.OwnerOf("Pair_Ann_MU01"));
         Assert.Equal(1, pair.OwnerOf("MU Bea"));
         Assert.Null(pair.OwnerOf("Pair_MU03"));
         Assert.Null(pair.OwnerOf("Both_Ann_Bea_Torso"));
+    }
+
+    /// <summary>Plain heads after classing, then the make-up faces, for sets whose second head may have no body.</summary>
+    [Theory]
+    [InlineData("AnnHead,AnnTorso,AnnLimbs,GlamHead", "AnnHead", "GlamHead")]
+    [InlineData("AnnHead,AnnTorso,AnnLimbs,NoBrowsAnnHead", "AnnHead", "NoBrowsAnnHead")]
+    [InlineData("AnneliseHead,AnneliseTorso,AnneliseLimbs,GlamHead", "AnneliseHead", "GlamHead")] // the shorter name isn't the plain one
+    [InlineData("AnnHead,GlamHead,AnnTorso,Limbs", "AnnHead", "GlamHead")]                       // half a body
+    [InlineData("AnnHead,NoBrowsAnnHead,Torso,Limbs", "AnnHead", "NoBrowsAnnHead")]              // a shared body, one name in the other
+    [InlineData("AnnHead,GlamHead,Torso,Limbs,AnnTorso_Bump", "AnnHead", "GlamHead")]            // the bump says whose body it is
+    [InlineData("AnnHead,AnnTorso,AnnLimbs,BeaHead,BeaTorso,BeaLimbs,GlamHead", "AnnHead,BeaHead", "GlamHead")]
+    [InlineData("AnnHead,AnnTorso,AnnLimbs,BeaHead,BeaTorso,BeaLimbs,AnnTorso_Bump", "AnnHead,BeaHead", "")]
+    [InlineData("AnnHead,BeaHead,PairTorso,PairLimbs", "AnnHead,BeaHead", "")]
+    [InlineData("NaturalHead,EveningHead,Torso,Limbs", "NaturalHead,EveningHead", "")]
+    public void A_head_is_a_character_only_with_the_body_the_others_have(string files, string plain, string makeup)
+    {
+        var names = files.Split(',');
+        var classes = SetClassifier.Classify(V4, names.Select(n => new SetImage(n, n, null)).ToList()).Select(c => c.Class).ToList();
+        string Of(string kind) => string.Join(",", names.Where((_, i) => classes[i].ToString() == kind));
+        Assert.Equal((plain, makeup), (Of("diffuse:face"), Of("makeup:face")));
+
+        // The plan agrees: every character has the whole body, and a set with one is one skin.
+        var plan = SetPlan.Build(V4, classes, names, ConversionOptions.FigureTiles, "set");
+        var bases = plan.Parts.Where(p => p.Variant is null).ToList();
+        Assert.Equal(plain.Split(',').Length, bases.Count);
+        Assert.Equal(bases.Count > 1 ? bases.Count : 0, plan.Characters.Count);
+        Assert.All(bases, b => Assert.Equal(["face", "limbs", "torso"], b.Inputs.Where(i => i.Type == MapType.Diffuse).Select(i => i.Map).Order()));
+        // Only a wholly shared body leaves it open whether the second head is a make-up face.
+        Assert.Equal(files is "AnnHead,BeaHead,PairTorso,PairLimbs" or "NaturalHead,EveningHead,Torso,Limbs", plan.CharactersNote is not null);
+    }
+
+    [Fact]
+    public void A_second_head_without_a_body_converts_as_make_up_with_its_detail_map_as_before()
+    {
+        var ann = SyntheticSkinLibrary.Ramp(64, 0.9f);
+        string[] inputs =
+        [
+            Image("AnnHead.png", ann), Image("AnnTorso.png", SyntheticSkinLibrary.Ramp(64, 0.5f)), Image("AnnLimbs.png", SyntheticSkinLibrary.Ramp(64, 0.1f)),
+            Image("GlamHead.png", SetSyntheticExtras.Makeup(ann, 0)),
+        ];
+        var old = Maps(RunSet(inputs, "old", isNew: false));
+        var now = RunSet(inputs, "now");
+
+        Assert.Equal(old["GlamHead_face_detail"], Maps(now)["GlamHead_face_detail"]);
+        Assert.Equal(old.Values.Select(System.Convert.ToHexString).Order(), Maps(now).Values.Select(System.Convert.ToHexString).Order());
+        Assert.Single(Record(now).SkinSets);
+    }
+
+    [Fact]
+    public void The_set_report_tells_files_of_the_same_name_apart()
+    {
+        var ann = SyntheticSkinLibrary.Ramp(64, 0.9f);
+        string[] inputs =
+        [
+            Image("Head.png", ann), Image("Torso.png", SyntheticSkinLibrary.Ramp(64, 0.5f)), Image("Limbs.png", SyntheticSkinLibrary.Ramp(64, 0.1f)),
+            Image(Path.Combine("One", "MU.png"), SetSyntheticExtras.Makeup(ann, 0)), Image(Path.Combine("Two", "MU.png"), SetSyntheticExtras.Makeup(ann, 1)),
+        ];
+        var lines = Text(RunSet(inputs, "out"), @"_set_[0-9a-f]{6}\.txt$").Split('\n').Where(l => l.TrimStart().StartsWith("files:", StringComparison.Ordinal)).ToList();
+
+        Assert.Equal(5, lines.Count);
+        Assert.Contains("One_MU_", lines[3]);
+        Assert.DoesNotContain("Two_MU_", lines[3]);
+        Assert.Contains("Two_MU_", lines[4]);
+        Assert.DoesNotContain("One_MU_", lines[4]);
     }
 
     private List<string> Pair()

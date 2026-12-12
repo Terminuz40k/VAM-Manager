@@ -115,6 +115,8 @@ public static partial class Program
         if (plan.Characters.Count > 0)
             Console.WriteLine($"{plan.Characters.Count} characters, each with its own plain head and the maps they share: "
                 + string.Join(", ", plan.Characters.Select(c => $"{c.Label} ({images[c.Head].Name})")));
+        if (plan.CharactersNote is { } charactersNote)
+            Console.WriteLine(charactersNote);
         Console.WriteLine("Output sets:");
         foreach (var part in plan.Parts)
             Console.WriteLine($"  {part.Name}: tiles {string.Join(", ", part.Tiles.Select(t => t.Name))}"
