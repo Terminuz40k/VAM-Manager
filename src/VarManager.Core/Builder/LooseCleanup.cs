@@ -77,7 +77,17 @@ public static class LooseCleanup
     public static string DestinationFolder(string archiveRoot, string creator, string fullName) =>
         Path.Combine(ArchivePlanner.CreatorFolder(archiveRoot, creator), FolderName, fullName);
 
-    public static LooseCleanupPlan Plan(PackageBuildRecord record, string creator, string packagePath, string vamRoot, string archiveRoot, Func<string, string> hash, CancellationToken cancellationToken = default)
+    /// <summary>The creator in the build's file name: its archive folder, also when the project was renamed since. Null when it isn't a package name.</summary>
+    public static string? CreatorOf(PackageBuildRecord record) =>
+        PackageName.TryParseFileName(record.FileName, out var name, out _) ? name.Creator : null;
+
+    /// <param name="archive">
+    /// Finds an identical copy an earlier version's cleanup left in the archive (D17-6): the loose file then goes
+    /// against that copy, so the archive doesn't store it twice.
+    /// </param>
+    /// <param name="project">The project: the creators its packages were built as say where that copy can be.</param>
+    public static LooseCleanupPlan Plan(PackageBuildRecord record, string creator, string packagePath, string vamRoot, string archiveRoot, Func<string, string> hash,
+        CancellationToken cancellationToken = default, LooseArchive? archive = null, PackageProject? project = null)
     {
         var name = Path.GetFileNameWithoutExtension(record.FileName);
         var folder = DestinationFolder(archiveRoot, creator, name);
@@ -105,6 +115,12 @@ public static class LooseCleanup
                 }
                 var (kind, looseHash) = Compare(entry, full, source, hash);
                 var uses = LocalFiles.Uses(vamRoot, path);
+                if (kind is LooseCleanupKinds.Identical or LooseCleanupKinds.Rewritten
+                    && project is not null && archive?.FindCopy(project, path, new FileInfo(full).Length, looseHash!) is { } copy)
+                {
+                    items.Add(new LooseCleanupItem(path, full, kind, copy, AlreadyArchived: true, Sha256: looseHash, Uses: uses));
+                    continue;
+                }
                 if (kind is LooseCleanupKinds.Identical or LooseCleanupKinds.Rewritten && File.Exists(destination))
                 {
                     // Append-only: an identical archive copy stands in for the move; a different one is never replaced.

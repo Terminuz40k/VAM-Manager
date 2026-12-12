@@ -61,6 +61,14 @@ public sealed class PackageProject : IVersionedData
     /// </summary>
     public Dictionary<string, string> ReferenceFixes { get; set; } = [];
 
+    /// <summary>
+    /// Files copied back out of the archive ("Put the files back", or the undo of a cleanup) and not cleaned up since
+    /// (D17-6). When one of them is gone from Custom and Saves, the user removed or renamed it, so its archived copy
+    /// isn't used without asking. Null, and left out of the file, when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? PutBack { get; set; }
+
     /// <summary>The version the last build wrote (D17-4); null until the first build.</summary>
     public int? LastBuildVersion { get; set; }
 
@@ -76,12 +84,51 @@ public sealed class PackageProject : IVersionedData
     /// <summary>How many of the newest builds keep their full file list; older ones keep version, date and SHA-256 only.</summary>
     public const int FullBuilds = 3;
 
-    /// <summary>Trims every build but the newest <see cref="FullBuilds"/> (<see cref="PackageBuildRecord.Trim"/>).</summary>
+    /// <summary>
+    /// Trims every build but the newest <see cref="FullBuilds"/> (<see cref="PackageBuildRecord.Trim"/>). A trimmed
+    /// build keeps the lines of files no newer build lists (D17-6): they are all that says which archived copy is
+    /// the real one, so a file left out for a few versions can still come back.
+    /// </summary>
     public void TrimBuilds()
     {
-        for (var i = 0; i < Builds.Count - FullBuilds; i++)
-            if (!Builds[i].Trimmed)
-                Builds[i].Trim();
+        var newer = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = Builds.Count - 1; i >= 0; i--)
+        {
+            if (i < Builds.Count - FullBuilds && (!Builds[i].Trimmed || Builds[i].Files.Count > 0))
+                Builds[i].Trim(newer);
+            newer.UnionWith(Builds[i].Files.Select(f => f.Path));
+        }
+    }
+
+    /// <summary>
+    /// Every file the project's builds held (D17-6), each as the newest build that holds it recorded it, and whether
+    /// a newer build was made without it after asking (<see cref="PackageBuildRecord.LeftOut"/>). The answer counts
+    /// once that build was applied: one discarded in Pending answered nothing.
+    /// </summary>
+    public IReadOnlyList<(BuiltFile File, bool LeftOut)> RecordedFiles()
+    {
+        var files = new List<(BuiltFile, bool)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var leftOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = Builds.Count - 1; i >= 0; i--)
+        {
+            foreach (var file in Builds[i].Files)
+                if (seen.Add(file.Path))
+                    files.Add((file, leftOut.Contains(file.Path)));
+            if (Builds[i].Applied)
+                leftOut.UnionWith(Builds[i].LeftOut ?? []);
+        }
+        return files;
+    }
+
+    /// <summary>What the user agreed to leave out of an applied build newer than <paramref name="build"/> (of any applied build when null).</summary>
+    public IReadOnlySet<string> LeftOutSince(PackageBuildRecord? build = null)
+    {
+        var leftOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = Builds.Count - 1; i >= 0 && !ReferenceEquals(Builds[i], build); i--)
+            if (Builds[i].Applied)
+                leftOut.UnionWith(Builds[i].LeftOut ?? []);
+        return leftOut;
     }
 
     /// <summary>The newest build, or null before the first one.</summary>

@@ -155,6 +155,12 @@ public sealed record QueueRunReport(
     /// <summary>The id the run's action log lines carry (D18-1), so the Apply can be undone.</summary>
     public Guid ApplyId { get; init; }
 
+    /// <summary>
+    /// Why pending.json couldn't be saved after the run, or null. The entries ran; until the next save the file still
+    /// lists them, and after a restart they are skipped or fail there: nothing is overwritten (D17-6).
+    /// </summary>
+    public string? SaveError { get; init; }
+
     public int Copies => Count(FileOpKind.Copy) + Count(FileOpKind.Move);
 
     public int DeletionsBackedByArchive => Count(FileOpKind.Delete);

@@ -54,7 +54,10 @@ public sealed class QuickApplyViewModel : ObservableObject
             return _pending.IsRunning ? "An Apply is already running." : "Nothing staged.";
         await _pending.RunAsync(dryRun: false, allowWhileVamRunning: false);
         if (_pending.LastRun is not { } run)
-            return "Nothing was applied.";
+        {
+            LastRunHadProblems = _pending.HasRunError;
+            return _pending.RunError ?? "Nothing was applied.";
+        }
         if (run.BlockedByVam)
         {
             LastRunHadProblems = true;
@@ -68,6 +71,11 @@ public sealed class QuickApplyViewModel : ObservableObject
         }
         if (run.FollowUp is { } followUp)
             text += " · " + followUp;
+        if (_pending.RunError is { } error)
+        {
+            LastRunHadProblems = true;
+            text += " · " + error;
+        }
         return text;
     }
 

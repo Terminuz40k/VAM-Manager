@@ -108,6 +108,9 @@ public interface IVamFiles
 {
     /// <summary>The file's path relative to the VaM folder in the case it has on disk; null when there is no such file.</summary>
     string? Find(string relative);
+
+    /// <summary>The file isn't loose, but a cleanup kept its original in the archive (D17-6).</summary>
+    bool IsArchived(string relative) => false;
 }
 
 /// <summary>A fixed set of files: for the diff test and unit tests.</summary>
@@ -228,6 +231,9 @@ public sealed record BuildIssue(string Kind, string Reference, string Message, s
     /// mismatches (VaM would record those as FIXABLE) and unreadable files are not broken by this test.
     /// </summary>
     public bool IsBroken => Message.StartsWith("BROKEN", StringComparison.Ordinal);
+
+    /// <summary>The file isn't loose but kept in the archive, and not in the project (D17-6).</summary>
+    public bool IsArchived { get; init; }
 }
 
 /// <summary>What the check found: the rewritten files, the dependencies and the issues.</summary>
@@ -575,7 +581,7 @@ public static class BuildRewriter
             var key = (kind, reference, message);
             if (!_issues.TryGetValue(key, out var entry))
             {
-                _issues[key] = entry = (new BuildIssue(kind, reference, message, path, fixPath, canAdd, []), []);
+                _issues[key] = entry = (new BuildIssue(kind, reference, message, path, fixPath, canAdd, []) { IsArchived = path is not null && _input.Disk.IsArchived(path) }, []);
                 _issueOrder.Add(key);
             }
             if (!entry.UsedBy.Contains(file))
