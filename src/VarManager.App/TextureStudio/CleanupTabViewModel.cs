@@ -24,7 +24,7 @@ namespace VarManager.App.TextureStudio;
 /// the user unticked is the job's <c>disable</c>, kept per look and tile in
 /// <see cref="CleanupChoicesStore"/>, so a re-run, or a new session, keeps the choices.
 /// </summary>
-public sealed class CleanupTabViewModel : StudioTabViewModel
+public sealed partial class CleanupTabViewModel : StudioTabViewModel
 {
     /// <summary>The clean job's type (<c>Cleanup/CleanJob</c>, T7-4).</summary>
     public const string CleanJobType = "clean";

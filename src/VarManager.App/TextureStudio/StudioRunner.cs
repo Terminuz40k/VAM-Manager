@@ -48,6 +48,9 @@ public sealed class StudioRunner
     /// <summary>Opens a folder in Explorer; tests replace it.</summary>
     public Action<string> OpenFolder { get; set; } = ShowFolder;
 
+    /// <summary>Opens a result file in the program its type belongs to (U3-2); tests replace it.</summary>
+    public Action<string> OpenFile { get; set; } = ShowFile;
+
     /// <summary>The run history, loaded from <c>studiohistory.json</c> on first use.</summary>
     public StudioHistory History
     {
@@ -138,6 +141,18 @@ public sealed class StudioRunner
         {
         }
         return removed;
+    }
+
+    private static void ShowFile(string file)
+    {
+        try
+        {
+            // Opening a window, not a file action: the file is only read.
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+        }
     }
 
     private static void ShowFolder(string folder)

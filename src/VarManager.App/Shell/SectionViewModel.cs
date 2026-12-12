@@ -31,10 +31,26 @@ public abstract class SectionViewModel : ObservableObject
     public string Area
     {
         get => _area;
-        internal set => SetProperty(ref _area, value);
+        internal set
+        {
+            if (SetProperty(ref _area, value))
+                OnPropertyChanged(nameof(HeaderLabel));
+        }
     }
 
     private string _area = "";
+
+    /// <summary>U3-2: false takes the small area label off the page header (Texture Studio has its own tabs under the title).</summary>
+    public virtual bool ShowsAreaLabel => true;
+
+    /// <summary>What the page header shows above the title: the area, unless the screen leaves it out.</summary>
+    public string HeaderLabel => ShowsAreaLabel ? _area : "";
+
+    /// <summary>U3-2: false takes the detail pane button off the header, for a screen that has its own button for it ("How to use this").</summary>
+    public virtual bool ShowsDetailToggle => true;
+
+    /// <summary>U3-2: the detail pane starts closed when the screen is opened (the user opens it again); what it was is back when the screen is left.</summary>
+    public virtual bool StartsWithDetailPaneClosed => false;
 
     /// <summary>Icon glyph from Segoe Fluent Icons.</summary>
     public string Glyph { get; }

@@ -435,6 +435,9 @@ public sealed class LooseSlotViewModel : ObservableObject
 
     public string Map { get; }
 
+    /// <summary>The map in plain words ("Colour", "Shine"), for the Map files section.</summary>
+    public string MapLabel => VarManager.App.TextureStudio.Layout.StudioNames.Map(Map);
+
     /// <summary>"Pick the face diffuse map", for screen readers.</summary>
     public string Name => $"{_owner.Role} {Zone} {Map}";
 

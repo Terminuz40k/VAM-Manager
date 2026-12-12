@@ -104,7 +104,49 @@ public abstract partial class StudioTabViewModel
     /// building the job (after an untick or another look) is waited for first, so the job that runs is
     /// the one the screen shows once it is done, never the one from before the change.
     /// </summary>
-    public async Task RunAsync()
+    public Task RunAsync() => Active(RunAsyncCore);
+
+    /// <summary>
+    /// U3-2: true from the moment a run starts until all of it is over: the job, its follow-up and the genitals tile. The bottom bar
+    /// shows one run from start to end; <see cref="IsRunning"/> goes off between the jobs of it.
+    /// </summary>
+    public bool IsRunActive
+    {
+        get => _runActive;
+        private set => SetProperty(ref _runActive, value);
+    }
+
+    private bool _runActive;
+
+    /// <summary>True while a stop is being waited for.</summary>
+    public bool IsCancelling => _isCancelling;
+
+    /// <summary>The last run of the tab was stopped by the user (its own job, not a follow-up).</summary>
+    public bool RunWasCancelled { get; private set; }
+
+    /// <summary>Raised on the UI thread when a whole run (see <see cref="IsRunActive"/>) is over, with its results in place.</summary>
+    internal event EventHandler? RunSettled;
+
+    /// <summary>The key of the look (or Convert's folder) the tab works on now; what a run is for.</summary>
+    internal string? SubjectKey => HistorySubject()?.Key;
+
+    private async Task Active(Func<Task> run)
+    {
+        if (_runActive)
+            return;
+        IsRunActive = true;
+        try
+        {
+            await run();
+        }
+        finally
+        {
+            IsRunActive = false;
+            RunSettled?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private async Task RunAsyncCore()
     {
         while (!Pending.IsCompleted)
         {
@@ -149,7 +191,9 @@ public abstract partial class StudioTabViewModel
     protected virtual (string Done, string Name) FollowUpText => ("Done", "follow-up");
 
     /// <summary>Runs a history entry's job again: the same job.json, or with its packages moved to the newest versions.</summary>
-    public async Task RerunAsync(StudioHistoryItem item, bool newer = false)
+    public Task RerunAsync(StudioHistoryItem item, bool newer = false) => Active(() => RerunAsyncCore(item, newer));
+
+    private async Task RerunAsyncCore(StudioHistoryItem item, bool newer)
     {
         if (item.MissingText is { } missing)
         {
@@ -201,6 +245,7 @@ public abstract partial class StudioTabViewModel
         if (!_isRunning || _cancel is null)
             return;
         _isCancelling = true;
+        OnPropertyChanged(nameof(IsCancelling));
         RunStatus = "Cancelling: the job stops at its next step, and nothing it wrote is kept…";
         _cancel.Cancel();
         RelayCommand.RaiseCanExecuteChanged();
@@ -232,6 +277,8 @@ public abstract partial class StudioTabViewModel
         if (!followUp)
         {
             _lastResult = null;
+            RunWasCancelled = false;
+            OnPropertyChanged(nameof(RunWasCancelled));
             RunFailed = false;
             OnPropertyChanged(nameof(RunFailed));
             RunOutputs.Clear();
@@ -276,6 +323,11 @@ public abstract partial class StudioTabViewModel
         catch (OperationCanceledException)
         {
             run.Result = StudioRunResults.Cancelled;
+            if (!followUp)
+            {
+                RunWasCancelled = true;
+                OnPropertyChanged(nameof(RunWasCancelled));
+            }
             RunStatus = followUp ? $"{lead}: cancelled." : "Cancelled. Nothing the run wrote was kept.";
         }
         catch (Exception e)
@@ -301,6 +353,7 @@ public abstract partial class StudioTabViewModel
             run.Finished = DateTimeOffset.Now;
             _cancel = null;
             _isCancelling = false;
+            OnPropertyChanged(nameof(IsCancelling));
             IsRunning = false;
             Studio.Runs.Finished(cancel);
             Studio.Runs.IsBusy = false;

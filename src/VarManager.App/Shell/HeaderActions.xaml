@@ -26,6 +26,16 @@
             </Button>
         </StackPanel>
     </DataTemplate>
+    <!-- U3-2: Texture Studio's one header button opens and closes the guide in the detail pane. -->
+    <DataTemplate x:Key="HeaderActions.texture-studio">
+        <Button Padding="{DynamicResource StudioButtonPadding}" Command="{Binding DataContext.ToggleDetailPaneCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                ToolTip="Shows or hides the guide for this tab" AutomationProperties.Name="How to use this" AutomationProperties.AutomationId="StudioHelp">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeBody}" Text="&#xE897;" />
+                <TextBlock Margin="8,0,0,0" Text="How to use this" />
+            </StackPanel>
+        </Button>
+    </DataTemplate>
     <DataTemplate x:Key="HeaderActions.looks">
         <Button Padding="12,5" Command="{Binding DataContext.Scan.RefreshCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                 ToolTip="Scan the folders again (F5)" AutomationProperties.Name="Refresh library">

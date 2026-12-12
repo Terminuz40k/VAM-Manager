@@ -244,7 +244,7 @@
                     <shell:PageHeaderPanel MinTextWidth="{StaticResource PageHeaderMinTextWidth}" Spacing="{StaticResource SpaceL}"
                                            StackedSpacing="{StaticResource SpaceS}">
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{TemplateBinding LabelText}" FontSize="{StaticResource TextSizeCaption}" FontWeight="SemiBold"
+                            <TextBlock x:Name="Label" Text="{TemplateBinding LabelText}" FontSize="{StaticResource TextSizeCaption}" FontWeight="SemiBold"
                                        TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                             <TextBlock Margin="{StaticResource PageHeaderLineMargin}" Text="{TemplateBinding Title}" FontSize="{StaticResource TextSizePageTitle}"
                                        FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -257,6 +257,9 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="Description" Value="">
                             <Setter TargetName="Description" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="LabelText" Value="">
+                            <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

@@ -116,7 +116,7 @@ public class StudioGuideTests : IDisposable
     public void Bold_labels_in_a_guide_are_the_screens_own_labels(string key)
     {
         var src = Path.Combine(RepoRoot(), "src", "VarManager.App");
-        var files = Directory.EnumerateFiles(Path.Combine(src, "TextureStudio"), "*.*")
+        var files = Directory.EnumerateFiles(Path.Combine(src, "TextureStudio"), "*.*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             .Append(Path.Combine(src, "TextureSets", "TextureSetPickerViewModel.cs"))
             .Append(Path.Combine(src, "Sections", "PendingSectionViewModel.cs"))

@@ -1,0 +1,198 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
+                    xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="StudioConverters.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!--
+        U3-2: what the closed sections under the settings of the four picture tabs hold: the loose map files, the genital map,
+        the earlier runs and the job. Plain words, one column that fits 264 px. Styles come from the screen's own resources.
+    -->
+
+    <!-- Map files: one block per part, one line per map. -->
+    <DataTemplate DataType="{x:Type studio:LooseMapsViewModel}">
+        <StackPanel Margin="0,0,0,10" AutomationProperties.Name="{Binding Title}">
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock TextTrimming="CharacterEllipsis" Style="{DynamicResource SecondaryText}" ToolTip="{Binding Folder}"
+                       Visibility="{Binding HasFolder, Converter={StaticResource BoolToVisibility}}">
+                <Run Text="From the folder" /> <Run Text="{Binding Folder, Mode=OneWay}" />
+            </TextBlock>
+            <WrapPanel Margin="0,6,0,4">
+                <Button Margin="0,0,6,6" Padding="{DynamicResource StudioButtonPadding}" Command="{Binding PickFolderCommand}"
+                        AutomationProperties.Name="{Binding Role, StringFormat=Pick a folder as the {0}}"
+                        ToolTip="Use a folder of map files from anywhere on disk as the whole set. Maps are found by file name (TorsoD, face_normal and so on); change any one afterwards. The files are only read.">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{DynamicResource IconText}" Text="&#xE838;" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Pick a folder…" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Margin="0,0,0,6" Padding="{DynamicResource StudioButtonPadding}" Content="Clear own files" Command="{Binding ClearCommand}"
+                        ToolTip="Puts every map back to the one the look or body has" />
+            </WrapPanel>
+            <ItemsControl ItemsSource="{Binding ShownRows}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type studio:LooseZoneRow}">
+                        <StackPanel Margin="0,4,0,0">
+                            <TextBlock Text="{Binding Title}" Style="{DynamicResource SecondaryText}" />
+                            <ItemsControl ItemsSource="{Binding Slots}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type studio:LooseSlotViewModel}">
+                                        <DockPanel Margin="0,2,0,0" ToolTip="{Binding Path}">
+                                            <TextBlock DockPanel.Dock="Left" Width="64" VerticalAlignment="Center" Text="{Binding MapLabel}" FontSize="{DynamicResource TextSizeSmall}"
+                                                       Style="{DynamicResource SecondaryText}" />
+                                            <Button DockPanel.Dock="Right" Padding="8,2" MinWidth="0" Content="…" Command="{Binding PickCommand}"
+                                                    ToolTip="Pick a file from anywhere on disk (PNG, JPG, BMP, TIFF; TGA can't be read)"
+                                                    AutomationProperties.Name="{Binding Name, StringFormat=Pick a file for the {0} map}" />
+                                            <Button x:Name="Clear" DockPanel.Dock="Right" Margin="0,0,4,0" Padding="6,2" MinWidth="0" Command="{Binding ClearCommand}" ToolTip="Back to the set's own map"
+                                                    Visibility="Collapsed" AutomationProperties.Name="{Binding Name, StringFormat=Clear the own file for the {0} map}">
+                                                <TextBlock Style="{DynamicResource IconText}" FontSize="{DynamicResource TextSizeTiny}" Text="&#xE711;" />
+                                            </Button>
+                                            <TextBlock x:Name="Text" Text="{Binding Text}" FontSize="{DynamicResource TextSizeSmall}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </DockPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsLoose}" Value="True">
+                                                <Setter TargetName="Clear" Property="Visibility" Value="Visible" />
+                                                <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Margin="0,6,0,0" Text="{Binding Notice}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                       Visibility="{Binding HasNotice, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- The genital map: the donors, what is wrong with them, and the buttons. The tick that switches it on is in the settings. -->
+    <DataTemplate DataType="{x:Type studio:StudioGenitalsStepViewModel}">
+        <StackPanel Margin="0,0,0,8">
+            <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                       Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Margin="0,2,0,6" Text="{Binding DonorText}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}" />
+            <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" MaxHeight="260" HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Genitals donors"
+                     AutomationProperties.AutomationId="GenitalDonors" Background="Transparent" BorderThickness="0">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <Setter Property="IsEnabled" Value="{Binding IsValid}" />
+                        <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+                        <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                        <Setter Property="Padding" Value="4" />
+                        <Setter Property="Margin" Value="0,0,0,4" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type studio:GenitalDonorItem}">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Left" Width="96" Height="48" Margin="0,0,10,0" CornerRadius="{DynamicResource RadiusSmall}" ClipToBounds="True"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                <Image x:Name="Thumb" Source="{Binding Thumbnail}" Stretch="Uniform" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock TextTrimming="CharacterEllipsis" FontSize="{DynamicResource TextSizeSmall}" Style="{DynamicResource SecondaryText}">
+                                    <Run Text="{Binding Origin, Mode=OneWay}" />
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,8,0" Text="Default" FontSize="{DynamicResource TextSizeSmall}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                               Visibility="{Binding IsDefault, Converter={StaticResource BoolToVisibility}}" />
+                                    <TextBlock Text="For this look" FontSize="{DynamicResource TextSizeSmall}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                               Visibility="{Binding IsLookChoice, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis"
+                                           FontSize="{DynamicResource TextSizeSmall}" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                           Visibility="{Binding IsValid, Converter={StaticResource InverseBoolToVisibility}}" />
+                                <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis"
+                                           FontSize="{DynamicResource TextSizeSmall}" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                           Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsValid}" Value="False">
+                                <Setter TargetName="Thumb" Property="Opacity" Value="0.4" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Margin="0,4,0,0" Text="Checking the donors…" Style="{DynamicResource SecondaryText}"
+                       Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}" />
+            <WrapPanel Margin="0,6,0,0">
+                <Button Margin="0,0,6,6" Padding="{DynamicResource StudioButtonPadding}" Content="Add donor file…" Command="{Binding List.AddDonorCommand}"
+                        ToolTip="Adds a genitals colour map from anywhere on disk to the donors. It is only read, never moved or changed." />
+                <Button Margin="0,0,6,6" Padding="{DynamicResource StudioButtonPadding}" Content="Check again" Command="{Binding List.ReloadCommand}"
+                        ToolTip="Finds and checks the donors again (your library, the files you added and VaM's own maps)." />
+                <Button Margin="0,0,6,6" Padding="{DynamicResource StudioButtonPadding}" Content="Make default" Command="{Binding MakeDefaultCommand}"
+                        ToolTip="Makes the donor picked above the default, for every look that has no donor of its own." />
+                <Button Margin="0,0,6,6" Padding="{DynamicResource StudioButtonPadding}" Content="Use the default" Command="{Binding UseDefaultCommand}"
+                        ToolTip="Forgets this look's own donor, so it uses the default donor again." />
+                <Button Margin="0,0,6,6" Padding="{DynamicResource StudioButtonPadding}" Content="Build now" Command="{Binding BuildNowCommand}"
+                        AutomationProperties.AutomationId="BuildGenitals"
+                        ToolTip="Builds the genital map from the newest torso with the donor picked above, without running the tool again." />
+                <Button Margin="0,0,0,6" Padding="{DynamicResource StudioButtonPadding}" Content="Send to Skin Builder" Command="{Binding SendCommand}"
+                        AutomationProperties.AutomationId="SendGenitalsToSkinBuilder"
+                        ToolTip="Puts the genital map built from the newest torso in the Skin Builder's tray." />
+            </WrapPanel>
+            <TextBlock Text="{Binding SendNotice}" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                       Visibility="{Binding HasSendNotice, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Margin="0,4,0,0" Text="{Binding StatusText}" TextWrapping="Wrap" Style="{DynamicResource SecondaryText}"
+                       AutomationProperties.AutomationId="GenitalsStatus" />
+            <Image Margin="0,8,0,0" Source="{Binding Sheet}" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="220" HorizontalAlignment="Left"
+                   ToolTip="{Binding SheetPath}" Visibility="{Binding HasSheet, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- One earlier run: when, what, how it ended, and the buttons. -->
+    <DataTemplate DataType="{x:Type studio:StudioHistoryItem}">
+        <StackPanel Margin="0,0,0,10">
+            <TextBlock TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                <Run Text="{Binding When, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding What, Mode=OneWay}" FontWeight="SemiBold" />
+            </TextBlock>
+            <TextBlock x:Name="Result" Text="{Binding ResultText}" TextWrapping="Wrap" FontSize="{DynamicResource TextSizeSmall}" Style="{DynamicResource SecondaryText}" />
+            <TextBlock Margin="0,2,0,0" Text="{Binding MissingText}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                       Visibility="{Binding HasMissing, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Margin="0,2,0,0" Text="{Binding NewerText}" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                       Visibility="{Binding HasNewer, Converter={StaticResource BoolToVisibility}}" />
+            <WrapPanel Margin="0,6,0,0">
+                <Button Margin="0,0,6,4" Padding="10,4" Content="Run again" Command="{Binding RerunCommand}" ToolTip="Runs exactly this job again (the same job.json)." />
+                <Button Margin="0,0,6,4" Padding="10,4" Content="Open folder" Command="{Binding OpenOutputsCommand}" ToolTip="{Binding Run.OutputFolder}" />
+                <Button Margin="0,0,6,4" Padding="10,4" Content="Send to Skin Builder" Command="{Binding SendCommand}"
+                        ToolTip="Puts the maps this run made in the Skin Builder's tray, as one group." />
+                <Button Margin="0,0,6,4" Padding="10,4" Content="Run with the newer package" Command="{Binding RerunNewerCommand}"
+                        ToolTip="Runs the same job on the newest version of the package; it writes to its own folder."
+                        Visibility="{Binding HasNewer, Converter={StaticResource BoolToVisibility}}" />
+            </WrapPanel>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                <Setter TargetName="Result" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- The job's sources: what each file is, and which one is used. -->
+    <DataTemplate DataType="{x:Type studio:StudioSourceRow}">
+        <StackPanel Margin="0,0,0,6">
+            <TextBlock Text="{Binding Role}" FontSize="{DynamicResource TextSizeSmall}" TextTrimming="CharacterEllipsis" Style="{DynamicResource SecondaryText}" ToolTip="{Binding Role}" />
+            <TextBlock x:Name="Value" Text="{Binding Value}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsLoose}" Value="True">
+                <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

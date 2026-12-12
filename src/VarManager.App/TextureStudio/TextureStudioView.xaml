@@ -5,9 +5,16 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:studio="clr-namespace:VarManager.App.TextureStudio"
              xmlns:sets="clr-namespace:VarManager.App.TextureSets"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+             xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance studio:TextureStudioSectionViewModel}">
     <UserControl.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Layout/StudioParts.xaml" />
+            <ResourceDictionary Source="Tabs/StudioTabFrames.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <!-- Headings inside the screen: smaller than the section title. -->
         <Style x:Key="StudioHeading" TargetType="TextBlock">
             <Setter Property="FontSize" Value="{StaticResource TextSizeSubtitle}" />
@@ -596,53 +603,6 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
-        <DataTemplate DataType="{x:Type studio:BodySwapTabViewModel}">
-            <StackPanel>
-                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TabHeaderTemplate}" Focusable="False" />
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" IsEnabled="{Binding CanRunNow}">
-                    <CheckBox Content="Tone match" IsChecked="{Binding ToneOn}" Margin="0,0,16,0" AutomationProperties.Name="Tone match"
-                              ToolTip="Match the skin tone of one side to the other (tone-match)." />
-                    <CheckBox Content="Neck seam" IsChecked="{Binding SeamOn}" AutomationProperties.Name="Neck seam"
-                              ToolTip="Level the step where the face meets the torso, after the tone match (neck-seam)." />
-                </StackPanel>
-                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Directions}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
-                <StackPanel IsEnabled="{Binding CanRunNow}" Visibility="{Binding ToneOn, Converter={StaticResource BoolToVisibility}}">
-                    <ItemsControl ItemsSource="{Binding Modes}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
-                    <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left">
-                        <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Strength" />
-                        <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding Strength, StringFormat=0.00}" />
-                        <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding Strength}"
-                                AutomationProperties.Name="Strength"
-                                ToolTip="0 leaves the maps as they are; 1 matches the other side's skin tone fully." />
-                    </DockPanel>
-                </StackPanel>
-                <DockPanel Margin="0,0,0,8" MaxWidth="460" HorizontalAlignment="Left" IsEnabled="{Binding CanRunNow}"
-                           Visibility="{Binding SeamOn, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock DockPanel.Dock="Left" Width="110" VerticalAlignment="Center" Text="Face share" />
-                    <TextBlock DockPanel.Dock="Right" Width="40" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding FaceShare, StringFormat=0.00}" />
-                    <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Width="300" Value="{Binding FaceShare}"
-                            AutomationProperties.Name="Face share"
-                            ToolTip="How much of the colour step at the neck the face takes; the torso takes the rest." />
-                </DockPanel>
-                <!-- T5-6: the colour of nipples and genitals after the tone match, remembered per body set. -->
-                <StackPanel Visibility="{Binding ShowsFeatureColours, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Margin="0,4,0,6" Text="Nipples and genitals" FontWeight="SemiBold" />
-                    <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding FeatureColours}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
-                                  AutomationProperties.Name="Nipples and genitals" />
-                    <TextBlock Margin="0,0,0,8" MaxWidth="560" HorizontalAlignment="Left" TextWrapping="Wrap"
-                               Text="Keeps them from turning grey when the body becomes much paler. Remembered for this body set."
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <!-- T6-3: the generated look's skin material, remembered per body set. -->
-                <TextBlock Margin="0,4,0,6" Text="Skin material" FontWeight="SemiBold" />
-                <ItemsControl IsEnabled="{Binding CanRunNow}" ItemsSource="{Binding Materials}" ItemTemplate="{StaticResource ChoiceTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False"
-                              AutomationProperties.Name="Skin material" />
-                <TextBlock Margin="0,0,0,8" MaxWidth="560" HorizontalAlignment="Left" TextWrapping="Wrap" Text="{Binding MaterialText}"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <ContentControl Margin="0,6,0,0" Content="{Binding}" ContentTemplate="{StaticResource TabBodyTemplate}" Focusable="False" />
-            </StackPanel>
-        </DataTemplate>
-
         <!-- A legend entry: the outline colour and what found the spot. -->
         <DataTemplate x:Key="LegendDot" DataType="{x:Type Brush}">
             <Ellipse Width="10" Height="10" Stroke="{Binding}" StrokeThickness="2.5" VerticalAlignment="Center" />
@@ -1024,6 +984,7 @@
              file that is gone shows as missing. A tray map can be dragged onto a slot. Last the
              preset's sliders and their profiles (T13-4). -->
         <DataTemplate DataType="{x:Type studio:SkinBuilderViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,12,12,12">
             <StackPanel>
                 <TextBlock Margin="0,0,0,12" Text="{Binding Description}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <studio:SkinGridView Margin="0,0,0,16" DataContext="{Binding Grid}" />
@@ -1121,82 +1082,26 @@
                 <!-- Below the tray, so the tray and the slots stay near enough for a drag. -->
                 <studio:SkinSlidersView Margin="0,8,0,0" DataContext="{Binding Grid.Sliders}" />
             </StackPanel>
+            </ScrollViewer>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding NoticeIsWarning}" Value="True">
                     <Setter TargetName="TrayNotice" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-
-        <!-- Pickers: the look, and the body set for Body swap. Hidden for Convert, which reads a folder. -->
-        <Grid Grid.Column="0" Width="300" Margin="0,0,16,0" Visibility="{Binding ShowsPickers, Converter={StaticResource BoolToVisibility}}"
-              IsEnabled="{Binding IsIdle}">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <!-- The body set list takes no room on the tabs that don't show it. -->
-                <RowDefinition>
-                    <RowDefinition.Style>
-                        <Style TargetType="RowDefinition">
-                            <Setter Property="Height" Value="*" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding ShowsBodySet}" Value="False">
-                                    <Setter Property="Height" Value="0" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </RowDefinition.Style>
-                </RowDefinition>
-            </Grid.RowDefinitions>
-
-            <TextBlock Grid.Row="0" Margin="0,0,0,6" Style="{StaticResource StudioHeading}">
-                <Run Text="Look" /><Run Text="{Binding Looks.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="{StaticResource TextSizeSmall}" />
-            </TextBlock>
-            <TextBox Grid.Row="1" Margin="0,0,0,6" Text="{Binding Looks.Filter, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="Filter by name, package, character or zones" AutomationProperties.Name="Filter looks" />
-            <ListBox Grid.Row="2" ItemsSource="{Binding Looks.Items}" SelectedItem="{Binding Looks.Selected}"
-                     ItemTemplate="{StaticResource SetItemTemplate}" HorizontalContentAlignment="Stretch"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
-                     AutomationProperties.Name="Looks" AutomationProperties.AutomationId="LookPicker" />
-
-            <TextBlock Grid.Row="3" Margin="0,14,0,6" Style="{StaticResource StudioHeading}"
-                       Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}">
-                <Run Text="Body set" /><Run Text="{Binding BodySets.Total, Mode=OneWay, StringFormat='  ({0:N0})'}" FontWeight="Normal" FontSize="{StaticResource TextSizeSmall}" />
-            </TextBlock>
-            <TextBox Grid.Row="4" Margin="0,0,0,6" Text="{Binding BodySets.Filter, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="Filter by name, package, character or zones" AutomationProperties.Name="Filter body sets"
-                     Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}" />
-            <ListBox Grid.Row="5" ItemsSource="{Binding BodySets.Items}" SelectedItem="{Binding BodySets.Selected}"
-                     ItemTemplate="{StaticResource SetItemTemplate}" HorizontalContentAlignment="Stretch"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
-                     AutomationProperties.Name="Body sets" AutomationProperties.AutomationId="BodySetPicker"
-                     Visibility="{Binding ShowsBodySet, Converter={StaticResource BoolToVisibility}}" />
-        </Grid>
-
-        <TabControl Grid.Column="1" ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}" AutomationProperties.Name="Texture Studio tools">
+        <!-- U3-2: the tabs use the page frame (Tabs/), which scrolls its own columns; the Skin Builder, not yet on it (U3-3), scrolls as a page. -->
+        <TabControl Style="{StaticResource StudioTabControl}" ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}"
+                    AutomationProperties.Name="Texture Studio tools">
             <TabControl.ItemTemplate>
                 <!-- The job tabs and the Skin Builder (T13-2) both have a Title. -->
                 <DataTemplate>
                     <TextBlock Text="{Binding Title}" />
                 </DataTemplate>
             </TabControl.ItemTemplate>
-            <TabControl.ContentTemplate>
-                <DataTemplate>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,12,12,12">
-                        <ContentPresenter Content="{Binding}" />
-                    </ScrollViewer>
-                </DataTemplate>
-            </TabControl.ContentTemplate>
         </TabControl>
     </Grid>
 </UserControl>

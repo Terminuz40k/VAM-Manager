@@ -1,0 +1,58 @@
+<UserControl x:Class="VarManager.App.TextureStudio.Tabs.BodySwapSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:layout="clr-namespace:VarManager.App.TextureStudio.Layout"
+             xmlns:tabs="clr-namespace:VarManager.App.TextureStudio.Tabs"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance tabs:BodySwapPage}"
+             Focusable="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="StudioConverters.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- U3-2: Body swap's settings, in the order of the work: the tone, the neck, the shine, the genital map. Nothing is left out of the old tab. -->
+    <StackPanel IsEnabled="{Binding Tab.CanRunNow}">
+        <ContentControl Content="{Binding DazNotice}" Focusable="False" AutomationProperties.AutomationId="DazFiles" />
+
+        <CheckBox Margin="0,0,0,20" Content="Match the skin tone" IsChecked="{Binding Tab.ToneOn}" AutomationProperties.Name="Tone match"
+                  ToolTip="Matches the skin tone of one side to the other (tone-match)." />
+        <layout:StudioField Header="Change the tone of" Visibility="{Binding ShowsDirection, Converter={StaticResource BoolToVisibility}}">
+            <layout:StudioChoiceList Style="{DynamicResource StudioSegments}" ItemsSource="{Binding Directions}" AutomationProperties.AutomationId="BodySwapDirection" />
+        </layout:StudioField>
+        <layout:StudioField Header="Match" Visibility="{Binding ShowsMode, Converter={StaticResource BoolToVisibility}}">
+            <layout:StudioChoiceList Style="{DynamicResource StudioSegments}" ItemsSource="{Binding Modes}" AutomationProperties.AutomationId="BodySwapMode" />
+        </layout:StudioField>
+        <layout:StudioField Header="Strength" Value="{Binding Tab.Strength, StringFormat=P0}" Visibility="{Binding Tab.ToneOn, Converter={StaticResource BoolToVisibility}}">
+            <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Value="{Binding Tab.Strength}" AutomationProperties.Name="Strength"
+                    ToolTip="0 leaves the maps as they are; 100% matches the other side's skin tone fully." />
+        </layout:StudioField>
+        <layout:StudioField Header="Nipples and genitals" Hint="Keeps them from turning grey when the body becomes much paler. Remembered for this body."
+                            Visibility="{Binding Tab.ShowsFeatureColours, Converter={StaticResource BoolToVisibility}}">
+            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Tab.FeatureColours}" DisplayMemberPath="Label" SelectedItem="{Binding FeatureColour}"
+                      AutomationProperties.Name="Nipples and genitals" />
+        </layout:StudioField>
+
+        <CheckBox Margin="0,0,0,20" Content="Smooth the border at the neck" IsChecked="{Binding Tab.SeamOn}" AutomationProperties.Name="Neck seam"
+                  ToolTip="Levels the step where the face meets the torso, after the tone match (neck-seam)." />
+        <layout:StudioField Header="How much the face adapts" Value="{Binding Tab.FaceShare, StringFormat=P0}" Hint="The torso takes the rest."
+                            Visibility="{Binding Tab.SeamOn, Converter={StaticResource BoolToVisibility}}">
+            <Slider Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" Value="{Binding Tab.FaceShare}" AutomationProperties.Name="Face share"
+                    ToolTip="How much of the colour step at the neck the face takes; the torso takes the rest." />
+        </layout:StudioField>
+
+        <layout:StudioField Header="Shine of the skin from" Hint="{Binding Tab.MaterialText}" IsEnabled="{Binding CanChooseMaterial}">
+            <layout:StudioChoiceList Style="{DynamicResource StudioSegments}" ItemsSource="{Binding Materials}" AutomationProperties.AutomationId="BodySwapMaterial" />
+        </layout:StudioField>
+
+        <CheckBox Margin="0,0,0,12" Content="Also make the genital map" IsChecked="{Binding Tab.Genitals.IsOn}" AutomationProperties.Name="Build the genitals tile after each run"
+                  Visibility="{Binding ShowsGenitalsTick, Converter={StaticResource BoolToVisibility}}"
+                  ToolTip="After the run, builds the genitals tile from the torso the run made, with the donor's labia and opening matched to the skin. The donors are under Genital map below." />
+        <TextBlock Margin="0,0,0,12" Text="{Binding Tab.Genitals.Problem}" TextWrapping="Wrap" Style="{DynamicResource WarningText}"
+                   Visibility="{Binding Tab.Genitals.HasProblem, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+    </StackPanel>
+</UserControl>
