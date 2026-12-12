@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO;
 using VarManager.Core.TextureSets;
+using VarManager.Textures.Genitals;
 using VarManager.Textures.Masks;
 using VarManager.Textures.Uv;
 
@@ -65,7 +66,21 @@ internal sealed class MaskPlan(
 
     public static string LabelOf(string role) => role == MaskRoles.Region ? "donor area" : role;
 
-    public MaskResult Run(int resolution, string figure, string uvSet, string tile, string cache, List<string> problems)
+    /// <summary>Copies a mask to the other side: the genitals tile is symmetric about its middle column (T7-8).</summary>
+    internal static float[] MirrorAcross(float[] mask, int n)
+    {
+        var result = (float[])mask.Clone();
+        for (var y = 0; y < n; y++)
+        {
+            for (var x = 0; x < n; x++)
+                result[y * n + x] = Math.Max(mask[y * n + x], mask[y * n + n - 1 - x]);
+        }
+        return result;
+    }
+
+    /// <param name="figure">The G2F figure and its UV set; not read for the genitals tile.</param>
+    /// <param name="genitals">The genitals tile's layout files (T7-8); null for the other tiles.</param>
+    public MaskResult Run(int resolution, string figure, string uvSet, string tile, string cache, List<string> problems, GenitalLayoutFiles? genitals = null)
     {
         var done = new Dictionary<string, LayerDone>(StringComparer.OrdinalIgnoreCase);
         string? notice = null;
@@ -76,7 +91,10 @@ internal sealed class MaskPlan(
         UvMapSource Source() => source ??= MaskSourceFiles.Open(figure, uvSet);
         UvTileMaps Maps() => maps ??= new UvMapCache(cache).GetOrBuild(Source(), MaskSourceFiles.FigureTile(tile), resolution);
         MaskRuleSet Rules() => rules ??= rulesPath is null ? MaskRuleSet.Default : MaskRuleSet.Load(rulesPath);
-        float[] Generated(string region) => new RegionMaskCache(cache).GetOrGenerate(Source(), MaskSourceFiles.FigureTile(tile), Maps(), region, Rules())[0];
+        GenitalCleanLayout? layout = null;
+        GenitalCleanLayout Layout() => layout ??= GenitalCleanLayout.Open(
+            GenitalMaskSources.FromFiles(genitals!.Template, genitals.Torso, genitals.Genitals), (genitals.Template, genitals.Torso, genitals.Genitals), resolution, cache);
+        float[] Generated(string region) => genitals is not null ? Layout().Region(region) : new RegionMaskCache(cache).GetOrGenerate(Source(), MaskSourceFiles.FigureTile(tile), Maps(), region, Rules())[0];
         var n = resolution * resolution;
 
         foreach (var state in layers)
@@ -128,7 +146,9 @@ internal sealed class MaskPlan(
                 try
                 {
                     values ??= file.Length == 0 ? new byte[n] : MaskFiles.Load(Path.Combine(folder, file), resolution);
-                    var mirrored = PaintedMask.FromPlane(MaskMirror.Mirror(Maps(), ToPlane(values), MirrorMode.Add));
+                    var mirrored = PaintedMask.FromPlane(genitals is not null
+                        ? MirrorAcross(ToPlane(values), resolution)
+                        : MaskMirror.Mirror(Maps(), ToPlane(values), MirrorMode.Add));
                     file = HasPaint(mirrored) ? MaskFiles.Save(folder, role, resolution, mirrored) : "";
                     values = mirrored;
                     result.Mirrored = mirrored;
@@ -148,7 +168,7 @@ internal sealed class MaskPlan(
             {
                 try
                 {
-                    var context = $"{Path.GetFullPath(figure)}|{Path.GetFullPath(uvSet)}|{tile}|{resolution}|{Rules().Hash}|{region}";
+                    var context = genitals is not null ? $"{genitals.Key}|{tile}|{resolution}|{region}" : $"{Path.GetFullPath(figure)}|{Path.GetFullPath(uvSet)}|{tile}|{resolution}|{Rules().Hash}|{region}";
                     float[]? generated = null;
                     if (state.NeedsRegionPreview || load is not null)
                         result.RegionPreview = regionPreviews.GetOrAdd(context, _ => PaintedMask.PreviewOf(generated ??= Generated(region), resolution));

@@ -111,6 +111,20 @@ public class CleanupDetailsReview
         tab.UndoResetCommand.Execute(null);
         tab.Sensitivity = 0.6;
         Snap(host, width, height, Path.Combine(outDir, "tab_other_sensitivity.png"));
+
+        // T7-8: the Genitals part found and painted, its layout files missing, and a look without the map.
+        var genitalsDir = Directory.CreateDirectory(Path.Combine(RepoRoot(), "out", "review", "T7-8")).FullName;
+        tab.SelectTile("genitals");
+        Snap(host, width, height, Path.Combine(genitalsDir, "tab_genitals_files_missing.png"));
+        foreach (var (hasMap, name) in new[] { (true, "tab_genitals.png"), (false, "tab_look_without_genitals_map.png") })
+        {
+            using var other = new StudioFixture(registry: new JobRegistry().Register(new CleanupReviewTests.FakeClean()), genitals: true, lookGenitals: hasMap);
+            var otherTab = (CleanupTabViewModel)TextureStudioJobTests.Arrange(other, "cleanup", hasMap ? "genitals" : "torso");
+            Pump(otherTab.RunAsync());
+            details.DataContext = otherTab.Details;
+            view.DataContext = other.Studio;
+            Snap(host, width, height, Path.Combine(genitalsDir, name));
+        }
     }
 
     private static void Snap(FrameworkElement root, double width, double height, string path)
