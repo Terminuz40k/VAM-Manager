@@ -29,6 +29,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     private bool _loaded;
     private int _statusRun;
     private bool _confirmingDelete;
+    /// <summary>Projects deleted this session: a change of theirs still waiting to be saved must not write them back (D17-6).</summary>
+    private readonly HashSet<string> _deleted = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="store">Where projects are saved.</param>
     /// <param name="vamRoot">The VaM folder from Settings, read each time it is needed; null when not set.</param>
@@ -110,6 +112,19 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     {
         _editor?.LibraryChanged();
         StatusWork = RefreshStatusesAsync();
+    }
+
+    /// <summary>
+    /// An Apply ran (D17-6): builds that reached AddonPackages, and files put back out of the archive or cleaned up, are
+    /// noted with the projects they belong to, also when this screen hasn't been opened yet.
+    /// </summary>
+    public void Applied(Core.Pending.QueueRunReport report)
+    {
+        if (_builds is null)
+            return;
+        var projects = _loaded ? Projects.Select(p => p.Project).ToList() : _store.LoadAll().Projects;
+        foreach (var project in _builds.Applied(projects, report, _vamRoot()))
+            Save(project);
     }
 
     /// <summary>Pending changed (an entry removed, or Apply ran): where the open project's last build is may have changed (D17-4).</summary>
@@ -206,6 +221,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
             ShowNotice($"The project couldn't be sent to the Recycle Bin: {ex.Message}", isError: true);
             return;
         }
+        // Before the selection changes: that flushes the open editor, whose typed change would bring the project back.
+        _deleted.Add(item.Project.Id);
         var at = Projects.IndexOf(item);
         Projects.Remove(item);
         OnPropertyChanged(nameof(HasProjects));
@@ -216,6 +233,8 @@ public sealed class PackageBuilderSectionViewModel : SectionViewModel
     /// <summary>Saves a project as it changes; a failed save shows a notice and keeps the change in memory.</summary>
     private bool Save(PackageProject project)
     {
+        if (_deleted.Contains(project.Id))
+            return false;
         try
         {
             _store.Save(project, _now());

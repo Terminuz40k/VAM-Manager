@@ -103,6 +103,7 @@ public sealed class BuildIssueViewModel
             var older = Issue.Message == BuildRewriter.FixableOlder || Issue.Message == BuildRewriter.BrokenOlder;
             return Issue.Kind switch
             {
+                BuildIssueKinds.NotIncluded when Issue.IsArchived => $"{file} is kept in the archive, not in this project",
                 BuildIssueKinds.NotIncluded when older => $"{file} (from an earlier version of this package) isn't in the package",
                 BuildIssueKinds.NotIncluded => $"{file} isn't in the package",
                 BuildIssueKinds.MissingFile when older => $"{file} (from an earlier version of this package) is missing",

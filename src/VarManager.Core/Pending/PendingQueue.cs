@@ -24,8 +24,16 @@ public sealed class PendingQueue
     private readonly IVamProcessDetector _vam;
     private readonly Func<QueueLocations> _locations;
     private readonly Func<DateTimeOffset> _clock;
-    private readonly List<PendingEntry> _entries;
-    private Dictionary<Guid, string> _conflicts = [];
+    /// <summary>
+    /// Guards changing and saving the list, so an entry can be staged while an Apply runs on another thread. Held only
+    /// for that: <see cref="Changed"/> is raised, and files are moved, outside it.
+    /// </summary>
+    private readonly object _gate = new();
+    /// <summary>Never changed in place: each change sets a new list, so a reader keeps the one it started with.</summary>
+    private volatile List<PendingEntry> _entries;
+    private volatile Dictionary<Guid, string> _conflicts;
+    /// <summary>Held by an Apply, and by work that reads the files an Apply moves (a Package Builder build, D17-6).</summary>
+    private readonly SemaphoreSlim _work = new(1, 1);
 
     public PendingQueue(
         string dataDirectory,
@@ -43,14 +51,15 @@ public sealed class PendingQueue
         var loaded = DataFile.Load(_path, () => new PendingFile(), PendingFile.CurrentSchemaVersion);
         LoadStatus = loaded.Status;
         _entries = loaded.Value.Entries;
-        RecomputeConflicts();
+        _conflicts = FindConflicts(_entries);
     }
 
-    /// <summary>Raised after every change to the queue.</summary>
+    /// <summary>Raised after every change to the queue, on the thread that made it.</summary>
     public event EventHandler? Changed;
 
     public DataFileLoadStatus LoadStatus { get; }
 
+    /// <summary>The entries right now; a later change doesn't show in the list returned.</summary>
     public IReadOnlyList<PendingEntry> Entries => _entries;
 
     public int Count => _entries.Count;
@@ -65,8 +74,7 @@ public sealed class PendingQueue
     public PendingEntry Stage(string action, string title, IEnumerable<PendingStep> steps, IEnumerable<string>? warnings = null, string? group = null)
     {
         var entry = NewEntry(new PendingStaging(action, title, steps.ToList(), warnings?.ToList(), group));
-        _entries.Add(entry);
-        SaveAndNotify();
+        Change(entries => entries.Add(entry));
         return entry;
     }
 
@@ -80,8 +88,7 @@ public sealed class PendingQueue
         var added = stagings.Select(NewEntry).ToList();
         if (added.Count == 0)
             return added;
-        _entries.AddRange(added);
-        SaveAndNotify();
+        Change(entries => entries.AddRange(added));
         return added;
     }
 
@@ -102,34 +109,14 @@ public sealed class PendingQueue
         };
     }
 
-    public bool Remove(Guid entryId)
-    {
-        var removed = _entries.RemoveAll(e => e.Id == entryId) > 0;
-        if (removed)
-            SaveAndNotify();
-        return removed;
-    }
+    public bool Remove(Guid entryId) => Change(entries => entries.RemoveAll(e => e.Id == entryId));
 
-    public void RemoveAction(string action)
-    {
-        if (_entries.RemoveAll(e => e.Action == action) > 0)
-            SaveAndNotify();
-    }
+    public void RemoveAction(string action) => Change(entries => entries.RemoveAll(e => e.Action == action));
 
     /// <summary>Removes every entry shown under a group on the Pending screen (<see cref="PendingEntry.GroupName"/>).</summary>
-    public void RemoveGroup(string group)
-    {
-        if (_entries.RemoveAll(e => e.GroupName == group) > 0)
-            SaveAndNotify();
-    }
+    public void RemoveGroup(string group) => Change(entries => entries.RemoveAll(e => e.GroupName == group));
 
-    public void Clear()
-    {
-        if (_entries.Count == 0)
-            return;
-        _entries.Clear();
-        SaveAndNotify();
-    }
+    public void Clear() => Change(entries => entries.Clear());
 
     /// <summary>Runs every entry as a dry-run: the same checks as Apply, no changes on disk.</summary>
     public QueueRunReport DryRun() => Run(dryRun: true, allowWhileVamRunning: true, progress: null, CancellationToken.None);
@@ -139,12 +126,45 @@ public sealed class PendingQueue
     /// AddonPackages, unless <paramref name="allowWhileVamRunning"/>. Applied entries leave the
     /// queue; skipped and failed ones stay, so they can be reviewed or removed.
     /// </summary>
-    public QueueRunReport Apply(bool allowWhileVamRunning, IProgress<QueueProgress>? progress = null, CancellationToken cancellationToken = default) =>
-        Run(dryRun: false, allowWhileVamRunning, progress, cancellationToken);
+    public QueueRunReport Apply(bool allowWhileVamRunning, IProgress<QueueProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var held = false;
+        try
+        {
+            try
+            {
+                _work.Wait(cancellationToken);
+                held = true;
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled while waiting: the run reports every entry as not started.
+            }
+            return Run(dryRun: false, allowWhileVamRunning, progress, cancellationToken);
+        }
+        finally
+        {
+            if (held)
+                _work.Release();
+        }
+    }
+
+    /// <summary>
+    /// Keeps an Apply waiting until the result is disposed, for work that reads the files an Apply moves (D17-6). Null
+    /// when an Apply, or other such work, is running now.
+    /// </summary>
+    public IDisposable? TryHold() => _work.Wait(0) ? new Hold(_work) : null;
+
+    private sealed class Hold(SemaphoreSlim work) : IDisposable
+    {
+        private SemaphoreSlim? _held = work;
+
+        public void Dispose() => Interlocked.Exchange(ref _held, null)?.Release();
+    }
 
     private QueueRunReport Run(bool dryRun, bool allowWhileVamRunning, IProgress<QueueProgress>? progress, CancellationToken cancellationToken)
     {
-        var entries = _entries.ToList();
+        var entries = _entries;
         var locations = _locations();
 
         if (!dryRun && !allowWhileVamRunning && NeedsVamClosed(entries, locations) && _vam.IsVamRunning())
@@ -171,18 +191,26 @@ public sealed class PendingQueue
                 break;
             }
 
-            results.Add(RunEntry(entry, options with { Context = new ApplyContext(applyId, entry.Id, entry.Action, entry.Title) }));
+            try
+            {
+                results.Add(RunEntry(entry, options with { Context = new ApplyContext(applyId, entry.Id, entry.Action, entry.Title) }));
+            }
+            catch (Exception ex)
+            {
+                // Nothing expected gets here; still, what the entries before it did must be reported.
+                results.Add(new EntryRunResult(entry, EntryRunStatus.Failed, ex.Message, []));
+            }
         }
         progress?.Report(new QueueProgress(results.Count(r => r.Status != EntryRunStatus.NotStarted), entries.Count, ""));
 
+        string? saveError = null;
         if (!dryRun)
         {
             var done = results.Where(r => r.Status == EntryRunStatus.Done).Select(r => r.Entry.Id).ToHashSet();
-            if (_entries.RemoveAll(e => done.Contains(e.Id)) > 0)
-                SaveAndNotify();
+            Change(entries => entries.RemoveAll(e => done.Contains(e.Id)), ex => saveError = ex.Message);
         }
 
-        return new QueueRunReport(dryRun, results, SpaceFor(results, locations), Cancelled: cancelled) { ApplyId = applyId };
+        return new QueueRunReport(dryRun, results, SpaceFor(results, locations), Cancelled: cancelled) { ApplyId = applyId, SaveError = saveError };
     }
 
     private EntryRunResult RunEntry(PendingEntry entry, FileOpOptions options)
@@ -313,7 +341,7 @@ public sealed class PendingQueue
     /// first queued entry it conflicts with. Paths are indexed, so this is roughly linear in the
     /// number of steps (same results as comparing every pair).
     /// </summary>
-    private void RecomputeConflicts()
+    private static Dictionary<Guid, string> FindConflicts(List<PendingEntry> entries)
     {
         // Entry indices per path, ascending, each index at most once per list.
         var removes = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
@@ -326,9 +354,9 @@ public sealed class PendingQueue
             if (list.Count == 0 || list[^1] != index)
                 list.Add(index);
         }
-        for (var i = 0; i < _entries.Count; i++)
+        for (var i = 0; i < entries.Count; i++)
         {
-            foreach (var step in _entries[i].Steps)
+            foreach (var step in entries[i].Steps)
             {
                 Add(touches, step.Source, i);
                 if (step.Destination is not null)
@@ -354,9 +382,9 @@ public sealed class PendingQueue
         }
 
         var conflicts = new Dictionary<Guid, string>();
-        for (var k = 0; k < _entries.Count; k++)
+        for (var k = 0; k < entries.Count; k++)
         {
-            var entry = _entries[k];
+            var entry = entries[k];
             var partner = int.MaxValue;
             foreach (var path in Touched(entry))
                 partner = Math.Min(partner, FirstOther(removes, path, k));
@@ -370,11 +398,11 @@ public sealed class PendingQueue
             if (partner == int.MaxValue)
                 continue;
 
-            var other = _entries[partner];
+            var other = entries[partner];
             var path2 = k < partner ? Overlap(entry, other) : Overlap(other, entry);
             conflicts[entry.Id] = $"{ConflictPrefix} \"{other.Title}\" ({other.Action}) over {Path.GetFileName(path2)}. Remove one of them.";
         }
-        _conflicts = conflicts;
+        return conflicts;
     }
 
     private static string? Overlap(PendingEntry a, PendingEntry b)
@@ -407,12 +435,18 @@ public sealed class PendingQueue
 
     /// <summary>
     /// Whether Apply needs VaM closed: a step in AddonPackages, or one that takes away or changes a loose file in
-    /// the VaM folder's Custom or Saves (D17-4). A copy, or a file written new there, doesn't.
+    /// the VaM folder's Custom or Saves (D17-4), or puts one back out of the archive (D17-6). Another copy, or a file
+    /// written new there, doesn't.
     /// </summary>
     private static bool NeedsVamClosed(IEnumerable<PendingEntry> entries, QueueLocations locations) =>
         entries.SelectMany(e => e.Steps).Any(s => PathRules.NeedsVamClosed(
             new[] { s.Source, s.Destination }.OfType<string>(),
-            s.Kind is PendingStepKind.Copy or PendingStepKind.Extract ? null : s.Source,
+            s.Kind switch
+            {
+                PendingStepKind.Copy => PathRules.PutBack(s.Source, s.Destination, locations.ArchiveRoot),
+                PendingStepKind.Extract => null,
+                _ => s.Source,
+            },
             locations.AddonPackages, locations.VamRoot));
 
     private static SpaceChange SpaceFor(IEnumerable<EntryRunResult> results, QueueLocations locations)
@@ -454,10 +488,31 @@ public sealed class PendingQueue
     private static bool Inside(string path, string? folder) =>
         !string.IsNullOrEmpty(folder) && PathRules.IsSameOrInside(path, folder);
 
-    private void SaveAndNotify()
+    /// <summary>
+    /// Changes the list, saves pending.json and raises <see cref="Changed"/>; false when nothing changed. When it can't
+    /// be saved the queue stays as it was and the error is thrown, unless <paramref name="unsaved"/> takes it: then the
+    /// change counts all the same (an Apply's entries are done, whatever happens to pending.json).
+    /// </summary>
+    private bool Change(Action<List<PendingEntry>> change, Action<Exception>? unsaved = null)
     {
-        RecomputeConflicts();
-        DataFile.Save(_path, new PendingFile { Entries = _entries });
+        lock (_gate)
+        {
+            var entries = _entries.ToList();
+            change(entries);
+            if (entries.Count == _entries.Count)
+                return false; // every change adds or removes entries
+            try
+            {
+                DataFile.Save(_path, new PendingFile { Entries = entries });
+            }
+            catch (Exception ex) when (unsaved is not null && (ex is IOException or UnauthorizedAccessException))
+            {
+                unsaved(ex);
+            }
+            _conflicts = FindConflicts(entries);
+            _entries = entries;
+        }
         Changed?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 }

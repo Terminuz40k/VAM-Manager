@@ -2,8 +2,31 @@ namespace VarManager.Core.Builder;
 
 /// <summary>The files a project includes right now, relative to the VaM folder, and what it names that is gone.</summary>
 /// <param name="Files">Every included file, sorted, each once.</param>
-/// <param name="Missing">Included files and folders that aren't on disk any more.</param>
-public sealed record ResolvedProject(IReadOnlyList<string> Files, IReadOnlyList<string> Missing);
+/// <param name="Missing">Included files and folders found neither on disk nor in the archive.</param>
+public sealed record ResolvedProject(IReadOnlyList<string> Files, IReadOnlyList<string> Missing)
+{
+    /// <summary>The files of <see cref="Files"/> that aren't loose but kept in the archive (D17-6), by path.</summary>
+    public IReadOnlyDictionary<string, ArchivedOriginal> Archived { get; init; } = KeptOriginals.None.Files;
+
+    /// <summary>Every archived original found, also those taken out of the project since (D17-6).</summary>
+    public KeptOriginals Kept { get; init; } = KeptOriginals.None;
+
+    /// <summary>
+    /// The files of <see cref="Missing"/> that were put back and then removed or renamed (D17-6), with the archived copy
+    /// a build can use when the user says so.
+    /// </summary>
+    public IReadOnlyDictionary<string, ArchivedOriginal> Removed { get; init; } = KeptOriginals.None.Files;
+
+    /// <summary>The file to read for one of <see cref="Files"/>: the loose file, or its copy in the archive.</summary>
+    public string FullPath(string vamRoot, string file) =>
+        Archived.TryGetValue(file, out var archived) ? archived.FullPath : ProjectFiles.ToFull(vamRoot, file);
+
+    /// <summary>Why one of <see cref="Missing"/> wasn't found, in words.</summary>
+    public string Reason(string missing) => 
+        Removed.ContainsKey(missing) ? "put back from the archive, then removed or renamed in your VaM folder; the archive still has its copy"
+        : Kept.Lost.GetValueOrDefault(missing)
+            ?? (Kept.Loose.Contains(missing) ? "there a moment ago, but not when the files were listed: it was just moved, or it is hidden" : "not in Custom or Saves");
+}
 
 /// <summary>
 /// Turns a project's included folders and files into the list of files it holds now (D17-2). A folder
@@ -15,10 +38,37 @@ public static class ProjectFiles
     /// <summary>The top folders of the VaM folder a package can hold files from.</summary>
     public static readonly IReadOnlyList<string> Roots = ["Custom", "Saves"];
 
-    public static ResolvedProject Resolve(PackageProject project, string vamRoot, CancellationToken cancellationToken = default)
+    public static ResolvedProject Resolve(PackageProject project, string vamRoot, CancellationToken cancellationToken = default) =>
+        Resolve(project, vamRoot, null, cancellationToken);
+
+    /// <param name="archive">Where originals cleaned up after a build are found (D17-6): they are still part of the project. Loose files win.</param>
+    /// <param name="useArchived">Files put back and then removed whose archived copy is to be used after all.</param>
+    /// <param name="progress">Told how far checking the archived files is.</param>
+    public static ResolvedProject Resolve(PackageProject project, string vamRoot, LooseArchive? archive, CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? useArchived = null, IProgress<ArchiveProgress>? progress = null)
     {
+        for (var look = 1; ; look++)
+        {
+            var kept = archive?.Look(project, vamRoot, cancellationToken, progress) ?? KeptOriginals.None;
+            var resolved = List(project, vamRoot, kept, useArchived ?? [], cancellationToken);
+            // Every file a build recorded must be found or named as missing. One that was loose a moment ago and isn't
+            // listed now was moved in between (a cleanup was applied): look again, then say so.
+            var listed = resolved.Files.Concat(resolved.Missing).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var vanished = kept.Loose.Where(p => !listed.Contains(p) && IsIncluded(project, p)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            if (vanished.Count == 0 && !resolved.Missing.Any(kept.Loose.Contains))
+                return resolved;
+            if (look == 2)
+                return resolved with { Missing = [.. resolved.Missing, .. vanished] };
+        }
+    }
+
+    private static ResolvedProject List(PackageProject project, string vamRoot, KeptOriginals kept, IReadOnlyCollection<string> useArchived, CancellationToken cancellationToken)
+    {
+        var archived = new Dictionary<string, ArchivedOriginal>(StringComparer.OrdinalIgnoreCase);
+        var removed = new Dictionary<string, ArchivedOriginal>(StringComparer.OrdinalIgnoreCase);
         var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var missing = new List<string>();
+        var agreed = project.LeftOutSince();
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden };
 
         foreach (var folder in project.Folders.Where(f => f is not null).Select(Normalize).Where(IsAllowed).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -26,7 +76,10 @@ public static class ProjectFiles
             var full = ToFull(vamRoot, folder);
             if (!Directory.Exists(full))
             {
-                missing.Add(folder);
+                // Its cleaned-up files stand for it, and each lost one is named below. What the user agreed to build
+                // without (its files, or the folder itself) isn't asked about again.
+                if (!agreed.Contains(folder) && !kept.Known.Any(f => IsUnder(f, folder) && IsIncluded(project, f)))
+                    missing.Add(folder);
                 continue;
             }
             foreach (var file in Directory.EnumerateFiles(full, "*", options))
@@ -40,11 +93,34 @@ public static class ProjectFiles
         {
             if (File.Exists(ToFull(vamRoot, file)))
                 files.Add(file);
-            else
+            else if (kept.Copy(file) is null && !kept.Lost.ContainsKey(file))
                 missing.Add(file);
         }
 
-        return new ResolvedProject(files.Where(f => IsIncluded(project, f)).ToList(), missing);
+        // A file a build held that isn't loose any more: its archived copy, else it is missing. One taken out of
+        // the project stays out, and one put back and then removed waits for the user to choose its copy.
+        foreach (var (path, original) in kept.Files)
+        {
+            if (IsIncluded(project, path) && files.Add(path))
+                archived[path] = original;
+        }
+        foreach (var (path, original) in kept.Removed)
+        {
+            if (!IsIncluded(project, path) || files.Contains(path))
+                continue;
+            if (useArchived.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                files.Add(path);
+                archived[path] = original;
+            }
+            else if (!kept.Answered.Contains(path))
+            {
+                removed[path] = original;
+            }
+        }
+        missing.AddRange(kept.Lost.Keys.Concat(removed.Keys).Where(p => IsIncluded(project, p)).Order(StringComparer.OrdinalIgnoreCase));
+
+        return new ResolvedProject(files.Where(f => IsIncluded(project, f)).ToList(), missing) { Archived = archived, Removed = removed, Kept = kept };
     }
 
     /// <summary>
@@ -89,6 +165,8 @@ public static class ProjectFiles
             return;
         }
         project.Excluded.RemoveAll(e => string.Equals(Normalize(e), path, StringComparison.OrdinalIgnoreCase));
+        // Asked for by name: its archived copy counts again, also when the file was removed after it was put back (D17-6).
+        SetPutBack(project, path, false);
         if (!IsIncluded(project, path))
             project.Files.Add(path);
     }
@@ -108,6 +186,18 @@ public static class ProjectFiles
         }
         if (IsIncluded(project, path))
             project.Excluded.Add(path);
+    }
+
+    /// <summary>Marks a file as put back out of the archive, or takes the mark away (<see cref="PackageProject.PutBack"/>). True when that changed something.</summary>
+    public static bool SetPutBack(PackageProject project, string path, bool marked)
+    {
+        var old = project.PutBack ?? [];
+        if (old.Contains(path, StringComparer.OrdinalIgnoreCase) == marked)
+            return false;
+        // A new list: a look running in the background may still read the old one.
+        var list = marked ? [.. old, path] : old.Where(p => !string.Equals(p, path, StringComparison.OrdinalIgnoreCase)).ToList();
+        project.PutBack = list.Count == 0 ? null : list;
+        return true;
     }
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or inside it.</summary>

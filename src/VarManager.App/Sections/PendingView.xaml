@@ -81,6 +81,16 @@
             <TextBlock Text="{Binding BackupWarning}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
         </Border>
 
+        <!-- D17-6: the run itself, or noting what it did, went wrong. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="10,8" CornerRadius="{StaticResource RadiusSmall}" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                Visibility="{Binding HasRunError, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="10,4" VerticalAlignment="Center" Content="Dismiss" Command="{Binding DismissErrorCommand}"
+                        AutomationProperties.Name="Dismiss the error" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding RunError}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+            </DockPanel>
+        </Border>
+
         <!-- Progress while applying. -->
         <Border DockPanel.Dock="Top" Style="{StaticResource Card}"
                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
